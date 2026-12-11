@@ -126,6 +126,10 @@ MountWeazle builds upon the excellent work of Keir Fraser and the Greaseweazle c
 
 MountWeazle is an independent project and is not affiliated with, endorsed by, or an official distribution of Greaseweazle.
 
+### Independent UFI reference
+
+Thanks to Jamie Craig for his independent [Greaseweazle UFI mass-storage firmware](https://github.com/jamesacraig/greaseweazle-firmware/tree/d77345fa6dbb95dde63146b23731c4d3b7a96436) and for documenting USB packet-memory, transport and media-handling behavior. MountWeazle uses this work as an engineering reference. See the [pinned review](docs/mountweazle/EXTERNAL_UFI_REVIEW.md).
+
 ## License
 
 Original MountWeazle contributions are distributed under the [MIT License](LICENSE).

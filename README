@@ -38,6 +38,17 @@ https://github.com/keirf/greaseweazle/wiki/
 MountWeazle is independent of and not endorsed by the upstream
 Greaseweazle project.
 
+## External Reference
+
+Thanks to Jamie Craig for his independent Greaseweazle UFI mass-storage
+firmware and for documenting its USB and media behavior. MountWeazle
+uses it as an engineering reference. The pinned review is in
+docs/mountweazle/EXTERNAL_UFI_REVIEW.md in the source repository.
+
+Reference repository:
+https://github.com/jamesacraig/greaseweazle-firmware
+Reviewed commit: d77345fa6dbb95dde63146b23731c4d3b7a96436
+
 ## Licensing
 
 Original MountWeazle contributions are licensed under the MIT

@@ -23,6 +23,14 @@ Third-party software retains its respective licensing terms and attribution requ
 
 The inherited host-side build script scripts/dfu-convert.py credits Antonio Galea and Keir Fraser and carries a GNU LGPL 3.0 notice. The script's notice is preserved. See docs/mountweazle/engineering/QUALITY_RELEASE.md for the build dependency inventory and distribution review.
 
+## Independent UFI reference
+
+Jamie Craig authored the independent Greaseweazle UFI mass-storage firmware reviewed as an engineering reference for MountWeazle. The reviewed commit is d77345fa6dbb95dde63146b23731c4d3b7a96436 on ufi-mass-storage.
+
+https://github.com/jamesacraig/greaseweazle-firmware/tree/d77345fa6dbb95dde63146b23731c4d3b7a96436
+
+The review incorporated no external implementation or fixtures. The reference retains its own licensing and attribution. See docs/mountweazle/EXTERNAL_UFI_REVIEW.md for the provenance record.
+
 ## Independence
 
 MountWeazle is an independent project. Its name, documentation, modifications, and releases do not imply affiliation with or endorsement by the original Greaseweazle project or its contributors.

@@ -21,6 +21,15 @@
 | EXP-17 | Public VID/PID authorization, project name clearance as needed, exact MIT original-contribution notice/owner, upstream numeric version compatibility | M6 |
 | EXP-18 | Linux/macOS behavior of storage, diagnostics, native mounting and safe release; exploratory only V1 | F1 |
 
+Proposed additions from the [external UFI review](EXTERNAL_UFI_REVIEW.md#test-inventory-and-proposed-regressions):
+
+| Proposed ID | Validation | Gate |
+|---|---|---|
+| EXP-19 | Account for USB packet memory by variant and personality, including descriptor tables, padding, RX rounding and buffers. Check default and alternate mappings, reset and allocation bounds before prototype selection. | M0 |
+| EXP-20 | Test BOT phase matrix and recovery, including aborted Data-IN/OUT, premature CSW, malformed CBW, direction mismatch, HALT and reset. Compare UFI and transparent SCSI host identity after diagnostics are available. | M1 |
+| EXP-21 | Differential FM/MFM decode and encoding, fixture provenance, per-drive latch/cooldown and per-LUN sense and generation tests. | M2/M3 |
+| EXP-22 | Bound write-to-read settling and verification. Inject interrupted OUT, failed flush/format, media change and neighbor corruption, including the full-track fast path. | M4 |
+
 EXP-01 is partially evidenced. The firmware 1.8 SHA and stock toolchain are pinned in the [build record](engineering/M0_STOCK_BUILD.md). Complete the source, license and official command inventories. EXP-02 and EXP-03 remain open.
 
 Maintain test evidence and outcomes, update architecture/ADRs with measured data. None of these are authorization to silently relax requirements. No guarantee of native classification, resource fit or reliable live filesystem commands until demonstrated. Technical blockers must be reported with options and owner decision if scope changes.
