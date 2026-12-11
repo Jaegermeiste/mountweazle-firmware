@@ -1,0 +1,28 @@
+# Coding standard and contributor policy
+
+Normative principles: readable, maintainable, defensive and deterministic code; safe Rust for new high-level logic; preserve upstream C conventions in inherited files. Inspired by Clean Code, CERT C, BARR-C, JPL Power of Ten and Design by Contract; no claim of certification or formal MISRA compliance.
+
+## Readability
+Use descriptive intention-revealing snake_case, subsystem-prefixed C API names, explicit units (`motor_start_timeout_ms`, `step_interval_us`, `target_cylinder`, `spindle_rpm_x100`, `host_bytes_written`). Short names only in obvious local scope. Avoid Hungarian notation except established upstream style, cryptic flags, magic constants and unexplained abbreviations. Use named constants for protocol/physical values, cite spec or measured reason. Prefer explicit enums/state transitions over mutually inconsistent booleans. Separate command validation, block mapping, codec, flux and logging responsibilities; dependency directions clear. Avoid gratuitous abstraction, duplicate logic, premature optimization and speculative features. DRY/KISS/YAGNI pragmatically. Optimize only with measured CPU, memory or latency evidence; document trade-offs and verify regression.
+
+Soft review triggers for new code (not automatic rejection): about 50 executable lines/function, cyclomatic complexity >10, nesting >3 levels, >5–6 parameters, 100-character line guideline. Justify where complete state machine is clearer than forced fragmentation. Use clang-format/rustfmt on new code only; do not reformat inherited code wholesale.
+
+## Comments and contracts
+Self-documenting code plus useful comments: explain WHY, hardware quirks, timing sources, protocol section, concurrency/ownership, invariant, compatibility workaround, nonobvious design and deliberate deviation. Do not repeat syntax or let comments drift. Public C Doxygen and Rustdoc describe purpose, units, input/output, errors, side effects, pre/postconditions, lifetime/ownership, blocking, ISR safety, failure/partial effects and relevant specs. Document unsafe invariants at each Rust unsafe block (`SAFETY:`) and review all FFI/pointer code. Example:
+```c
+/** Schedule a bounded seek without blocking the USB loop.
+ * @pre Caller owns selected physical engine; target within validated profile.
+ * @return Explicit queued/error status; not proof of physical completion.
+ * @note Not callable from ISR context.
+ */
+```
+No API is considered implemented merely because example exists.
+
+## Safety rules
+- Check external lengths, ranges, signed/unsigned conversions, multiplication/addition overflow, indexes and pointer null/alignment before access. Never trust BPB, CBW, flux, profile or journal fields. Use fixed-width types and checked arithmetic. Rust Result/Option and exhaustive matches; C explicit domain status enums; no ignored errors without rationale. Avoid `unwrap`/`expect` on external input. Assertions for internal bugs, never release-removable safety checks. Panic/fault path leaves hardware safe.
+- Static allocation default; bounded pools/queues. Heap or recursion exception requires evidence, explicit owner review and measured bound. No unbounded waits/retries. Use cooperative steps and deadlines; blocking delays restricted to justified low-level operations. No logging/formatting/erase in IRQ or hot path. Use measured stack, not assumptions.
+- No unchecked Rust unsafe across FFI; explicit buffer ownership, no aliasing while DMA writes, synchronization/barriers, ABI layout and panic abort. C and Rust must agree on soft-float ABI, target, vector table and startup. Keep unsafe boundary small. No second HAL or hidden duplicate global state.
+- Use meaningful domain errors and map SCSI sense at presentation layer. Fail closed for write uncertainty; preserve other safe subsystems. No fake success, fake error, fabricated test evidence or rollback claims. Document legal state transitions, entry/exit, cancellation, timeout and owner; keep media generation explicit.
+
+## AI and human review
+Root AGENTS.md mandatory; inspect upstream before coding, do not invent APIs, avoid unrelated refactor, document assumptions, no hidden TODO pretending feature done, no arbitrary dependency, no unauthorized flash/push/destructive work, no test-bypass safety exceptions. Code review checks traceable requirement, contract, tests, resource impact, unsafe justification, license and upstream diff. Update evidence and ADRs with actual work. Use host-native tests for common Rust, C sanitizers for host-compatible logic, fuzz malformed input. New code must pass automated quality gates; see QUALITY_RELEASE.md.

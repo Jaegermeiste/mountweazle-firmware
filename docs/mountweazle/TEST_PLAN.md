@@ -1,0 +1,24 @@
+# Validation and acceptance
+
+Every requirement in REQUIREMENTS.md has a unique test ID and proposed acceptance in TRACEABILITY.csv. The stock-build portion of T-HW-01, T-ENG-04, T-ENG-06, T-TST-01 and T-DIST-04 has [recorded evidence](engineering/M0_STOCK_BUILD.md). Full acceptance and hardware tests are pending. Record test ID, requirement ID, exact SHA/toolchain/OS/build, fixture/hardware, expected vs observed, command/log/capture paths, pass/fail/blocked/not run, date and operator. Reproduce failures. No simulated test claims hardware success. Use read-only tests first; owner explicit permission for flashing/destructive tests, confirmed target and disposable media; retain recovery images. Do not store private disk contents in Git.
+
+## Host-native tests
+- Core Rust common logic (same compiled functions as firmware): CRC golden vectors, FM/MFM recorded/synthetic flux including jitter/duplicate IDs/deleted/missing marks, geometry/LBA/double-step/overflow, cache generation/quality, BPB malformed bounds, configuration/profile set migration/atomic validation, maintenance state/ID replay/confirmation, sense and BOT phase cases, journal CRC/torn writes and retention, scheduling/timeouts and counter reconciliation.
+- C HAL mock and FFI ABI layout/alignment/ownership tests, no simultaneous DMA/CPU access, error mapping and panic/safe reset. ASan/UBSan host-compatible C; Rust fuzz for CBW/CDB, INI, FAT, flux, profile, journal and commands, retained minimized regression fixtures; deterministic seeds/time bounds.
+- Simulation fault injections: stuck TRACK0, missing/unstable INDEX, write protect toggled, change between staging and write/readback, reset mid-write, partial track failures, DMA timeout, queue full, journal erase failure, malformed FAT, corrupted config, reordered/duplicated command writes, interruption and stale confirmation, disconnect/resume. Assert write gate safe, no stale success, other units available, bounded work.
+
+## Windows 11 hardware matrix
+Record exact Windows build, board/firmware/host tool versions, driver stack/class IDs, LUN layout, actual letters and mount settings. Compare original FD-05PU traces and synthetic identity. Test attach absent media, both LUNs, diagnostic default/assign/disable/recover, insert/remove/reinsert without reconnect, unknown/unformatted/ambiguous media, WP, occupied A/B letters, reboot, USB reset, suspend/resume and detach with external power. Native reads compare known file/block hashes; format and write only disposable disks. Record actual Windows format request sequence, quick vs full, verify post-format sector IDs/CRC/geometry and independent reference reads. Test safe eject/dismount with pending host writes, reject unsafe legacy takeover, native cold start, return to native, full official GW command inventory with safety restrictions and actual legacy protocol traces. Diagnostic ordinary editor save/rename, corruption recovery, atomic candidate, live maintenance no reconnect, progress/cancel, duplicate submission and interrupted no replay; test host-cached/reordered writes. Confirm no unsolicited legacy CDC bytes.
+
+## Format compatibility template
+| Format / mechanism | Read | Write | Format | Restrictions/evidence |
+|---|---|---|---|---|
+| FD-505 3.5 720K | Not run | Not run | Not run | Verify DD |
+| FD-505 3.5 1.44M | Not run | Not run | Not run | Verify HD |
+| FD-505 5.25 1.2M | Not run | Not run | Not run | Verify RPM/density |
+| FD-505 5.25 360K | Not run | Restricted | Restricted | Double-step read only initial |
+| Genuine 48-TPI 360K | Not run | Not run | Not run | Mechanism not confirmed available |
+Add each PC format/codec claimed. Use reference disk hashes, known bad/weak media and protected originals for read-only tests. Readback on independent conventional drive when practical. Do not infer write capability from stock flux reads.
+
+## Resource and release acceptance
+Measure flash/map/stack/DMA/CPU/latency/erase wear and motor overlap with relevant instrumentation. Regression of stock build, old host commands, recovery image, version wire compatibility, reproducible artifacts and SHA-256. Validate license and authorized USB identity before distribution. Linux/macOS exploratory only V1; future formal support requires own matrix. Mark blocked if host classification, capacity, live commands or resources fail. V1 complete only if all normative requirements pass or owner explicitly revises baseline. Traceability status records progress. Verify acceptance against the linked evidence.
