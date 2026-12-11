@@ -1,14 +1,47 @@
-Greaseweazle Firmware
----------------------
-Keir Fraser <keir.xen@gmail.com>
+# MountWeazle Firmware
+
+Copyright (c) 2026 Jason George and MountWeazle contributors
+
+MountWeazle is an independent, open-source firmware extension of
+Greaseweazle, designed to provide native operating system access to
+physical floppy disk drives while preserving upstream raw-flux
+functionality.
+
+The project initially targets Windows 11 and Greaseweazle V4.1
+hardware, with the objective of providing traditional floppy disk
+access through standard USB storage protocols and existing operating
+system drivers.
+
+MountWeazle emphasizes data integrity, media preservation, hardware
+extensibility, comprehensive diagnostics, and driverless maintenance.
+
+## Project Status
+
+Early development. Native storage functionality has not yet been
+implemented or qualified for production use.
+
+See README.md and docs/mountweazle/ in the source repository for
+project documentation, requirements, architecture, and development
+information.
+
+## Upstream Attribution
+
+MountWeazle is derived from Greaseweazle firmware, originally
+developed by Keir Fraser and associated contributors.
+
+Upstream firmware:
 https://github.com/keirf/greaseweazle-firmware
 
-This distribution contains device firmware for Greaseweazle USB
-interface boards.
+Upstream documentation:
+https://github.com/keirf/greaseweazle/wiki/
 
-Greaseweazle documentation and downloads:
-  https://github.com/keirf/greaseweazle/wiki/
+MountWeazle is independent of and not endorsed by the upstream
+Greaseweazle project.
 
-Source code, and all binary releases, are freely redistributable in
-any form. Please see the the COPYING file included in this
-distribution.
+## Licensing
+
+Original MountWeazle contributions are licensed under the MIT
+License. See LICENSE.
+
+Inherited source code retains its original licensing terms.
+See COPYING and NOTICE for additional information.

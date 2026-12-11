@@ -1,27 +1,135 @@
-# Greaseweazle: Firmware
+# MountWeazle
 
-*Device firmware for accessing a floppy drive at the raw flux level.*
+**Native floppy disk access. Modern firmware. Legacy preservation.**
 
-![CI Badge][ci-badge]
-![Downloads Badge][downloads-badge]
-![Version Badge][version-badge]
+MountWeazle is an independent, open-source firmware extension of Greaseweazle, designed to bring physical floppy disk drives into modern operating systems as native, removable storage devices while preserving Greaseweazle's powerful raw-flux capabilities.
 
-This repository contains the Greaseweazle device firmware and its binary
-releases. Find the tools repository [here][tools].
+Its primary objective is to restore the conventional floppy disk experience on modern Windows systems, including native A: and B: drive access where supported, without requiring proprietary drivers, host-side emulation, filesystem shims, or mandatory companion applications.
 
-### [Purchase a Greaseweazle][rmb]
-### [Download the Greaseweazle software][Downloads]
-### [Read the Greaseweazle Wiki](https://github.com/keirf/greaseweazle/wiki)
+## Project Status
 
-### Redistribution
+**Early development — M0: Foundation**
 
-Greaseweazle source code, and all binary releases, are freely redistributable
-in any form. Please see the [license](COPYING).
+MountWeazle is currently under active development. The upstream Greaseweazle firmware 1.8 baseline has passed stock AT32F4 build and artifact validation.
 
-[tools]: https://github.com/keirf/greaseweazle
-[rmb]: https://github.com/keirf/greaseweazle/wiki/Purchase-a-Greaseweazle
-[Downloads]: https://github.com/keirf/greaseweazle/wiki/Download-Host-Tools
+MountWeazle-specific native storage functionality has not yet been implemented or qualified. This repository should not currently be considered production-ready firmware.
 
-[ci-badge]: https://github.com/keirf/greaseweazle-firmware/workflows/CI/badge.svg
-[downloads-badge]: https://img.shields.io/github/downloads/keirf/greaseweazle-firmware/total
-[version-badge]: https://img.shields.io/github/v/release/keirf/greaseweazle-firmware
+## Project Objectives
+
+- **Native operating system integration:** Present physical floppy disk drives through standard USB storage protocols, leveraging existing operating system drivers.
+- **Traditional floppy disk access:** Target conventional drive-letter assignments, removable-media behavior, and native read, write, and format operations.
+- **Full Greaseweazle compatibility:** Preserve upstream raw-flux functionality through an explicitly selectable legacy operating mode.
+- **Data integrity and preservation:** Protect aging magnetic media through physical write-through, configurable readback verification, bounded error recovery, and preservation policies.
+- **Hardware extensibility:** Support multiple physical drive mechanisms through configurable hardware and media profiles.
+- **Comprehensive diagnostics:** Provide controller, mechanism, and media health monitoring, structured persistent logging, and performance telemetry.
+- **Driverless maintenance:** Enable configuration, diagnostics, and essential maintenance using standard operating system tools.
+- **Long-term maintainability:** Establish a modular, testable firmware architecture designed for future hardware, media format, and operating system support.
+
+## Planned Features
+
+| Feature | Target |
+|---|---|
+| Native Windows 11 floppy storage | V1 |
+| A: and B: drive presentation | V1, subject to validation |
+| Greaseweazle V4.1 hardware support | V1 |
+| Two independently managed physical drives | V1 |
+| IBM PC-compatible floppy formats | V1 |
+| Automatic media detection and change handling | V1 |
+| Native disk formatting | V1 |
+| Verified physical write-through | V1 |
+| Configurable caching and recovery | V1 |
+| Legacy Greaseweazle command compatibility | V1 |
+| BIOS-style power-on self-test | V1 |
+| Serialized motor startup | V1 |
+| Software write protection and preservation mode | V1 |
+| Driverless diagnostic and configuration volume | V1 |
+| Persistent health and event telemetry | V1 |
+| Live maintenance operations | V1 |
+| Additional recording formats and codecs | Future |
+| Foreign filesystem translation | Future |
+| Advanced archival recovery | Future |
+| Formal Linux and macOS qualification | Future |
+| Additional Greaseweazle hardware platforms | Future |
+
+## Architecture
+
+MountWeazle plans a hybrid C and Rust firmware architecture.
+
+The design retains established upstream C implementations for microcontroller initialization, hardware interfaces, timers, DMA, interrupts, and raw-flux operations wherever practical.
+
+New higher-level functionality is planned primarily in Rust, using a narrowly defined and audited C interoperability boundary.
+
+The architecture separates:
+
+- USB transport and host-facing storage protocols
+- Logical block mapping and caching
+- Drive and media management
+- Recording formats and codecs
+- Native and legacy operating modes
+- Data integrity and physical safety enforcement
+- Configuration and maintenance
+- Diagnostics, health monitoring, and event logging
+
+Hardware-independent components are intended to support host-native automated testing where practical.
+
+## Design Principles
+
+MountWeazle prioritizes:
+
+1. Physical media safety and data integrity.
+2. Backward compatibility with Greaseweazle.
+3. Standards-based, driverless operating system integration.
+4. Explicit ownership and predictable operating modes.
+5. Transparent diagnostics and fault containment.
+6. Bounded resource consumption.
+7. Extensible architecture and maintainable source code.
+8. Reproducible builds and evidence-based validation.
+
+## Hardware Compatibility
+
+The initial development platform is Greaseweazle V4.1, targeting AT32F4-based firmware and conventional Shugart-compatible floppy drive mechanisms.
+
+Specific hardware and media compatibility claims will be documented as they are experimentally verified.
+
+## Development
+
+The project uses a requirements-driven engineering approach, with explicit architectural decisions, traceable acceptance criteria, automated testing, and milestone-based qualification.
+
+- [Getting started](docs/mountweazle/START_HERE.md)
+- [Requirements](docs/mountweazle/REQUIREMENTS.md)
+- [System architecture](docs/mountweazle/ARCHITECTURE.md)
+- [Architecture decisions](docs/mountweazle/DECISIONS.md)
+- [Development roadmap](docs/mountweazle/ROADMAP.md)
+- [Development environment setup](docs/mountweazle/DEV_SETUP.md)
+- [Validation backlog](docs/mountweazle/VALIDATION_BACKLOG.md)
+- [Requirements traceability](docs/mountweazle/TRACEABILITY.csv)
+- [Contributor and development instructions](AGENTS.md)
+
+## Versioning
+
+MountWeazle follows upstream Greaseweazle firmware versioning with an additional MountWeazle-specific revision suffix.
+
+- `1.8-mw.1-dev` — Development build
+- `1.8-mw.1-alpha.1` — Alpha release
+- `1.8-mw.1-beta.1` — Beta release
+- `1.8-mw.1-rc.1` — Release candidate
+- `1.8-mw.1` — Stable release
+
+## Upstream Project
+
+MountWeazle builds upon the excellent work of Keir Fraser and the Greaseweazle community.
+
+- [Greaseweazle firmware](https://github.com/keirf/greaseweazle-firmware)
+- [Greaseweazle host tools](https://github.com/keirf/greaseweazle)
+- [Greaseweazle documentation](https://github.com/keirf/greaseweazle/wiki)
+- [Archived upstream introductions](docs/mountweazle/upstream/PROVENANCE.md)
+
+MountWeazle is an independent project and is not affiliated with, endorsed by, or an official distribution of Greaseweazle.
+
+## License
+
+Original MountWeazle contributions are distributed under the [MIT License](LICENSE).
+
+Inherited Greaseweazle source code remains subject to its original licensing terms, preserved in [COPYING](COPYING) and in applicable source-file notices. Additional third-party components retain their respective licenses.
+
+See [NOTICE](NOTICE) for attribution and licensing information.

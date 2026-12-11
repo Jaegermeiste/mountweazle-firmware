@@ -1,0 +1,28 @@
+# MountWeazle — Attribution and Licensing Notice
+
+## MountWeazle
+
+Copyright (c) 2026 Jason George and MountWeazle contributors.
+
+Original MountWeazle contributions are licensed under the MIT License, as provided in the LICENSE file.
+
+## Greaseweazle
+
+MountWeazle is derived from Greaseweazle firmware, originally developed by Keir Fraser and upstream contributors.
+
+Upstream repository:
+https://github.com/keirf/greaseweazle-firmware
+
+The original upstream terms are retained in COPYING, which contains the Greaseweazle public-domain dedication. Upstream attribution and source-file notices are preserved. Where an inherited file has its own license notice, retain and follow that notice.
+
+The MIT License for MountWeazle contributions does not revoke, restrict, or supersede rights granted by the original upstream licensing terms.
+
+## Third-Party Components
+
+Third-party software retains its respective licensing terms and attribution requirements. Applicable notices and license texts shall be maintained with the source code and distributed artifacts as required.
+
+The inherited host-side build script scripts/dfu-convert.py credits Antonio Galea and Keir Fraser and carries a GNU LGPL 3.0 notice. The script's notice is preserved. See docs/mountweazle/engineering/QUALITY_RELEASE.md for the build dependency inventory and distribution review.
+
+## Independence
+
+MountWeazle is an independent project. Its name, documentation, modifications, and releases do not imply affiliation with or endorsement by the original Greaseweazle project or its contributors.

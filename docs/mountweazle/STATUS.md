@@ -13,6 +13,10 @@ Remaining gates from the [roadmap](ROADMAP.md) and [validation backlog](VALIDATI
 - EXP-03 — Link a representative Rust static library into the upstream C build, run host tests and inspect ABI, linker map, stack, memory and timing impact.
 - Establish resource budgets and the project CI skeleton. The stock ELF measurements are the starting point.
 
+## Licensing evidence
+
+The repository has separate MIT terms for original MountWeazle contributions and preserved upstream terms and notices. The [engineering inventory](engineering/QUALITY_RELEASE.md#upstream-and-licensing) records the inherited LGPL-marked build script and installed Python dependency licenses. T-DIST-01 has partial evidence. Dependency compatibility and release contents remain under review.
+
 ## Evidence template
 ```
 Date / operator:
