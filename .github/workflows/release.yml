@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
 
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v6
 
     - name: Set environment variables
       id: vars
@@ -23,7 +23,7 @@ jobs:
         sudo apt -y install git gcc-arm-none-eabi python3-pip srecord zip
 
     - name: Dependency packages (pip)
-      run: python3 -m pip install --user crcmod
+      run: python3 -m pip install --user crcmod intelhex
 
     - name: Build release
       run: |

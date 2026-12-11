@@ -27,13 +27,15 @@ struct exception_frame {
 #define likely(x)     __builtin_expect(!!(x),1)
 #define unlikely(x)   __builtin_expect(!!(x),0)
 
+#define unreachable() do { ASSERT(0); __builtin_unreachable(); } while (0)
+
 #define illegal() asm volatile (".short 0xde00");
 
 #define barrier() asm volatile ("" ::: "memory")
 #define cpu_sync() asm volatile("dsb; isb" ::: "memory")
 #define cpu_relax() asm volatile ("nop" ::: "memory")
 
-#define sv_call(imm) asm volatile ( "svc %0" : : "i" (imm) )
+#define sv_call(imm) asm volatile ( "svc %0" : : "i" (imm) : "memory" )
 
 #define read_special(reg) ({                        \
     uint32_t __x;                                   \
@@ -41,9 +43,9 @@ struct exception_frame {
     __x;                                            \
 })
 
-#define write_special(reg,val) ({                   \
-    uint32_t __x = (uint32_t)(val);                 \
-    asm volatile ("msr "#reg",%0" :: "r" (__x) :);  \
+#define write_special(reg,val) ({                           \
+    uint32_t __x = (uint32_t)(val);                         \
+    asm volatile ("msr "#reg",%0" :: "r" (__x) : "memory"); \
 })
 
 /* CONTROL[1] == 0 => running on Master Stack (Exception Handler mode). */

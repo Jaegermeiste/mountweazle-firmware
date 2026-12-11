@@ -20,12 +20,15 @@ FLAGS += -Wno-unused-value -ffunction-sections
 
 ifeq ($(mcu),stm32f1)
 FLAGS += -mcpu=cortex-m3 -DSTM32F1=1 -DMCU=1
+DFU_DEV = 0x0483:0xdf11
 stm32f1=y
 else ifeq ($(mcu),stm32f7)
 FLAGS += -mcpu=cortex-m7 -DSTM32F7=7 -DMCU=7
+DFU_DEV = 0x0483:0xdf11
 stm32f7=y
 else ifeq ($(mcu),at32f4)
 FLAGS += -mcpu=cortex-m4 -DAT32F4=4 -DMCU=4
+DFU_DEV = 0x2e3c:0xdf11
 at32f4=y
 endif
 
@@ -45,6 +48,18 @@ FLAGS += $(FLAGS-y)
 CFLAGS += $(CFLAGS-y) $(FLAGS) -include decls.h
 AFLAGS += $(AFLAGS-y) $(FLAGS) -D__ASSEMBLY__
 LDFLAGS += $(LDFLAGS-y) $(FLAGS) -Wl,--gc-sections
+
+define cc_rule
+$(1): $(SRCDIR)/$(2) $(SRCDIR)/Makefile
+	@echo CC $$@
+	$(CC) $$(CFLAGS) -c $$< -o $$@
+endef
+
+define as_rule
+$(1): $(SRCDIR)/$(2) $(SRCDIR)/Makefile
+	@echo AS $$@
+	$(CC) $$(AFLAGS) -c $$< -o $$@
+endef
 
 SRCDIR := $(shell $(PYTHON) $(ROOT)/scripts/srcdir.py $(CURDIR))
 include $(SRCDIR)/Makefile
@@ -89,16 +104,14 @@ endif
 	$(OBJCOPY) -O binary $< $@
 	chmod a-x $@
 
+%.dfu: %.hex
+	$(PYTHON) $(ROOT)/scripts/dfu-convert.py -i $< -D $(DFU_DEV) $@
+
 %.upd: %.bin
 	$(PYTHON) $(ROOT)/scripts/mk_update.py new $@ \
 	$< $(mcu)-$(FW_MAJOR).$(FW_MINOR)-$(bootloader)
 
-%.o: $(SRCDIR)/%.c $(SRCDIR)/Makefile
-	@echo CC $@
-	$(CC) $(CFLAGS) -c $< -o $@
-
-%.o: $(SRCDIR)/%.S $(SRCDIR)/Makefile
-	@echo AS $@
-	$(CC) $(AFLAGS) -c $< -o $@
+$(eval $(call cc_rule,%.o,%.c))
+$(eval $(call as_rule,%.o,%.S))
 
 -include $(DEPS)

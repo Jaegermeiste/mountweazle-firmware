@@ -43,7 +43,7 @@ static struct unit {
     bool_t initialised;
     bool_t is_flippy;
     bool_t motor;
-} unit[3];
+} unit[4];
 
 static struct gw_delay delay_params;
 static const struct gw_delay factory_delay_params = {
@@ -197,11 +197,12 @@ static void drive_deselect(void)
         case 0: pin = 10; break;
         case 1: pin = 12; break;
         case 2: pin = 14; break;
+        case 3: pin =  6; break;
         }
         break;
     }
 
-    rc = write_mapped_pin(board_config->msel_pins, pin, O_FALSE);
+    rc = write_mapped_pin(board_config->user_pins, pin, O_FALSE);
     ASSERT(rc == ACK_OKAY);
 
     unit_nr = -1;
@@ -230,6 +231,7 @@ static uint8_t drive_select(uint8_t nr)
         case 0: pin = 10; break;
         case 1: pin = 12; break;
         case 2: pin = 14; break;
+        case 3: pin =  6; break;
         default: return ACK_BAD_UNIT;
         }
         break;
@@ -237,7 +239,7 @@ static uint8_t drive_select(uint8_t nr)
         return ACK_NO_BUS;
     }
 
-    rc = write_mapped_pin(board_config->msel_pins, pin, O_TRUE);
+    rc = write_mapped_pin(board_config->user_pins, pin, O_TRUE);
     if (rc != ACK_OKAY)
         return ACK_BAD_UNIT;
 
@@ -264,7 +266,7 @@ static uint8_t drive_motor(uint8_t nr, bool_t on)
         }
         break;
     case BUS_SHUGART:
-        if (nr >= 3)
+        if (nr >= 4)
             return ACK_BAD_UNIT;
         /* All shugart units share one motor line. Alias them all to unit 0. */
         nr = 0;
@@ -276,7 +278,7 @@ static uint8_t drive_motor(uint8_t nr, bool_t on)
         return ACK_NO_BUS;
     }
 
-    rc = write_mapped_pin(board_config->msel_pins, pin, on ? O_TRUE : O_FALSE);
+    rc = write_mapped_pin(board_config->user_pins, pin, on ? O_TRUE : O_FALSE);
     if (rc != ACK_OKAY)
         return ACK_BAD_UNIT;
 
@@ -305,7 +307,7 @@ static uint8_t drive_get_info(int nr, struct gw_drive_info *d)
             return ACK_BAD_UNIT;
         break;
     case BUS_SHUGART:
-        if (nr >= 3)
+        if (nr >= 4)
             return ACK_BAD_UNIT;
         break;
     default:
@@ -1706,7 +1708,7 @@ static void process_command(void)
             goto bad_command;
         if (mode == FW_MODE_BOOTLOADER) {
             usb_deinit();
-            delay_ms(500);
+            delay_us(100);
             _reset_flag = 0xdeadbeef;
             dcache_disable();
             system_reset();
