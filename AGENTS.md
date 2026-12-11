@@ -21,3 +21,6 @@
 
 ## Build guidance
 Start with [setup](docs/mountweazle/DEV_SETUP.md). Exact commands and paths must be checked at pinned baseline. Do not automatically flash generated artifacts. Keep USB under Windows ownership for Windows validation. Keep user data/credentials/captures out of public Git unless sanitized and explicitly approved.
+
+## GitHub traceability
+Follow the [project-management procedure](docs/mountweazle/engineering/PROJECT_TRACKING.md) for requirement, ADR, issue and verification links. Audit the mapping against ratified documentation before live updates. Record evidence separately from implementation status and preserve human-authored project decisions.

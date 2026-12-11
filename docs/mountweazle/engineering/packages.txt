@@ -1,0 +1,32 @@
+M0|stock|Stock build and upstream baseline|HW-01 DIST-04|020|type:verification,area:build|
+M0|recovery|Inventory flash layout and stock recovery|REL-02|003|type:research,area:firmware|
+M0|ffi|Validate mixed C and Rust linkage|ENG-01 ENG-03 ENG-05|003 019|type:architecture,area:firmware|
+M0|resources|Establish resource and packet-memory budgets|ENG-06|019|type:research,area:build|ffi
+M0|ci|Set up quality gates and test governance|ENG-02 ENG-04 ENG-07 TST-01|019|type:maintenance,area:build|
+M0|license|Complete license and attribution review|DIST-01|020|type:documentation,area:release|
+M1|bot|Implement USB BOT and SCSI command foundation|USB-01 SCSI-01 SEC-01|004 018|type:feature,area:usb|resources
+M1|cdc|Validate USB personalities and diagnostic CDC|USB-03 USB-05|004|type:architecture,area:usb|resources
+M1|diag|Build diagnostic LUN, protected FAT and recovery|DIAG-01 DIAG-02 DIAG-03 DIAG-04 DIAG-05|004 011|type:feature,area:diagnostics|bot cdc journal atomic
+M1|journal|Implement event registry and durable journal|LOG-01 LOG-02|015|type:feature,area:telemetry|
+M1|atomic|Implement atomic configuration and persistence|CFG-01 CFG-02|012|type:feature,area:configuration|
+M1|identity|Run synthetic Windows floppy identity experiments|USB-02|002 004|type:research,area:host|diag
+M2|drives|Implement bounded drive control and serialized motor startup|SYS-02 DRV-02 DRV-03 DRV-04 DRV-05 DRV-06|002 017|type:feature,area:drives|
+M2|profiles|Validate mechanism profiles and common-layer portability|SYS-03 DRV-01 CFG-04|002 005|type:architecture,area:configuration|
+M2|phy-safety|Enforce physical write gates and fault containment|HW-02 LOG-04 REL-01|009 017|type:feature,area:integrity,data-integrity|
+M2|controller-health|Implement controller POST, health, time and privacy|HW-03 LOG-03 HLT-01 HLT-02 HLT-03 HLT-04 SEC-02|015 016 017|type:feature,area:telemetry|
+M3|generation|Detect media changes and maintain per-LUN sense|MED-02 USB-04 SCSI-03|005|type:feature,area:media|drives profiles
+M3|codecs|Detect and validate IBM PC media and format compatibility|MED-01 MED-03 MED-04 MED-06|005 010|type:feature,area:media|profiles
+M3|cache|Implement block mapping and provenance-aware caching|BLK-01 BLK-02 BLK-03 INT-06|007 008|type:feature,area:blocks,data-integrity|generation codecs
+M3|metadata|Implement read-only metadata, fingerprints and performance accounting|MED-05 FS-01 FS-02 HLT-05|008 010 016|type:feature,area:media|cache
+M3|native|Validate Windows native media access at the read-stage gate|SYS-01|001 002|type:feature,area:host,hardware-validation|identity generation cache
+M4|write|Implement verified physical writes and partial completion accounting|INT-01 INT-02 INT-03 INT-04 INT-05 SCSI-04|006 007 009|type:feature,area:integrity,data-integrity|phy-safety generation cache
+M4|format|Implement bounded physical formatting and defect reporting|SCSI-02 FS-03|006 009|type:feature,area:integrity,data-integrity|write
+M5|ownership|Implement safe host release and legacy personality transitions|LEG-02 LEG-03|001 009|type:feature,area:legacy,data-integrity|write
+M5|legacy|Qualify the preserved Greaseweazle command surface|LEG-01|001 009|type:feature,area:legacy|ownership
+M5|maintenance|Implement committed live maintenance and configuration activation|CFG-03 MNT-01 MNT-02 MNT-03 MNT-04 MNT-05|012 013 014 018|type:feature,area:configuration,data-integrity|atomic diag ownership
+M6|windows|Qualify the full Windows interoperability matrix|TST-02 SYS-01|002 022|type:verification,area:host,hardware-validation|native format legacy maintenance
+M6|release|Prepare versioned, attributable release evidence|SYS-04 DIST-02 DIST-03|020 021 022|type:documentation,area:release|windows license
+F1|future-codec|Extend codec registration for non-PC formats|MED-07|005 022|type:feature,area:media|codecs
+F1|future-reconstruct|Explore archival reconstruction with explicit provenance|INT-07|007 022|type:research,area:integrity|cache
+F1|future-fs|Explore read-only foreign translation and authorized offline repair|FS-04 FS-05|010 022|type:research,area:media|metadata
+F1|future-platform|Track future OS qualification and other deferred roadmap capabilities|SYS-03|002 022|type:research,area:host|windows

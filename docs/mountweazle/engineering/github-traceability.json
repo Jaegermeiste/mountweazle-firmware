@@ -1,0 +1,4924 @@
+{
+  "baseline": "1.0",
+  "repository": "https://github.com/Jaegermeiste/mountweazle-firmware",
+  "published_document_commit": "e181a2d6c6c21d7d177d61b0ae44ddc58c8e8b79",
+  "baseline_sha256": {
+    "REQUIREMENTS.md": "adbeaa22c3ac807eb01c9e8cb77d6646f4779f7cb54f11b11c2f9e4e78d03495",
+    "DECISIONS.md": "df0fcb560cbb39243df545b6cd913f40d952505e504e373efcce2ff60f6088d5",
+    "ROADMAP.md": "26d1a43a37def9e3934956157d78ccf6ca2e5fff17fd3fdbdc8a6763d235cce5",
+    "TRACEABILITY.csv": "b58bf79c5bf2dda30142bc9d6c9f204e4f01c8ba2c322b1e25930b3b6ddcdfcc"
+  },
+  "project": {
+    "id": "PVT_kwHOABsL684BvhTA",
+    "number": 1,
+    "title": "MountWeazle — Development Roadmap",
+    "url": "https://github.com/users/Jaegermeiste/projects/1",
+    "public": false,
+    "closed": false
+  },
+  "milestones": {
+    "M0": {
+      "id": 20454498,
+      "number": 1,
+      "title": "M0 — Baseline and feasibility",
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/milestone/1",
+      "state": "open",
+      "due_on": null
+    },
+    "M1": {
+      "id": 20454500,
+      "number": 2,
+      "title": "M1 — Transport and early observability",
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/milestone/2",
+      "state": "open",
+      "due_on": null
+    },
+    "M2": {
+      "id": 20454501,
+      "number": 3,
+      "title": "M2 — Controller/drive management",
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/milestone/3",
+      "state": "open",
+      "due_on": null
+    },
+    "M3": {
+      "id": 20454502,
+      "number": 4,
+      "title": "M3 — Native reads",
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/milestone/4",
+      "state": "open",
+      "due_on": null
+    },
+    "M4": {
+      "id": 20454503,
+      "number": 5,
+      "title": "M4 — Physical writes and formatting",
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/milestone/5",
+      "state": "open",
+      "due_on": null
+    },
+    "M5": {
+      "id": 20454504,
+      "number": 6,
+      "title": "M5 — Live maintenance and legacy",
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/milestone/6",
+      "state": "open",
+      "due_on": null
+    },
+    "M6": {
+      "id": 20454506,
+      "number": 7,
+      "title": "M6 — Stable release",
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/milestone/7",
+      "state": "open",
+      "due_on": null
+    },
+    "F1": {
+      "id": 20454507,
+      "number": 8,
+      "title": "F1 — Future",
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/milestone/8",
+      "state": "open",
+      "due_on": null
+    }
+  },
+  "requirements": {
+    "MW-SYS-01": {
+      "topic": "Native storage",
+      "target": "V1",
+      "milestone": "M3",
+      "rule": "Expose physical floppy media through inbox Windows 11 storage drivers, targeting genuine A:/B: floppy behavior without custom drivers, host shims or compulsory companion software.",
+      "test": "T-SYS-01",
+      "acceptance": "Demonstrate driver binding, two independently mountable physical disks, actual drive letters A/B when available, read/write/format and media changes on Windows 11; record any deviation as a blocker.",
+      "anchor": "mw-sys-01--native-storage",
+      "work": [
+        {
+          "number": 38,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/38"
+        },
+        {
+          "number": 44,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/44"
+        }
+      ],
+      "verification": [
+        {
+          "number": 13,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/13"
+        },
+        {
+          "number": 16,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/16"
+        }
+      ]
+    },
+    "MW-SYS-02": {
+      "topic": "Platform",
+      "target": "V1",
+      "milestone": "M2",
+      "rule": "GW V4.1 first; two configured physical mechanisms initially; address and LUN architecture extensible beyond two subject to board resources.",
+      "test": "T-SYS-02",
+      "acceptance": "Simulated third unit uses generalized mappings; actual V4.1 two-unit mapping passes; unsupported hardware rejected.",
+      "anchor": "mw-sys-02--platform",
+      "work": [
+        {
+          "number": 30,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/30"
+        }
+      ],
+      "verification": [
+        {
+          "number": 12,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/12"
+        }
+      ]
+    },
+    "MW-SYS-03": {
+      "topic": "Portability",
+      "target": "V1",
+      "milestone": "M2",
+      "rule": "Keep host presentation separate from codecs and drive management; use standards-based USB and documented compatibility profiles; Linux and macOS future formal targets.",
+      "test": "T-SYS-03",
+      "acceptance": "No Windows-specific dependencies in common Rust logic; OS compatibility observations recorded separately.",
+      "anchor": "mw-sys-03--portability",
+      "work": [
+        {
+          "number": 31,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/31"
+        },
+        {
+          "number": 49,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/49"
+        }
+      ],
+      "verification": [
+        {
+          "number": 12,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/12"
+        }
+      ]
+    },
+    "MW-SYS-04": {
+      "topic": "Identity",
+      "target": "V1",
+      "milestone": "M6",
+      "rule": "Independent MountWeazle identity, full upstream attribution; no implied endorsement.",
+      "test": "T-SYS-04",
+      "acceptance": "Product metadata, documentation and release manifest identify both projects.",
+      "anchor": "mw-sys-04--identity",
+      "work": [
+        {
+          "number": 45,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/45"
+        }
+      ],
+      "verification": [
+        {
+          "number": 16,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/16"
+        }
+      ]
+    },
+    "MW-HW-01": {
+      "topic": "Baseline",
+      "target": "V1",
+      "milestone": "M0",
+      "rule": "Preserve upstream C MCU startup, clocks, timer/DMA, low-level USB and flux operations wherever practical; keep stock build and recovery path.",
+      "test": "T-HW-01",
+      "acceptance": "Build stock and native targets; compare legacy capture timing and recover stock firmware with approved procedure.",
+      "anchor": "mw-hw-01--baseline",
+      "work": [
+        {
+          "number": 18,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/18"
+        }
+      ],
+      "verification": [
+        {
+          "number": 10,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/10"
+        }
+      ]
+    },
+    "MW-HW-02": {
+      "topic": "Safety",
+      "target": "V1",
+      "milestone": "M2",
+      "rule": "Honor physical WP, board write-enable and validated mechanical/electrical limits in all modes.",
+      "test": "T-HW-02",
+      "acceptance": "Fault injection plus sacrificial-media hardware tests show write gate inactive under every prohibited condition.",
+      "anchor": "mw-hw-02--safety",
+      "work": [
+        {
+          "number": 32,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/32"
+        }
+      ],
+      "verification": [
+        {
+          "number": 12,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/12"
+        }
+      ]
+    },
+    "MW-HW-03": {
+      "topic": "Resource envelope",
+      "target": "V1",
+      "milestone": "M2",
+      "rule": "No assumed additional sensors; only report measured or derived data supported by V4.1 hardware.",
+      "test": "T-HW-03",
+      "acceptance": "Unavailable metrics marked unavailable; no fabricated current or voltage measurements.",
+      "anchor": "mw-hw-03--resource-envelope",
+      "work": [
+        {
+          "number": 33,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/33"
+        }
+      ],
+      "verification": [
+        {
+          "number": 12,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/12"
+        }
+      ]
+    },
+    "MW-DRV-01": {
+      "topic": "Profiles",
+      "target": "V1",
+      "milestone": "M2",
+      "rule": "Separate configurable mechanism profiles from media and filesystem profiles; support validated user definitions without recompile and overrides.",
+      "test": "T-DRV-01",
+      "acceptance": "Load built-in and custom profile; reject unsafe and inconsistent values; report declared versus verified capability.",
+      "anchor": "mw-drv-01--profiles",
+      "work": [
+        {
+          "number": 31,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/31"
+        }
+      ],
+      "verification": [
+        {
+          "number": 12,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/12"
+        }
+      ]
+    },
+    "MW-DRV-02": {
+      "topic": "Spindles",
+      "target": "V1",
+      "milestone": "M2",
+      "rule": "Independent motor state and serialized startup with configurable delay/settling; avoid overlapping inrush.",
+      "test": "T-DRV-02",
+      "acceptance": "Instrument motor signals under concurrent requests, reset and cancellation; no overlapping startup windows.",
+      "anchor": "mw-drv-02--spindles",
+      "work": [
+        {
+          "number": 30,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/30"
+        }
+      ],
+      "verification": [
+        {
+          "number": 12,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/12"
+        }
+      ]
+    },
+    "MW-DRV-03": {
+      "topic": "POST",
+      "target": "V1",
+      "milestone": "M2",
+      "rule": "Sequential A then B non-destructive mechanism POST on genuine startup/fresh attach, not ordinary suspend/resume or bus reset.",
+      "test": "T-DRV-03",
+      "acceptance": "Capture sequence; no media is skipped/unavailable for media-dependent checks; one failing drive does not disable other.",
+      "anchor": "mw-drv-03--post",
+      "work": [
+        {
+          "number": 30,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/30"
+        }
+      ],
+      "verification": [
+        {
+          "number": 12,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/12"
+        }
+      ]
+    },
+    "MW-DRV-04": {
+      "topic": "Homing",
+      "target": "V1",
+      "milestone": "M2",
+      "rule": "Check TRACK0 first, bounded seek/home within profile, avoid end-stop abuse; optional limited edge verification.",
+      "test": "T-DRV-04",
+      "acceptance": "Simulate stuck sensor and out-of-range seek; time out safely; hardware home test.",
+      "anchor": "mw-drv-04--homing",
+      "work": [
+        {
+          "number": 30,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/30"
+        }
+      ],
+      "verification": [
+        {
+          "number": 12,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/12"
+        }
+      ]
+    },
+    "MW-DRV-05": {
+      "topic": "Motor telemetry",
+      "target": "V1",
+      "milestone": "M2",
+      "rule": "Measure index periods, spin-up, RPM stability/jitter when media/index available; no absent-media conclusion solely from missing index.",
+      "test": "T-DRV-05",
+      "acceptance": "Known RPM fixture and no-index cases produce appropriate metrics/status.",
+      "anchor": "mw-drv-05--motor-telemetry",
+      "work": [
+        {
+          "number": 30,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/30"
+        }
+      ],
+      "verification": [
+        {
+          "number": 12,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/12"
+        }
+      ]
+    },
+    "MW-DRV-06": {
+      "topic": "Isolation",
+      "target": "V1",
+      "milestone": "M2",
+      "rule": "Serialize shared physical flux engine and select bus; independent idle timers, safe abort and shutdown.",
+      "test": "T-DRV-06",
+      "acceptance": "Concurrent work, cancellation, reset and faults never leave write gate asserted or wrong drive selected.",
+      "anchor": "mw-drv-06--isolation",
+      "work": [
+        {
+          "number": 30,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/30"
+        }
+      ],
+      "verification": [
+        {
+          "number": 12,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/12"
+        }
+      ]
+    },
+    "MW-MED-01": {
+      "topic": "Detection",
+      "target": "V1",
+      "milestone": "M3",
+      "rule": "Automatic physical media/encoding/data rate/geometry detection with explicit overrides; distinguish observed from declared.",
+      "test": "T-MED-01",
+      "acceptance": "Fixtures and hardware cover formatted, unformatted, absent, ambiguous, unreadable and override cases.",
+      "anchor": "mw-med-01--detection",
+      "work": [
+        {
+          "number": 35,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/35"
+        }
+      ],
+      "verification": [
+        {
+          "number": 13,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/13"
+        }
+      ]
+    },
+    "MW-MED-02": {
+      "topic": "Generation",
+      "target": "V1",
+      "milestone": "M3",
+      "rule": "Track media changes per unit via validated DISK CHANGE semantics and bounded probes; invalidate caches and pending operations.",
+      "test": "T-MED-02",
+      "acceptance": "Remove/replace during reads and writes; no stale data or stale write authorization; no polling-induced incessant spin/seek.",
+      "anchor": "mw-med-02--generation",
+      "work": [
+        {
+          "number": 34,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/34"
+        }
+      ],
+      "verification": [
+        {
+          "number": 13,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/13"
+        }
+      ]
+    },
+    "MW-MED-03": {
+      "topic": "Compatibility",
+      "target": "V1",
+      "milestone": "M3",
+      "rule": "Validate drive/media read, write and format compatibility independently of filesystem; unknown FS permits raw block write if safe.",
+      "test": "T-MED-03",
+      "acceptance": "Test compatible unknown FS, ambiguous geometry, mismatched TPI/density and physical WP; unsafe writes rejected.",
+      "anchor": "mw-med-03--compatibility",
+      "work": [
+        {
+          "number": 35,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/35"
+        }
+      ],
+      "verification": [
+        {
+          "number": 13,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/13"
+        }
+      ]
+    },
+    "MW-MED-04": {
+      "topic": "Capability",
+      "target": "V1",
+      "milestone": "M3",
+      "rule": "Classify block RW/RO, format-only, translated RO/RW (future), raw-flux-only and unsupported media.",
+      "test": "T-MED-04",
+      "acceptance": "Duplicate IDs/weak bits/ambiguous layout never silently presented as safe writable blocks.",
+      "anchor": "mw-med-04--capability",
+      "work": [
+        {
+          "number": 35,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/35"
+        }
+      ],
+      "verification": [
+        {
+          "number": 13,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/13"
+        }
+      ]
+    },
+    "MW-MED-05": {
+      "topic": "Fingerprint",
+      "target": "V1",
+      "milestone": "M3",
+      "rule": "Configurable media fingerprint/history correlation enabled by default; never treat fingerprint as unique or substitute for change signal.",
+      "test": "T-MED-05",
+      "acceptance": "Opt-out, clones, modified disks and collision cases tested; provenance recorded.",
+      "anchor": "mw-med-05--fingerprint",
+      "work": [
+        {
+          "number": 37,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/37"
+        }
+      ],
+      "verification": [
+        {
+          "number": 13,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/13"
+        }
+      ]
+    },
+    "MW-MED-06": {
+      "topic": "Formats",
+      "target": "V1",
+      "milestone": "M3",
+      "rule": "Support applicable IBM PC floppy formats on V4.1; profile-specific read/write/format matrix, MFM first and PC FM where applicable.",
+      "test": "T-MED-06",
+      "acceptance": "Acceptance matrix for 720K/1.44M/1.2M and 360K read, other claimed PC formats; do not claim unsupported 48-TPI writes.",
+      "anchor": "mw-med-06--formats",
+      "work": [
+        {
+          "number": 35,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/35"
+        }
+      ],
+      "verification": [
+        {
+          "number": 13,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/13"
+        }
+      ]
+    },
+    "MW-MED-07": {
+      "topic": "Codecs",
+      "target": "Future",
+      "milestone": "F1",
+      "rule": "Extend modular codec/profile system to non-PC recordings and exotic formats.",
+      "test": "T-MED-07",
+      "acceptance": "New codec can register without rewriting USB or drive layers.",
+      "anchor": "mw-med-07--codecs",
+      "work": [
+        {
+          "number": 46,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/46"
+        }
+      ],
+      "verification": [
+        {
+          "number": 17,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/17"
+        }
+      ]
+    },
+    "MW-USB-01": {
+      "topic": "BOT",
+      "target": "V1",
+      "milestone": "M1",
+      "rule": "Implement compliant USB MSC Bulk-Only Transport, CBW/data/CSW, reset recovery, stalls, residue, phase rules and GET MAX LUN.",
+      "test": "T-USB-01",
+      "acceptance": "Protocol tests for valid/malformed CBWs, all applicable phase cases, reset and endpoint recovery.",
+      "anchor": "mw-usb-01--bot",
+      "work": [
+        {
+          "number": 24,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/24"
+        }
+      ],
+      "verification": [
+        {
+          "number": 11,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/11"
+        }
+      ]
+    },
+    "MW-USB-02": {
+      "topic": "Identity",
+      "target": "V1",
+      "milestone": "M1",
+      "rule": "Experimentally establish Windows inbox floppy classification and stable device/LUN identities; do not assume descriptor combination works.",
+      "test": "T-USB-02",
+      "acceptance": "Capture TEAC oracle and synthetic LUN probes; document actual driver/hardware IDs and format support.",
+      "anchor": "mw-usb-02--identity",
+      "work": [
+        {
+          "number": 29,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/29"
+        }
+      ],
+      "verification": [
+        {
+          "number": 11,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/11"
+        }
+      ]
+    },
+    "MW-USB-03": {
+      "topic": "Composite",
+      "target": "V1",
+      "milestone": "M1",
+      "rule": "Preserve independent CDC telemetry/legacy transport without intermixing unsolicited bytes into GW stream.",
+      "test": "T-USB-03",
+      "acceptance": "Enumeration and simultaneous supported endpoint activity test; raw GW tools parse unmodified protocol.",
+      "anchor": "mw-usb-03--composite",
+      "work": [
+        {
+          "number": 25,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/25"
+        }
+      ],
+      "verification": [
+        {
+          "number": 11,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/11"
+        }
+      ]
+    },
+    "MW-USB-04": {
+      "topic": "Media status",
+      "target": "V1",
+      "milestone": "M3",
+      "rule": "Report removable-media state per LUN with standards-based sense/UNIT ATTENTION; host-initiated polling, not invented push notifications.",
+      "test": "T-USB-04",
+      "acceptance": "Insertion/removal and change observed without USB reconnect in native mode; capture OS behavior.",
+      "anchor": "mw-usb-04--media-status",
+      "work": [
+        {
+          "number": 34,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/34"
+        }
+      ],
+      "verification": [
+        {
+          "number": 13,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/13"
+        }
+      ]
+    },
+    "MW-USB-05": {
+      "topic": "Identifiers",
+      "target": "V1",
+      "milestone": "M1",
+      "rule": "Use stable unique identifiers and authorized VID/PID for public release; verify descriptor and serial stability.",
+      "test": "T-USB-05",
+      "acceptance": "Record authorization and collision review before release; repeated attach preserves identity where expected.",
+      "anchor": "mw-usb-05--identifiers",
+      "work": [
+        {
+          "number": 25,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/25"
+        }
+      ],
+      "verification": [
+        {
+          "number": 11,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/11"
+        }
+      ]
+    },
+    "MW-SCSI-01": {
+      "topic": "Commands",
+      "target": "V1",
+      "milestone": "M1",
+      "rule": "Implement required SCSI/UFI inquiry, readiness, sense, capacity, modes and block operations with strict validation.",
+      "test": "T-SCSI-01",
+      "acceptance": "Golden CDB and malformed-input tests; host trace confirms required command coverage.",
+      "anchor": "mw-scsi-01--commands",
+      "work": [
+        {
+          "number": 24,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/24"
+        }
+      ],
+      "verification": [
+        {
+          "number": 11,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/11"
+        }
+      ]
+    },
+    "MW-SCSI-02": {
+      "topic": "Format",
+      "target": "V1",
+      "milestone": "M4",
+      "rule": "Support physical formatting via validated OS command semantics and read format capacities; verify track results.",
+      "test": "T-SCSI-02",
+      "acceptance": "Windows format path on sacrificial media demonstrated, including error and WP cases; do not conflate quick format with full surface verification.",
+      "anchor": "mw-scsi-02--format",
+      "work": [
+        {
+          "number": 40,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/40"
+        }
+      ],
+      "verification": [
+        {
+          "number": 14,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/14"
+        }
+      ]
+    },
+    "MW-SCSI-03": {
+      "topic": "Sense",
+      "target": "V1",
+      "milestone": "M3",
+      "rule": "Maintain per-LUN sense and unit-attention state; translate meaningful domain errors without fabricated success/error.",
+      "test": "T-SCSI-03",
+      "acceptance": "Two-LUN interleaved sense/readiness tests, including reset and medium change.",
+      "anchor": "mw-scsi-03--sense",
+      "work": [
+        {
+          "number": 34,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/34"
+        }
+      ],
+      "verification": [
+        {
+          "number": 13,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/13"
+        }
+      ]
+    },
+    "MW-SCSI-04": {
+      "topic": "Deadlines",
+      "target": "V1",
+      "milestone": "M4",
+      "rule": "Bound regular host requests and recovery within measured host deadlines; extended recovery explicit offline.",
+      "test": "T-SCSI-04",
+      "acceptance": "Faulted media cannot monopolize host transport indefinitely; timeout tested.",
+      "anchor": "mw-scsi-04--deadlines",
+      "work": [
+        {
+          "number": 39,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/39"
+        }
+      ],
+      "verification": [
+        {
+          "number": 14,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/14"
+        }
+      ]
+    },
+    "MW-BLK-01": {
+      "topic": "Mapping",
+      "target": "V1",
+      "milestone": "M3",
+      "rule": "Map LBA to physical cylinder/head/sector via validated geometry, including double-step and sector ID mapping.",
+      "test": "T-BLK-01",
+      "acceptance": "Boundary, overflow, interleave, unsupported duplicate ID tests.",
+      "anchor": "mw-blk-01--mapping",
+      "work": [
+        {
+          "number": 36,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/36"
+        }
+      ],
+      "verification": [
+        {
+          "number": 13,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/13"
+        }
+      ]
+    },
+    "MW-BLK-02": {
+      "topic": "Cache",
+      "target": "V1",
+      "milestone": "M3",
+      "rule": "Configurable bounded read cache keyed by mechanism and media generation; invalidate on change, write and relevant reset.",
+      "test": "T-BLK-02",
+      "acceptance": "Cache hit/miss, bypass, eviction and stale generation tests; no dirty acknowledged cache.",
+      "anchor": "mw-blk-02--cache",
+      "work": [
+        {
+          "number": 36,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/36"
+        }
+      ],
+      "verification": [
+        {
+          "number": 13,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/13"
+        }
+      ]
+    },
+    "MW-BLK-03": {
+      "topic": "Quality",
+      "target": "V1",
+      "milestone": "M3",
+      "rule": "Verified-only caching default; optional unverified caching with explicit quality/provenance and normal I/O eligibility; never silently promote or satisfy write verification.",
+      "test": "T-BLK-03",
+      "acceptance": "Invalid CRC and reconstruction cached only under explicit configured policy; normal read fails rather than claiming verified success; write verification rejects cached evidence.",
+      "anchor": "mw-blk-03--quality",
+      "work": [
+        {
+          "number": 36,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/36"
+        }
+      ],
+      "verification": [
+        {
+          "number": 13,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/13"
+        }
+      ]
+    },
+    "MW-INT-01": {
+      "topic": "Write-through",
+      "target": "V1",
+      "milestone": "M4",
+      "rule": "Physical write-through mandatory, no successful host acknowledgement for dirty data solely in RAM.",
+      "test": "T-INT-01",
+      "acceptance": "Interrupt power/reset before commit; host success only after physical operation and configured verification.",
+      "anchor": "mw-int-01--write-through",
+      "work": [
+        {
+          "number": 39,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/39"
+        }
+      ],
+      "verification": [
+        {
+          "number": 14,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/14"
+        }
+      ]
+    },
+    "MW-INT-02": {
+      "topic": "Verify",
+      "target": "V1",
+      "milestone": "M4",
+      "rule": "Readback verification default always, configurable adaptive/never; warn when weakened; compare actual payload and valid native ID/data CRC on physical reread.",
+      "test": "T-INT-02",
+      "acceptance": "Inject bit error, wrong sector, stale cache and media change; default write fails or retries correctly.",
+      "anchor": "mw-int-02--verify",
+      "work": [
+        {
+          "number": 39,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/39"
+        }
+      ],
+      "verification": [
+        {
+          "number": 14,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/14"
+        }
+      ]
+    },
+    "MW-INT-03": {
+      "topic": "Neighbor safety",
+      "target": "V1",
+      "milestone": "M4",
+      "rule": "Prefer affected sector data-field writes, track-local grouping; whole-track RMW only when all affected neighbors safely preserved.",
+      "test": "T-INT-03",
+      "acceptance": "Sentinel neighboring sectors remain unchanged; unsafe RMW rejected.",
+      "anchor": "mw-int-03--neighbor-safety",
+      "work": [
+        {
+          "number": 39,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/39"
+        }
+      ],
+      "verification": [
+        {
+          "number": 14,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/14"
+        }
+      ]
+    },
+    "MW-INT-04": {
+      "topic": "Partial writes",
+      "target": "V1",
+      "milestone": "M4",
+      "rule": "Track committed, verified, failed, possibly modified and unattempted blocks and host result; no rollback claim.",
+      "test": "T-INT-04",
+      "acceptance": "Multi-track injected failure yields correct partial completion records and host error.",
+      "anchor": "mw-int-04--partial-writes",
+      "work": [
+        {
+          "number": 39,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/39"
+        }
+      ],
+      "verification": [
+        {
+          "number": 14,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/14"
+        }
+      ]
+    },
+    "MW-INT-05": {
+      "topic": "Protection",
+      "target": "V1",
+      "milestone": "M4",
+      "rule": "Configurable global/per-drive software WP and global preservation mode; non-overridable physical protection; all modes honor policy.",
+      "test": "T-INT-05",
+      "acceptance": "Raw flux, erase, format and native writes denied when relevant protection active.",
+      "anchor": "mw-int-05--protection",
+      "work": [
+        {
+          "number": 39,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/39"
+        }
+      ],
+      "verification": [
+        {
+          "number": 14,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/14"
+        }
+      ]
+    },
+    "MW-INT-06": {
+      "topic": "Recovery",
+      "target": "V1",
+      "milestone": "M3",
+      "rule": "Balanced configurable bounded recovery; extended offline scans/archival recovery separate from normal host I/O.",
+      "test": "T-INT-06",
+      "acceptance": "Retries, reseek, deadlines and cancellation tested; no indefinite normal request.",
+      "anchor": "mw-int-06--recovery",
+      "work": [
+        {
+          "number": 36,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/36"
+        }
+      ],
+      "verification": [
+        {
+          "number": 13,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/13"
+        }
+      ]
+    },
+    "MW-INT-07": {
+      "topic": "Reconstruction",
+      "target": "Future",
+      "milestone": "F1",
+      "rule": "Explicit archival-only speculative reconstruction with provenance; never silently return guessed data as verified normal I/O.",
+      "test": "T-INT-07",
+      "acceptance": "Conflicting bad-CRC reads produce labeled archival result only.",
+      "anchor": "mw-int-07--reconstruction",
+      "work": [
+        {
+          "number": 47,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/47"
+        }
+      ],
+      "verification": [
+        {
+          "number": 17,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/17"
+        }
+      ]
+    },
+    "MW-FS-01": {
+      "topic": "Ownership",
+      "target": "V1",
+      "milestone": "M3",
+      "rule": "Host owns mounted filesystem; passive safe metadata probing only; no autonomous filesystem changes.",
+      "test": "T-FS-01",
+      "acceptance": "Host-mounted volume not mutated by parser, cache or health subsystem.",
+      "anchor": "mw-fs-01--ownership",
+      "work": [
+        {
+          "number": 37,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/37"
+        }
+      ],
+      "verification": [
+        {
+          "number": 13,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/13"
+        }
+      ]
+    },
+    "MW-FS-02": {
+      "topic": "FAT12",
+      "target": "V1",
+      "milestone": "M3",
+      "rule": "Passive modular BPB/FAT metadata interpretation; distinguish observed vs declared geometry and metadata.",
+      "test": "T-FS-02",
+      "acceptance": "Malformed BPB bounds tests; legitimate FAT12 metadata exported without filenames/content by default.",
+      "anchor": "mw-fs-02--fat12",
+      "work": [
+        {
+          "number": 37,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/37"
+        }
+      ],
+      "verification": [
+        {
+          "number": 13,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/13"
+        }
+      ]
+    },
+    "MW-FS-03": {
+      "topic": "Defects",
+      "target": "V1",
+      "milestone": "M4",
+      "rule": "Report physical and logical defect locations and actions; rely on native FS/host bad-block conventions; never arbitrarily mark allocated clusters.",
+      "test": "T-FS-03",
+      "acceptance": "Format and bad sector fixtures verify LBA/CHS/cluster reporting and no unauthorized FAT mutation.",
+      "anchor": "mw-fs-03--defects",
+      "work": [
+        {
+          "number": 40,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/40"
+        }
+      ],
+      "verification": [
+        {
+          "number": 14,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/14"
+        }
+      ]
+    },
+    "MW-FS-04": {
+      "topic": "Translation",
+      "target": "Future",
+      "milestone": "F1",
+      "rule": "Foreign FS translation initially read-only, preserve metadata where possible; per-filesystem write support later.",
+      "test": "T-FS-04",
+      "acceptance": "Translation tests show no mutation and document lossy metadata mappings.",
+      "anchor": "mw-fs-04--translation",
+      "work": [
+        {
+          "number": 48,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/48"
+        }
+      ],
+      "verification": [
+        {
+          "number": 17,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/17"
+        }
+      ]
+    },
+    "MW-FS-05": {
+      "topic": "Repair",
+      "target": "Future",
+      "milestone": "F1",
+      "rule": "Offline FS-native repair only with exclusive ownership and explicit destructive confirmation.",
+      "test": "T-FS-05",
+      "acceptance": "Fault-injected repair and allocated-cluster handling verified before release.",
+      "anchor": "mw-fs-05--repair",
+      "work": [
+        {
+          "number": 48,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/48"
+        }
+      ],
+      "verification": [
+        {
+          "number": 17,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/17"
+        }
+      ]
+    },
+    "MW-LEG-01": {
+      "topic": "Compatibility",
+      "target": "V1",
+      "milestone": "M5",
+      "rule": "Retain full upstream V4.1 GW command functionality with documented safety restrictions and mode-specific verification limitations.",
+      "test": "T-LEG-01",
+      "acceptance": "Regression suite against pinned official host tool command inventory, documented restrictions, approved destructive tests only.",
+      "anchor": "mw-leg-01--compatibility",
+      "work": [
+        {
+          "number": 42,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/42"
+        }
+      ],
+      "verification": [
+        {
+          "number": 15,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/15"
+        }
+      ]
+    },
+    "MW-LEG-02": {
+      "topic": "Mode",
+      "target": "V1",
+      "milestone": "M5",
+      "rule": "Native default on cold startup; explicit native/legacy transitions, no simultaneous raw access and mounted host FS.",
+      "test": "T-LEG-02",
+      "acceptance": "Cold reboot returns native; raw commands fail until safe transition; host release test.",
+      "anchor": "mw-leg-02--mode",
+      "work": [
+        {
+          "number": 41,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/41"
+        }
+      ],
+      "verification": [
+        {
+          "number": 15,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/15"
+        }
+      ]
+    },
+    "MW-LEG-03": {
+      "topic": "Ownership",
+      "target": "V1",
+      "milestone": "M5",
+      "rule": "Require host safe release/dismount/eject or equivalent before exclusive takeover; reject unsafe/uncertain transition.",
+      "test": "T-LEG-03",
+      "acceptance": "Pending host I/O, failed eject and media replacement cannot allow takeover; successful safe release documented.",
+      "anchor": "mw-leg-03--ownership",
+      "work": [
+        {
+          "number": 41,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/41"
+        }
+      ],
+      "verification": [
+        {
+          "number": 15,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/15"
+        }
+      ]
+    },
+    "MW-DIAG-01": {
+      "topic": "Early diagnostics",
+      "target": "V1",
+      "milestone": "M1",
+      "rule": "Deliver diagnostics and observability immediately after minimal MSC, before fake floppy identity experiments; CDC fallback when MSC unavailable.",
+      "test": "T-DIAG-01",
+      "acceptance": "First synthetic-floppy probe has observable logs/status/config errors.",
+      "anchor": "mw-diag-01--early-diagnostics",
+      "work": [
+        {
+          "number": 26,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/26"
+        }
+      ],
+      "verification": [
+        {
+          "number": 11,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/11"
+        }
+      ]
+    },
+    "MW-DIAG-02": {
+      "topic": "Volume",
+      "target": "V1",
+      "milestone": "M1",
+      "rule": "Driverless diagnostic LUN enabled and normally letterless in Windows; visibility/letter policy/enablement configurable; guaranteed recovery.",
+      "test": "T-DIAG-02",
+      "acceptance": "Default and opt-in behavior tested on Windows; disabled LUN can be restored without access to it.",
+      "anchor": "mw-diag-02--volume",
+      "work": [
+        {
+          "number": 26,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/26"
+        }
+      ],
+      "verification": [
+        {
+          "number": 11,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/11"
+        }
+      ]
+    },
+    "MW-DIAG-03": {
+      "topic": "Filesystem",
+      "target": "V1",
+      "milestone": "M1",
+      "rule": "Writable diagnostic FAT volume for config/commands, protect generated files/internal regions; allow ordinary editor saves/temp/rename; consistent snapshots plus CDC live telemetry.",
+      "test": "T-DIAG-03",
+      "acceptance": "Explorer/editor tests and malicious block writes cannot damage internal flash; snapshot coherence tested.",
+      "anchor": "mw-diag-03--filesystem",
+      "work": [
+        {
+          "number": 26,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/26"
+        }
+      ],
+      "verification": [
+        {
+          "number": 11,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/11"
+        }
+      ]
+    },
+    "MW-DIAG-04": {
+      "topic": "Regeneration",
+      "target": "V1",
+      "milestone": "M1",
+      "rule": "Automatically rebuild corrupted diagnostic FAT while retaining independently stored active config and telemetry; report recovery.",
+      "test": "T-DIAG-04",
+      "acceptance": "Corrupt FAT and reset; recover volume without losing active config/internal logs.",
+      "anchor": "mw-diag-04--regeneration",
+      "work": [
+        {
+          "number": 26,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/26"
+        }
+      ],
+      "verification": [
+        {
+          "number": 11,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/11"
+        }
+      ]
+    },
+    "MW-DIAG-05": {
+      "topic": "Files",
+      "target": "V1",
+      "milestone": "M1",
+      "rule": "Expose README, active/candidate config, validation errors, commands/results, status, stats, media, event/crash/version snapshots.",
+      "test": "T-DIAG-05",
+      "acceptance": "Required artifacts readable; generated files protected; provenance and snapshot generation visible.",
+      "anchor": "mw-diag-05--files",
+      "work": [
+        {
+          "number": 26,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/26"
+        }
+      ],
+      "verification": [
+        {
+          "number": 11,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/11"
+        }
+      ]
+    },
+    "MW-LOG-01": {
+      "topic": "Events",
+      "target": "V1",
+      "milestone": "M1",
+      "rule": "Structured stable event IDs/severity TRACE through CRITICAL, subsystem runtime and persistent thresholds, essential persistence flags.",
+      "test": "T-LOG-01",
+      "acceptance": "Filtering, overrides and forced lifecycle records tested; stable schema and event dictionary.",
+      "anchor": "mw-log-01--events",
+      "work": [
+        {
+          "number": 27,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/27"
+        }
+      ],
+      "verification": [
+        {
+          "number": 11,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/11"
+        }
+      ]
+    },
+    "MW-LOG-02": {
+      "topic": "Journal",
+      "target": "V1",
+      "milestone": "M1",
+      "rule": "Bounded RAM ring and batched wear-aware flash journal, CRC/torn-record recovery, priority retention for faults, drop counters.",
+      "test": "T-LOG-02",
+      "acceptance": "Power-cut simulation and full storage test; no per-sector flash writes or unbounded logging.",
+      "anchor": "mw-log-02--journal",
+      "work": [
+        {
+          "number": 27,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/27"
+        }
+      ],
+      "verification": [
+        {
+          "number": 11,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/11"
+        }
+      ]
+    },
+    "MW-LOG-03": {
+      "topic": "Time",
+      "target": "V1",
+      "milestone": "M2",
+      "rule": "Monotonic uptime, boot ID and sequence; optional driverless UTC synchronization with provenance, no invented timestamps.",
+      "test": "T-LOG-03",
+      "acceptance": "Unsynced/clock change/reboot event records truthful and ordered.",
+      "anchor": "mw-log-03--time",
+      "work": [
+        {
+          "number": 33,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/33"
+        }
+      ],
+      "verification": [
+        {
+          "number": 12,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/12"
+        }
+      ]
+    },
+    "MW-LOG-04": {
+      "topic": "Isolation",
+      "target": "V1",
+      "milestone": "M2",
+      "rule": "Logging failure degrades to available volatile telemetry; do not block safe reads; fail closed when integrity depends on failed service.",
+      "test": "T-LOG-04",
+      "acceptance": "Injected journal failure leaves safe operations and diagnostics usable.",
+      "anchor": "mw-log-04--isolation",
+      "work": [
+        {
+          "number": 32,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/32"
+        }
+      ],
+      "verification": [
+        {
+          "number": 12,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/12"
+        }
+      ]
+    },
+    "MW-HLT-01": {
+      "topic": "Controller POST",
+      "target": "V1",
+      "milestone": "M2",
+      "rule": "Separate controller POST from sequential mechanism POST; PASS/FAIL/WARNING/SKIPPED/UNAVAILABLE granular results.",
+      "test": "T-HLT-01",
+      "acceptance": "Config/storage faults and absent media produce correct statuses without destructive RAM test.",
+      "anchor": "mw-hlt-01--controller-post",
+      "work": [
+        {
+          "number": 33,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/33"
+        }
+      ],
+      "verification": [
+        {
+          "number": 12,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/12"
+        }
+      ]
+    },
+    "MW-HLT-02": {
+      "topic": "Controller metrics",
+      "target": "V1",
+      "milestone": "M2",
+      "rule": "Native capabilities only: resets, CPU/idle, stack/memory, DMA/USB errors, clock, flash, optional native temperature/Vref estimates if supported.",
+      "test": "T-HLT-02",
+      "acceptance": "Units, direct/derived/unavailable and limitations documented; no extra sensors assumed.",
+      "anchor": "mw-hlt-02--controller-metrics",
+      "work": [
+        {
+          "number": 33,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/33"
+        }
+      ],
+      "verification": [
+        {
+          "number": 12,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/12"
+        }
+      ]
+    },
+    "MW-HLT-03": {
+      "topic": "Health",
+      "target": "V1",
+      "milestone": "M2",
+      "rule": "Controller, mechanism and media namespaces; SMART-inspired stable attributes, configurable qualitative thresholds, cross-media failure correlation not diagnosis.",
+      "test": "T-HLT-03",
+      "acceptance": "Threshold and correlation fixture tests; no arbitrary percentage or unsupported diagnosis.",
+      "anchor": "mw-hlt-03--health",
+      "work": [
+        {
+          "number": 33,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/33"
+        }
+      ],
+      "verification": [
+        {
+          "number": 12,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/12"
+        }
+      ]
+    },
+    "MW-HLT-04": {
+      "topic": "Lifetimes",
+      "target": "V1",
+      "milestone": "M2",
+      "rule": "Separate boot, attach, controller, mechanism instance and media sessions; replacement retains history with new instance.",
+      "test": "T-HLT-04",
+      "acceptance": "Replace mechanism and reset stats explicitly; old records keep provenance.",
+      "anchor": "mw-hlt-04--lifetimes",
+      "work": [
+        {
+          "number": 33,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/33"
+        }
+      ],
+      "verification": [
+        {
+          "number": 12,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/12"
+        }
+      ]
+    },
+    "MW-HLT-05": {
+      "topic": "Performance",
+      "target": "V1",
+      "milestone": "M3",
+      "rule": "Track host-visible versus physical I/O bytes/counts, latency, retries, cache hits/misses, verification and per-session/lifetime totals; exclude diagnostic I/O.",
+      "test": "T-HLT-05",
+      "acceptance": "Known workloads reconcile counters; bounded rolling metrics and checkpoint behavior.",
+      "anchor": "mw-hlt-05--performance",
+      "work": [
+        {
+          "number": 37,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/37"
+        }
+      ],
+      "verification": [
+        {
+          "number": 13,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/13"
+        }
+      ]
+    },
+    "MW-CFG-01": {
+      "topic": "Atomic sets",
+      "target": "V1",
+      "milestone": "M1",
+      "rule": "Validate complete candidate config/profile dependency set atomically; invalid candidate rejected, last known-good retained and errors reported.",
+      "test": "T-CFG-01",
+      "acceptance": "Malformed file and missing profile leave all active values unchanged; power-cut recovery.",
+      "anchor": "mw-cfg-01--atomic-sets",
+      "work": [
+        {
+          "number": 28,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/28"
+        }
+      ],
+      "verification": [
+        {
+          "number": 11,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/11"
+        }
+      ]
+    },
+    "MW-CFG-02": {
+      "topic": "Persistence",
+      "target": "V1",
+      "milestone": "M1",
+      "rule": "Versioned INI schema, defaults/types/ranges, migration, CRC/atomic active storage, factory recovery and portable export/import with provenance.",
+      "test": "T-CFG-02",
+      "acceptance": "Round-trip, invalid candidate, migration, torn commit and restore tests.",
+      "anchor": "mw-cfg-02--persistence",
+      "work": [
+        {
+          "number": 28,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/28"
+        }
+      ],
+      "verification": [
+        {
+          "number": 11,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/11"
+        }
+      ]
+    },
+    "MW-CFG-03": {
+      "topic": "Activation",
+      "target": "V1",
+      "milestone": "M5",
+      "rule": "Startup/reconnect activation plus safe explicit live reload architecture; activate only at documented safe boundary; topology change may require reenum.",
+      "test": "T-CFG-03",
+      "acceptance": "Logging changes live, profile changes quiesced, topology not silently changed while mounted.",
+      "anchor": "mw-cfg-03--activation",
+      "work": [
+        {
+          "number": 43,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/43"
+        }
+      ],
+      "verification": [
+        {
+          "number": 15,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/15"
+        }
+      ]
+    },
+    "MW-CFG-04": {
+      "topic": "Safety",
+      "target": "V1",
+      "milestone": "M2",
+      "rule": "Syntax/schema/semantic/board envelope checks, bounded user profiles, no unsafe override; distinguish declared and tested capabilities.",
+      "test": "T-CFG-04",
+      "acceptance": "Malicious parameters and overflow tests cannot cause unsafe seek or write.",
+      "anchor": "mw-cfg-04--safety",
+      "work": [
+        {
+          "number": 31,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/31"
+        }
+      ],
+      "verification": [
+        {
+          "number": 12,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/12"
+        }
+      ]
+    },
+    "MW-MNT-01": {
+      "topic": "Live commands",
+      "target": "V1",
+      "milestone": "M5",
+      "rule": "Essential operations executable live with ordinary files and inbox OS tools, no mandatory reconnect or companion utility.",
+      "test": "T-MNT-01",
+      "acceptance": "On mounted diagnostic volume submit and execute valid request without USB reconnect, observe result; malformed/partial requests rejected.",
+      "anchor": "mw-mnt-01--live-commands",
+      "work": [
+        {
+          "number": 43,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/43"
+        }
+      ],
+      "verification": [
+        {
+          "number": 15,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/15"
+        }
+      ]
+    },
+    "MW-MNT-02": {
+      "topic": "Commit",
+      "target": "V1",
+      "milestone": "M5",
+      "rule": "Explicit staged submission, integrity, request IDs and duplicate suppression; do not infer file-close or rely on inactivity.",
+      "test": "T-MNT-02",
+      "acceptance": "Reordered, repeated, partial and cached host writes cannot trigger unintended operation.",
+      "anchor": "mw-mnt-02--commit",
+      "work": [
+        {
+          "number": 43,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/43"
+        }
+      ],
+      "verification": [
+        {
+          "number": 15,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/15"
+        }
+      ]
+    },
+    "MW-MNT-03": {
+      "topic": "Confirmation",
+      "target": "V1",
+      "milestone": "M5",
+      "rule": "Separate confirmation for destructive/admin operations as appropriate, bind exact operation/target/media generation; local host trust, not authentication.",
+      "test": "T-MNT-03",
+      "acceptance": "Stale confirmation after disk replacement and modified request rejected.",
+      "anchor": "mw-mnt-03--confirmation",
+      "work": [
+        {
+          "number": 43,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/43"
+        }
+      ],
+      "verification": [
+        {
+          "number": 15,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/15"
+        }
+      ]
+    },
+    "MW-MNT-04": {
+      "topic": "Lifecycle",
+      "target": "V1",
+      "milestone": "M5",
+      "rule": "Progress and cancellation at safe physical boundaries; interrupted commands reported, never automatically replayed/resumed.",
+      "test": "T-MNT-04",
+      "acceptance": "Cancel mid scan/write-safe boundary; power-cut marks interrupted; explicit resubmit required.",
+      "anchor": "mw-mnt-04--lifecycle",
+      "work": [
+        {
+          "number": 43,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/43"
+        }
+      ],
+      "verification": [
+        {
+          "number": 15,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/15"
+        }
+      ]
+    },
+    "MW-MNT-05": {
+      "topic": "Registry",
+      "target": "V1",
+      "milestone": "M5",
+      "rule": "Provide read-only surface scan, rescan, POST, snapshot refresh, config reload, mode switch, cancel, export, reset/clear, mechanism registration, factory reset, time sync with explicit prerequisites.",
+      "test": "T-MNT-05",
+      "acceptance": "Each essential operation tested for valid request and policy rejection; no destructive operation without authorization.",
+      "anchor": "mw-mnt-05--registry",
+      "work": [
+        {
+          "number": 43,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/43"
+        }
+      ],
+      "verification": [
+        {
+          "number": 15,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/15"
+        }
+      ]
+    },
+    "MW-SEC-01": {
+      "topic": "Threat model",
+      "target": "V1",
+      "milestone": "M1",
+      "rule": "Treat USB, media, config, flux, journal and maintenance input as untrusted; bounded parsing and safe failure.",
+      "test": "T-SEC-01",
+      "acceptance": "Fuzz malformed inputs; no crashes, uncontrolled movement or unauthorized writes.",
+      "anchor": "mw-sec-01--threat-model",
+      "work": [
+        {
+          "number": 24,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/24"
+        }
+      ],
+      "verification": [
+        {
+          "number": 11,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/11"
+        }
+      ]
+    },
+    "MW-SEC-02": {
+      "topic": "Privacy",
+      "target": "V1",
+      "milestone": "M2",
+      "rule": "Local-only telemetry; no internet/cloud/reporting; labels/serial/fingerprint configurable; no filenames/content by default.",
+      "test": "T-SEC-02",
+      "acceptance": "Review outbound interfaces and log fixtures; opt-outs effective.",
+      "anchor": "mw-sec-02--privacy",
+      "work": [
+        {
+          "number": 33,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/33"
+        }
+      ],
+      "verification": [
+        {
+          "number": 12,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/12"
+        }
+      ]
+    },
+    "MW-REL-01": {
+      "topic": "Containment",
+      "target": "V1",
+      "milestone": "M2",
+      "rule": "Isolate failures by subsystem and drive; fail closed for unsafe writes; preserve diagnostics and unaffected reads where possible.",
+      "test": "T-REL-01",
+      "acceptance": "Inject drive, parser, storage and logging faults; verify bounded recovery and safe fallback.",
+      "anchor": "mw-rel-01--containment",
+      "work": [
+        {
+          "number": 32,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/32"
+        }
+      ],
+      "verification": [
+        {
+          "number": 12,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/12"
+        }
+      ]
+    },
+    "MW-REL-02": {
+      "topic": "Recovery",
+      "target": "V1",
+      "milestone": "M0",
+      "rule": "Preserve stock bootloader initially, verify flash layout/update bounds and recoverability before flash changes; do not overwrite persistent regions.",
+      "test": "T-REL-02",
+      "acceptance": "Document stock recovery and test approved recovery; flash/linker guard checks, reject unsafe image.",
+      "anchor": "mw-rel-02--recovery",
+      "work": [
+        {
+          "number": 19,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/19"
+        }
+      ],
+      "verification": [
+        {
+          "number": 10,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/10"
+        }
+      ]
+    },
+    "MW-ENG-01": {
+      "topic": "Language",
+      "target": "V1",
+      "milestone": "M0",
+      "rule": "Hybrid C/Rust selected: safe no_std Rust new higher-level logic, narrow audited C ABI, retain proven upstream C; no unwind across boundary.",
+      "test": "T-ENG-01",
+      "acceptance": "Link representative library, inspect ABI/linker/stack/size, host tests; document unsafe invariants.",
+      "anchor": "mw-eng-01--language",
+      "work": [
+        {
+          "number": 20,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/20"
+        }
+      ],
+      "verification": [
+        {
+          "number": 10,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/10"
+        }
+      ]
+    },
+    "MW-ENG-02": {
+      "topic": "Code quality",
+      "target": "V1",
+      "milestone": "M0",
+      "rule": "Project-specific Clean Code/CERT/BARR-C/JPL-inspired rules; descriptive names/units, contracts, meaningful comments, soft review thresholds; preserve upstream style.",
+      "test": "T-ENG-02",
+      "acceptance": "Review new modules; Doxygen/Rustdoc contracts and justification for threshold exceptions.",
+      "anchor": "mw-eng-02--code-quality",
+      "work": [
+        {
+          "number": 22,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/22"
+        }
+      ],
+      "verification": [
+        {
+          "number": 10,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/10"
+        }
+      ]
+    },
+    "MW-ENG-03": {
+      "topic": "Memory",
+      "target": "V1",
+      "milestone": "M0",
+      "rule": "Static allocation default, justified exceptions only, bounded work and no uncontrolled recursion; explicit DMA/interrupt ownership.",
+      "test": "T-ENG-03",
+      "acceptance": "Budget reports and fault tests; review unsafe/pointer code and allocation exceptions.",
+      "anchor": "mw-eng-03--memory",
+      "work": [
+        {
+          "number": 20,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/20"
+        }
+      ],
+      "verification": [
+        {
+          "number": 10,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/10"
+        }
+      ]
+    },
+    "MW-ENG-04": {
+      "topic": "Quality gates",
+      "target": "V1",
+      "milestone": "M0",
+      "rule": "Mandatory automated checks, warning-free builds, format/lint, host tests, fuzz where applicable, sanitizer and resource regression tracking.",
+      "test": "T-ENG-04",
+      "acceptance": "CI required gates for new modules; retain build/test evidence, no fabricated results.",
+      "anchor": "mw-eng-04--quality-gates",
+      "work": [
+        {
+          "number": 22,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/22"
+        }
+      ],
+      "verification": [
+        {
+          "number": 10,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/10"
+        }
+      ]
+    },
+    "MW-ENG-05": {
+      "topic": "Reuse",
+      "target": "V1",
+      "milestone": "M0",
+      "rule": "Hardware-independent Rust logic builds for host-native tests where applicable.",
+      "test": "T-ENG-05",
+      "acceptance": "Host fixtures exercise same logic as embedded build.",
+      "anchor": "mw-eng-05--reuse",
+      "work": [
+        {
+          "number": 20,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/20"
+        }
+      ],
+      "verification": [
+        {
+          "number": 10,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/10"
+        }
+      ]
+    },
+    "MW-ENG-06": {
+      "topic": "Resources",
+      "target": "V1",
+      "milestone": "M0",
+      "rule": "Formal flash, SRAM, stack, DMA, CPU, latency and wear budgets; optional compile-time extensions; no silent loss of essential features.",
+      "test": "T-ENG-06",
+      "acceptance": "Measured budget table and CI checks; resource blockers escalate, not hidden.",
+      "anchor": "mw-eng-06--resources",
+      "work": [
+        {
+          "number": 21,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/21"
+        }
+      ],
+      "verification": [
+        {
+          "number": 10,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/10"
+        }
+      ]
+    },
+    "MW-ENG-07": {
+      "topic": "Agent governance",
+      "target": "V1",
+      "milestone": "M0",
+      "rule": "Mandatory AGENTS.md rules, scoped changes, no fabricated APIs/tests, no unauthorized flash/push/destructive work; readability-first optimization by measurements.",
+      "test": "T-ENG-07",
+      "acceptance": "Review change reports and approval boundaries.",
+      "anchor": "mw-eng-07--agent-governance",
+      "work": [
+        {
+          "number": 22,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/22"
+        }
+      ],
+      "verification": [
+        {
+          "number": 10,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/10"
+        }
+      ]
+    },
+    "MW-TST-01": {
+      "topic": "Testing",
+      "target": "V1",
+      "milestone": "M0",
+      "rule": "Host unit/integration/fault injection, fuzz, hardware validation, stock regression; distinguish planned versus run.",
+      "test": "T-TST-01",
+      "acceptance": "Traceability and evidence records for all V1 requirements, no untested release claim.",
+      "anchor": "mw-tst-01--testing",
+      "work": [
+        {
+          "number": 22,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/22"
+        }
+      ],
+      "verification": [
+        {
+          "number": 10,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/10"
+        }
+      ]
+    },
+    "MW-TST-02": {
+      "topic": "Platforms",
+      "target": "V1",
+      "milestone": "M6",
+      "rule": "Windows 11 formal validation; Linux/macOS future formal support, preserve standard behavior and record compatibility observations.",
+      "test": "T-TST-02",
+      "acceptance": "Windows validation matrix complete; secondary OS claims only with evidence.",
+      "anchor": "mw-tst-02--platforms",
+      "work": [
+        {
+          "number": 44,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/44"
+        }
+      ],
+      "verification": [
+        {
+          "number": 16,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/16"
+        }
+      ]
+    },
+    "MW-DIST-01": {
+      "topic": "License",
+      "target": "V1",
+      "milestone": "M0",
+      "rule": "MIT for original contributions, preserve upstream license/authorship and third-party notices; verify dependency compatibility.",
+      "test": "T-DIST-01",
+      "acceptance": "License inventory and attribution review; do not overwrite upstream license.",
+      "anchor": "mw-dist-01--license",
+      "work": [
+        {
+          "number": 23,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/23"
+        }
+      ],
+      "verification": [
+        {
+          "number": 10,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/10"
+        }
+      ]
+    },
+    "MW-DIST-02": {
+      "topic": "Version",
+      "target": "V1",
+      "milestone": "M6",
+      "rule": "Follow upstream version with -mw.N plus dev/alpha/beta/rc suffixes; separate schema versions, record upstream/project commits; preserve numeric wire/update compatibility.",
+      "test": "T-DIST-02",
+      "acceptance": "Manifest and version report consistent; official tools continue to recognize legacy protocol/update fields.",
+      "anchor": "mw-dist-02--version",
+      "work": [
+        {
+          "number": 45,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/45"
+        }
+      ],
+      "verification": [
+        {
+          "number": 16,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/16"
+        }
+      ]
+    },
+    "MW-DIST-03": {
+      "topic": "Release",
+      "target": "V1",
+      "milestone": "M6",
+      "rule": "Public source, reproducible pinned builds, binaries, SHA-256, manifests, recovery docs, compatibility matrix, optional signing; no mandatory secure boot V1.",
+      "test": "T-DIST-03",
+      "acceptance": "Clean build reproduction, checksum verification, release checklist and known limitations.",
+      "anchor": "mw-dist-03--release",
+      "work": [
+        {
+          "number": 45,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/45"
+        }
+      ],
+      "verification": [
+        {
+          "number": 16,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/16"
+        }
+      ]
+    },
+    "MW-DIST-04": {
+      "topic": "Upstream",
+      "target": "V1",
+      "milestone": "M0",
+      "rule": "Maintain fork relationship, pinned baseline, buildable stock target, minimal inherited changes, compatibility regression and deliberate synchronization.",
+      "test": "T-DIST-04",
+      "acceptance": "Upstream diff inventory, stock builds, documented merge policy and regression results.",
+      "anchor": "mw-dist-04--upstream",
+      "work": [
+        {
+          "number": 18,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/18"
+        }
+      ],
+      "verification": [
+        {
+          "number": 10,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/10"
+        }
+      ]
+    }
+  },
+  "adrs": {
+    "ADR-020": [
+      {
+        "number": 18,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/18"
+      },
+      {
+        "number": 23,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/23"
+      },
+      {
+        "number": 45,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/45"
+      }
+    ],
+    "ADR-003": [
+      {
+        "number": 19,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/19"
+      },
+      {
+        "number": 20,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/20"
+      }
+    ],
+    "ADR-019": [
+      {
+        "number": 20,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/20"
+      },
+      {
+        "number": 21,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/21"
+      },
+      {
+        "number": 22,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/22"
+      }
+    ],
+    "ADR-004": [
+      {
+        "number": 24,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/24"
+      },
+      {
+        "number": 25,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/25"
+      },
+      {
+        "number": 26,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/26"
+      },
+      {
+        "number": 29,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/29"
+      }
+    ],
+    "ADR-018": [
+      {
+        "number": 24,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/24"
+      },
+      {
+        "number": 43,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/43"
+      }
+    ],
+    "ADR-011": [
+      {
+        "number": 26,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/26"
+      }
+    ],
+    "ADR-015": [
+      {
+        "number": 27,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/27"
+      },
+      {
+        "number": 33,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/33"
+      }
+    ],
+    "ADR-012": [
+      {
+        "number": 28,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/28"
+      },
+      {
+        "number": 43,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/43"
+      }
+    ],
+    "ADR-002": [
+      {
+        "number": 29,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/29"
+      },
+      {
+        "number": 30,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/30"
+      },
+      {
+        "number": 31,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/31"
+      },
+      {
+        "number": 38,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/38"
+      },
+      {
+        "number": 44,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/44"
+      },
+      {
+        "number": 49,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/49"
+      }
+    ],
+    "ADR-017": [
+      {
+        "number": 30,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/30"
+      },
+      {
+        "number": 32,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/32"
+      },
+      {
+        "number": 33,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/33"
+      }
+    ],
+    "ADR-005": [
+      {
+        "number": 31,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/31"
+      },
+      {
+        "number": 34,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/34"
+      },
+      {
+        "number": 35,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/35"
+      },
+      {
+        "number": 46,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/46"
+      }
+    ],
+    "ADR-009": [
+      {
+        "number": 32,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/32"
+      },
+      {
+        "number": 39,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/39"
+      },
+      {
+        "number": 40,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/40"
+      },
+      {
+        "number": 41,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/41"
+      },
+      {
+        "number": 42,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/42"
+      }
+    ],
+    "ADR-016": [
+      {
+        "number": 33,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/33"
+      },
+      {
+        "number": 37,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/37"
+      }
+    ],
+    "ADR-010": [
+      {
+        "number": 35,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/35"
+      },
+      {
+        "number": 37,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/37"
+      },
+      {
+        "number": 48,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/48"
+      }
+    ],
+    "ADR-007": [
+      {
+        "number": 36,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/36"
+      },
+      {
+        "number": 39,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/39"
+      },
+      {
+        "number": 47,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/47"
+      }
+    ],
+    "ADR-008": [
+      {
+        "number": 36,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/36"
+      },
+      {
+        "number": 37,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/37"
+      }
+    ],
+    "ADR-001": [
+      {
+        "number": 38,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/38"
+      },
+      {
+        "number": 41,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/41"
+      },
+      {
+        "number": 42,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/42"
+      }
+    ],
+    "ADR-006": [
+      {
+        "number": 39,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/39"
+      },
+      {
+        "number": 40,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/40"
+      }
+    ],
+    "ADR-013": [
+      {
+        "number": 43,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/43"
+      }
+    ],
+    "ADR-014": [
+      {
+        "number": 43,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/43"
+      }
+    ],
+    "ADR-022": [
+      {
+        "number": 44,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/44"
+      },
+      {
+        "number": 45,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/45"
+      },
+      {
+        "number": 46,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/46"
+      },
+      {
+        "number": 47,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/47"
+      },
+      {
+        "number": 48,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/48"
+      },
+      {
+        "number": 49,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/49"
+      }
+    ],
+    "ADR-021": [
+      {
+        "number": 45,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/45"
+      }
+    ]
+  },
+  "issues": {
+    "M0": {
+      "number": 2,
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/2",
+      "node_id": "I_kwDOWOypzc8AAAABnoc-7g",
+      "state": "open",
+      "title": "M0 — Baseline and feasibility",
+      "milestone": "M0",
+      "kind": "parent",
+      "refs": [
+        "MW-HW-01",
+        "MW-REL-02",
+        "MW-ENG-01",
+        "MW-ENG-02",
+        "MW-ENG-03",
+        "MW-ENG-04",
+        "MW-ENG-05",
+        "MW-ENG-06",
+        "MW-ENG-07",
+        "MW-TST-01",
+        "MW-DIST-01",
+        "MW-DIST-04"
+      ],
+      "adrs": [],
+      "labels": [
+        "type:architecture",
+        "scope:v1"
+      ],
+      "blocks": [],
+      "target": "V1"
+    },
+    "M1": {
+      "number": 3,
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/3",
+      "node_id": "I_kwDOWOypzc8AAAABnodAAA",
+      "state": "open",
+      "title": "M1 — Transport and early observability",
+      "milestone": "M1",
+      "kind": "parent",
+      "refs": [
+        "MW-USB-01",
+        "MW-USB-02",
+        "MW-USB-03",
+        "MW-USB-05",
+        "MW-SCSI-01",
+        "MW-DIAG-01",
+        "MW-DIAG-02",
+        "MW-DIAG-03",
+        "MW-DIAG-04",
+        "MW-DIAG-05",
+        "MW-LOG-01",
+        "MW-LOG-02",
+        "MW-CFG-01",
+        "MW-CFG-02",
+        "MW-SEC-01"
+      ],
+      "adrs": [],
+      "labels": [
+        "type:architecture",
+        "scope:v1"
+      ],
+      "blocks": [],
+      "target": "V1"
+    },
+    "M2": {
+      "number": 4,
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/4",
+      "node_id": "I_kwDOWOypzc8AAAABnodA5Q",
+      "state": "open",
+      "title": "M2 — Controller/drive management",
+      "milestone": "M2",
+      "kind": "parent",
+      "refs": [
+        "MW-SYS-02",
+        "MW-SYS-03",
+        "MW-HW-02",
+        "MW-HW-03",
+        "MW-DRV-01",
+        "MW-DRV-02",
+        "MW-DRV-03",
+        "MW-DRV-04",
+        "MW-DRV-05",
+        "MW-DRV-06",
+        "MW-LOG-03",
+        "MW-LOG-04",
+        "MW-HLT-01",
+        "MW-HLT-02",
+        "MW-HLT-03",
+        "MW-HLT-04",
+        "MW-CFG-04",
+        "MW-SEC-02",
+        "MW-REL-01"
+      ],
+      "adrs": [],
+      "labels": [
+        "type:architecture",
+        "scope:v1"
+      ],
+      "blocks": [],
+      "target": "V1"
+    },
+    "M3": {
+      "number": 5,
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/5",
+      "node_id": "I_kwDOWOypzc8AAAABnodB7Q",
+      "state": "open",
+      "title": "M3 — Native reads",
+      "milestone": "M3",
+      "kind": "parent",
+      "refs": [
+        "MW-SYS-01",
+        "MW-MED-01",
+        "MW-MED-02",
+        "MW-MED-03",
+        "MW-MED-04",
+        "MW-MED-05",
+        "MW-MED-06",
+        "MW-USB-04",
+        "MW-SCSI-03",
+        "MW-BLK-01",
+        "MW-BLK-02",
+        "MW-BLK-03",
+        "MW-INT-06",
+        "MW-FS-01",
+        "MW-FS-02",
+        "MW-HLT-05"
+      ],
+      "adrs": [],
+      "labels": [
+        "type:architecture",
+        "scope:v1"
+      ],
+      "blocks": [],
+      "target": "V1"
+    },
+    "M4": {
+      "number": 6,
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/6",
+      "node_id": "I_kwDOWOypzc8AAAABnodDGQ",
+      "state": "open",
+      "title": "M4 — Physical writes and formatting",
+      "milestone": "M4",
+      "kind": "parent",
+      "refs": [
+        "MW-SCSI-02",
+        "MW-SCSI-04",
+        "MW-INT-01",
+        "MW-INT-02",
+        "MW-INT-03",
+        "MW-INT-04",
+        "MW-INT-05",
+        "MW-FS-03"
+      ],
+      "adrs": [],
+      "labels": [
+        "type:architecture",
+        "scope:v1"
+      ],
+      "blocks": [],
+      "target": "V1"
+    },
+    "M5": {
+      "number": 7,
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/7",
+      "node_id": "I_kwDOWOypzc8AAAABnodD7g",
+      "state": "open",
+      "title": "M5 — Live maintenance and legacy",
+      "milestone": "M5",
+      "kind": "parent",
+      "refs": [
+        "MW-LEG-01",
+        "MW-LEG-02",
+        "MW-LEG-03",
+        "MW-CFG-03",
+        "MW-MNT-01",
+        "MW-MNT-02",
+        "MW-MNT-03",
+        "MW-MNT-04",
+        "MW-MNT-05"
+      ],
+      "adrs": [],
+      "labels": [
+        "type:architecture",
+        "scope:v1"
+      ],
+      "blocks": [],
+      "target": "V1"
+    },
+    "M6": {
+      "number": 8,
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/8",
+      "node_id": "I_kwDOWOypzc8AAAABnodEzw",
+      "state": "open",
+      "title": "M6 — Stable release",
+      "milestone": "M6",
+      "kind": "parent",
+      "refs": [
+        "MW-SYS-04",
+        "MW-TST-02",
+        "MW-DIST-02",
+        "MW-DIST-03",
+        "MW-SYS-01"
+      ],
+      "adrs": [],
+      "labels": [
+        "type:architecture",
+        "scope:v1"
+      ],
+      "blocks": [],
+      "target": "V1"
+    },
+    "F1": {
+      "number": 9,
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/9",
+      "node_id": "I_kwDOWOypzc8AAAABnodFyg",
+      "state": "open",
+      "title": "F1 — Future",
+      "milestone": "F1",
+      "kind": "parent",
+      "refs": [
+        "MW-MED-07",
+        "MW-INT-07",
+        "MW-FS-04",
+        "MW-FS-05"
+      ],
+      "adrs": [],
+      "labels": [
+        "type:architecture",
+        "scope:future"
+      ],
+      "blocks": [],
+      "target": "Future"
+    },
+    "verify-M0": {
+      "number": 10,
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/10",
+      "node_id": "I_kwDOWOypzc8AAAABnodGyQ",
+      "state": "open",
+      "title": "M0: verify the documented exit gate",
+      "milestone": "M0",
+      "kind": "verification",
+      "refs": [
+        "MW-HW-01",
+        "MW-REL-02",
+        "MW-ENG-01",
+        "MW-ENG-02",
+        "MW-ENG-03",
+        "MW-ENG-04",
+        "MW-ENG-05",
+        "MW-ENG-06",
+        "MW-ENG-07",
+        "MW-TST-01",
+        "MW-DIST-01",
+        "MW-DIST-04"
+      ],
+      "adrs": [],
+      "labels": [
+        "type:verification",
+        "scope:v1"
+      ],
+      "blocks": [
+        "stock",
+        "recovery",
+        "ffi",
+        "resources",
+        "ci",
+        "license"
+      ],
+      "target": "V1"
+    },
+    "verify-M1": {
+      "number": 11,
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/11",
+      "node_id": "I_kwDOWOypzc8AAAABnodHuA",
+      "state": "open",
+      "title": "M1: verify the documented exit gate",
+      "milestone": "M1",
+      "kind": "verification",
+      "refs": [
+        "MW-USB-01",
+        "MW-USB-02",
+        "MW-USB-03",
+        "MW-USB-05",
+        "MW-SCSI-01",
+        "MW-DIAG-01",
+        "MW-DIAG-02",
+        "MW-DIAG-03",
+        "MW-DIAG-04",
+        "MW-DIAG-05",
+        "MW-LOG-01",
+        "MW-LOG-02",
+        "MW-CFG-01",
+        "MW-CFG-02",
+        "MW-SEC-01"
+      ],
+      "adrs": [],
+      "labels": [
+        "type:verification",
+        "scope:v1"
+      ],
+      "blocks": [
+        "bot",
+        "cdc",
+        "diag",
+        "journal",
+        "atomic",
+        "identity"
+      ],
+      "target": "V1"
+    },
+    "verify-M2": {
+      "number": 12,
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/12",
+      "node_id": "I_kwDOWOypzc8AAAABnodIrA",
+      "state": "open",
+      "title": "M2: verify the documented exit gate",
+      "milestone": "M2",
+      "kind": "verification",
+      "refs": [
+        "MW-SYS-02",
+        "MW-SYS-03",
+        "MW-HW-02",
+        "MW-HW-03",
+        "MW-DRV-01",
+        "MW-DRV-02",
+        "MW-DRV-03",
+        "MW-DRV-04",
+        "MW-DRV-05",
+        "MW-DRV-06",
+        "MW-LOG-03",
+        "MW-LOG-04",
+        "MW-HLT-01",
+        "MW-HLT-02",
+        "MW-HLT-03",
+        "MW-HLT-04",
+        "MW-CFG-04",
+        "MW-SEC-02",
+        "MW-REL-01"
+      ],
+      "adrs": [],
+      "labels": [
+        "type:verification",
+        "scope:v1"
+      ],
+      "blocks": [
+        "drives",
+        "profiles",
+        "phy-safety",
+        "controller-health"
+      ],
+      "target": "V1"
+    },
+    "verify-M3": {
+      "number": 13,
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/13",
+      "node_id": "I_kwDOWOypzc8AAAABnodJZg",
+      "state": "open",
+      "title": "M3: verify the documented exit gate",
+      "milestone": "M3",
+      "kind": "verification",
+      "refs": [
+        "MW-SYS-01",
+        "MW-MED-01",
+        "MW-MED-02",
+        "MW-MED-03",
+        "MW-MED-04",
+        "MW-MED-05",
+        "MW-MED-06",
+        "MW-USB-04",
+        "MW-SCSI-03",
+        "MW-BLK-01",
+        "MW-BLK-02",
+        "MW-BLK-03",
+        "MW-INT-06",
+        "MW-FS-01",
+        "MW-FS-02",
+        "MW-HLT-05"
+      ],
+      "adrs": [],
+      "labels": [
+        "type:verification",
+        "scope:v1"
+      ],
+      "blocks": [
+        "generation",
+        "codecs",
+        "cache",
+        "metadata",
+        "native"
+      ],
+      "target": "V1"
+    },
+    "verify-M4": {
+      "number": 14,
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/14",
+      "node_id": "I_kwDOWOypzc8AAAABnodKQA",
+      "state": "open",
+      "title": "M4: verify the documented exit gate",
+      "milestone": "M4",
+      "kind": "verification",
+      "refs": [
+        "MW-SCSI-02",
+        "MW-SCSI-04",
+        "MW-INT-01",
+        "MW-INT-02",
+        "MW-INT-03",
+        "MW-INT-04",
+        "MW-INT-05",
+        "MW-FS-03"
+      ],
+      "adrs": [],
+      "labels": [
+        "type:verification",
+        "scope:v1"
+      ],
+      "blocks": [
+        "write",
+        "format"
+      ],
+      "target": "V1"
+    },
+    "verify-M5": {
+      "number": 15,
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/15",
+      "node_id": "I_kwDOWOypzc8AAAABnodLVw",
+      "state": "open",
+      "title": "M5: verify the documented exit gate",
+      "milestone": "M5",
+      "kind": "verification",
+      "refs": [
+        "MW-LEG-01",
+        "MW-LEG-02",
+        "MW-LEG-03",
+        "MW-CFG-03",
+        "MW-MNT-01",
+        "MW-MNT-02",
+        "MW-MNT-03",
+        "MW-MNT-04",
+        "MW-MNT-05"
+      ],
+      "adrs": [],
+      "labels": [
+        "type:verification",
+        "scope:v1"
+      ],
+      "blocks": [
+        "ownership",
+        "legacy",
+        "maintenance"
+      ],
+      "target": "V1"
+    },
+    "verify-M6": {
+      "number": 16,
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/16",
+      "node_id": "I_kwDOWOypzc8AAAABnodMXg",
+      "state": "open",
+      "title": "M6: verify the documented exit gate",
+      "milestone": "M6",
+      "kind": "verification",
+      "refs": [
+        "MW-SYS-04",
+        "MW-TST-02",
+        "MW-DIST-02",
+        "MW-DIST-03",
+        "MW-SYS-01"
+      ],
+      "adrs": [],
+      "labels": [
+        "type:verification",
+        "scope:v1"
+      ],
+      "blocks": [
+        "windows",
+        "release",
+        "verify-M5"
+      ],
+      "target": "V1"
+    },
+    "verify-F1": {
+      "number": 17,
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/17",
+      "node_id": "I_kwDOWOypzc8AAAABnodNKg",
+      "state": "open",
+      "title": "F1: verify the documented exit gate",
+      "milestone": "F1",
+      "kind": "verification",
+      "refs": [
+        "MW-MED-07",
+        "MW-INT-07",
+        "MW-FS-04",
+        "MW-FS-05"
+      ],
+      "adrs": [],
+      "labels": [
+        "type:verification",
+        "scope:future"
+      ],
+      "blocks": [
+        "future-codec",
+        "future-reconstruct",
+        "future-fs",
+        "future-platform"
+      ],
+      "target": "Future"
+    },
+    "stock": {
+      "number": 18,
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/18",
+      "node_id": "I_kwDOWOypzc8AAAABnodOBQ",
+      "state": "open",
+      "title": "M0: Stock build and upstream baseline",
+      "milestone": "M0",
+      "kind": "work",
+      "refs": [
+        "MW-HW-01",
+        "MW-DIST-04"
+      ],
+      "adrs": [
+        "ADR-020"
+      ],
+      "labels": [
+        "type:verification",
+        "area:build",
+        "scope:v1"
+      ],
+      "blocks": [],
+      "target": "V1"
+    },
+    "recovery": {
+      "number": 19,
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/19",
+      "node_id": "I_kwDOWOypzc8AAAABnodO3Q",
+      "state": "open",
+      "title": "M0: Inventory flash layout and stock recovery",
+      "milestone": "M0",
+      "kind": "work",
+      "refs": [
+        "MW-REL-02"
+      ],
+      "adrs": [
+        "ADR-003"
+      ],
+      "labels": [
+        "type:research",
+        "area:firmware",
+        "scope:v1"
+      ],
+      "blocks": [],
+      "target": "V1"
+    },
+    "ffi": {
+      "number": 20,
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/20",
+      "node_id": "I_kwDOWOypzc8AAAABnodPuQ",
+      "state": "open",
+      "title": "M0: Validate mixed C and Rust linkage",
+      "milestone": "M0",
+      "kind": "work",
+      "refs": [
+        "MW-ENG-01",
+        "MW-ENG-03",
+        "MW-ENG-05"
+      ],
+      "adrs": [
+        "ADR-003",
+        "ADR-019"
+      ],
+      "labels": [
+        "type:architecture",
+        "area:firmware",
+        "scope:v1"
+      ],
+      "blocks": [],
+      "target": "V1"
+    },
+    "resources": {
+      "number": 21,
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/21",
+      "node_id": "I_kwDOWOypzc8AAAABnodQog",
+      "state": "open",
+      "title": "M0: Establish resource and packet-memory budgets",
+      "milestone": "M0",
+      "kind": "work",
+      "refs": [
+        "MW-ENG-06"
+      ],
+      "adrs": [
+        "ADR-019"
+      ],
+      "labels": [
+        "type:research",
+        "area:build",
+        "scope:v1"
+      ],
+      "blocks": [
+        "ffi"
+      ],
+      "target": "V1"
+    },
+    "ci": {
+      "number": 22,
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/22",
+      "node_id": "I_kwDOWOypzc8AAAABnodRbQ",
+      "state": "open",
+      "title": "M0: Set up quality gates and test governance",
+      "milestone": "M0",
+      "kind": "work",
+      "refs": [
+        "MW-ENG-02",
+        "MW-ENG-04",
+        "MW-ENG-07",
+        "MW-TST-01"
+      ],
+      "adrs": [
+        "ADR-019"
+      ],
+      "labels": [
+        "type:maintenance",
+        "area:build",
+        "scope:v1"
+      ],
+      "blocks": [],
+      "target": "V1"
+    },
+    "license": {
+      "number": 23,
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/23",
+      "node_id": "I_kwDOWOypzc8AAAABnodSUQ",
+      "state": "open",
+      "title": "M0: Complete license and attribution review",
+      "milestone": "M0",
+      "kind": "work",
+      "refs": [
+        "MW-DIST-01"
+      ],
+      "adrs": [
+        "ADR-020"
+      ],
+      "labels": [
+        "type:documentation",
+        "area:release",
+        "scope:v1"
+      ],
+      "blocks": [],
+      "target": "V1"
+    },
+    "bot": {
+      "number": 24,
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/24",
+      "node_id": "I_kwDOWOypzc8AAAABnodTQg",
+      "state": "open",
+      "title": "M1: Implement USB BOT and SCSI command foundation",
+      "milestone": "M1",
+      "kind": "work",
+      "refs": [
+        "MW-USB-01",
+        "MW-SCSI-01",
+        "MW-SEC-01"
+      ],
+      "adrs": [
+        "ADR-004",
+        "ADR-018"
+      ],
+      "labels": [
+        "type:feature",
+        "area:usb",
+        "scope:v1"
+      ],
+      "blocks": [
+        "resources",
+        "verify-M0"
+      ],
+      "target": "V1"
+    },
+    "cdc": {
+      "number": 25,
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/25",
+      "node_id": "I_kwDOWOypzc8AAAABnodUHQ",
+      "state": "open",
+      "title": "M1: Validate USB personalities and diagnostic CDC",
+      "milestone": "M1",
+      "kind": "work",
+      "refs": [
+        "MW-USB-03",
+        "MW-USB-05"
+      ],
+      "adrs": [
+        "ADR-004"
+      ],
+      "labels": [
+        "type:architecture",
+        "area:usb",
+        "scope:v1"
+      ],
+      "blocks": [
+        "resources",
+        "verify-M0"
+      ],
+      "target": "V1"
+    },
+    "diag": {
+      "number": 26,
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/26",
+      "node_id": "I_kwDOWOypzc8AAAABnodVCg",
+      "state": "open",
+      "title": "M1: Build diagnostic LUN, protected FAT and recovery",
+      "milestone": "M1",
+      "kind": "work",
+      "refs": [
+        "MW-DIAG-01",
+        "MW-DIAG-02",
+        "MW-DIAG-03",
+        "MW-DIAG-04",
+        "MW-DIAG-05"
+      ],
+      "adrs": [
+        "ADR-004",
+        "ADR-011"
+      ],
+      "labels": [
+        "type:feature",
+        "area:diagnostics",
+        "scope:v1"
+      ],
+      "blocks": [
+        "bot",
+        "cdc",
+        "journal",
+        "atomic",
+        "verify-M0"
+      ],
+      "target": "V1"
+    },
+    "journal": {
+      "number": 27,
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/27",
+      "node_id": "I_kwDOWOypzc8AAAABnodWAA",
+      "state": "open",
+      "title": "M1: Implement event registry and durable journal",
+      "milestone": "M1",
+      "kind": "work",
+      "refs": [
+        "MW-LOG-01",
+        "MW-LOG-02"
+      ],
+      "adrs": [
+        "ADR-015"
+      ],
+      "labels": [
+        "type:feature",
+        "area:telemetry",
+        "scope:v1"
+      ],
+      "blocks": [
+        "verify-M0"
+      ],
+      "target": "V1"
+    },
+    "atomic": {
+      "number": 28,
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/28",
+      "node_id": "I_kwDOWOypzc8AAAABnodW5w",
+      "state": "open",
+      "title": "M1: Implement atomic configuration and persistence",
+      "milestone": "M1",
+      "kind": "work",
+      "refs": [
+        "MW-CFG-01",
+        "MW-CFG-02"
+      ],
+      "adrs": [
+        "ADR-012"
+      ],
+      "labels": [
+        "type:feature",
+        "area:configuration",
+        "scope:v1"
+      ],
+      "blocks": [
+        "verify-M0"
+      ],
+      "target": "V1"
+    },
+    "identity": {
+      "number": 29,
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/29",
+      "node_id": "I_kwDOWOypzc8AAAABnodX6g",
+      "state": "open",
+      "title": "M1: Run synthetic Windows floppy identity experiments",
+      "milestone": "M1",
+      "kind": "work",
+      "refs": [
+        "MW-USB-02"
+      ],
+      "adrs": [
+        "ADR-002",
+        "ADR-004"
+      ],
+      "labels": [
+        "type:research",
+        "area:host",
+        "scope:v1"
+      ],
+      "blocks": [
+        "diag",
+        "verify-M0"
+      ],
+      "target": "V1"
+    },
+    "drives": {
+      "number": 30,
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/30",
+      "node_id": "I_kwDOWOypzc8AAAABnodYsw",
+      "state": "open",
+      "title": "M2: Implement bounded drive control and serialized motor startup",
+      "milestone": "M2",
+      "kind": "work",
+      "refs": [
+        "MW-SYS-02",
+        "MW-DRV-02",
+        "MW-DRV-03",
+        "MW-DRV-04",
+        "MW-DRV-05",
+        "MW-DRV-06"
+      ],
+      "adrs": [
+        "ADR-002",
+        "ADR-017"
+      ],
+      "labels": [
+        "type:feature",
+        "area:drives",
+        "scope:v1"
+      ],
+      "blocks": [
+        "verify-M1"
+      ],
+      "target": "V1"
+    },
+    "profiles": {
+      "number": 31,
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/31",
+      "node_id": "I_kwDOWOypzc8AAAABnodZ4Q",
+      "state": "open",
+      "title": "M2: Validate mechanism profiles and common-layer portability",
+      "milestone": "M2",
+      "kind": "work",
+      "refs": [
+        "MW-SYS-03",
+        "MW-DRV-01",
+        "MW-CFG-04"
+      ],
+      "adrs": [
+        "ADR-002",
+        "ADR-005"
+      ],
+      "labels": [
+        "type:architecture",
+        "area:configuration",
+        "scope:v1"
+      ],
+      "blocks": [
+        "verify-M1"
+      ],
+      "target": "V1"
+    },
+    "phy-safety": {
+      "number": 32,
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/32",
+      "node_id": "I_kwDOWOypzc8AAAABnodbLQ",
+      "state": "open",
+      "title": "M2: Enforce physical write gates and fault containment",
+      "milestone": "M2",
+      "kind": "work",
+      "refs": [
+        "MW-HW-02",
+        "MW-LOG-04",
+        "MW-REL-01"
+      ],
+      "adrs": [
+        "ADR-009",
+        "ADR-017"
+      ],
+      "labels": [
+        "type:feature",
+        "area:integrity",
+        "data-integrity",
+        "scope:v1"
+      ],
+      "blocks": [
+        "verify-M1"
+      ],
+      "target": "V1"
+    },
+    "controller-health": {
+      "number": 33,
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/33",
+      "node_id": "I_kwDOWOypzc8AAAABnodcNg",
+      "state": "open",
+      "title": "M2: Implement controller POST, health, time and privacy",
+      "milestone": "M2",
+      "kind": "work",
+      "refs": [
+        "MW-HW-03",
+        "MW-LOG-03",
+        "MW-HLT-01",
+        "MW-HLT-02",
+        "MW-HLT-03",
+        "MW-HLT-04",
+        "MW-SEC-02"
+      ],
+      "adrs": [
+        "ADR-015",
+        "ADR-016",
+        "ADR-017"
+      ],
+      "labels": [
+        "type:feature",
+        "area:telemetry",
+        "scope:v1"
+      ],
+      "blocks": [
+        "verify-M1"
+      ],
+      "target": "V1"
+    },
+    "generation": {
+      "number": 34,
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/34",
+      "node_id": "I_kwDOWOypzc8AAAABnoddOQ",
+      "state": "open",
+      "title": "M3: Detect media changes and maintain per-LUN sense",
+      "milestone": "M3",
+      "kind": "work",
+      "refs": [
+        "MW-MED-02",
+        "MW-USB-04",
+        "MW-SCSI-03"
+      ],
+      "adrs": [
+        "ADR-005"
+      ],
+      "labels": [
+        "type:feature",
+        "area:media",
+        "scope:v1"
+      ],
+      "blocks": [
+        "drives",
+        "profiles",
+        "verify-M2"
+      ],
+      "target": "V1"
+    },
+    "codecs": {
+      "number": 35,
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/35",
+      "node_id": "I_kwDOWOypzc8AAAABnodeMw",
+      "state": "open",
+      "title": "M3: Detect and validate IBM PC media and format compatibility",
+      "milestone": "M3",
+      "kind": "work",
+      "refs": [
+        "MW-MED-01",
+        "MW-MED-03",
+        "MW-MED-04",
+        "MW-MED-06"
+      ],
+      "adrs": [
+        "ADR-005",
+        "ADR-010"
+      ],
+      "labels": [
+        "type:feature",
+        "area:media",
+        "scope:v1"
+      ],
+      "blocks": [
+        "profiles",
+        "verify-M2"
+      ],
+      "target": "V1"
+    },
+    "cache": {
+      "number": 36,
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/36",
+      "node_id": "I_kwDOWOypzc8AAAABnodfQA",
+      "state": "open",
+      "title": "M3: Implement block mapping and provenance-aware caching",
+      "milestone": "M3",
+      "kind": "work",
+      "refs": [
+        "MW-BLK-01",
+        "MW-BLK-02",
+        "MW-BLK-03",
+        "MW-INT-06"
+      ],
+      "adrs": [
+        "ADR-007",
+        "ADR-008"
+      ],
+      "labels": [
+        "type:feature",
+        "area:blocks",
+        "data-integrity",
+        "scope:v1"
+      ],
+      "blocks": [
+        "generation",
+        "codecs",
+        "verify-M2"
+      ],
+      "target": "V1"
+    },
+    "metadata": {
+      "number": 37,
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/37",
+      "node_id": "I_kwDOWOypzc8AAAABnodgPQ",
+      "state": "open",
+      "title": "M3: Implement read-only metadata, fingerprints and performance accounting",
+      "milestone": "M3",
+      "kind": "work",
+      "refs": [
+        "MW-MED-05",
+        "MW-FS-01",
+        "MW-FS-02",
+        "MW-HLT-05"
+      ],
+      "adrs": [
+        "ADR-008",
+        "ADR-010",
+        "ADR-016"
+      ],
+      "labels": [
+        "type:feature",
+        "area:media",
+        "scope:v1"
+      ],
+      "blocks": [
+        "cache",
+        "verify-M2"
+      ],
+      "target": "V1"
+    },
+    "native": {
+      "number": 38,
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/38",
+      "node_id": "I_kwDOWOypzc8AAAABnodhYA",
+      "state": "open",
+      "title": "M3: Validate Windows native media access at the read-stage gate",
+      "milestone": "M3",
+      "kind": "work",
+      "refs": [
+        "MW-SYS-01"
+      ],
+      "adrs": [
+        "ADR-001",
+        "ADR-002"
+      ],
+      "labels": [
+        "type:feature",
+        "area:host",
+        "hardware-validation",
+        "scope:v1"
+      ],
+      "blocks": [
+        "identity",
+        "generation",
+        "cache",
+        "verify-M2"
+      ],
+      "target": "V1"
+    },
+    "write": {
+      "number": 39,
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/39",
+      "node_id": "I_kwDOWOypzc8AAAABnodiNw",
+      "state": "open",
+      "title": "M4: Implement verified physical writes and partial completion accounting",
+      "milestone": "M4",
+      "kind": "work",
+      "refs": [
+        "MW-INT-01",
+        "MW-INT-02",
+        "MW-INT-03",
+        "MW-INT-04",
+        "MW-INT-05",
+        "MW-SCSI-04"
+      ],
+      "adrs": [
+        "ADR-006",
+        "ADR-007",
+        "ADR-009"
+      ],
+      "labels": [
+        "type:feature",
+        "area:integrity",
+        "data-integrity",
+        "scope:v1"
+      ],
+      "blocks": [
+        "phy-safety",
+        "generation",
+        "cache",
+        "verify-M3"
+      ],
+      "target": "V1"
+    },
+    "format": {
+      "number": 40,
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/40",
+      "node_id": "I_kwDOWOypzc8AAAABnodjJA",
+      "state": "open",
+      "title": "M4: Implement bounded physical formatting and defect reporting",
+      "milestone": "M4",
+      "kind": "work",
+      "refs": [
+        "MW-SCSI-02",
+        "MW-FS-03"
+      ],
+      "adrs": [
+        "ADR-006",
+        "ADR-009"
+      ],
+      "labels": [
+        "type:feature",
+        "area:integrity",
+        "data-integrity",
+        "scope:v1"
+      ],
+      "blocks": [
+        "write",
+        "verify-M3"
+      ],
+      "target": "V1"
+    },
+    "ownership": {
+      "number": 41,
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/41",
+      "node_id": "I_kwDOWOypzc8AAAABnodkMw",
+      "state": "open",
+      "title": "M5: Implement safe host release and legacy personality transitions",
+      "milestone": "M5",
+      "kind": "work",
+      "refs": [
+        "MW-LEG-02",
+        "MW-LEG-03"
+      ],
+      "adrs": [
+        "ADR-001",
+        "ADR-009"
+      ],
+      "labels": [
+        "type:feature",
+        "area:legacy",
+        "data-integrity",
+        "scope:v1"
+      ],
+      "blocks": [
+        "write",
+        "verify-M4"
+      ],
+      "target": "V1"
+    },
+    "legacy": {
+      "number": 42,
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/42",
+      "node_id": "I_kwDOWOypzc8AAAABnodlqA",
+      "state": "open",
+      "title": "M5: Qualify the preserved Greaseweazle command surface",
+      "milestone": "M5",
+      "kind": "work",
+      "refs": [
+        "MW-LEG-01"
+      ],
+      "adrs": [
+        "ADR-001",
+        "ADR-009"
+      ],
+      "labels": [
+        "type:feature",
+        "area:legacy",
+        "scope:v1"
+      ],
+      "blocks": [
+        "ownership",
+        "verify-M4"
+      ],
+      "target": "V1"
+    },
+    "maintenance": {
+      "number": 43,
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/43",
+      "node_id": "I_kwDOWOypzc8AAAABnodmsQ",
+      "state": "open",
+      "title": "M5: Implement committed live maintenance and configuration activation",
+      "milestone": "M5",
+      "kind": "work",
+      "refs": [
+        "MW-CFG-03",
+        "MW-MNT-01",
+        "MW-MNT-02",
+        "MW-MNT-03",
+        "MW-MNT-04",
+        "MW-MNT-05"
+      ],
+      "adrs": [
+        "ADR-012",
+        "ADR-013",
+        "ADR-014",
+        "ADR-018"
+      ],
+      "labels": [
+        "type:feature",
+        "area:configuration",
+        "data-integrity",
+        "scope:v1"
+      ],
+      "blocks": [
+        "atomic",
+        "diag",
+        "ownership",
+        "verify-M4"
+      ],
+      "target": "V1"
+    },
+    "windows": {
+      "number": 44,
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/44",
+      "node_id": "I_kwDOWOypzc8AAAABnodnvg",
+      "state": "open",
+      "title": "M6: Qualify the full Windows interoperability matrix",
+      "milestone": "M6",
+      "kind": "work",
+      "refs": [
+        "MW-TST-02",
+        "MW-SYS-01"
+      ],
+      "adrs": [
+        "ADR-002",
+        "ADR-022"
+      ],
+      "labels": [
+        "type:verification",
+        "area:host",
+        "hardware-validation",
+        "scope:v1"
+      ],
+      "blocks": [
+        "native",
+        "format",
+        "legacy",
+        "maintenance",
+        "verify-M5"
+      ],
+      "target": "V1"
+    },
+    "release": {
+      "number": 45,
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/45",
+      "node_id": "I_kwDOWOypzc8AAAABnodong",
+      "state": "open",
+      "title": "M6: Prepare versioned, attributable release evidence",
+      "milestone": "M6",
+      "kind": "work",
+      "refs": [
+        "MW-SYS-04",
+        "MW-DIST-02",
+        "MW-DIST-03"
+      ],
+      "adrs": [
+        "ADR-020",
+        "ADR-021",
+        "ADR-022"
+      ],
+      "labels": [
+        "type:documentation",
+        "area:release",
+        "scope:v1"
+      ],
+      "blocks": [
+        "windows",
+        "license",
+        "verify-M5"
+      ],
+      "target": "V1"
+    },
+    "future-codec": {
+      "number": 46,
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/46",
+      "node_id": "I_kwDOWOypzc8AAAABnodpgA",
+      "state": "open",
+      "title": "F1: Extend codec registration for non-PC formats",
+      "milestone": "F1",
+      "kind": "work",
+      "refs": [
+        "MW-MED-07"
+      ],
+      "adrs": [
+        "ADR-005",
+        "ADR-022"
+      ],
+      "labels": [
+        "type:feature",
+        "area:media",
+        "scope:future"
+      ],
+      "blocks": [
+        "codecs"
+      ],
+      "target": "Future"
+    },
+    "future-reconstruct": {
+      "number": 47,
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/47",
+      "node_id": "I_kwDOWOypzc8AAAABnodqmQ",
+      "state": "open",
+      "title": "F1: Explore archival reconstruction with explicit provenance",
+      "milestone": "F1",
+      "kind": "work",
+      "refs": [
+        "MW-INT-07"
+      ],
+      "adrs": [
+        "ADR-007",
+        "ADR-022"
+      ],
+      "labels": [
+        "type:research",
+        "area:integrity",
+        "scope:future"
+      ],
+      "blocks": [
+        "cache"
+      ],
+      "target": "Future"
+    },
+    "future-fs": {
+      "number": 48,
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/48",
+      "node_id": "I_kwDOWOypzc8AAAABnodrcw",
+      "state": "open",
+      "title": "F1: Explore read-only foreign translation and authorized offline repair",
+      "milestone": "F1",
+      "kind": "work",
+      "refs": [
+        "MW-FS-04",
+        "MW-FS-05"
+      ],
+      "adrs": [
+        "ADR-010",
+        "ADR-022"
+      ],
+      "labels": [
+        "type:research",
+        "area:media",
+        "scope:future"
+      ],
+      "blocks": [
+        "metadata"
+      ],
+      "target": "Future"
+    },
+    "future-platform": {
+      "number": 49,
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/49",
+      "node_id": "I_kwDOWOypzc8AAAABnodsRg",
+      "state": "open",
+      "title": "F1: Track future OS qualification and other deferred roadmap capabilities",
+      "milestone": "F1",
+      "kind": "work",
+      "refs": [
+        "MW-SYS-03"
+      ],
+      "adrs": [
+        "ADR-002",
+        "ADR-022"
+      ],
+      "labels": [
+        "type:research",
+        "area:host",
+        "scope:future"
+      ],
+      "blocks": [
+        "windows"
+      ],
+      "target": "Future"
+    }
+  },
+  "labels": [
+    "area:blocks",
+    "area:build",
+    "area:configuration",
+    "area:diagnostics",
+    "area:drives",
+    "area:firmware",
+    "area:host",
+    "area:integrity",
+    "area:legacy",
+    "area:media",
+    "area:release",
+    "area:telemetry",
+    "area:usb",
+    "data-integrity",
+    "hardware-validation",
+    "risk:high",
+    "risk:low",
+    "risk:medium",
+    "safety:critical",
+    "safety:related",
+    "scope:future",
+    "scope:mountweazle",
+    "scope:upstream",
+    "scope:v1",
+    "security",
+    "type:architecture",
+    "type:bug",
+    "type:documentation",
+    "type:feature",
+    "type:maintenance",
+    "type:research",
+    "type:technical-debt",
+    "type:verification"
+  ],
+  "work_plan": {
+    "M0": {
+      "title": "M0 — Baseline and feasibility",
+      "milestone": "M0",
+      "kind": "parent",
+      "refs": [
+        "MW-HW-01",
+        "MW-REL-02",
+        "MW-ENG-01",
+        "MW-ENG-02",
+        "MW-ENG-03",
+        "MW-ENG-04",
+        "MW-ENG-05",
+        "MW-ENG-06",
+        "MW-ENG-07",
+        "MW-TST-01",
+        "MW-DIST-01",
+        "MW-DIST-04"
+      ],
+      "adrs": [],
+      "labels": [
+        "type:architecture",
+        "scope:v1"
+      ],
+      "blocks": [],
+      "target": "V1"
+    },
+    "verify-M0": {
+      "title": "M0: verify the documented exit gate",
+      "milestone": "M0",
+      "kind": "verification",
+      "refs": [
+        "MW-HW-01",
+        "MW-REL-02",
+        "MW-ENG-01",
+        "MW-ENG-02",
+        "MW-ENG-03",
+        "MW-ENG-04",
+        "MW-ENG-05",
+        "MW-ENG-06",
+        "MW-ENG-07",
+        "MW-TST-01",
+        "MW-DIST-01",
+        "MW-DIST-04"
+      ],
+      "adrs": [],
+      "labels": [
+        "type:verification",
+        "scope:v1"
+      ],
+      "blocks": [
+        "stock",
+        "recovery",
+        "ffi",
+        "resources",
+        "ci",
+        "license"
+      ],
+      "target": "V1"
+    },
+    "M1": {
+      "title": "M1 — Transport and early observability",
+      "milestone": "M1",
+      "kind": "parent",
+      "refs": [
+        "MW-USB-01",
+        "MW-USB-02",
+        "MW-USB-03",
+        "MW-USB-05",
+        "MW-SCSI-01",
+        "MW-DIAG-01",
+        "MW-DIAG-02",
+        "MW-DIAG-03",
+        "MW-DIAG-04",
+        "MW-DIAG-05",
+        "MW-LOG-01",
+        "MW-LOG-02",
+        "MW-CFG-01",
+        "MW-CFG-02",
+        "MW-SEC-01"
+      ],
+      "adrs": [],
+      "labels": [
+        "type:architecture",
+        "scope:v1"
+      ],
+      "blocks": [],
+      "target": "V1"
+    },
+    "verify-M1": {
+      "title": "M1: verify the documented exit gate",
+      "milestone": "M1",
+      "kind": "verification",
+      "refs": [
+        "MW-USB-01",
+        "MW-USB-02",
+        "MW-USB-03",
+        "MW-USB-05",
+        "MW-SCSI-01",
+        "MW-DIAG-01",
+        "MW-DIAG-02",
+        "MW-DIAG-03",
+        "MW-DIAG-04",
+        "MW-DIAG-05",
+        "MW-LOG-01",
+        "MW-LOG-02",
+        "MW-CFG-01",
+        "MW-CFG-02",
+        "MW-SEC-01"
+      ],
+      "adrs": [],
+      "labels": [
+        "type:verification",
+        "scope:v1"
+      ],
+      "blocks": [
+        "bot",
+        "cdc",
+        "diag",
+        "journal",
+        "atomic",
+        "identity"
+      ],
+      "target": "V1"
+    },
+    "M2": {
+      "title": "M2 — Controller/drive management",
+      "milestone": "M2",
+      "kind": "parent",
+      "refs": [
+        "MW-SYS-02",
+        "MW-SYS-03",
+        "MW-HW-02",
+        "MW-HW-03",
+        "MW-DRV-01",
+        "MW-DRV-02",
+        "MW-DRV-03",
+        "MW-DRV-04",
+        "MW-DRV-05",
+        "MW-DRV-06",
+        "MW-LOG-03",
+        "MW-LOG-04",
+        "MW-HLT-01",
+        "MW-HLT-02",
+        "MW-HLT-03",
+        "MW-HLT-04",
+        "MW-CFG-04",
+        "MW-SEC-02",
+        "MW-REL-01"
+      ],
+      "adrs": [],
+      "labels": [
+        "type:architecture",
+        "scope:v1"
+      ],
+      "blocks": [],
+      "target": "V1"
+    },
+    "verify-M2": {
+      "title": "M2: verify the documented exit gate",
+      "milestone": "M2",
+      "kind": "verification",
+      "refs": [
+        "MW-SYS-02",
+        "MW-SYS-03",
+        "MW-HW-02",
+        "MW-HW-03",
+        "MW-DRV-01",
+        "MW-DRV-02",
+        "MW-DRV-03",
+        "MW-DRV-04",
+        "MW-DRV-05",
+        "MW-DRV-06",
+        "MW-LOG-03",
+        "MW-LOG-04",
+        "MW-HLT-01",
+        "MW-HLT-02",
+        "MW-HLT-03",
+        "MW-HLT-04",
+        "MW-CFG-04",
+        "MW-SEC-02",
+        "MW-REL-01"
+      ],
+      "adrs": [],
+      "labels": [
+        "type:verification",
+        "scope:v1"
+      ],
+      "blocks": [
+        "drives",
+        "profiles",
+        "phy-safety",
+        "controller-health"
+      ],
+      "target": "V1"
+    },
+    "M3": {
+      "title": "M3 — Native reads",
+      "milestone": "M3",
+      "kind": "parent",
+      "refs": [
+        "MW-SYS-01",
+        "MW-MED-01",
+        "MW-MED-02",
+        "MW-MED-03",
+        "MW-MED-04",
+        "MW-MED-05",
+        "MW-MED-06",
+        "MW-USB-04",
+        "MW-SCSI-03",
+        "MW-BLK-01",
+        "MW-BLK-02",
+        "MW-BLK-03",
+        "MW-INT-06",
+        "MW-FS-01",
+        "MW-FS-02",
+        "MW-HLT-05"
+      ],
+      "adrs": [],
+      "labels": [
+        "type:architecture",
+        "scope:v1"
+      ],
+      "blocks": [],
+      "target": "V1"
+    },
+    "verify-M3": {
+      "title": "M3: verify the documented exit gate",
+      "milestone": "M3",
+      "kind": "verification",
+      "refs": [
+        "MW-SYS-01",
+        "MW-MED-01",
+        "MW-MED-02",
+        "MW-MED-03",
+        "MW-MED-04",
+        "MW-MED-05",
+        "MW-MED-06",
+        "MW-USB-04",
+        "MW-SCSI-03",
+        "MW-BLK-01",
+        "MW-BLK-02",
+        "MW-BLK-03",
+        "MW-INT-06",
+        "MW-FS-01",
+        "MW-FS-02",
+        "MW-HLT-05"
+      ],
+      "adrs": [],
+      "labels": [
+        "type:verification",
+        "scope:v1"
+      ],
+      "blocks": [
+        "generation",
+        "codecs",
+        "cache",
+        "metadata",
+        "native"
+      ],
+      "target": "V1"
+    },
+    "M4": {
+      "title": "M4 — Physical writes and formatting",
+      "milestone": "M4",
+      "kind": "parent",
+      "refs": [
+        "MW-SCSI-02",
+        "MW-SCSI-04",
+        "MW-INT-01",
+        "MW-INT-02",
+        "MW-INT-03",
+        "MW-INT-04",
+        "MW-INT-05",
+        "MW-FS-03"
+      ],
+      "adrs": [],
+      "labels": [
+        "type:architecture",
+        "scope:v1"
+      ],
+      "blocks": [],
+      "target": "V1"
+    },
+    "verify-M4": {
+      "title": "M4: verify the documented exit gate",
+      "milestone": "M4",
+      "kind": "verification",
+      "refs": [
+        "MW-SCSI-02",
+        "MW-SCSI-04",
+        "MW-INT-01",
+        "MW-INT-02",
+        "MW-INT-03",
+        "MW-INT-04",
+        "MW-INT-05",
+        "MW-FS-03"
+      ],
+      "adrs": [],
+      "labels": [
+        "type:verification",
+        "scope:v1"
+      ],
+      "blocks": [
+        "write",
+        "format"
+      ],
+      "target": "V1"
+    },
+    "M5": {
+      "title": "M5 — Live maintenance and legacy",
+      "milestone": "M5",
+      "kind": "parent",
+      "refs": [
+        "MW-LEG-01",
+        "MW-LEG-02",
+        "MW-LEG-03",
+        "MW-CFG-03",
+        "MW-MNT-01",
+        "MW-MNT-02",
+        "MW-MNT-03",
+        "MW-MNT-04",
+        "MW-MNT-05"
+      ],
+      "adrs": [],
+      "labels": [
+        "type:architecture",
+        "scope:v1"
+      ],
+      "blocks": [],
+      "target": "V1"
+    },
+    "verify-M5": {
+      "title": "M5: verify the documented exit gate",
+      "milestone": "M5",
+      "kind": "verification",
+      "refs": [
+        "MW-LEG-01",
+        "MW-LEG-02",
+        "MW-LEG-03",
+        "MW-CFG-03",
+        "MW-MNT-01",
+        "MW-MNT-02",
+        "MW-MNT-03",
+        "MW-MNT-04",
+        "MW-MNT-05"
+      ],
+      "adrs": [],
+      "labels": [
+        "type:verification",
+        "scope:v1"
+      ],
+      "blocks": [
+        "ownership",
+        "legacy",
+        "maintenance"
+      ],
+      "target": "V1"
+    },
+    "M6": {
+      "title": "M6 — Stable release",
+      "milestone": "M6",
+      "kind": "parent",
+      "refs": [
+        "MW-SYS-04",
+        "MW-TST-02",
+        "MW-DIST-02",
+        "MW-DIST-03",
+        "MW-SYS-01"
+      ],
+      "adrs": [],
+      "labels": [
+        "type:architecture",
+        "scope:v1"
+      ],
+      "blocks": [],
+      "target": "V1"
+    },
+    "verify-M6": {
+      "title": "M6: verify the documented exit gate",
+      "milestone": "M6",
+      "kind": "verification",
+      "refs": [
+        "MW-SYS-04",
+        "MW-TST-02",
+        "MW-DIST-02",
+        "MW-DIST-03",
+        "MW-SYS-01"
+      ],
+      "adrs": [],
+      "labels": [
+        "type:verification",
+        "scope:v1"
+      ],
+      "blocks": [
+        "windows",
+        "release",
+        "verify-M5"
+      ],
+      "target": "V1"
+    },
+    "F1": {
+      "title": "F1 — Future",
+      "milestone": "F1",
+      "kind": "parent",
+      "refs": [
+        "MW-MED-07",
+        "MW-INT-07",
+        "MW-FS-04",
+        "MW-FS-05"
+      ],
+      "adrs": [],
+      "labels": [
+        "type:architecture",
+        "scope:future"
+      ],
+      "blocks": [],
+      "target": "Future"
+    },
+    "verify-F1": {
+      "title": "F1: verify the documented exit gate",
+      "milestone": "F1",
+      "kind": "verification",
+      "refs": [
+        "MW-MED-07",
+        "MW-INT-07",
+        "MW-FS-04",
+        "MW-FS-05"
+      ],
+      "adrs": [],
+      "labels": [
+        "type:verification",
+        "scope:future"
+      ],
+      "blocks": [
+        "future-codec",
+        "future-reconstruct",
+        "future-fs",
+        "future-platform"
+      ],
+      "target": "Future"
+    },
+    "stock": {
+      "title": "M0: Stock build and upstream baseline",
+      "milestone": "M0",
+      "kind": "work",
+      "refs": [
+        "MW-HW-01",
+        "MW-DIST-04"
+      ],
+      "adrs": [
+        "ADR-020"
+      ],
+      "labels": [
+        "type:verification",
+        "area:build",
+        "scope:v1"
+      ],
+      "blocks": [],
+      "target": "V1"
+    },
+    "recovery": {
+      "title": "M0: Inventory flash layout and stock recovery",
+      "milestone": "M0",
+      "kind": "work",
+      "refs": [
+        "MW-REL-02"
+      ],
+      "adrs": [
+        "ADR-003"
+      ],
+      "labels": [
+        "type:research",
+        "area:firmware",
+        "scope:v1"
+      ],
+      "blocks": [],
+      "target": "V1"
+    },
+    "ffi": {
+      "title": "M0: Validate mixed C and Rust linkage",
+      "milestone": "M0",
+      "kind": "work",
+      "refs": [
+        "MW-ENG-01",
+        "MW-ENG-03",
+        "MW-ENG-05"
+      ],
+      "adrs": [
+        "ADR-003",
+        "ADR-019"
+      ],
+      "labels": [
+        "type:architecture",
+        "area:firmware",
+        "scope:v1"
+      ],
+      "blocks": [],
+      "target": "V1"
+    },
+    "resources": {
+      "title": "M0: Establish resource and packet-memory budgets",
+      "milestone": "M0",
+      "kind": "work",
+      "refs": [
+        "MW-ENG-06"
+      ],
+      "adrs": [
+        "ADR-019"
+      ],
+      "labels": [
+        "type:research",
+        "area:build",
+        "scope:v1"
+      ],
+      "blocks": [
+        "ffi"
+      ],
+      "target": "V1"
+    },
+    "ci": {
+      "title": "M0: Set up quality gates and test governance",
+      "milestone": "M0",
+      "kind": "work",
+      "refs": [
+        "MW-ENG-02",
+        "MW-ENG-04",
+        "MW-ENG-07",
+        "MW-TST-01"
+      ],
+      "adrs": [
+        "ADR-019"
+      ],
+      "labels": [
+        "type:maintenance",
+        "area:build",
+        "scope:v1"
+      ],
+      "blocks": [],
+      "target": "V1"
+    },
+    "license": {
+      "title": "M0: Complete license and attribution review",
+      "milestone": "M0",
+      "kind": "work",
+      "refs": [
+        "MW-DIST-01"
+      ],
+      "adrs": [
+        "ADR-020"
+      ],
+      "labels": [
+        "type:documentation",
+        "area:release",
+        "scope:v1"
+      ],
+      "blocks": [],
+      "target": "V1"
+    },
+    "bot": {
+      "title": "M1: Implement USB BOT and SCSI command foundation",
+      "milestone": "M1",
+      "kind": "work",
+      "refs": [
+        "MW-USB-01",
+        "MW-SCSI-01",
+        "MW-SEC-01"
+      ],
+      "adrs": [
+        "ADR-004",
+        "ADR-018"
+      ],
+      "labels": [
+        "type:feature",
+        "area:usb",
+        "scope:v1"
+      ],
+      "blocks": [
+        "resources",
+        "verify-M0"
+      ],
+      "target": "V1"
+    },
+    "cdc": {
+      "title": "M1: Validate USB personalities and diagnostic CDC",
+      "milestone": "M1",
+      "kind": "work",
+      "refs": [
+        "MW-USB-03",
+        "MW-USB-05"
+      ],
+      "adrs": [
+        "ADR-004"
+      ],
+      "labels": [
+        "type:architecture",
+        "area:usb",
+        "scope:v1"
+      ],
+      "blocks": [
+        "resources",
+        "verify-M0"
+      ],
+      "target": "V1"
+    },
+    "diag": {
+      "title": "M1: Build diagnostic LUN, protected FAT and recovery",
+      "milestone": "M1",
+      "kind": "work",
+      "refs": [
+        "MW-DIAG-01",
+        "MW-DIAG-02",
+        "MW-DIAG-03",
+        "MW-DIAG-04",
+        "MW-DIAG-05"
+      ],
+      "adrs": [
+        "ADR-004",
+        "ADR-011"
+      ],
+      "labels": [
+        "type:feature",
+        "area:diagnostics",
+        "scope:v1"
+      ],
+      "blocks": [
+        "bot",
+        "cdc",
+        "journal",
+        "atomic",
+        "verify-M0"
+      ],
+      "target": "V1"
+    },
+    "journal": {
+      "title": "M1: Implement event registry and durable journal",
+      "milestone": "M1",
+      "kind": "work",
+      "refs": [
+        "MW-LOG-01",
+        "MW-LOG-02"
+      ],
+      "adrs": [
+        "ADR-015"
+      ],
+      "labels": [
+        "type:feature",
+        "area:telemetry",
+        "scope:v1"
+      ],
+      "blocks": [
+        "verify-M0"
+      ],
+      "target": "V1"
+    },
+    "atomic": {
+      "title": "M1: Implement atomic configuration and persistence",
+      "milestone": "M1",
+      "kind": "work",
+      "refs": [
+        "MW-CFG-01",
+        "MW-CFG-02"
+      ],
+      "adrs": [
+        "ADR-012"
+      ],
+      "labels": [
+        "type:feature",
+        "area:configuration",
+        "scope:v1"
+      ],
+      "blocks": [
+        "verify-M0"
+      ],
+      "target": "V1"
+    },
+    "identity": {
+      "title": "M1: Run synthetic Windows floppy identity experiments",
+      "milestone": "M1",
+      "kind": "work",
+      "refs": [
+        "MW-USB-02"
+      ],
+      "adrs": [
+        "ADR-002",
+        "ADR-004"
+      ],
+      "labels": [
+        "type:research",
+        "area:host",
+        "scope:v1"
+      ],
+      "blocks": [
+        "diag",
+        "verify-M0"
+      ],
+      "target": "V1"
+    },
+    "drives": {
+      "title": "M2: Implement bounded drive control and serialized motor startup",
+      "milestone": "M2",
+      "kind": "work",
+      "refs": [
+        "MW-SYS-02",
+        "MW-DRV-02",
+        "MW-DRV-03",
+        "MW-DRV-04",
+        "MW-DRV-05",
+        "MW-DRV-06"
+      ],
+      "adrs": [
+        "ADR-002",
+        "ADR-017"
+      ],
+      "labels": [
+        "type:feature",
+        "area:drives",
+        "scope:v1"
+      ],
+      "blocks": [
+        "verify-M1"
+      ],
+      "target": "V1"
+    },
+    "profiles": {
+      "title": "M2: Validate mechanism profiles and common-layer portability",
+      "milestone": "M2",
+      "kind": "work",
+      "refs": [
+        "MW-SYS-03",
+        "MW-DRV-01",
+        "MW-CFG-04"
+      ],
+      "adrs": [
+        "ADR-002",
+        "ADR-005"
+      ],
+      "labels": [
+        "type:architecture",
+        "area:configuration",
+        "scope:v1"
+      ],
+      "blocks": [
+        "verify-M1"
+      ],
+      "target": "V1"
+    },
+    "phy-safety": {
+      "title": "M2: Enforce physical write gates and fault containment",
+      "milestone": "M2",
+      "kind": "work",
+      "refs": [
+        "MW-HW-02",
+        "MW-LOG-04",
+        "MW-REL-01"
+      ],
+      "adrs": [
+        "ADR-009",
+        "ADR-017"
+      ],
+      "labels": [
+        "type:feature",
+        "area:integrity",
+        "data-integrity",
+        "scope:v1"
+      ],
+      "blocks": [
+        "verify-M1"
+      ],
+      "target": "V1"
+    },
+    "controller-health": {
+      "title": "M2: Implement controller POST, health, time and privacy",
+      "milestone": "M2",
+      "kind": "work",
+      "refs": [
+        "MW-HW-03",
+        "MW-LOG-03",
+        "MW-HLT-01",
+        "MW-HLT-02",
+        "MW-HLT-03",
+        "MW-HLT-04",
+        "MW-SEC-02"
+      ],
+      "adrs": [
+        "ADR-015",
+        "ADR-016",
+        "ADR-017"
+      ],
+      "labels": [
+        "type:feature",
+        "area:telemetry",
+        "scope:v1"
+      ],
+      "blocks": [
+        "verify-M1"
+      ],
+      "target": "V1"
+    },
+    "generation": {
+      "title": "M3: Detect media changes and maintain per-LUN sense",
+      "milestone": "M3",
+      "kind": "work",
+      "refs": [
+        "MW-MED-02",
+        "MW-USB-04",
+        "MW-SCSI-03"
+      ],
+      "adrs": [
+        "ADR-005"
+      ],
+      "labels": [
+        "type:feature",
+        "area:media",
+        "scope:v1"
+      ],
+      "blocks": [
+        "drives",
+        "profiles",
+        "verify-M2"
+      ],
+      "target": "V1"
+    },
+    "codecs": {
+      "title": "M3: Detect and validate IBM PC media and format compatibility",
+      "milestone": "M3",
+      "kind": "work",
+      "refs": [
+        "MW-MED-01",
+        "MW-MED-03",
+        "MW-MED-04",
+        "MW-MED-06"
+      ],
+      "adrs": [
+        "ADR-005",
+        "ADR-010"
+      ],
+      "labels": [
+        "type:feature",
+        "area:media",
+        "scope:v1"
+      ],
+      "blocks": [
+        "profiles",
+        "verify-M2"
+      ],
+      "target": "V1"
+    },
+    "cache": {
+      "title": "M3: Implement block mapping and provenance-aware caching",
+      "milestone": "M3",
+      "kind": "work",
+      "refs": [
+        "MW-BLK-01",
+        "MW-BLK-02",
+        "MW-BLK-03",
+        "MW-INT-06"
+      ],
+      "adrs": [
+        "ADR-007",
+        "ADR-008"
+      ],
+      "labels": [
+        "type:feature",
+        "area:blocks",
+        "data-integrity",
+        "scope:v1"
+      ],
+      "blocks": [
+        "generation",
+        "codecs",
+        "verify-M2"
+      ],
+      "target": "V1"
+    },
+    "metadata": {
+      "title": "M3: Implement read-only metadata, fingerprints and performance accounting",
+      "milestone": "M3",
+      "kind": "work",
+      "refs": [
+        "MW-MED-05",
+        "MW-FS-01",
+        "MW-FS-02",
+        "MW-HLT-05"
+      ],
+      "adrs": [
+        "ADR-008",
+        "ADR-010",
+        "ADR-016"
+      ],
+      "labels": [
+        "type:feature",
+        "area:media",
+        "scope:v1"
+      ],
+      "blocks": [
+        "cache",
+        "verify-M2"
+      ],
+      "target": "V1"
+    },
+    "native": {
+      "title": "M3: Validate Windows native media access at the read-stage gate",
+      "milestone": "M3",
+      "kind": "work",
+      "refs": [
+        "MW-SYS-01"
+      ],
+      "adrs": [
+        "ADR-001",
+        "ADR-002"
+      ],
+      "labels": [
+        "type:feature",
+        "area:host",
+        "hardware-validation",
+        "scope:v1"
+      ],
+      "blocks": [
+        "identity",
+        "generation",
+        "cache",
+        "verify-M2"
+      ],
+      "target": "V1"
+    },
+    "write": {
+      "title": "M4: Implement verified physical writes and partial completion accounting",
+      "milestone": "M4",
+      "kind": "work",
+      "refs": [
+        "MW-INT-01",
+        "MW-INT-02",
+        "MW-INT-03",
+        "MW-INT-04",
+        "MW-INT-05",
+        "MW-SCSI-04"
+      ],
+      "adrs": [
+        "ADR-006",
+        "ADR-007",
+        "ADR-009"
+      ],
+      "labels": [
+        "type:feature",
+        "area:integrity",
+        "data-integrity",
+        "scope:v1"
+      ],
+      "blocks": [
+        "phy-safety",
+        "generation",
+        "cache",
+        "verify-M3"
+      ],
+      "target": "V1"
+    },
+    "format": {
+      "title": "M4: Implement bounded physical formatting and defect reporting",
+      "milestone": "M4",
+      "kind": "work",
+      "refs": [
+        "MW-SCSI-02",
+        "MW-FS-03"
+      ],
+      "adrs": [
+        "ADR-006",
+        "ADR-009"
+      ],
+      "labels": [
+        "type:feature",
+        "area:integrity",
+        "data-integrity",
+        "scope:v1"
+      ],
+      "blocks": [
+        "write",
+        "verify-M3"
+      ],
+      "target": "V1"
+    },
+    "ownership": {
+      "title": "M5: Implement safe host release and legacy personality transitions",
+      "milestone": "M5",
+      "kind": "work",
+      "refs": [
+        "MW-LEG-02",
+        "MW-LEG-03"
+      ],
+      "adrs": [
+        "ADR-001",
+        "ADR-009"
+      ],
+      "labels": [
+        "type:feature",
+        "area:legacy",
+        "data-integrity",
+        "scope:v1"
+      ],
+      "blocks": [
+        "write",
+        "verify-M4"
+      ],
+      "target": "V1"
+    },
+    "legacy": {
+      "title": "M5: Qualify the preserved Greaseweazle command surface",
+      "milestone": "M5",
+      "kind": "work",
+      "refs": [
+        "MW-LEG-01"
+      ],
+      "adrs": [
+        "ADR-001",
+        "ADR-009"
+      ],
+      "labels": [
+        "type:feature",
+        "area:legacy",
+        "scope:v1"
+      ],
+      "blocks": [
+        "ownership",
+        "verify-M4"
+      ],
+      "target": "V1"
+    },
+    "maintenance": {
+      "title": "M5: Implement committed live maintenance and configuration activation",
+      "milestone": "M5",
+      "kind": "work",
+      "refs": [
+        "MW-CFG-03",
+        "MW-MNT-01",
+        "MW-MNT-02",
+        "MW-MNT-03",
+        "MW-MNT-04",
+        "MW-MNT-05"
+      ],
+      "adrs": [
+        "ADR-012",
+        "ADR-013",
+        "ADR-014",
+        "ADR-018"
+      ],
+      "labels": [
+        "type:feature",
+        "area:configuration",
+        "data-integrity",
+        "scope:v1"
+      ],
+      "blocks": [
+        "atomic",
+        "diag",
+        "ownership",
+        "verify-M4"
+      ],
+      "target": "V1"
+    },
+    "windows": {
+      "title": "M6: Qualify the full Windows interoperability matrix",
+      "milestone": "M6",
+      "kind": "work",
+      "refs": [
+        "MW-TST-02",
+        "MW-SYS-01"
+      ],
+      "adrs": [
+        "ADR-002",
+        "ADR-022"
+      ],
+      "labels": [
+        "type:verification",
+        "area:host",
+        "hardware-validation",
+        "scope:v1"
+      ],
+      "blocks": [
+        "native",
+        "format",
+        "legacy",
+        "maintenance",
+        "verify-M5"
+      ],
+      "target": "V1"
+    },
+    "release": {
+      "title": "M6: Prepare versioned, attributable release evidence",
+      "milestone": "M6",
+      "kind": "work",
+      "refs": [
+        "MW-SYS-04",
+        "MW-DIST-02",
+        "MW-DIST-03"
+      ],
+      "adrs": [
+        "ADR-020",
+        "ADR-021",
+        "ADR-022"
+      ],
+      "labels": [
+        "type:documentation",
+        "area:release",
+        "scope:v1"
+      ],
+      "blocks": [
+        "windows",
+        "license",
+        "verify-M5"
+      ],
+      "target": "V1"
+    },
+    "future-codec": {
+      "title": "F1: Extend codec registration for non-PC formats",
+      "milestone": "F1",
+      "kind": "work",
+      "refs": [
+        "MW-MED-07"
+      ],
+      "adrs": [
+        "ADR-005",
+        "ADR-022"
+      ],
+      "labels": [
+        "type:feature",
+        "area:media",
+        "scope:future"
+      ],
+      "blocks": [
+        "codecs"
+      ],
+      "target": "Future"
+    },
+    "future-reconstruct": {
+      "title": "F1: Explore archival reconstruction with explicit provenance",
+      "milestone": "F1",
+      "kind": "work",
+      "refs": [
+        "MW-INT-07"
+      ],
+      "adrs": [
+        "ADR-007",
+        "ADR-022"
+      ],
+      "labels": [
+        "type:research",
+        "area:integrity",
+        "scope:future"
+      ],
+      "blocks": [
+        "cache"
+      ],
+      "target": "Future"
+    },
+    "future-fs": {
+      "title": "F1: Explore read-only foreign translation and authorized offline repair",
+      "milestone": "F1",
+      "kind": "work",
+      "refs": [
+        "MW-FS-04",
+        "MW-FS-05"
+      ],
+      "adrs": [
+        "ADR-010",
+        "ADR-022"
+      ],
+      "labels": [
+        "type:research",
+        "area:media",
+        "scope:future"
+      ],
+      "blocks": [
+        "metadata"
+      ],
+      "target": "Future"
+    },
+    "future-platform": {
+      "title": "F1: Track future OS qualification and other deferred roadmap capabilities",
+      "milestone": "F1",
+      "kind": "work",
+      "refs": [
+        "MW-SYS-03"
+      ],
+      "adrs": [
+        "ADR-002",
+        "ADR-022"
+      ],
+      "labels": [
+        "type:research",
+        "area:host",
+        "scope:future"
+      ],
+      "blocks": [
+        "windows"
+      ],
+      "target": "Future"
+    }
+  },
+  "issues_enabled": true,
+  "milestone_write_failures": [],
+  "initial_issue_count": 48,
+  "fields": [
+    "Title",
+    "Assignees",
+    "Status",
+    "Labels",
+    "Linked pull requests",
+    "Milestone",
+    "Repository",
+    "Reviewers",
+    "Parent issue",
+    "Sub-issues progress",
+    "Created",
+    "Updated",
+    "Closed",
+    "Safety classification",
+    "Target release",
+    "ADR references",
+    "Verification method",
+    "Risk classification",
+    "Verification status",
+    "Hardware validation",
+    "Requirement references"
+  ],
+  "views": [
+    {
+      "id": "PVTV_lAHOABsL684BvhTAzgM9-Wc",
+      "name": "View 1",
+      "layout": "TABLE_LAYOUT",
+      "filter": null
+    },
+    {
+      "id": "PVTV_lAHOABsL684BvhTAzgM9-aM",
+      "name": "Development Roadmap",
+      "layout": "TABLE_LAYOUT",
+      "filter": "label:\"scope:v1\""
+    },
+    {
+      "id": "PVTV_lAHOABsL684BvhTAzgM9-aU",
+      "name": "Engineering Board",
+      "layout": "BOARD_LAYOUT",
+      "filter": "label:\"scope:v1\" -label:\"type:verification\""
+    },
+    {
+      "id": "PVTV_lAHOABsL684BvhTAzgM9-aY",
+      "name": "Requirements Coverage",
+      "layout": "TABLE_LAYOUT",
+      "filter": "is:issue"
+    },
+    {
+      "id": "PVTV_lAHOABsL684BvhTAzgM9-ac",
+      "name": "Safety and Risk",
+      "layout": "TABLE_LAYOUT",
+      "filter": "label:data-integrity,\"safety:critical\",\"safety:related\",\"risk:high\",\"risk:medium\",\"risk:low\",security"
+    },
+    {
+      "id": "PVTV_lAHOABsL684BvhTAzgM9-a0",
+      "name": "Verification and Validation",
+      "layout": "TABLE_LAYOUT",
+      "filter": "label:\"type:verification\",hardware-validation"
+    },
+    {
+      "id": "PVTV_lAHOABsL684BvhTAzgM9-a4",
+      "name": "Release Readiness",
+      "layout": "TABLE_LAYOUT",
+      "filter": "label:\"scope:v1\" -verification-status:Passed"
+    },
+    {
+      "id": "PVTV_lAHOABsL684BvhTAzgM9-a8",
+      "name": "Future Capabilities",
+      "layout": "TABLE_LAYOUT",
+      "filter": "label:\"scope:future\""
+    },
+    {
+      "id": "PVTV_lAHOABsL684BvhTAzgM9-bA",
+      "name": "Bugs and Technical Debt",
+      "layout": "BOARD_LAYOUT",
+      "filter": "label:bug,\"type:bug\",\"type:technical-debt\""
+    }
+  ],
+  "dependency_count": 91,
+  "project_item_count": 49,
+  "missing": []
+}
