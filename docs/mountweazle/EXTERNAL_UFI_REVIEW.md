@@ -2,6 +2,8 @@
 
 Reviewed 2026-12-11 during M0. Evidence labels used below are **source observation**, **author report**, **independent check**, and **hypothesis**. This review informs MountWeazle Requirements Baseline 1.0 and its ratified hybrid C/Rust architecture. It records no MountWeazle feature acceptance.
 
+2026-12-12 follow-up: the live branch still points to the reviewed SHA, and the separate pinned checkout is clean. The [updated budget](engineering/M0_RESOURCE_BUDGET.md) adds the development board's saved stock capture and concrete PMA and FIFO layouts. The [M0 assessment](engineering/M0_EXECUTION.md) relates the findings to the dependency-ordered experiments and safety gates.
+
 ## Provenance, scope and compatibility
 
 - Repository [jamesacraig/greaseweazle-firmware](https://github.com/jamesacraig/greaseweazle-firmware), branch `ufi-mass-storage`, reviewed at [d77345fa6dbb95dde63146b23731c4d3b7a96436](https://github.com/jamesacraig/greaseweazle-firmware/tree/d77345fa6dbb95dde63146b23731c4d3b7a96436). Jamie Craig is the reference author. Git lists 21 commits under Jamie Craig and the tip README commit under `jamesacraig`. The 21 commits also carry AI co-author trailers. Preserve Git attribution if a later review approves any inheritance.
