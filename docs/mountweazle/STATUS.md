@@ -1,14 +1,14 @@
 # Status and evidence ledger
 
-Updated 2026-12-12. Requirements Baseline 1.0 was approved 2026-12-10. M0 is open. M1 implementation awaits the M0 exit review. User-reported stock flux reads on GW A/B remain preliminary.
+Updated 2026-12-13. Requirements Baseline 1.0 was approved 2026-12-10. M0 is open. M1 implementation awaits the M0 exit review. User-reported stock flux reads on GW A/B remain preliminary.
 
 ## M0 — Baseline and feasibility
 
 The firmware 1.8 baseline is pinned at `e6396e9ca5fa8b58b8bfbb76805443cc215c339c`. Independent stock `prod-at32f4` and `debug-at32f4` builds passed with all five artifact formats and no compiler or linker warnings. See the [stock build record](engineering/M0_STOCK_BUILD.md). Requirements with partial evidence remain open.
 
-The [formal M0 assessment](engineering/M0_EXECUTION.md) records the individual gates, command inventory, recovery artifact and M1 dependencies. Issue #20's mixed C/Rust proof passed for production and debug with +60 B flash and identical static SRAM. Host tests passed and a CI skeleton is in local review. The [resource budget](engineering/M0_RESOURCE_BUDGET.md) distinguishes captured board data, measured linker values, peripheral limits and pending experiments.
+The [formal M0 assessment](engineering/M0_EXECUTION.md) records the individual gates, command inventory, recovery artifact and M1 dependencies. Issue #20's mixed C/Rust proof passed for production and debug with +60 B flash and identical static SRAM. Host tests passed. Hosted stock CI passed at `509a781`; the published M0 mixed-link workflow still awaits a hosted run. The [resource budget](engineering/M0_RESOURCE_BUDGET.md) distinguishes captured board data, measured linker values, peripheral limits and pending experiments.
 
-Outstanding M0 work includes exact installed flash density, a reviewed erase-safe persistence/recovery layout, local change and CI review, and owner exit assessment. Runtime stack, timing, Windows identity and physical recovery remain unqualified. The saved stock capture identifies the development MCU, SRAM and USB personality under firmware 1.6.
+Outstanding M0 work includes exact installed flash density, a reviewed erase-safe persistence/recovery layout, hosted mixed-link evidence, and owner exit assessment. Runtime stack, timing, Windows identity and physical recovery remain unqualified. The saved stock capture identifies the development MCU, SRAM and USB personality under firmware 1.6.
 
 ## External UFI reference
 
@@ -16,7 +16,7 @@ Jamie Craig's pinned implementation was inspected in a separate checkout. The [r
 
 ## Licensing evidence
 
-The repository has separate MIT terms for original MountWeazle contributions and preserved upstream terms and notices. The [engineering inventory](engineering/QUALITY_RELEASE.md#upstream-and-licensing) records the inherited LGPL-marked build script and installed Python dependency licenses. T-DIST-01 has partial evidence. Dependency compatibility and release contents remain under review.
+The repository has separate MIT terms for original MountWeazle contributions and preserved upstream terms and notices. The [engineering inventory](engineering/QUALITY_RELEASE.md#upstream-and-licensing) records the inherited LGPL-marked build script and installed Python dependency licenses. T-DIST-01 has partial evidence. Hosted source ZIP and tar.gz verification passed for all 149 exported files at `509a781`. The eventual release candidate requires its own dependency and artifact inventory.
 
 ## Evidence template
 ```

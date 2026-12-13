@@ -1,6 +1,17 @@
 # M0 execution and M1 entry review
 
-Assessed 2026-12-12. **M0 is open.** The stock build and representative mixed-link gates pass locally. The exact flash density, survivable persistence layout and owner exit review are outstanding. The CI skeleton is ready for review and has local evidence; hosted execution awaits publication through the normal review process. No M1 firmware implementation has started. [Roadmap](../ROADMAP.md) · [Project procedure](PROJECT_TRACKING.md) · [M0 verification issue](https://github.com/Jaegermeiste/mountweazle-firmware/issues/10)
+**M0 remains open as of 2026-12-13.** The assessment below records the original 2026-12-12 review. This update supersedes its publication and next-action notes.
+
+| M0 work | Evidence at development commit `509a781` | Open gate |
+|---|---|---|
+| #18 stock and #20 mixed link | Independent stock builds passed. The isolated mixed-link proof is published and its scoped Project verification is Passed. | #20 is in review. Legacy timing still needs device evidence. |
+| #19 recovery | Host checks compared UPD payloads against recovery images and exercised interrupted writes to a synthetic two-page store. | Confirm the installed flash density from an existing part marking or readout. Review the guard page, permitted erase domains and export/restore policy before assigning storage. [Flash/update analysis](FLASH_UPDATE_ENVELOPE.md) |
+| #21 resources | Stock and expanded-PMA production/debug builds passed with repeatable distributable hashes. | Board identification, register readback, dynamic stack and throughput measurements remain outstanding. [PMA assessment](USB_PMA.md) |
+| #22 governance | Hosted stock CI passed at this commit. The M0 mixed-link workflow is on the development branch. GitHub lists only CI and Release on the default branch at `9a012db`. | Obtain a hosted mixed-link run through the PR workflow or publish the workflow to the default branch through review before manual dispatch. [Hosted stock CI](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/49147865477) |
+| #23 distribution | Both GitHub source archive formats matched all 149 exported regular files at this commit by path, contents and executable flag. Baseline binary packaging and linked-runtime checks are recorded separately. | Review the scoped evidence and repeat the inventory for the actual release candidate. [Distribution evidence](QUALITY_RELEASE.md) |
+| #10 owner exit review | Live tracking audit passed across 48 issues and 91 dependencies. Project verification for #10 is Blocked. | Review #19 and #22 evidence and explicitly disposition outstanding gates before M1 implementation. [Exit review](https://github.com/Jaegermeiste/mountweazle-firmware/issues/10) |
+
+## Original assessment (2026-12-12)
 
 ## Baseline and tracking
 
