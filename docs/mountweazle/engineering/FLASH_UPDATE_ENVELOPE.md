@@ -32,7 +32,7 @@ Two candidate policies for owner review:
 - Reserve from 0x08010000. Limit a published raw application to 49,144 bytes so its footer fits. An unmodified packer can produce a larger valid image, so every supported update channel needs an enforceable guard.
 - Preserve the stock 49,152-byte raw ceiling and leave the page at 0x08010000 available to the updater. The first page beyond its maximum packetized image is 0x08010800. This trades one 2 KiB page for stock package compatibility. Physical-end checks alone still allow a longer independently packaged image to erase beyond that boundary.
 
-Prefer the second boundary for **planning normal packaged updates**, subject to confirmed device geometry. Keep actual storage unassigned until the owner resolves installed density, supported recovery channels, enforceable bounds and backup/restore or explicit loss policy. Neither candidate guarantees retention on mass erase. An existing package marking/photo or sanitized density observation can narrow the geometry without changing hardware. Any new read on a device needs authorization. Wear, power-loss recovery and physical update qualification remain outstanding. Host tooling adds zero firmware bytes.
+Prefer the second boundary for **planning normal packaged updates**, using the installed-part evidence below. Keep actual storage unassigned pending a decision on supported recovery channels, enforceable bounds and backup/restore or explicit loss policy. Neither candidate guarantees retention on mass erase. Wear, power-loss recovery and physical update qualification remain outstanding. Host tooling adds zero firmware bytes.
 
 ## Full-image recovery comparison
 
@@ -53,3 +53,21 @@ Run `python3 docs/mountweazle/engineering/test_persistence_cuts.py`. This M0 exp
 Two tests passed at development base d6053c3. For each page ordering, recovery retained the current record at all 1,025 halfword-prefix erase stops and the first 26 byte-prefix program stops; only the completed replacement displaced it. Flipping each of 208 individual bits in the replacement forced fallback. Erasing the newest page after commit rolled state back one generation. Erasing both copies left no recoverable state. Thus two copies alone cannot promise latest-generation retention during an updater overlap, and neither copy survives a full-chip erase. A separate export/restore path would need its own integrity and freshness evidence.
 
 The 4 KiB fixture is a calculated feasibility cost, with zero bytes allocated in firmware. Prefix faults model selected interrupted operations; actual power-fail bit patterns, erase geometry, wear, generation rollover, format migration, multiple records and hardware readback remain unqualified. This experiment neither selects a production format nor assigns physical pages. Keep both copies outside every approved update erase interval before relying on them.
+
+## Installed-density evidence review (2026-12-13)
+
+At `fc76282`, the saved Windows stock info and USB descriptor records for the development board identified V4.1 and AT32F403A. The 224 KiB and 128 KiB values in the info record describe SRAM and the USB buffer respectively. The project capture directory contained no board photo or flash-size readout. Stock v1.6's `gw_info` structure ends with MCU clock, SRAM and USB buffer size. Repeating that query on the same firmware cannot supply the missing density. Stock MCU initialization reads flash size separately as a 16-bit KiB count at `0x1ffff7e0`. [Stock protocol](https://github.com/keirf/greaseweazle-firmware/blob/v1.6/inc/cdc_acm_protocol.h) · [MCU initialization](../../../src/mcu/at32f4/stm32.c)
+
+The pinned design archive and AT32F403A datasheet matched their manifest digests. The U2 BOM entry combines an AT32F415 comment with order code C528437, previously traced to AT32F403ACGT7. This supports 1 MiB as a purchasing hypothesis. Table 1 of Artery DS 2.04 identifies three LQFP48 densities compatible with the captured family. Subtracting the proposed packaged-update boundary `0x08010800` from each nominal exclusive flash end gives the following conditional upper bounds. These figures precede any additional reservations, protection or recovery policy. [Board and BOM provenance](M0_RESOURCE_BUDGET.md) · [Manufacturer device summary](https://www.arterychip.com/download/DS/DS_AT32F403A_V2.04_EN.pdf#page=1)
+
+| U2 marking | Nominal capacity | Exclusive end | Span above proposed guard |
+|---|---:|---|---:|
+| AT32F403ACCT7 | 256 KiB | 0x08040000 | 190 KiB |
+| AT32F403ACET7 | 512 KiB | 0x08080000 | 446 KiB |
+| AT32F403ACGT7 | 1024 KiB | 0x08100000 | 958 KiB |
+
+**Installed development board.** The owner transcribed U2 as `AT32F403ACCT7`, with secondary lines `GAA8S-001` and `2546CT`. Table 1 identifies this part as **256 KiB**. Use the CCT7 row for this board. The secondary lines are retained as transcribed. Silicon revision and electronic density readback remain unverified. This resolves the board-specific capacity question for M0 planning.
+
+**Decision pending.** Keeping the stock raw application ceiling and reserving the 2 KiB guard leaves 95 pages (190 KiB) above the maximum approved packaged update. Reducing the ceiling by eight bytes permits 96 pages (192 KiB). These are calculated address spans before storage allocation. For either layout, validate the entire packaged transfer and rounded erase end on every supported normal update path. The stock bootloader alone permits erases beyond the proposed boundary.
+
+Recommend the guard page for normal updates. For full-chip recovery, decide whether to require a verified export of recoverable settings before planned erase and validate them before restore, or to designate full erase as a separately confirmed factory reset with explicit local data loss. In either case recovery must establish safe ownership and must never replay interrupted operations. Define separate handling for logs and pending journal entries. Physical recovery and power-interruption tests require separate authorization. The owner reviews the policy and outstanding validation at the M0 exit gate. No persistent pages have been assigned.
