@@ -37,3 +37,5 @@ Use a milestone-grouped table for Development Roadmap while dates remain unset. 
 If the authenticated API cannot persist grouping and sorting on the personal project, open each view's configuration. Group and sort Development Roadmap by Milestone ascending. Group Requirements Coverage and Release Readiness by Milestone, and Verification and Validation by Verification status. Group Safety and Risk by Safety classification. Set the Engineering Board and Bugs and Technical Debt board column field to Status. Save each view. Use the Project filters already configured by the script. Preserve any existing unrelated views.
 
 Done means the work item is complete. Passed means the identified verification actually passed. Neither Project automation nor a parent-issue progress percentage determines requirement satisfaction.
+
+Record intended GitHub mutations and observed outcomes using the [session checkpoint procedure](SESSION_RECOVERY.md). On resumption, reconcile stable identifiers and existing human edits before retrying.
