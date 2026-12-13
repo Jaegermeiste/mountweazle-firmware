@@ -11,6 +11,8 @@ At every start or resumption read the latest valid local checkpoint and recovery
 - [Roadmap](docs/mountweazle/ROADMAP.md), [architecture](docs/mountweazle/ARCHITECTURE.md), [open technical validations](docs/mountweazle/VALIDATION_BACKLOG.md).
 - Read relevant subsystem specification and [engineering standard](docs/mountweazle/engineering/CODING_STANDARD.md) before edits. Use [traceability](docs/mountweazle/TRACEABILITY.csv) to associate work with requirement and test IDs.
 
+Use the [pinned reference library](docs/mountweazle/REFERENCES.md#pinned-engineering-library) before relying on external hardware or protocol claims. Verify the applicable artifact digest and record the revision, section and target variant in the evidence. Keep publisher files in the ignored cache.
+
 ## Mandatory operating rules
 1. Inspect actual checked-out source, hardware docs and toolchain; never fabricate symbols, measurements, test runs or API compatibility. Record exact upstream and project commits. Check worktree and existing instructions; do not undo user work.
 2. Start with M0: inventory, stock build, C/Rust linkage and flash/recovery constraints. Do not begin physical disk writes or native identity claims until corresponding gates. Build/test locally when permitted. Diagnostics MUST precede synthetic floppy identity probes after minimal BOT.

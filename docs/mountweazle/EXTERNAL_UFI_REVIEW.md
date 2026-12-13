@@ -88,3 +88,5 @@ The reviewed range was inspected with `git log 75bd97a..HEAD`, `git diff --name-
 - USB: `src/usb/Makefile`, `src/usb/core.c`, `src/usb/defs.h`, `src/usb/hw_at32f4.c`, `src/usb/hw_usbd_at32f4.c`, `src/usb/msc.c`.
 
 Open gates include exact USB allocation by variant, USB ID authorization, Windows host binding and multi-LUN behavior, safe ownership, BOT compliance, verified writes and timeout budgets, performance regression, and per-file license clearance. Keep M0 status open and all hardware acceptance unchanged.
+
+The [expanded PMA investigation](engineering/USB_PMA.md#reconstructing-the-external-composite) distinguishes the 448-byte configuration in the revert parent from the 576-byte double-buffer trial described by Craig. It includes official silicon revision limits and an independent build-only probe.
