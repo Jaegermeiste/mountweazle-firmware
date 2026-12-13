@@ -1,9 +1,13 @@
 """Offline AT32F403A stock UPD erase-envelope check. No device interfaces."""
 import argparse
 import hashlib
+import io
 from pathlib import Path
 import struct
 from zipfile import ZipFile
+import zlib
+
+from intelhex import IntelHex
 
 import crcmod.predefined
 
@@ -32,11 +36,44 @@ def erase_end(kind, length, limit):
     return end
 
 
+def check_full_images(archive, payloads, recovery):
+    for name in archive.namelist():
+        if not name.endswith(".hex"):
+            continue
+        if recovery and not name.endswith("/greaseweazle-firmware-at32f4-1.6.hex"):
+            continue
+        parts = name.split("/")
+        group = "release" if recovery else parts[1]
+        roles = [b"BL"] if "bootloader" in parts else [b"BL", b"GW"]
+        expected = [(BASE if role == b"BL" else APP, payloads[group, role]) for role in roles]
+        image = IntelHex(io.StringIO(archive.read(name).decode("ascii")))
+        if image.segments() != [(start, start + len(raw)) for start, raw in expected]:
+            raise ValueError(f"HEX address mismatch: {name}")
+        for start, raw in expected:
+            if image.tobinstr(start, start + len(raw) - 1) != raw:
+                raise ValueError(f"HEX payload mismatch: {name}")
+        print(name, [(hex(start), hex(start + len(raw))) for start, raw in expected])
+        if recovery:
+            continue
+        dfu = archive.read(name[:-4] + ".dfu")
+        prefix = struct.unpack_from("<5sBIB", dfu)
+        target, alt, _, _, size, count = struct.unpack_from("<6sBI255s2I", dfu, 11)
+        if prefix != (b"DfuSe", 1, len(dfu)-16, 1) or (target, alt, count) != (b"Target", 0, len(expected)):
+            raise ValueError("Unexpected DFU configuration")
+        elements = b"".join(struct.pack("<II", start, len(raw)) + raw for start, raw in expected)
+        suffix = struct.pack("<4H3sB", 0, 0xdf11, 0x2e3c, 0x011a, b"UFD", 16)
+        if size != len(elements) or dfu[285:-16] != elements or dfu[-16:-4] != suffix:
+            raise ValueError("DFU payload or suffix mismatch")
+        if struct.unpack("<I", dfu[-4:])[0] != (~zlib.crc32(dfu[:-4]) & 0xffffffff):
+            raise ValueError("DFU checksum mismatch")
+
+
 def inspect(path, expected):
     with path.open("rb") as stream:
         if hashlib.file_digest(stream, "sha256").hexdigest() != expected:
             raise ValueError("Archive digest mismatch")
     with ZipFile(path) as archive:
+        payloads = {}
         for name in archive.namelist():
             if not name.endswith(".upd"):
                 continue
@@ -55,8 +92,12 @@ def inspect(path, expected):
                 if model != footer_model:
                     raise ValueError("Model mismatch")
                 if model == 4:
+                    group = "release" if expected == RECOVERY else name.split("/")[1]
+                    payloads[group, kind] = entry[:-8]
                     end = erase_end(kind, length, BASE + 256 * 1024)
                     print(name, kind.decode(), f"{major}.{minor}", length, hex(end))
+
+        check_full_images(archive, payloads, expected == RECOVERY)
 
 
 def boundaries():

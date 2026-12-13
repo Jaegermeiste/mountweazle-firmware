@@ -33,3 +33,23 @@ Two candidate policies for owner review:
 - Preserve the stock 49,152-byte raw ceiling and leave the page at 0x08010000 available to the updater. The first page beyond its maximum packetized image is 0x08010800. This trades one 2 KiB page for stock package compatibility. Physical-end checks alone still allow a longer independently packaged image to erase beyond that boundary.
 
 Prefer the second boundary for **planning normal packaged updates**, subject to confirmed device geometry. Keep actual storage unassigned until the owner resolves installed density, supported recovery channels, enforceable bounds and backup/restore or explicit loss policy. Neither candidate guarantees retention on mass erase. An existing package marking/photo or sanitized density observation can narrow the geometry without changing hardware. Any new read on a device needs authorization. Wear, power-loss recovery and physical update qualification remain outstanding. Host tooling adds zero firmware bytes.
+
+## Full-image recovery comparison
+
+At d6053c3, the host checker also compared every addressed byte in the AT32F4 recovery HEX and stock production/debug HEX and DfuSe images with the corresponding UPD entry after removing its eight-byte transport footer. Rerun the command above with the repository venv (intelhex and crcmod). All five HEX images and four stock DFU images passed. The 1.6 archive supplies a combined AT32F4 HEX; no 1.6 DFU result was inferred. For DFU the comparison checks element addresses, lengths, data, target count, USB device suffix and file CRC.
+
+| Combined image | Bootloader interval | Application interval (exclusive ends) |
+|---|---|---|
+| Archived v1.6 | 0x08000000–0x08002520 | 0x08004000–0x08007F58 |
+| v1.8 production | 0x08000000–0x08002510 | 0x08004000–0x08007EEC |
+| v1.8 debug | 0x08000000–0x08002B94 | 0x08004000–0x0800853C |
+
+The combined files explicitly address bootloader bytes. The gap before the application has no payload. A programmer can still erase unaddressed pages, including persistent data, depending on device settings and servicing procedure. Verify preservation separately for each permitted programmer and erase mode before approving an on-device layout.
+
+## Interrupted persistence feasibility (host only)
+
+Run `python3 docs/mountweazle/engineering/test_persistence_cuts.py`. This M0 experiment uses two anonymous 2 KiB pages, one synthetic 26-byte record per page, an increasing generation, CRC32 over generation and payload, and a two-byte commit stamp written last. Recovery selects the highest valid generation. Before reusing the older page the current committed page must be outside the erase operation.
+
+Two tests passed at development base d6053c3. For each page ordering, recovery retained the current record at all 1,025 halfword-prefix erase stops and the first 26 byte-prefix program stops; only the completed replacement displaced it. Flipping each of 208 individual bits in the replacement forced fallback. Erasing the newest page after commit rolled state back one generation. Erasing both copies left no recoverable state. Thus two copies alone cannot promise latest-generation retention during an updater overlap, and neither copy survives a full-chip erase. A separate export/restore path would need its own integrity and freshness evidence.
+
+The 4 KiB fixture is a calculated feasibility cost, with zero bytes allocated in firmware. Prefix faults model selected interrupted operations; actual power-fail bit patterns, erase geometry, wear, generation rollover, format migration, multiple records and hardware readback remain unqualified. This experiment neither selects a production format nor assigns physical pages. Keep both copies outside every approved update erase interval before relying on them.
