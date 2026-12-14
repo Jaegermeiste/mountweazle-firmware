@@ -8,4 +8,5 @@ pub mod control;
 pub mod events;
 pub mod native_usb;
 pub mod record;
+pub mod settings;
 pub mod transport;
