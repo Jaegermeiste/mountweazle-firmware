@@ -1,0 +1,133 @@
+// SPDX-License-Identifier: MIT
+use mountweazle_core::{
+    events::{Event, Kind, Queue},
+    persistence::*,
+    record::{self, Store},
+    settings::{self, Limits},
+};
+const LIMIT: Limits = [Some(2..=8), None];
+const CFG:&[u8]=b"[system]\nschema_version=1\n[drive_a]\nphysical_unit=0\ninstance_id=a\nprofile=p\n[profile.p]\nhead_settle_ms=4\n";
+#[test]
+fn stale_duplicate_and_torn_settings_updates() {
+    let candidate = settings::validate(CFG, &LIMIT).unwrap();
+    let erased = [0xff; 160];
+    let mut first = erased;
+    let mut scratch = erased;
+    let initial = replacement([&erased, &erased], None, &candidate, &LIMIT, &mut scratch).unwrap();
+    assert_eq!((initial.index, initial.generation), (0, 1));
+    first.copy_from_slice(initial.prepared());
+    initial.verify_before_marker(&first).unwrap();
+    first[158..].fill(0);
+    initial.verify_after_marker(&first).unwrap();
+    assert!(matches!(
+        replacement([&first, &erased], None, &candidate, &LIMIT, &mut scratch),
+        Err(Error::Stale)
+    ));
+    let next = replacement([&first, &erased], Some(1), &candidate, &LIMIT, &mut scratch).unwrap();
+    assert_eq!((next.index, next.generation), (1, 2));
+    let mut new = erased;
+    new.copy_from_slice(next.prepared());
+    new[158..].fill(0);
+    for cut in 0..=160 {
+        let mut torn = erased;
+        torn[..cut].copy_from_slice(&new[..cut]);
+        assert_eq!(next.verify_after_marker(&torn).is_ok(), cut == 160);
+        assert_eq!(
+            settings::recover(&first, &torn, &LIMIT).unwrap().unwrap().0,
+            if cut == 160 { 2 } else { 1 }
+        );
+    }
+    new[0] ^= 1;
+    assert!(next.verify_before_marker(&new).is_err());
+    assert!(matches!(
+        replacement([&new, &erased], None, &candidate, &LIMIT, &mut scratch),
+        Err(Error::Damaged)
+    ));
+}
+#[test]
+fn balanced_wrap_and_power_cut_keep_last_committed_batch() {
+    let mut pages = [[0xff; 64]; 4];
+    let mut writes = [0; 4];
+    let mut q = Queue::<3>::default();
+    let mut body = [0; 64];
+    let mut image = [0; 64];
+    for seq in 1..=64 {
+        assert!(q.push(Event {
+            boot_id: 1,
+            sequence: seq,
+            uptime_us: 100,
+            kind: Kind::BotReset
+        }));
+        let (plan, count) = journal_batch(
+            &pages.each_ref().map(|p| p.as_slice()),
+            &q,
+            &mut body,
+            &mut image,
+        )
+        .unwrap();
+        assert_eq!((plan.generation, count), (seq, 1));
+        let mut new = [0; 64];
+        new.copy_from_slice(plan.prepared());
+        new[62..].fill(0);
+        for cut in 0..=64 {
+            let mut torn = [0xff; 64];
+            torn[..cut].copy_from_slice(&new[..cut]);
+            let mut snapshot = pages;
+            snapshot[plan.index] = torn;
+            let newest = snapshot
+                .iter()
+                .filter_map(|s| record::inspect(s, Store::Events).unwrap())
+                .map(|r| r.generation)
+                .max();
+            let expected = if cut == 64 {
+                Some(seq)
+            } else {
+                seq.checked_sub(1).filter(|v| *v > 0)
+            };
+            assert_eq!(newest, expected);
+        }
+        pages[plan.index] = new;
+        plan.verify_after_marker(&new).unwrap();
+        writes[plan.index] += 1;
+        q.pop().unwrap();
+    }
+    assert_eq!(writes, [16; 4]);
+}
+
+#[test]
+fn ring_rejects_duplicate_epochs_and_exhaustion_before_any_write() {
+    fn page(seq: u32) -> [u8; 64] {
+        let mut p = [0xff; 64];
+        record::prepare(&mut p, Store::Events, seq, &[0; 18]).unwrap();
+        p[62..].fill(0);
+        p
+    }
+    let mut q = Queue::<2>::default();
+    assert!(q.push(Event {
+        boot_id: 1,
+        sequence: 1,
+        uptime_us: 1,
+        kind: Kind::UsbControllerFault
+    }));
+    let mut scratch = [0x55; 64];
+    let mut payload = [0; 64];
+    let a = page(2);
+    let b = page(3);
+    for layout in [[&a[..], &b, &a], [&b, &a, &a]] {
+        assert!(matches!(
+            journal_batch(&layout, &q, &mut payload, &mut scratch),
+            Err(Error::Damaged)
+        ));
+    }
+    assert!(matches!(
+        journal_batch(
+            &[&page(u32::MAX), &[0xff; 64]],
+            &q,
+            &mut payload,
+            &mut scratch
+        ),
+        Err(Error::FullGeneration)
+    ));
+    assert_eq!(scratch, [0x55; 64]);
+    assert!(q.peek(0).is_some());
+}

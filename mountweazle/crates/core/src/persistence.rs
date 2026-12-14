@@ -1,0 +1,154 @@
+// SPDX-License-Identifier: MIT
+//! Layout-independent M1 persistence planning. Callers own disjoint erase
+//! domains and serialize reads through commit. No hardware access here.
+use crate::{
+    events::{Queue, encode_batch},
+    record::{self, Store},
+    settings::{self, Candidate, Limits},
+};
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Error {
+    Record(record::Error),
+    Recovery(settings::RecoveryError),
+    Candidate(settings::Invalid),
+    Size,
+    Stale,
+    Damaged,
+    FullGeneration,
+    Empty,
+    Readback,
+}
+/// Prepared image has an erased final halfword. Before programming the marker
+/// compare the whole slot independently against the retained immutable image.
+pub struct Write<'a> {
+    pub index: usize,
+    pub generation: u32,
+    image: &'a [u8],
+}
+impl Write<'_> {
+    pub fn prepared(&self) -> &[u8] {
+        self.image
+    }
+    pub fn verify_before_marker(&self, readback: &[u8]) -> Result<(), Error> {
+        if readback != self.image {
+            return Err(Error::Readback);
+        }
+        Ok(())
+    }
+    pub fn verify_after_marker(&self, readback: &[u8]) -> Result<(), Error> {
+        let end = self.image.len() - 2;
+        if readback.len() != self.image.len()
+            || readback[..end] != self.image[..end]
+            || readback[end..] != [0; 2]
+        {
+            return Err(Error::Readback);
+        }
+        Ok(())
+    }
+}
+
+/// Replace the inactive slot only when the observed active generation matches
+/// the expected one. Empty, previously erased slots can start at generation 1.
+/// An unreadable pair requires recovery before initialization.
+pub fn replacement<'a>(
+    slots: [&[u8]; 2],
+    expected: Option<u32>,
+    candidate: &Candidate<'_>,
+    limits: &Limits,
+    image: &'a mut [u8],
+) -> Result<Write<'a>, Error> {
+    if image.len() != slots[0].len() {
+        return Err(Error::Size);
+    }
+    settings::validate(candidate.bytes, limits).map_err(Error::Candidate)?;
+    let current = settings::recover(slots[0], slots[1], limits)
+        .map_err(Error::Recovery)?
+        .map(|(generation, _)| generation);
+    if expected != current {
+        return Err(Error::Stale);
+    }
+    if current.is_none() && slots.iter().any(|s| s.iter().any(|b| *b != 0xff)) {
+        return Err(Error::Damaged);
+    }
+    let first = record::inspect(slots[0], Store::Settings).map_err(Error::Record)?;
+    let index = usize::from(current.is_some() && first.map(|r| r.generation) == current);
+    let generation = current
+        .unwrap_or(0)
+        .checked_add(1)
+        .ok_or(Error::FullGeneration)?;
+    candidate
+        .prepare(image, generation)
+        .map_err(Error::Record)?;
+    Ok(Write {
+        index,
+        generation,
+        image,
+    })
+}
+
+/// One batch per erase page for the rotation experiment. Provision separate
+/// rings for faults and routine events. The caller dequeues the returned prefix
+/// only after verify_after_marker succeeds. No fixed physical addresses.
+pub fn journal_batch<'a, const N: usize>(
+    pages: &[&[u8]],
+    queue: &Queue<N>,
+    payload: &mut [u8],
+    image: &'a mut [u8],
+) -> Result<(Write<'a>, usize), Error> {
+    if !(2..=95).contains(&pages.len())
+        || !(64..=2048).contains(&image.len())
+        || !image.len().is_multiple_of(2)
+    {
+        return Err(Error::Size);
+    }
+    let mut oldest = u32::MAX;
+    let mut origin = None;
+    let mut newest = 0;
+    let mut next = 0;
+    for (index, page) in pages.iter().enumerate() {
+        if page.len() != image.len() {
+            return Err(Error::Size);
+        }
+        if let Some(record) = record::inspect(page, Store::Events).map_err(Error::Record)? {
+            // Every surviving generation must map to one distinct position
+            // in the same circular sequence, including after a torn erase.
+            let phase =
+                (index + pages.len() - record.generation as usize % pages.len()) % pages.len();
+            if origin.is_some_and(|first| first != phase) {
+                return Err(Error::Damaged);
+            }
+            origin = Some(phase);
+            oldest = oldest.min(record.generation);
+            if record.generation > newest {
+                newest = record.generation;
+                next = (index + 1) % pages.len();
+            }
+        }
+    }
+    if newest != 0 && (newest - oldest) as usize >= pages.len() {
+        return Err(Error::Damaged);
+    }
+    if newest == 0 {
+        next = pages
+            .iter()
+            .position(|p| p.iter().all(|&b| b == 0xff))
+            .ok_or(Error::Damaged)?;
+    }
+    let generation = newest.checked_add(1).ok_or(Error::FullGeneration)?;
+    let capacity = payload.len().min(image.len() - 18);
+    let count = encode_batch(queue, &mut payload[..capacity]);
+    if count == 0 {
+        return Err(Error::Empty);
+    }
+    record::prepare(image, Store::Events, generation, &payload[..18 * count])
+        .map_err(Error::Record)?;
+    Ok((
+        Write {
+            index: next,
+            generation,
+            image,
+        },
+        count,
+    ))
+}

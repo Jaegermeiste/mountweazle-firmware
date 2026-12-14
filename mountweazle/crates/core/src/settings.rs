@@ -4,8 +4,8 @@
 //! staging; the returned view borrows the exact bytes that were validated.
 use crate::record::{self, Store};
 
-const MAX_PROFILES: usize = 8;
-const MAX_PAYLOAD: usize = 2030; // One 2048-byte M1 slot less its envelope.
+pub(crate) const MAX_PROFILES: usize = 8;
+pub(crate) const MAX_PAYLOAD: usize = 2030; // One 2048-byte M1 slot less its envelope.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Problem {
@@ -44,7 +44,7 @@ pub struct Drive<'a> {
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Candidate<'a> {
-    bytes: &'a [u8],
+    pub(crate) bytes: &'a [u8],
     drives: [Option<Drive<'a>>; 2],
 }
 
@@ -82,7 +82,7 @@ enum Section {
     Profile(usize),
 }
 
-fn identifier(value: &str) -> Result<&str, Problem> {
+pub(crate) fn identifier(value: &str) -> Result<&str, Problem> {
     if value.is_empty()
         || !value
             .bytes()
