@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! M1 immutable file assembly and portable settings-only backup.
 use crate::{
+    backup_identity::backup_id,
     record,
     settings::{self, Candidate, Limits, MAX_PAYLOAD, MAX_PROFILES},
 };
@@ -29,6 +30,8 @@ pub enum Error {
     Format,
     Integrity,
     Readback,
+    UnknownSource,
+    DifferentController,
 }
 
 fn append(out: &mut [u8], used: &mut usize, data: &[u8]) -> Result<(), Error> {
@@ -97,7 +100,7 @@ pub fn assemble<'a>(
     settings::validate(&scratch[..used], limits).map_err(Error::Invalid)
 }
 
-// MWBK v1: magic, version (LE u16), length (LE u16), opaque source
+// MWBK v1/v2: magic, version (LE u16), length (LE u16), opaque source
 // controller ID (12 bytes), source generation (LE u32), payload, CRC32 (LE).
 const HEADER: usize = 24;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -115,7 +118,7 @@ pub struct Imported<'a> {
 /// No queued commands, health counters, or journal bytes enter this format.
 pub fn export<'a>(
     slots: [&[u8]; 2],
-    controller: [u8; 12],
+    uid_words: [u32; 3],
     limits: &Limits,
     out: &'a mut [u8],
 ) -> Result<&'a [u8], Error> {
@@ -125,9 +128,9 @@ pub fn export<'a>(
     let end = HEADER + set.bytes.len();
     let out = out.get_mut(..end + 4).ok_or(Error::Size)?;
     out[..4].copy_from_slice(b"MWBK");
-    out[4..6].copy_from_slice(&1u16.to_le_bytes());
+    out[4..6].copy_from_slice(&2u16.to_le_bytes());
     out[6..8].copy_from_slice(&(set.bytes.len() as u16).to_le_bytes());
-    out[8..20].copy_from_slice(&controller);
+    out[8..20].copy_from_slice(&backup_id(uid_words));
     out[20..24].copy_from_slice(&generation.to_le_bytes());
     out[HEADER..end].copy_from_slice(set.bytes);
     let crc = record::checksum(&out[..end]);
@@ -138,7 +141,7 @@ pub fn export<'a>(
 /// Validate against the destination's trusted limits. Source provenance is
 /// returned separately. The destination chooses its own fresh generation.
 pub fn import<'a>(bytes: &'a [u8], limits: &Limits) -> Result<Imported<'a>, Error> {
-    if bytes.len() < HEADER + 4 || &bytes[..4] != b"MWBK" || bytes[4..6] != 1u16.to_le_bytes() {
+    if bytes.len() < HEADER + 4 || &bytes[..4] != b"MWBK" || !matches!(&bytes[4..6], [1 | 2, 0]) {
         return Err(Error::Format);
     }
     let len = usize::from(u16::from_le_bytes([bytes[6], bytes[7]]));
@@ -176,4 +179,21 @@ pub fn verify_readback(
         return Err(Error::Readback);
     }
     Ok(import(reread, limits)?.origin)
+}
+
+/// Recover settings for the original controller after erase. V1 files may
+/// still be imported portably but have no defined source derivation.
+pub fn import_same_controller<'a>(
+    bytes: &'a [u8],
+    uid_words: [u32; 3],
+    limits: &Limits,
+) -> Result<Imported<'a>, Error> {
+    let imported = import(bytes, limits)?;
+    if bytes[4..6] != 2u16.to_le_bytes() {
+        return Err(Error::UnknownSource);
+    }
+    if imported.origin.controller != backup_id(uid_words) {
+        return Err(Error::DifferentController);
+    }
+    Ok(imported)
 }

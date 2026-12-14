@@ -87,7 +87,7 @@ fn backup_round_trip_file_readback_and_portable_destination_generation() {
     let a = committed(42);
     let empty = [0xff; 256];
     let mut scratch = [0; 512];
-    let image = export([&a, &empty], [7; 12], &LIMIT, &mut scratch).unwrap();
+    let image = export([&a, &empty], [7; 3], &LIMIT, &mut scratch).unwrap();
     let path = std::env::temp_dir().join(format!("mw-backup-{}", std::process::id()));
     let mut f = std::fs::File::create_new(&path).unwrap();
     std::io::Write::write_all(&mut f, image).unwrap();
@@ -99,7 +99,7 @@ fn backup_round_trip_file_readback_and_portable_destination_generation() {
     assert_eq!(
         origin,
         Origin {
-            controller: [7; 12],
+            controller: mountweazle_core::backup_identity::backup_id([7; 3]),
             generation: 42
         }
     );
@@ -111,7 +111,7 @@ fn backup_round_trip_file_readback_and_portable_destination_generation() {
     assert_eq!(destination_generation, 3);
     assert_eq!(set.drives(), imported.candidate.drives());
     let mut buffer = [0; 512];
-    let fresh = export([&committed(43), &a], [7; 12], &LIMIT, &mut buffer).unwrap();
+    let fresh = export([&committed(43), &a], [7; 3], &LIMIT, &mut buffer).unwrap();
     assert_eq!(verify_readback(fresh, &copy, &LIMIT), Err(Error::Readback));
     assert!(matches!(
         import(&copy, &[Some(13..=20), None]),
@@ -129,7 +129,7 @@ fn backup_round_trip_file_readback_and_portable_destination_generation() {
     extended.push(0);
     assert!(import(&extended, &LIMIT).is_err());
     assert_eq!(
-        export([&empty, &empty], [0; 12], &LIMIT, &mut buffer),
+        export([&empty, &empty], [0; 3], &LIMIT, &mut buffer),
         Err(Error::NoActiveSet)
     );
 }
@@ -159,8 +159,8 @@ fn previous_settings_slot_is_exportable_and_origin_is_independent_of_settings() 
     let erased = [0xff; 256];
     let mut out_a = [0; 256];
     let mut out_b = [0; 256];
-    let a = export([&slot, &erased], [1; 12], &LIMIT, &mut out_a).unwrap();
-    let b = export([&slot, &erased], [2; 12], &LIMIT, &mut out_b).unwrap();
+    let a = export([&slot, &erased], [1; 3], &LIMIT, &mut out_a).unwrap();
+    let b = export([&slot, &erased], [2; 3], &LIMIT, &mut out_b).unwrap();
     assert_eq!(
         import(a, &LIMIT).unwrap().candidate.drives(),
         import(b, &LIMIT).unwrap().candidate.drives()
@@ -220,4 +220,99 @@ fn separate_profile_replacement_is_visible_as_one_directory_revision() {
     };
     let set = assemble(8, config, &[unchanged, new], &mut scratch, &limits).unwrap();
     assert_eq!(set.drives()[1].unwrap().head_settle_ms, 18);
+}
+
+#[test]
+fn backup_identity_matches_independent_sha256_vectors() {
+    use mountweazle_core::backup_identity::backup_id;
+    // Python hashlib.sha256(DOMAIN + struct.pack("<3I", *words)).digest()[:12]
+    for (words, expected) in [
+        (
+            [0; 3],
+            [
+                0xb5, 0xc9, 0x8b, 0xfe, 0x9b, 0x72, 0x11, 0x4e, 0x5d, 0x07, 0x04, 0x82,
+            ],
+        ),
+        (
+            [1, 0, 0],
+            [
+                0x77, 0xcb, 0xdd, 0x85, 0x9c, 0x7a, 0x94, 0xf0, 0x12, 0xd4, 0x00, 0x0a,
+            ],
+        ),
+        (
+            [0x03020100, 0x07060504, 0x0b0a0908],
+            [
+                0xaf, 0xc3, 0xc3, 0xa4, 0xb8, 0xc9, 0x1e, 0xa8, 0x06, 0x55, 0xc7, 0xc2,
+            ],
+        ),
+        (
+            [u32::MAX; 3],
+            [
+                0x0e, 0x55, 0x0b, 0xe9, 0x9f, 0x73, 0x58, 0xda, 0x13, 0x86, 0x26, 0x12,
+            ],
+        ),
+    ] {
+        assert_eq!(backup_id(words), expected);
+    }
+}
+
+#[test]
+fn same_controller_recovery_after_full_user_flash_erase() {
+    const FACTORY: [u32; 3] = [0x03020100, 0x07060504, 0x0b0a0908];
+    // The factory identity is outside user flash. Only the off-device copy
+    // and immutable factory words cross the simulated power cycle.
+    let mut flash = vec![0xa5; 256 * 1024];
+    let base = 0x10800;
+    let page = 2048;
+    let mut assembly = [0; 512];
+    let original = assemble(
+        7,
+        file(CFG),
+        &[profile(b"head_settle_ms=12")],
+        &mut assembly,
+        &LIMIT,
+    )
+    .unwrap();
+    let mut off_device = [0; 512];
+    let off_device = {
+        let (active, other) = flash[base..base + 2 * page].split_at_mut(page);
+        other.fill(0xff);
+        original.prepare(active, 42).unwrap();
+        active[page - 2..].fill(0);
+        let mut export_buffer = [0; 512];
+        let image = export([active, other], FACTORY, &LIMIT, &mut export_buffer).unwrap();
+        let copy = &mut off_device[..image.len()];
+        copy.copy_from_slice(image);
+        verify_readback(image, copy, &LIMIT).unwrap();
+        copy
+    };
+    flash.fill(0xff);
+    assert!(flash.iter().all(|b| *b == 0xff));
+    let (active, other) = flash[base..base + 2 * page].split_at_mut(page);
+    assert!(settings::recover(active, other, &LIMIT).unwrap().is_none());
+    assert!(matches!(
+        import_same_controller(off_device, [0; 3], &LIMIT),
+        Err(Error::DifferentController)
+    ));
+    let restored = import_same_controller(off_device, FACTORY, &LIMIT).unwrap();
+    assert_eq!(restored.origin.generation, 42);
+    restored.candidate.prepare(active, 1).unwrap();
+    active[page - 2..].fill(0);
+    let (generation, verified) = settings::recover(active, other, &LIMIT).unwrap().unwrap();
+    assert_eq!(generation, 1);
+    assert_eq!(verified.drives()[0].unwrap().instance, "test");
+    let mut tmp = [0; 512];
+    let again = export([active, other], FACTORY, &LIMIT, &mut tmp).unwrap();
+    assert_eq!(again[8..20], off_device[8..20]);
+    // Even equal origin bytes in a legacy opaque-origin backup cannot
+    // establish same-controller recovery. Its settings stay portable.
+    off_device[4..6].copy_from_slice(&1u16.to_le_bytes());
+    let end = off_device.len() - 4;
+    let crc = mountweazle_core::record::checksum(&off_device[..end]);
+    off_device[end..].copy_from_slice(&crc.to_le_bytes());
+    assert!(import(off_device, &LIMIT).is_ok());
+    assert!(matches!(
+        import_same_controller(off_device, FACTORY, &LIMIT),
+        Err(Error::UnknownSource)
+    ));
 }
