@@ -7,6 +7,7 @@ pub mod backup_identity;
 pub mod bot;
 pub mod control;
 pub mod events;
+pub mod flash_service;
 pub mod native_usb;
 pub mod persistence;
 pub mod record;

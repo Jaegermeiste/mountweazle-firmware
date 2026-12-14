@@ -19,6 +19,7 @@ pub enum Error {
     Empty,
     Readback,
     Busy,
+    Unavailable,
 }
 /// Prepared image has an erased final halfword. Before programming the marker
 /// compare the whole slot independently against the retained immutable image.
@@ -184,6 +185,11 @@ impl<const N: usize, const PAGE: usize> Default for JournalWriter<N, PAGE> {
 impl<const N: usize, const PAGE: usize> JournalWriter<N, PAGE> {
     pub fn enqueue(&mut self, event: crate::events::Event) -> bool {
         self.queue.push(event)
+    }
+
+    /// Read volatile diagnostics without retiring any pending evidence.
+    pub fn queued(&self, index: usize) -> Option<crate::events::Event> {
+        self.queue.peek(index)
     }
 
     pub fn dropped(&self) -> u32 {
