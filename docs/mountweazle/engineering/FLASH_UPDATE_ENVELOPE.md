@@ -68,6 +68,30 @@ The pinned design archive and AT32F403A datasheet matched their manifest digests
 
 **Installed development board.** The owner transcribed U2 as `AT32F403ACCT7`, with secondary lines `GAA8S-001` and `2546CT`. Table 1 identifies this part as **256 KiB**. Use the CCT7 row for this board. The secondary lines are retained as transcribed. Silicon revision and electronic density readback remain unverified. This resolves the board-specific capacity question for M0 planning.
 
-**Decision pending.** Keeping the stock raw application ceiling and reserving the 2 KiB guard leaves 95 pages (190 KiB) above the maximum approved packaged update. Reducing the ceiling by eight bytes permits 96 pages (192 KiB). These are calculated address spans before storage allocation. For either layout, validate the entire packaged transfer and rounded erase end on every supported normal update path. The stock bootloader alone permits erases beyond the proposed boundary.
+**Options assessed before the owner decision below.** Keeping the stock raw application ceiling and reserving the 2 KiB guard leaves 95 pages (190 KiB) above the maximum approved packaged update. Reducing the ceiling by eight bytes permits 96 pages (192 KiB). These are calculated address spans before storage allocation. For either layout, validate the entire packaged transfer and rounded erase end on every supported normal update path. The stock bootloader alone permits erases beyond the proposed boundary.
 
 Recommend the guard page for normal updates. For full-chip recovery, decide whether to require a verified export of recoverable settings before planned erase and validate them before restore, or to designate full erase as a separately confirmed factory reset with explicit local data loss. In either case recovery must establish safe ownership and must never replay interrupted operations. Define separate handling for logs and pending journal entries. Physical recovery and power-interruption tests require separate authorization. The owner reviews the policy and outstanding validation at the M0 exit gate. No persistent pages have been assigned.
+
+
+## Approved layout and host acceptance
+
+The owner selected the guard page, verified settings backup, and explicitly confirmed factory-reset fallback for the installed CCT7 board. This disposition supersedes the earlier candidate policies. MW-REL-02, MW-CFG-02 and ADR-003/012 apply. [Decision on issue #19](https://github.com/Jaegermeiste/mountweazle-firmware/issues/19#issuecomment-7679264142)
+
+| Flash region (exclusive end) | Size | Use |
+|---|---:|---|
+| 0x08000000–0x08004000 | 16 KiB | Stock bootloader reservation |
+| 0x08004000–0x08010000 | 48 KiB | Maximum raw application |
+| 0x08010000–0x08010800 | 2 KiB | Erase allowance for the packaged footer; exclude persistent data |
+| 0x08010800–0x08040000 | 190 KiB | 95 pages available for future persistent stores before other reservations |
+
+For a normal approved stock package, check integrity, target, entry type, raw ceiling, full transfer length and rounded erase end before sending any bytes. The host checker applies this envelope to the pinned stock and recovery UPD entries. The unchanged stock updater cannot enforce this policy against independently supplied images. Combined HEX/DFU and programmer erase modes need separate treatment. Their addressed payload intervals alone cannot establish preservation.
+
+For planned full erase, capture a consistent active settings/profile set off-device and verify the saved copy against the source generation before erase. Revalidate integrity, schema, compatibility and safety before activating the whole restored set. If backup verification fails, stop. A separate, explicit acknowledgment of local data loss permits factory reset to safe defaults. Treat logs as separate exports; discard pending operations and reacquire ownership after recovery. The host fixture uses one synthetic board, a fixed settings/profile tuple, a retained source digest and ordinary file readback. Actual persistence sizing, production backup format, durable external storage, migration and on-device activation remain to be qualified.
+
+Host checks on development base `19e4895` passed with the repository Python environment:
+
+- Run the two-archive command under **Reproduce**. All 12,288 aligned raw application lengths through 49,152 bytes matched the independent erase-page walk. The maximum packaged transfer is 49,160 bytes and ends its erase at 0x08010800. All six pinned AT32 UPD entries fit; five HEX and four DFU comparisons passed.
+- Run `.venv/bin/python -B docs/mountweazle/engineering/test_recovery_policy.py -v`. Five tests passed, covering both sides of the guard transition, oversized and malformed lengths, backup readback, stale or incomplete snapshots, changed or incompatible restores, explicit loss confirmation and absence of command replay.
+- Run `python3 docs/mountweazle/engineering/test_persistence_cuts.py`. Both interruption tests passed for the existing anonymous two-page fixture.
+
+Firmware flash and static SRAM delta are zero. The table defines usable address bounds. Assign settings, journal and log pages only after measuring their simultaneous capacity, wear and recovery needs. Physical erase behavior and successful restoration on a real controller remain open under T-REL-02.

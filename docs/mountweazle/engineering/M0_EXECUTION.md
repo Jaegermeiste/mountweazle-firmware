@@ -2,10 +2,10 @@
 
 **M0 remains open as of 2026-12-13.** The assessment below records the original 2026-12-12 review. This update supersedes its publication and next-action notes.
 
-| M0 work | Evidence at development commit `509a781` | Open gate |
+| M0 work | Evidence (stock CI at `509a781`; subsequent results as indicated) | Open gate |
 |---|---|---|
 | #18 stock and #20 mixed link | Independent stock builds passed. The isolated mixed-link proof is published and its scoped Project verification is Passed. | #20 is in review. Legacy timing still needs device evidence. |
-| #19 recovery | Host checks compared UPD payloads against recovery images and exercised interrupted writes to a synthetic two-page store. | Confirm the installed flash density from an existing part marking or readout. Review the guard page, permitted erase domains and export/restore policy before assigning storage. [Flash/update analysis](FLASH_UPDATE_ENVELOPE.md) |
+| #19 recovery | Installed U2 is nominally 256 KiB. Host checks passed for the approved 2 KiB guard, settings backup and explicit factory-reset fallback. | Review scoped host evidence at #10. Physical recovery and production enforcement require independent qualification. [Flash/update analysis](FLASH_UPDATE_ENVELOPE.md) |
 | #21 resources | Stock and expanded-PMA production/debug builds passed with repeatable distributable hashes. | Board identification, register readback, dynamic stack and throughput measurements remain outstanding. [PMA assessment](USB_PMA.md) |
 | #22 governance | Stock CI passed at this commit. The subsequent hosted mixed-link check passed on draft PR #50 (details below). | Review the hosted evidence as part of #10. |
 | #23 distribution | Both GitHub source archive formats matched all 149 exported regular files at this commit by path, contents and executable flag. Baseline binary packaging and linked-runtime checks are recorded separately. | Review the scoped evidence and repeat the inventory for the actual release candidate. [Distribution evidence](QUALITY_RELEASE.md) |

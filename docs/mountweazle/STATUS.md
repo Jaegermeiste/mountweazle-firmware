@@ -8,7 +8,7 @@ The firmware 1.8 baseline is pinned at `e6396e9ca5fa8b58b8bfbb76805443cc215c339c
 
 The [formal M0 assessment](engineering/M0_EXECUTION.md) records the individual gates, command inventory, recovery artifact and M1 dependencies. Issue #20's mixed C/Rust proof passed for production and debug with +60 B flash and identical static SRAM. Host tests passed. Hosted stock CI passed at `509a781`; the [hosted M0 mixed-link run](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/49148401548) for development head `7e7ca5a` reproduced the local results for both AT32F4 configurations. The [resource budget](engineering/M0_RESOURCE_BUDGET.md) distinguishes captured board data, measured linker values, peripheral limits and pending experiments.
 
-Outstanding M0 work includes exact installed flash density, a reviewed erase-safe persistence/recovery layout, and owner exit assessment. Runtime stack, timing, Windows identity and physical recovery remain unqualified. The saved stock capture identifies the development MCU, SRAM and USB personality under firmware 1.6.
+The installed MCU marking establishes 256 KiB nominal flash. The owner approved the 2 KiB update guard and verified-backup recovery policy with an explicitly confirmed factory reset fallback. The [layout and host checks](engineering/FLASH_UPDATE_ENVELOPE.md#approved-layout-and-host-acceptance) document the tested erase boundaries and settings recovery cases. M0 awaits owner exit assessment. Runtime stack, timing, Windows identity and physical recovery remain unqualified. The saved stock capture identifies the development MCU, SRAM and USB personality under firmware 1.6.
 
 ## External UFI reference
 

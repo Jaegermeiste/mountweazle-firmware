@@ -15,6 +15,10 @@ import crcmod.predefined
 BASE = 0x08000000
 APP = BASE + 16384
 PAGE = 2048
+RAW_APP_LIMIT = 48 * 1024
+GUARD = APP + RAW_APP_LIMIT
+PERSIST = GUARD + PAGE
+FLASH_END = BASE + 256 * 1024
 STOCK = "ca2222fc55d84a2d95855086273b48f825383d526f58eba5de2dce526648db2e"
 RECOVERY = "14ec9cddb099f00bc9c906c38b5a535a294efcc62a692883eddeb3dc010110b8"
 
@@ -34,6 +38,13 @@ def erase_end(kind, length, limit):
     if end > limit:
         raise ValueError("Erase crosses boundary")
     return end
+
+
+def packaged_erase_end(kind, length):
+    """Preflight one validated stock entry including its eight-byte footer."""
+    if kind == b"GW" and length > RAW_APP_LIMIT + 8:
+        raise ValueError("Application exceeds stock package ceiling")
+    return erase_end(kind, length, PERSIST)
 
 
 def check_full_images(archive, payloads, recovery):
@@ -94,7 +105,7 @@ def inspect(path, expected):
                 if model == 4:
                     group = "release" if expected == RECOVERY else name.split("/")[1]
                     payloads[group, kind] = entry[:-8]
-                    end = erase_end(kind, length, BASE + 256 * 1024)
+                    end = packaged_erase_end(kind, length)
                     print(name, kind.decode(), f"{major}.{minor}", length, hex(end))
 
         check_full_images(archive, payloads, expected == RECOVERY)
@@ -106,7 +117,7 @@ def boundaries():
     for raw in range(4, 49153, 4):
         length = raw + 8
         pages = range(APP, APP + length, PAGE)
-        assert erase_end(b"GW", length, BASE + 256*1024) == pages[-1] + PAGE
+        assert packaged_erase_end(b"GW", length) == pages[-1] + PAGE <= PERSIST
     for limit in (BASE+65536, BASE+65536+PAGE, BASE+256*1024):
         maximum = limit - APP
         assert erase_end(b"GW", maximum, limit) == limit
