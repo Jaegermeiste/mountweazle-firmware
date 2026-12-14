@@ -1,0 +1,158 @@
+# SPDX-License-Identifier: MIT
+"""Build two disposable stock ELFs with a flash-loaded IRQ19 journal window."""
+from pathlib import Path
+import re
+import shutil
+import struct
+import subprocess
+import tempfile
+
+from size_layout import run
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[2]
+STOCK = "e6396e9ca5fa8b58b8bfbb76805443cc215c339c"
+
+
+def replace_once(text, old, new):
+    if text.count(old) != 1:
+        raise ValueError(f"unexpected pinned layout at {old!r}")
+    return text.replace(old, new)
+
+
+def window_script(stock):
+    # Claim the specific input sections before the stock .text* wildcard.
+    # Forward address expressions put the load image after stock .text.
+    block = """
+  .flags ORIGIN(RAM) (NOLOAD) : { _reset_flag = .; . += 4; } >RAM
+  .window ALIGN(512) : AT (_etext) {
+    _journal_start = .;
+    KEEP(*(.journal_vectors))
+    KEEP(*(.journal_window))
+    *(.text.IRQ_USB_HP .text.IRQ_19 .text.handle_dblbuf_rx_transfer*
+      .text.handle_dblbuf_tx_transfer* .text.stuff_dblbuf_tx_packet*
+      .text.clear_ctr*)
+    . = ALIGN(4);
+    _journal_end = .;
+  } >RAM
+  _journal_load = LOADADDR(.window);
+"""
+    flags = re.compile(r"  \.flags : \{[^}]+\} >RAM")
+    if len(flags.findall(stock)) != 1:
+        raise ValueError("missing stock reset flag reservation")
+    script = flags.sub("", stock)
+    script = replace_once(script, "  .text :", block + "  .text ORIGIN(FLASH) :")
+    script = replace_once(script, ".data : AT (_etext)",
+                          ".data : AT (_etext + SIZEOF(.window))")
+    return script + """
+NOCROSSREFS_TO(.text .window)
+ASSERT(LOADADDR(.data) + SIZEOF(.data) <= ORIGIN(FLASH) + LENGTH(FLASH),
+       "flash load image outside application")
+"""
+
+
+def symbols(elf):
+    return {name: int(addr, 16) for addr, name in re.findall(
+        r"^(\w+) \w (\w+)$", run("arm-none-eabi-nm", "-n", elf), re.M)}
+
+
+def build(root, profile):
+    run("make", "-s", "-j4", profile + "-at32f4", cwd=root)
+    app = root / "out/at32f4" / profile / "greaseweazle"
+    baseline = symbols(app / "target.elf")
+    (app / "window.ld").write_text(window_script((app / "target.ld").read_text()))
+    make = ["make", "-s", "-f", str(root / "Rules.mk"), "window.elf",
+            f"ROOT={root}", "mcu=at32f4", "at32f4=y", f"{profile}=y",
+            "greaseweazle=y", "FW_MAJOR=1", "FW_MINOR=8",
+            "LDFLAGS-y=-Wl,--fatal-warnings,-z,noexecstack,-z,max-page-size=4096"]
+    main = root / "src/main.c"
+    original = main.read_text()
+    hooked = replace_once(original, "    canary_init();",
+                          "    journal_copy_window();\n    canary_init();")
+    main.write_text("void journal_copy_window(void);\n" + hooked)
+    mk = root / "src/Makefile"
+    stock_rules = mk.read_text()
+    mk.write_text(stock_rules + "\nOBJS += window.o\n")
+    try:
+        run(*make, cwd=app)
+        values = symbols(app / "window.elf")
+        start, end = values["_journal_start"], values["_journal_end"]
+        assert start % 512 == 0 and start == values["journal_vectors"]
+        assert all(start <= values[name] < end for name in
+                   ("IRQ_19", "journal_poll_busy", "unexpected_vector"))
+        assert baseline["vector_table"] == values["vector_table"] == 0x08004000
+        assert values["_journal_load"] == values["_etext"]
+        assert values["_ldat"] == values["_etext"] + end - start
+        run("arm-none-eabi-objcopy", "--dump-section", ".window=window.bin",
+            "window.elf", cwd=app)
+        blob = (app / "window.bin").read_bytes()
+        vectors = struct.unpack_from("<84I", blob)
+        assert vectors[0] == values["_irq_stacktop"]
+        assert vectors[35] == values["IRQ_19"] | 1
+        assert all(ptr == values["unexpected_vector"] | 1
+                   for index, ptr in enumerate(vectors) if index not in (0, 35))
+        # The pinned code has no computed dispatch. Reject newly introduced
+        # indirect calls/jumps; simple function returns are allowed.
+        listing = run("arm-none-eabi-objdump", "-d", "-j", ".window", app / "window.elf")
+        for line in listing.splitlines():
+            if re.search(r"\b(blx|tbb|tbh)\b|\bbx\s+(?!lr\b)\w+|"
+                         r"\b(?:ldr|mov)(?:\.w)?\s+pc,", line):
+                raise ValueError("review indirect control transfer: " + line)
+        for offset in range(0, len(blob) - 3, 4):
+            word, = struct.unpack_from("<I", blob, offset)
+            if 0x08000000 <= word < 0x08040000:
+                raise ValueError(f"possible bank-1 address at window offset {offset}")
+        for name in ("_reset_flag", "_irq_stacktop", "u_buf"):
+            assert 0x20000000 <= values[name] < 0x20008000
+        def flash_end(table):
+            return table["_ldat"] + table["_edat"] - table["_sdat"]
+
+        print(f"{profile}: window={end-start} B at {start:#x}, "
+              f"load={values['_journal_load']:#x}, "
+              f"static SRAM={values['u_buf']-0x20000000} B "
+              f"(+{values['u_buf']-baseline['u_buf']}), "
+              f"flash delta={flash_end(values)-flash_end(baseline)} B")
+        # Demonstrate that the stock foreground USB dispatch cannot be called
+        # safely from this selection. Match the reason, not just a failed link.
+        source = root / "src/window.c"
+        clean = source.read_text()
+        try:
+            for bad_edge, target in (
+                ("void bad_call(void) { usb_process(); }", "usb_process"),
+                ("unsigned char bad_read(void) { "
+                 "return device_descriptor[0]; }", "device_descriptor"),
+            ):
+                source.write_text(clean + "\nextern const unsigned char device_descriptor[];\nWINDOW " + bad_edge + "\n")
+                failed = subprocess.run(make, cwd=app, text=True, capture_output=True)
+                if not failed.returncode or not re.search(
+                        r"prohibited cross reference.*" + target, failed.stderr):
+                    raise RuntimeError("unexpected negative control: " + failed.stderr)
+                print(f"{profile}: cross-reference to {target} rejected")
+
+            source.write_text(clean)
+            script = app / "window.ld"
+            script.write_text(replace_once(script.read_text(), "*(.text.IRQ_USB_HP",
+                                           "*(.text.usbd_process .text.IRQ_USB_HP"))
+            failed = subprocess.run(make, cwd=app, text=True, capture_output=True)
+            edges = sorted(set(re.findall(r"prohibited cross reference from .*? to `([^`']+)'",
+                                          failed.stderr)))
+            if not failed.returncode or not edges:
+                raise RuntimeError("unexpected foreground link: " + failed.stderr)
+            print(f"{profile}: foreground flash dependencies: " + ", ".join(edges))
+        finally:
+            source.write_text(clean)
+    finally:
+        main.write_text(original)
+        mk.write_text(stock_rules)
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as work:
+        root = Path(work)
+        archive = root / "stock.tar"
+        run("git", "archive", "-o", archive, STOCK, "--", "Makefile",
+            "Rules.mk", "scripts", "inc", "src", cwd=REPO)
+        run("tar", "-xf", archive, cwd=root)
+        shutil.copyfile(HERE / "window.c", root / "src/window.c")
+        for profile in ("prod", "debug"):
+            build(root, profile)
