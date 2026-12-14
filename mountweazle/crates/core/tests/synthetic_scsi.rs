@@ -1,0 +1,197 @@
+// SPDX-License-Identifier: MIT
+//! Wire-level integration checks using only one synthetic volatile scratch LUN.
+#[path = "support/ram.rs"]
+mod ram;
+#[path = "support/scratch.rs"]
+mod scratch;
+use mountweazle_core::transport::{Error, Phase, Pipe};
+use ram::{Endpoints as Device, PACKET};
+use scratch::BLOCK;
+
+fn cbw(cdb: &[u8], length: u32, input: bool) -> [u8; 31] {
+    let mut wire = [0; 31];
+    wire[..8].copy_from_slice(b"USBCtest");
+    wire[8..12].copy_from_slice(&length.to_le_bytes());
+    wire[12] = if input { 128 } else { 0 };
+    wire[14] = cdb.len() as u8;
+    wire[15..15 + cdb.len()].copy_from_slice(cdb);
+    wire
+}
+
+fn rw(write: bool, lba: u32, count: u16) -> [u8; 10] {
+    let mut cdb = [0; 10];
+    cdb[0] = if write { 0x2a } else { 0x28 };
+    cdb[2..6].copy_from_slice(&lba.to_be_bytes());
+    cdb[7..9].copy_from_slice(&count.to_be_bytes());
+    cdb
+}
+
+fn input(d: &mut Device) -> Vec<u8> {
+    let mut packet = [0; PACKET];
+    let n = d.bulk_in(&mut packet).unwrap();
+    packet[..n].to_vec()
+}
+
+fn status(d: &mut Device, residue: u32, code: u8) {
+    let mut expected = b"USBStest".to_vec();
+    expected.extend(residue.to_le_bytes());
+    expected.push(code);
+    assert_eq!(input(d), expected);
+}
+
+fn read_blocks(d: &mut Device, lba: u32, count: u16) -> Vec<u8> {
+    let bytes = usize::from(count) * BLOCK;
+    d.bulk_out(&cbw(&rw(false, lba, count), bytes as u32, true))
+        .unwrap();
+    let mut data = Vec::new();
+    for _ in 0..bytes / PACKET {
+        data.extend(input(d));
+    }
+    status(d, 0, 0);
+    data
+}
+
+fn sense(d: &mut Device, key: u8, asc: u8) {
+    d.bulk_out(&cbw(&[3, 0, 0, 0, 18, 0], 18, true)).unwrap();
+    let s = input(d);
+    assert_eq!(
+        (s.len(), s[0], s[2], s[7], s[12], s[13]),
+        (18, 0x70, key, 10, asc, 0)
+    );
+    status(d, 0, 0);
+}
+
+#[test]
+fn readiness_identity_and_capacity() {
+    let mut d = Device::default();
+    d.bulk_out(&cbw(&[0; 6], 0, false)).unwrap();
+    status(&mut d, 0, 0);
+    d.bulk_out(&cbw(&[0x12, 0, 0, 0, 36, 0], 64, true)).unwrap();
+    let response = input(&mut d);
+    assert_eq!(response.len(), 36);
+    assert_eq!(&response[8..32], b"MW TEST RAM SCRATCH     ");
+    assert_eq!(d.bulk_in(&mut [0; PACKET]), Err(Error::WrongPhase));
+    d.device.transport.clear_halt(Pipe::In).unwrap();
+    status(&mut d, 28, 0);
+    d.bulk_out(&cbw(&[0x25, 0, 0, 0, 0, 0, 0, 0, 0, 0], 8, true))
+        .unwrap();
+    assert_eq!(input(&mut d), [0, 0, 0, 1, 0, 0, 2, 0]);
+    status(&mut d, 0, 0);
+}
+
+#[test]
+fn write_and_read_multiple_packets_with_neighbor_preservation() {
+    let mut d = Device::default();
+    let mut data = vec![0; BLOCK];
+    for (i, byte) in data.iter_mut().enumerate() {
+        *byte = i as u8;
+    }
+    data[..4].copy_from_slice(b"USBC");
+    d.bulk_out(&cbw(&rw(true, 1, 1), 512, false)).unwrap();
+    for packet in data.chunks(PACKET) {
+        d.bulk_out(packet).unwrap();
+    }
+    status(&mut d, 0, 0);
+    let blocks = read_blocks(&mut d, 0, 2);
+    assert_eq!(&blocks[..BLOCK], &[0; BLOCK]);
+    assert_eq!(&blocks[BLOCK..], data);
+}
+
+#[test]
+fn invalid_commands_report_sense_and_preserve_media() {
+    let mut d = Device::default();
+    for (cdb, asc) in [
+        (rw(false, u32::MAX, 1).to_vec(), 0x21),
+        (rw(true, 1, 2).to_vec(), 0x21),
+        (vec![0xff; 6], 0x20),
+        (vec![0x12, 1, 0, 0, 36, 0], 0x24),
+        (vec![0x28; 6], 0x24),
+    ] {
+        d.bulk_out(&cbw(&cdb, 0, false)).unwrap();
+        status(&mut d, 0, 1);
+        sense(&mut d, 5, asc);
+        sense(&mut d, 0, 0);
+    }
+    d.bulk_out(&cbw(&rw(false, 0, 0), 0, true)).unwrap();
+    status(&mut d, 0, 0);
+    assert_eq!(read_blocks(&mut d, 0, 2), vec![0; 2 * BLOCK]);
+}
+
+#[test]
+fn interrupted_replacement_never_replays_or_partially_activates() {
+    let mut d = Device::default();
+    d.bulk_out(&cbw(&rw(true, 0, 1), 512, false)).unwrap();
+    for _ in 0..8 {
+        d.bulk_out(&[0x55; PACKET]).unwrap();
+    }
+    status(&mut d, 0, 0);
+    for reset in [false, true] {
+        d.bulk_out(&cbw(&rw(true, 0, 1), 512, false)).unwrap();
+        d.bulk_out(&[0xaa; PACKET]).unwrap();
+        if reset {
+            d.reset();
+            assert_eq!(d.bulk_out(&[0xbb; PACKET]), Err(Error::WrongPhase));
+            assert_eq!(
+                d.device.transport.clear_halt(Pipe::Out),
+                Err(Error::WrongPhase)
+            );
+            d.device.transport.clear_halt(Pipe::In).unwrap();
+            d.device.transport.clear_halt(Pipe::Out).unwrap();
+        } else {
+            d.bulk_out(&[0xcc; 3]).unwrap();
+            d.device.transport.clear_halt(Pipe::Out).unwrap();
+            status(&mut d, 512, 1);
+            sense(&mut d, 0xb, 0);
+        }
+        assert_eq!(read_blocks(&mut d, 0, 1), vec![0x55; BLOCK]);
+    }
+}
+
+#[test]
+fn wrong_direction_blocks_write_and_requires_recovery() {
+    let mut d = Device::default();
+    d.bulk_out(&cbw(&rw(true, 0, 1), 512, true)).unwrap();
+    assert_eq!(d.device.transport.phase(), Phase::HaltForStatus(Pipe::In));
+    d.device.transport.clear_halt(Pipe::In).unwrap();
+    status(&mut d, 512, 2);
+    assert_eq!(d.device.transport.phase(), Phase::HaltBoth);
+    d.reset();
+    d.device.transport.clear_halt(Pipe::In).unwrap();
+    d.device.transport.clear_halt(Pipe::Out).unwrap();
+    assert_eq!(read_blocks(&mut d, 0, 1), vec![0; BLOCK]);
+}
+
+#[test]
+fn ram_slots_apply_backpressure_and_reset_cancels_unconsumed_packets() {
+    let mut ep = ram::Endpoints::default();
+    let mut packet = [0; PACKET];
+    let ready = cbw(&[0; 6], 0, false);
+    assert_eq!(ep.queue_out(&[0; 65]), Err(Error::InvalidCount));
+    ep.queue_out(&ready).unwrap();
+    assert_eq!(ep.queue_out(&ready), Err(Error::WrongPhase));
+    ep.reset();
+    assert_eq!(ep.service_out(), Err(Error::WrongPhase));
+    ep.device.transport.clear_halt(Pipe::In).unwrap();
+    ep.device.transport.clear_halt(Pipe::Out).unwrap();
+    ep.queue_out(&cbw(&[0x25, 0, 0, 0, 0, 0, 0, 0, 0, 0], 8, true))
+        .unwrap();
+    ep.service_out().unwrap();
+    ep.queue_in().unwrap();
+    assert_eq!(ep.queue_in(), Err(Error::WrongPhase));
+    assert_eq!(ep.device.transport.phase(), Phase::Transfer(Pipe::In));
+    assert_eq!(ep.consume_in(&mut packet).unwrap(), 8);
+    assert_eq!(packet[..8], [0, 0, 0, 1, 0, 0, 2, 0]);
+    ep.queue_in().unwrap();
+    assert_eq!(ep.device.transport.phase(), Phase::StatusInFlight);
+    assert_eq!(ep.queue_out(&ready), Err(Error::WrongPhase));
+    ep.reset();
+    assert_eq!(ep.consume_in(&mut packet), Err(Error::WrongPhase));
+    ep.device.transport.clear_halt(Pipe::In).unwrap();
+    ep.device.transport.clear_halt(Pipe::Out).unwrap();
+    ep.queue_out(&ready).unwrap();
+    ep.service_out().unwrap();
+    ep.queue_in().unwrap();
+    assert_eq!(ep.consume_in(&mut packet).unwrap(), 13);
+    assert_eq!(&packet[..13], b"USBStest\0\0\0\0\0");
+    assert_eq!(ep.device.transport.phase(), Phase::AwaitCommand);
+}
