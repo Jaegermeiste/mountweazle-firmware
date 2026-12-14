@@ -1,6 +1,6 @@
 # Status and evidence ledger
 
-Updated 2026-12-14. Requirements Baseline 1.0 was approved 2026-12-10. The owner accepted the M0 software feasibility gate. M1 host-side transport work has started. The GitHub M0 milestone remains open for tracking reconciliation. User-reported stock flux reads on GW A/B remain preliminary.
+Updated 2026-12-14. Requirements Baseline 1.0 was approved 2026-12-10. The owner accepted the M0 software feasibility gate. M1 host-side transport work has started. The GitHub M0 milestone is closed with all eight items complete. Thirteen open destination issues retain the outstanding qualification work. [Closeout and verification checklists](https://github.com/Jaegermeiste/mountweazle-firmware/issues/2#issuecomment-7712565279) User-reported stock flux reads on GW A/B remain preliminary.
 
 ## M0 — Baseline and feasibility
 
