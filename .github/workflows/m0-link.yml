@@ -37,6 +37,13 @@ jobs:
           python3 -B -c 'from check_flash_envelope import boundaries; boundaries()'
           python3 -B test_recovery_policy.py -v
           python3 -B test_persistence_cuts.py -v
+      - name: Check M1 host transport and ARM library
+        working-directory: mountweazle/crates/core
+        run: |
+          cargo fmt -- --check
+          cargo clippy --frozen --all-targets -- -D warnings
+          cargo test --frozen
+          cargo build --frozen --release --target thumbv7em-none-eabi
       - name: Verify the pinned baseline and link-only proof
         run: |
           cd mountweazle/probes/m0-link
