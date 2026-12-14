@@ -139,6 +139,16 @@ pub struct Endpoints {
 }
 
 impl Endpoints {
+    /// The configured scratch interface is number two and exposes LUN zero.
+    pub fn control(&mut self, setup: [u8; 8]) -> mountweazle_core::control::Action {
+        use mountweazle_core::control::{Action, dispatch};
+        let action = dispatch(setup, mountweazle_core::native_usb::MASS_STORAGE, 0);
+        if action == Action::Reset {
+            self.reset();
+        }
+        action
+    }
+
     pub fn bulk_out(&mut self, bytes: &[u8]) -> Result<(), Error> {
         self.queue_out(bytes)?;
         self.service_out()

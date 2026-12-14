@@ -195,3 +195,42 @@ fn ram_slots_apply_backpressure_and_reset_cancels_unconsumed_packets() {
     assert_eq!(&packet[..13], b"USBStest\0\0\0\0\0");
     assert_eq!(ep.device.transport.phase(), Phase::AwaitCommand);
 }
+
+#[test]
+fn ep0_routes_only_bot_requests_and_drains_packets_before_reset_ack() {
+    use mountweazle_core::control::{Action, dispatch};
+
+    let get = [0xa1, 0xfe, 0, 0, 2, 0, 1, 0];
+    let reset = [0x21, 0xff, 0, 0, 2, 0, 0, 0];
+    let mut d = Device::default();
+    d.bulk_out(&cbw(&[0; 6], 0, false)).unwrap();
+    d.queue_in().unwrap();
+    for (field, byte, expected) in [
+        (0, 0x21, Action::Stall),
+        (0, 0x81, Action::Unhandled),
+        (1, 0xfd, Action::Stall),
+        (2, 1, Action::Stall),
+        (3, 1, Action::Stall),
+        (4, 1, Action::Unhandled),
+        (5, 1, Action::Stall),
+        (6, 0, Action::Stall),
+        (7, 1, Action::Stall),
+    ] {
+        let mut altered = get;
+        altered[field] = byte;
+        assert_eq!(dispatch(altered, 2, 0), expected);
+    }
+    for lun in 0..=15 {
+        assert_eq!(dispatch(get, 2, lun), Action::ReplyMaxLun(lun));
+    }
+    assert_eq!(dispatch(get, 2, 16), Action::Stall);
+    assert_eq!(d.device.transport.phase(), Phase::StatusInFlight);
+    assert_eq!(d.control(reset), Action::Reset);
+    assert_eq!(d.consume_in(&mut [0; PACKET]), Err(Error::WrongPhase));
+    assert_eq!(d.device.transport.phase(), Phase::ClearInAfterReset);
+    d.device.transport.clear_halt(Pipe::In).unwrap();
+    d.device.transport.clear_halt(Pipe::Out).unwrap();
+    assert_eq!(d.control(get), Action::ReplyMaxLun(0));
+    d.bulk_out(&cbw(&[0; 6], 0, false)).unwrap();
+    status(&mut d, 0, 0);
+}

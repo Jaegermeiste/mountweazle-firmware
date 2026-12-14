@@ -4,4 +4,8 @@
 #![forbid(unsafe_code)]
 
 pub mod bot;
+pub mod control;
+pub mod events;
+pub mod native_usb;
+pub mod record;
 pub mod transport;

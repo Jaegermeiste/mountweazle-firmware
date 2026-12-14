@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: MIT
+use mountweazle_core::record::{Error, Store, checksum, inspect, latest_settings, prepare};
+const N: usize = 64;
+fn committed(store: Store, seq: u32, payload: &[u8]) -> [u8; N] {
+    let mut slot = [0xff; N];
+    prepare(&mut slot, store, seq, payload).unwrap();
+    assert_eq!(inspect(&slot, store), Ok(None));
+    slot[N - 2..].fill(0);
+    slot
+}
+#[test]
+fn prefix_cuts_and_single_bit_corruption_never_mix_generations() {
+    assert_eq!(checksum(b"123456789"), 0xcbf43926);
+    let old = committed(Store::Settings, 1, b"config A/profile A");
+    let new = committed(Store::Settings, 2, b"config B/profile B");
+    for cut in 0..=N {
+        let mut interrupted = [0xff; N];
+        interrupted[..cut].copy_from_slice(&new[..cut]);
+        let selected = latest_settings(&interrupted, &old).unwrap().unwrap();
+        assert_eq!(
+            selected.payload,
+            if cut == N { &new[12..30] } else { &old[12..30] }
+        );
+    }
+    for bit in 0..N * 8 {
+        let mut corrupt = new;
+        corrupt[bit / 8] ^= 1 << (bit % 8);
+        assert_eq!(
+            latest_settings(&old, &corrupt).unwrap().unwrap().generation,
+            1
+        );
+    }
+}
+#[test]
+fn enforce_bounds_identity_version_and_generation_conflicts() {
+    let mut slot = committed(Store::Events, 1, b"batch");
+    assert_eq!(inspect(&slot, Store::Settings), Ok(None));
+    assert_eq!(
+        inspect(&slot, Store::Events).unwrap().unwrap().payload,
+        b"batch"
+    );
+    slot[4] = 2;
+    let crc = checksum(&slot[..N - 6]);
+    slot[N - 6..N - 2].copy_from_slice(&crc.to_le_bytes());
+    assert_eq!(
+        inspect(&slot, Store::Events),
+        Err(Error::UnsupportedVersion)
+    );
+    let pair = [
+        committed(Store::Settings, 4, b"A"),
+        committed(Store::Settings, 4, b"B"),
+    ];
+    assert_eq!(latest_settings(&pair[0], &pair[1]), Err(Error::Conflict));
+    let snapshot = slot;
+    assert_eq!(
+        prepare(&mut slot, Store::Settings, 1, &[0; N]),
+        Err(Error::Size)
+    );
+    assert_eq!(
+        prepare(&mut slot, Store::Settings, 0, b""),
+        Err(Error::Generation)
+    );
+    assert_eq!(slot, snapshot);
+    for n in [0, 16, 19, 2049] {
+        assert_eq!(inspect(&vec![0xff; n], Store::Events), Err(Error::Size));
+    }
+}
