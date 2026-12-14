@@ -18,6 +18,7 @@ pub enum Error {
     FullGeneration,
     Empty,
     Readback,
+    Busy,
 }
 /// Prepared image has an erased final halfword. Before programming the marker
 /// compare the whole slot independently against the retained immutable image.
@@ -151,4 +152,89 @@ pub fn journal_batch<'a, const N: usize>(
         },
         count,
     ))
+}
+
+#[derive(Clone, Copy)]
+struct Pending {
+    index: usize,
+    generation: u32,
+    count: usize,
+}
+
+/// Cooperative owner of one event queue, one prepared page and one dedicated
+/// journal ring. Service in one execution context; the adapter owns physical
+/// page operations and must drain its callbacks before replacing this writer.
+/// The queue and in-flight plan are volatile across controller resets.
+pub struct JournalWriter<const N: usize, const PAGE: usize> {
+    queue: Queue<N>,
+    image: [u8; PAGE],
+    pending: Option<Pending>,
+}
+
+impl<const N: usize, const PAGE: usize> Default for JournalWriter<N, PAGE> {
+    fn default() -> Self {
+        Self {
+            queue: Queue::default(),
+            image: [0; PAGE],
+            pending: None,
+        }
+    }
+}
+
+impl<const N: usize, const PAGE: usize> JournalWriter<N, PAGE> {
+    pub fn enqueue(&mut self, event: crate::events::Event) -> bool {
+        self.queue.push(event)
+    }
+
+    pub fn dropped(&self) -> u32 {
+        self.queue.dropped
+    }
+
+    /// Freeze the current FIFO prefix. An outstanding write must be reconciled
+    /// against its target page before another batch can start.
+    pub fn begin(&mut self, pages: &[&[u8]], scratch: &mut [u8]) -> Result<(), Error> {
+        if self.pending.is_some() {
+            return Err(Error::Busy);
+        }
+        let (write, count) = journal_batch(pages, &self.queue, scratch, &mut self.image)?;
+        self.pending = Some(Pending {
+            index: write.index,
+            generation: write.generation,
+            count,
+        });
+        Ok(())
+    }
+
+    /// Retrieve the same immutable image for programming, verification or a
+    /// retry. Following an uncertain completion, read the target first.
+    pub fn pending(&self) -> Option<Write<'_>> {
+        let p = self.pending?;
+        Some(Write {
+            index: p.index,
+            generation: p.generation,
+            image: &self.image,
+        })
+    }
+
+    /// Check the actual slot and its entire committed image before removing
+    /// any records. On error the frozen prefix and all newer arrivals survive.
+    pub fn acknowledge(&mut self, index: usize, readback: &[u8]) -> Result<usize, Error> {
+        let p = self.pending.ok_or(Error::Stale)?;
+        if index != p.index {
+            return Err(Error::Stale);
+        }
+        Write {
+            index: p.index,
+            generation: p.generation,
+            image: &self.image,
+        }
+        .verify_after_marker(readback)?;
+        // Only enqueue is exposed between begin and acknowledge, so the
+        // complete frozen prefix is still owned by this writer.
+        for _ in 0..p.count {
+            self.queue.pop().expect("frozen journal prefix");
+        }
+        self.pending = None;
+        Ok(p.count)
+    }
 }

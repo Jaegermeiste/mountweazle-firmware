@@ -131,3 +131,62 @@ fn ring_rejects_duplicate_epochs_and_exhaustion_before_any_write() {
     assert_eq!(scratch, [0x55; 64]);
     assert!(q.peek(0).is_some());
 }
+
+#[test]
+fn uncertain_completion_retains_prefix_and_concurrent_arrivals() {
+    let mut writer = JournalWriter::<4, 64>::default();
+    let mut pages = [[0xff; 64]; 2];
+    let mut scratch = [0; 64];
+    let event = |sequence, kind| Event {
+        boot_id: 1,
+        sequence,
+        uptime_us: 100,
+        kind,
+    };
+    for n in 1..=2 {
+        assert!(writer.enqueue(event(n, Kind::BotReset)));
+    }
+    writer
+        .begin(&pages.each_ref().map(|p| p.as_slice()), &mut scratch)
+        .unwrap();
+    let mut first = [0; 64];
+    first.copy_from_slice(writer.pending().unwrap().prepared());
+    assert!(writer.enqueue(event(3, Kind::UsbConfigured)));
+    assert!(writer.enqueue(event(4, Kind::UsbControllerFault)));
+    assert!(!writer.enqueue(event(5, Kind::UsbControllerFault)));
+    assert_eq!(writer.dropped(), 1);
+    assert_eq!(writer.begin(&[], &mut scratch), Err(Error::Busy));
+    assert_eq!(writer.acknowledge(0, &first), Err(Error::Readback));
+    let mut committed = first;
+    committed[62..].fill(0);
+    for bit in 0..512 {
+        let mut corrupt = committed;
+        corrupt[bit / 8] ^= 1 << (bit % 8);
+        assert_eq!(writer.acknowledge(0, &corrupt), Err(Error::Readback));
+    }
+    assert_eq!(writer.acknowledge(1, &committed), Err(Error::Stale));
+    assert_eq!(writer.pending().unwrap().prepared(), first);
+    pages[0] = committed;
+    assert_eq!(writer.acknowledge(0, &pages[0]), Ok(2));
+    assert_eq!(writer.acknowledge(0, &pages[0]), Err(Error::Stale));
+    writer
+        .begin(&pages.each_ref().map(|p| p.as_slice()), &mut scratch)
+        .unwrap();
+    assert_eq!(writer.acknowledge(0, &pages[0]), Err(Error::Stale));
+    assert_eq!(writer.acknowledge(1, &pages[0]), Err(Error::Readback));
+    let next = writer.pending().unwrap();
+    assert_eq!((next.index, next.generation), (1, 2));
+    pages[1].copy_from_slice(next.prepared());
+    pages[1][62..].fill(0);
+    let records = record::inspect(&pages[1], Store::Events)
+        .unwrap()
+        .unwrap()
+        .payload;
+    assert_eq!(&records[6..10], &3u32.to_le_bytes());
+    assert_eq!(&records[24..28], &4u32.to_le_bytes());
+    assert_eq!(writer.acknowledge(1, &pages[1]), Ok(2));
+    assert_eq!(
+        writer.begin(&pages.each_ref().map(|p| p.as_slice()), &mut scratch),
+        Err(Error::Empty)
+    );
+}
