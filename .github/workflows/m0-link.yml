@@ -29,6 +29,14 @@ jobs:
           tar -xf "$arm.tar.xz"
           echo "$RUNNER_TEMP/$arm/bin" >> "$GITHUB_PATH"
           echo "$RUNNER_TEMP/m0-venv/bin" >> "$GITHUB_PATH"
+      - name: Verify host recovery policy and interrupted persistence
+        working-directory: docs/mountweazle/engineering
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B -c 'from check_flash_envelope import boundaries; boundaries()'
+          python3 -B test_recovery_policy.py -v
+          python3 -B test_persistence_cuts.py -v
       - name: Verify the pinned baseline and link-only proof
         run: |
           cd mountweazle/probes/m0-link
