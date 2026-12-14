@@ -1,0 +1,6 @@
+// SPDX-License-Identifier: MIT
+//! Host-testable MountWeazle protocol logic.
+#![no_std]
+#![forbid(unsafe_code)]
+
+pub mod bot;

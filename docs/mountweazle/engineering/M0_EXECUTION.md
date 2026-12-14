@@ -1,6 +1,6 @@
 # M0 execution and M1 entry review
 
-**M0 remains open as of 2026-12-13.** The assessment below records the original 2026-12-12 review. This update supersedes its publication and next-action notes.
+**The owner accepted M0 software feasibility on 2026-12-14 and authorized M1 entry.** The new recovery regression and mixed-link steps passed on the [hosted runner](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/49367443253). Physical recovery, measured runtime margins, Windows interoperability and release qualification remain outstanding. The following table records the earlier open-gate assessment. [Owner disposition](https://github.com/Jaegermeiste/mountweazle-firmware/issues/10#issuecomment-7710516860) The assessment below records the original 2026-12-12 review. This update supersedes its publication and next-action notes.
 
 | M0 work | Evidence (stock CI at `509a781`; subsequent results as indicated) | Open gate |
 |---|---|---|

@@ -1,6 +1,6 @@
 # Status and evidence ledger
 
-Updated 2026-12-13. Requirements Baseline 1.0 was approved 2026-12-10. M0 is open. M1 implementation awaits the M0 exit review. User-reported stock flux reads on GW A/B remain preliminary.
+Updated 2026-12-14. Requirements Baseline 1.0 was approved 2026-12-10. The owner accepted the M0 software feasibility gate. M1 host-side transport work has started. The GitHub M0 milestone remains open for tracking reconciliation. User-reported stock flux reads on GW A/B remain preliminary.
 
 ## M0 — Baseline and feasibility
 
@@ -8,7 +8,13 @@ The firmware 1.8 baseline is pinned at `e6396e9ca5fa8b58b8bfbb76805443cc215c339c
 
 The [formal M0 assessment](engineering/M0_EXECUTION.md) records the individual gates, command inventory, recovery artifact and M1 dependencies. Issue #20's mixed C/Rust proof passed for production and debug with +60 B flash and identical static SRAM. Host tests passed. Hosted stock CI passed at `509a781`; the [hosted M0 mixed-link run](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/49148401548) for development head `7e7ca5a` reproduced the local results for both AT32F4 configurations. The [resource budget](engineering/M0_RESOURCE_BUDGET.md) distinguishes captured board data, measured linker values, peripheral limits and pending experiments.
 
-The installed MCU marking establishes 256 KiB nominal flash. The owner approved the 2 KiB update guard and verified-backup recovery policy with an explicitly confirmed factory reset fallback. The [layout and host checks](engineering/FLASH_UPDATE_ENVELOPE.md#approved-layout-and-host-acceptance) document the tested erase boundaries and settings recovery cases. M0 awaits owner exit assessment. Runtime stack, timing, Windows identity and physical recovery remain unqualified. The saved stock capture identifies the development MCU, SRAM and USB personality under firmware 1.6.
+The installed MCU marking establishes 256 KiB nominal flash. The owner approved the 2 KiB update guard and verified-backup recovery policy with an explicitly confirmed factory reset fallback. The [layout and host checks](engineering/FLASH_UPDATE_ENVELOPE.md#approved-layout-and-host-acceptance) document the tested erase boundaries and settings recovery cases. The hosted M0 workflow passed the recovery, persistence and mixed-link checks at development head `fdd3604`. [Owner acceptance](https://github.com/Jaegermeiste/mountweazle-firmware/issues/10#issuecomment-7710516860) · [Hosted check](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/49367443253) Runtime stack, timing, Windows identity and physical recovery remain unqualified. The saved stock capture identifies the development MCU, SRAM and USB personality under firmware 1.6.
+
+## M1 — Transport and early observability
+
+Issue #24 starts with a bounded command block wrapper decoder in the [host-testable Rust core](../../mountweazle/crates/core/src/bot.rs). It checks framing and wrapper fields, preserves the opaque tag, and borrows the declared CDB slice. USB phase ordering, subclass semantics, SCSI dispatch, data/status phases and reset recovery remain pending. This increment adds no linked firmware or hardware behavior. MW-USB-01, MW-SCSI-01, MW-SEC-01; ADR-004/018. The pinned USB MSC BOT 1.0 reference, sections 5.1 and 6.2, supplied the field and framing rules. [Reference library](REFERENCES.md)
+
+At base `fdd3604`, four host tests cover short/long frames, bad signature, little-endian transfer lengths, zero-length direction, opaque tags, CDB padding, all flags and command lengths, and all LUN encodings for each supported maximum. From `mountweazle/crates/core`, run `cargo test --locked --offline`, `cargo fmt -- --check`, `cargo clippy --locked --all-targets -- -D warnings`, and `cargo build --locked --release --target thumbv7em-none-eabi`. The pinned Rust 1.100.1 host tests, lint/format checks and ARM library build passed. Next connect this boundary to a host-tested BOT state machine before any USB integration or Windows identity work.
 
 ## External UFI reference
 
