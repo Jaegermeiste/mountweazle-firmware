@@ -190,3 +190,50 @@ fn uncertain_completion_retains_prefix_and_concurrent_arrivals() {
         Err(Error::Empty)
     );
 }
+
+#[test]
+fn page_batch_capacity_and_fault_history_under_routine_rotation() {
+    let mut routine = [[0xff; 2048]; 4];
+    let mut faults = [[0xff; 2048]; 2];
+    let mut payload = [0; 2048];
+    let mut image = [0; 2048];
+    for (batch, kind) in core::iter::once((0, Kind::UsbControllerFault))
+        .chain((1..=32).map(|batch| (batch, Kind::BotReset)))
+    {
+        let mut queue = Queue::<8>::default();
+        let mut admitted = 0;
+        for i in 0..8 {
+            if queue.push(Event {
+                kind,
+                boot_id: 1,
+                sequence: batch * 8 + i,
+                uptime_us: 1,
+            }) {
+                admitted += 1;
+            }
+        }
+        let pages: &mut [[u8; 2048]] = if batch == 0 {
+            &mut faults
+        } else {
+            &mut routine
+        };
+        let views: Vec<&[u8]> = pages.iter().map(|p| p.as_slice()).collect();
+        let (plan, count) = journal_batch(&views, &queue, &mut payload, &mut image).unwrap();
+        assert_eq!(admitted, if batch == 0 { 8 } else { 7 });
+        assert_eq!(admitted, count);
+        let slot = &mut pages[plan.index];
+        slot.copy_from_slice(plan.prepared());
+        slot[2046..].fill(0);
+        plan.verify_after_marker(slot).unwrap();
+    }
+    let fault = record::inspect(&faults[0], Store::Events).unwrap().unwrap();
+    assert_eq!((fault.generation, fault.payload.len()), (1, 8 * 18));
+    assert!(faults[1].iter().all(|&b| b == 0xff));
+    for (i, page) in routine.iter().enumerate() {
+        let entry = record::inspect(page, Store::Events).unwrap().unwrap();
+        assert_eq!(
+            (entry.generation, entry.payload.len()),
+            (29 + i as u32, 7 * 18)
+        );
+    }
+}

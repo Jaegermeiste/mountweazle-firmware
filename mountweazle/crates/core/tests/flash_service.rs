@@ -232,3 +232,50 @@ fn marker_failure_and_false_success_never_retire_unconfirmed_events() {
         );
     }
 }
+
+#[test]
+fn completion_first_seen_at_or_after_deadline_never_retires_a_batch() {
+    for elapsed in [3, 4, u64::MAX - 10] {
+        let (mut service, mut nor) = setup(2);
+        assert_eq!(service.poll(10, true, &mut nor), State::Pending);
+        let reads = nor.reads.get();
+        nor.result = Some(Ok(true));
+        assert_eq!(
+            service.poll(10 + elapsed, true, &mut nor),
+            State::VolatileOnly(Fault::BusyTimeout)
+        );
+        assert_eq!(nor.reads.get(), reads);
+        assert_eq!(service.volatile_event(0), Some(event(7)));
+        assert_eq!(nor.starts, [Operation::Erase]);
+    }
+}
+
+#[test]
+fn late_physical_marker_preserves_volatile_batch_until_cold_recovery() {
+    let (mut s, mut f) = setup(1);
+    for (start, operation) in [(0, Operation::Erase), (2, Operation::ProgramBody)] {
+        s.poll(start, true, &mut f);
+        assert_eq!(f.starts.last(), Some(&operation));
+        f.result = Some(Ok(true));
+        assert_eq!(s.poll(start + 1, true, &mut f), State::Pending);
+    }
+    s.poll(4, true, &mut f);
+    assert_eq!(f.starts.last(), Some(&Operation::ProgramMarker));
+    let reads = f.reads.get();
+    f.result = Some(Ok(true));
+    assert_eq!(
+        s.poll(7, true, &mut f),
+        State::VolatileOnly(Fault::BusyTimeout)
+    );
+    assert_eq!(reads, f.reads.get());
+    assert_eq!(s.volatile_event(0), Some(event(7)));
+    // A subsequent cold recovery may discover the valid record, even though
+    // the expired operation was never acknowledged to the running service.
+    assert_eq!(
+        record::inspect(&f.pages[0], Store::Events)
+            .unwrap()
+            .unwrap()
+            .generation,
+        3
+    );
+}

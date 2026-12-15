@@ -115,12 +115,15 @@ impl<const N: usize, const P: usize> Service<N, P> {
         let plan = self.writer.pending().expect("pending journal");
         let slot = plan.index;
         if let Some((op, started)) = self.running {
-            match flash.completion() {
-                Completion::Busy => {
-                    if now.saturating_sub(started) >= u64::from(self.timeout.get()) {
-                        self.failed(Fault::BusyTimeout);
-                    }
-                }
+            let completion = flash.completion();
+            // Completion carries no hardware timestamp. Once the observation
+            // deadline expires, even an idle controller cannot prove timeliness.
+            if now.saturating_sub(started) >= u64::from(self.timeout.get()) {
+                self.failed(Fault::BusyTimeout);
+                return self.state();
+            }
+            match completion {
+                Completion::Busy => {}
                 Completion::Failed(f) => self.failed(f),
                 Completion::Done => {
                     self.running = None;

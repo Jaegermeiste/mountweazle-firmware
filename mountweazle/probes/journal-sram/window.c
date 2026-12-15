@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+#include "adapter.h"
+
 // Link probe only. No flash commands, vector activation or USB attachment.
 #define WINDOW __attribute__((section(".journal_window"), __noinline__))
 
@@ -28,23 +30,12 @@ const unsigned long journal_vectors[84] = {
 
 // The caller stays in SRAM while BSY is set, including after timeout.
 // The time budget is in down-counter ticks; sample at least once per wrap.
-struct journal_poll_state {
-    uint32_t last_tick;
-    uint32_t remaining_ticks;
-    bool_t expired;
-};
-
-WINDOW bool_t journal_poll_busy(struct journal_poll_state *state)
+WINDOW bool_t journal_poll_busy(struct journal_clock *clock,
+                                struct ep0_control *control,
+                                const struct ep0_event *event,
+                                struct ep0_reply *reply)
 {
     uint32_t now = stk_now();
-    uint32_t delta = stk_diff(state->last_tick, now);
-    bool_t busy = !!(flash->sr & FLASH_SR_BSY);
-    state->last_tick = now;
-    if (delta >= state->remaining_ticks) {
-        state->remaining_ticks = 0;
-        state->expired = TRUE;
-    } else {
-        state->remaining_ticks -= delta;
-    }
-    return busy;
+    bool busy = !!(flash->sr & FLASH_SR_BSY);
+    return mw_window_step(clock, control, event, reply, now, busy);
 }

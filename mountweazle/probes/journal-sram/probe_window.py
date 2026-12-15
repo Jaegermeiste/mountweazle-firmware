@@ -25,10 +25,12 @@ def window_script(stock):
     # Forward address expressions put the load image after stock .text.
     block = """
   .flags ORIGIN(RAM) (NOLOAD) : { _reset_flag = .; . += 4; } >RAM
-  .window ALIGN(512) : AT (_etext) {
+  .window ALIGN(512) : AT (_eunwind) {
     _journal_start = .;
     KEEP(*(.journal_vectors))
     KEEP(*(.journal_window))
+    KEEP(*ep0_probe.o(.text.mw_ep0_*))
+    *ep0_probe.o(.text* .rodata*)
     *(.text.IRQ_USB_HP .text.IRQ_19 .text.handle_dblbuf_rx_transfer*
       .text.handle_dblbuf_tx_transfer* .text.stuff_dblbuf_tx_packet*
       .text.clear_ctr*)
@@ -43,7 +45,8 @@ def window_script(stock):
     script = flags.sub("", stock)
     script = replace_once(script, "  .text :", block + "  .text ORIGIN(FLASH) :")
     script = replace_once(script, ".data : AT (_etext)",
-                          ".data : AT (_etext + SIZEOF(.window))")
+                          ".ARM.exidx : { *(.ARM.exidx*) _eunwind = .; } >FLASH\n"
+                          "  .data : AT (LOADADDR(.window) + SIZEOF(.window))")
     return script + """
 NOCROSSREFS_TO(.text .window)
 ASSERT(LOADADDR(.data) + SIZEOF(.data) <= ORIGIN(FLASH) + LENGTH(FLASH),
@@ -56,9 +59,34 @@ def symbols(elf):
         r"^(\w+) \w (\w+)$", run("arm-none-eabi-nm", "-n", elf), re.M)}
 
 
+def compile_control(root, app, host):
+    crate = REPO / "mountweazle/crates/core"
+    target = [] if host else ["--target", "thumbv7em-none-eabi"]
+    cargo_out = root / "cargo"
+    run("cargo", "build", "--frozen", "--release", "--target-dir", cargo_out,
+        *target, cwd=crate)
+    lib = cargo_out if host else cargo_out / target[1]
+    args = ["rustc", "--edition=2024", "--extern",
+            f"mountweazle_core={lib}/release/libmountweazle_core.rlib",
+            HERE / "ep0.rs"]
+    if host:
+        test = root / "ep0-tests"
+        run(*args, "--test", "-o", test, cwd=crate)
+        print(run(test))
+    run(*args, *target, "--crate-type=lib", "--emit=obj", "-Copt-level=s",
+            "-Cpanic=abort", "-Coverflow-checks=no", "-o", app / "ep0_probe.o", cwd=crate)
+    if host:
+        harness = root / "adapter-test"
+        run("cc", "-std=c99", "-Wall", "-Wextra", "-Werror", HERE / "adapter.c",
+            HERE / "adapter_test.c", app / "ep0_probe.o", "-o", harness)
+        run(harness)
+        print("mixed C/Rust synthetic reset and late-idle test passed")
+
+
 def build(root, profile):
     run("make", "-s", "-j4", profile + "-at32f4", cwd=root)
     app = root / "out/at32f4" / profile / "greaseweazle"
+    compile_control(root, app, host=False)
     baseline = symbols(app / "target.elf")
     (app / "window.ld").write_text(window_script((app / "target.ld").read_text()))
     make = ["make", "-s", "-f", str(root / "Rules.mk"), "window.elf",
@@ -72,17 +100,25 @@ def build(root, profile):
     main.write_text("void journal_copy_window(void);\n" + hooked)
     mk = root / "src/Makefile"
     stock_rules = mk.read_text()
-    mk.write_text(stock_rules + "\nOBJS += window.o\n")
+    mk.write_text(stock_rules + "\nOBJS += window.o ep0_probe.o adapter.o\n")
     try:
         run(*make, cwd=app)
         values = symbols(app / "window.elf")
+        headers = run("arm-none-eabi-readelf", "-lW", app / "window.elf")
+        ranges = sorted((int(base, 16), int(base, 16) + int(size, 16))
+                        for base, size in re.findall(
+                            r"^\s*LOAD\s+\S+\s+\S+\s+(0x\w+)\s+(0x\w+)", headers, re.M)
+                        if int(size, 16))
+        assert ranges[0][0] == baseline["vector_table"] and ranges[-1][1] <= 0x08010000
+        assert all(a[1] <= b[0] for a, b in zip(ranges, ranges[1:]))
         start, end = values["_journal_start"], values["_journal_end"]
         assert start % 512 == 0 and start == values["journal_vectors"]
         assert all(start <= values[name] < end for name in
-                   ("IRQ_19", "journal_poll_busy", "unexpected_vector"))
+                   ("IRQ_19", "mw_window_step", "journal_poll_busy", "unexpected_vector", "mw_ep0_reset", "mw_ep0_setup",
+                    "mw_ep0_tx_len", "mw_ep0_tx_byte", "mw_ep0_in_complete", "mw_ep0_status_out"))
         assert baseline["vector_table"] == values["vector_table"] == 0x08004000
-        assert values["_journal_load"] == values["_etext"]
-        assert values["_ldat"] == values["_etext"] + end - start
+        assert values["_journal_load"] >= values["_etext"]
+        assert values["_ldat"] == values["_journal_load"] + end - start
         run("arm-none-eabi-objcopy", "--dump-section", ".window=window.bin",
             "window.elf", cwd=app)
         blob = (app / "window.bin").read_bytes()
@@ -153,6 +189,8 @@ if __name__ == "__main__":
         run("git", "archive", "-o", archive, STOCK, "--", "Makefile",
             "Rules.mk", "scripts", "inc", "src", cwd=REPO)
         run("tar", "-xf", archive, cwd=root)
-        shutil.copyfile(HERE / "window.c", root / "src/window.c")
+        for name in ("window.c", "adapter.c", "adapter.h"):
+            shutil.copyfile(HERE / name, root / "src" / name)
+        compile_control(root, root, host=True)
         for profile in ("prod", "debug"):
             build(root, profile)
