@@ -140,3 +140,11 @@ Risks / deviations / ADR:
 Next step:
 ```
 Store sanitized evidence or local references; update TRACEABILITY.csv status only with actual evidence, retain history in repo. New requirement ID never reuse old ID; revise baseline with owner approval. Record open experiments and resolution; note any unrun tests in each change report.
+
+### M1 flash headroom and configuration C copies
+
+2026-12-15, development base `e83d9c3`, #11/#24/#25/#27. The
+[comparison](engineering/M1_FLASH_HEADROOM.md) saved 1,328 B with final
+Rust size tuning and a further 3,064 B with experimental Arm helpers.
+Foreground BOT bank copies cost 168 B. Keep the helpers isolated pending
+target execution and timing tests. No change to M1 acceptance or USB IDs.
