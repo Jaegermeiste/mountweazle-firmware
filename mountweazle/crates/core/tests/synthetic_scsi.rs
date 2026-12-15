@@ -331,3 +331,70 @@ fn synthetic_luns_share_one_bot_pair_and_keep_sense_independent() {
     status(&mut d, 0, 0);
     assert_eq!(&read_blocks(&mut d, 1, 1)[..8], b"EFI PART");
 }
+
+#[test]
+fn ufi_current_capacity_matches_read_capacity_and_fat12() {
+    use mountweazle_core::scsi::Medium;
+    for medium in [Medium::Synthetic720, Medium::Synthetic1440] {
+        let mut d = Device::ufi(medium);
+        let mut expected = vec![0, 0, 0, 8];
+        expected.extend(medium.blocks().to_be_bytes());
+        expected.extend([2, 0, 2, 0]);
+        for alloc in [0u16, 1, 4, 11, 12, 13, 256, 65535] {
+            let mut command = [0x23, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+            command[7..9].copy_from_slice(&alloc.to_be_bytes());
+            d.bulk_out(&cbw(&command, alloc.into(), true)).unwrap();
+            if alloc != 0 {
+                assert_eq!(input(&mut d), expected[..usize::from(alloc.min(12))]);
+            }
+            if alloc > 12 {
+                assert_eq!(d.device.transport.phase(), Phase::HaltForStatus(Pipe::In));
+                d.device.transport.clear_halt(Pipe::In).unwrap();
+            }
+            status(&mut d, u32::from(alloc.saturating_sub(12)), 0);
+        }
+        let mut command = [0; 12];
+        command[0] = 0x25;
+        d.bulk_out(&cbw(&command, 8, true)).unwrap();
+        let mut capacity = (medium.blocks() - 1).to_be_bytes().to_vec();
+        capacity.extend(512u32.to_be_bytes());
+        assert_eq!(input(&mut d), capacity);
+        status(&mut d, 0, 0);
+        command[..10].copy_from_slice(&rw(false, 0, 1));
+        d.bulk_out(&cbw(&command, 512, true)).unwrap();
+        let boot: Vec<_> = (0..8).flat_map(|_| input(&mut d)).collect();
+        assert_eq!(boot[19..21], (medium.blocks() as u16).to_le_bytes());
+        assert_eq!(boot[510..], [0x55, 0xaa]);
+        status(&mut d, 0, 0);
+    }
+}
+
+#[test]
+fn ufi_read_probe_rejects_cross_subclass_and_unsupported_fields() {
+    use mountweazle_core::scsi::{Medium, Sense, prepare, prepare_ufi_read};
+    let mut reply = [0; 36];
+    let m = Medium::Synthetic720;
+    let valid = [0x23, 0, 0, 0, 0, 0, 0, 0, 12, 0, 0, 0];
+    assert!(prepare(&valid, Sense::default(), m, &mut reply).is_err());
+    for other in [Medium::Diagnostic, Medium::Scratch] {
+        assert!(prepare_ufi_read(&valid, other, &mut reply).is_err());
+    }
+    for n in 0..=16 {
+        let mut cmd = valid.to_vec();
+        cmd.resize(n, 0);
+        assert_eq!(prepare_ufi_read(&cmd, m, &mut reply).is_ok(), n == 12);
+    }
+    for i in [1, 2, 3, 4, 5, 6, 9, 10, 11] {
+        let mut cmd = valid;
+        cmd[i] = 0xff;
+        assert!(prepare_ufi_read(&cmd, m, &mut reply).is_err());
+    }
+    for op in [0x25, 0x28, 0x2a] {
+        let mut cmd = [0; 12];
+        cmd[0] = op;
+        assert!(prepare_ufi_read(&cmd[..10], m, &mut reply).is_err());
+        assert_eq!(prepare_ufi_read(&cmd, m, &mut reply).is_ok(), op != 0x2a);
+        cmd[11] = 1;
+        assert!(prepare_ufi_read(&cmd, m, &mut reply).is_err());
+    }
+}

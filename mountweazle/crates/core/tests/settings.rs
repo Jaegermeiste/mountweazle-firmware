@@ -141,3 +141,58 @@ fn torn_updates_recover_exactly_one_semantically_validated_set() {
         matches!(settings::recover(&old,&bad,&LIMITS),Err(RecoveryError::Invalid{generation:3,reason}) if reason.problem==Problem::MissingProfile)
     );
 }
+
+#[test]
+fn diagnostic_topology_survives_commit_with_independent_cdc_recovery() {
+    use mountweazle_core::{
+        diagnostic_disk::Layout,
+        diagnostic_fat::{Volume, Workspace},
+        flash_service::State,
+        native_usb::DiagnosticPort,
+        settings::Diagnostics,
+    };
+    let original = sealed(ONE, 1);
+    let enabled = validate(ONE.as_bytes(), &LIMITS).unwrap();
+    assert_eq!(enabled.diagnostics, Diagnostics::Letterless);
+    for invalid in [
+        "enabled=1",
+        "enabled=true\nenabled=false",
+        "auto_assign_drive_letter=yes",
+    ] {
+        let text = format!("{ONE}[diagnostics]\n{invalid}\n");
+        assert!(validate(text.as_bytes(), &LIMITS).is_err());
+    }
+    let stored = sealed(&format!("{ONE}[diagnostics]\nenabled=false\n"), 2);
+    let (_, config) = settings::recover(&original, &stored, &LIMITS)
+        .unwrap()
+        .unwrap();
+    let policy = config.diagnostics;
+    let attach = |policy, cdc, recovery| {
+        Layout::for_attach([1; 16], [2; 16], policy, cdc, recovery).unwrap()
+    };
+    assert!(attach(policy, true, false).is_none());
+    assert!(attach(policy, false, false).is_some());
+    let mut port = DiagnosticPort::default();
+    assert_eq!(port.receive(2, b"RECOVER!\n", State::Idle), 9);
+    assert!(!port.take_recovery_request());
+    port.take_reply(0x83).unwrap();
+    assert_eq!(port.receive(2, b"RECO", State::Idle), 4);
+    assert!(!port.take_recovery_request());
+    assert_eq!(port.receive(2, b"VER\r\n", State::Idle), 5);
+    assert!(
+        port.take_reply(0x83)
+            .unwrap()
+            .starts_with(b"diagnostics requested")
+    );
+    let restored = attach(policy, true, port.take_recovery_request()).unwrap();
+    assert!(attach(policy, true, port.take_recovery_request()).is_none());
+    let auto_text = format!("{ONE}[diagnostics]\nauto_assign_drive_letter=true\n");
+    let auto = validate(auto_text.as_bytes(), &LIMITS).unwrap().diagnostics;
+    let mut workspace = Workspace::empty();
+    let volume = Volume::new(b"status", b"active", &mut workspace).unwrap();
+    let mut sector = [0; 512];
+    for (layout, flag) in [(restored, 0x80), (attach(auto, true, false).unwrap(), 0)] {
+        layout.read(&volume, 2, &mut sector).unwrap();
+        assert_eq!(sector[55], flag);
+    }
+}

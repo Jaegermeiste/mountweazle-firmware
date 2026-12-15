@@ -68,6 +68,7 @@ pub struct Device<'a> {
     offset: usize,
     sense: [Sense; 3],
     selected: usize,
+    ufi: Option<Medium>,
     max_lun: u8,
     layout: Option<Layout>,
 }
@@ -86,6 +87,7 @@ impl Default for Device<'_> {
             offset: 0,
             sense: [Sense::default(); 3],
             selected: 0,
+            ufi: None,
             max_lun: 0,
             layout: None,
         }
@@ -94,6 +96,9 @@ impl Default for Device<'_> {
 
 impl Device<'_> {
     fn selected_medium(&self) -> Medium {
+        if let Some(medium) = self.ufi {
+            return medium;
+        }
         match self.selected {
             1 => Medium::Synthetic1440,
             2 => Medium::Synthetic720,
@@ -111,12 +116,16 @@ impl Device<'_> {
             Phase::AwaitCommand => {
                 let cmd = self.transport.command(packet, self.max_lun)?;
                 self.selected = usize::from(cmd.lun);
-                let planned = scsi::prepare(
-                    cmd.cdb,
-                    self.sense[self.selected],
-                    self.selected_medium(),
-                    &mut self.reply,
-                );
+                let planned = if let Some(medium) = self.ufi {
+                    scsi::prepare_ufi_read(cmd.cdb, medium, &mut self.reply)
+                } else {
+                    scsi::prepare(
+                        cmd.cdb,
+                        self.sense[self.selected],
+                        self.selected_medium(),
+                        &mut self.reply,
+                    )
+                };
                 let planned = planned.and_then(|op| {
                     if let Operation::Write { start, bytes } = op
                         && self.diagnostic.is_some()
@@ -279,6 +288,12 @@ pub struct Endpoints<'a> {
 }
 
 impl<'a> Endpoints<'a> {
+    pub fn ufi(medium: Medium) -> Self {
+        assert!(medium.floppy());
+        let mut ep = Self::default();
+        ep.device.ufi = Some(medium);
+        ep
+    }
     pub fn diagnostic(
         status: &'static [u8],
         active: &'static [u8],

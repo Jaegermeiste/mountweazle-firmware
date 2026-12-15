@@ -110,6 +110,8 @@ fn mw_measure_transport(
     let _ = core::hint::black_box(t.command(wrapper, 0));
     let _ = core::hint::black_box(t.plan(intent));
     let _ = core::hint::black_box(p.control(setup, data));
+    core::hint::black_box(p.receive(2, data, mountweazle_core::flash_service::State::Idle));
+    core::hint::black_box(p.take_recovery_request());
 }
 
 // The archive symbol sizes drive linker reservations; zero-filled sizing
@@ -134,6 +136,9 @@ fn mw_measure_layout(
     medium: mountweazle_core::scsi::Medium,
     guid: [u8; 16],
     part: [u8; 16],
+    policy: settings::Diagnostics,
+    cdc: bool,
+    recovery: bool,
     address: u32,
     sector: &mut [u8; 512],
     cdb: &[u8],
@@ -143,28 +148,57 @@ fn mw_measure_layout(
         diagnostic_disk::Layout,
         scsi::{self, Sense},
     };
-    if let Ok(layout) = Layout::new(guid, part, false) {
+    if let Ok(Some(layout)) = Layout::for_attach(guid, part, policy, cdc, recovery) {
         let _ = core::hint::black_box(layout.read(v, address, sector));
     }
     let _ = core::hint::black_box(scsi::prepare(cdb, Sense::default(), medium, reply));
+    let _ = core::hint::black_box(scsi::prepare_ufi_read(cdb, medium, reply));
     let _ = core::hint::black_box(medium.synthetic_sector(address, sector));
 }
 #[unsafe(no_mangle)]
 fn mw_measure_submission(
-    req: &[u8],
-    trigger: &[u8],
+    volume: &Volume<'_>,
+    readback: &[u8],
     boot: u32,
     generation: u32,
     slots: [&[u8]; 2],
     image: &mut [u8],
 ) {
-    let _ = core::hint::black_box(mountweazle_core::status_submission::prepare_receipt(
-        req, trigger, boot, generation, slots, image,
-    ));
+    if let Ok(plan) =
+        mountweazle_core::status_submission::stage_status(volume, boot, generation, slots, image)
+    {
+        let _ = core::hint::black_box(plan.verify_before_marker(readback));
+        let _ = core::hint::black_box(plan.verify_after_marker(readback));
+    }
 }
 size_symbol!(mw_size_layout, mountweazle_core::diagnostic_disk::Layout);
 
 #[unsafe(no_mangle)]
 fn mw_measure_arena(layout: ArenaLayout, window: &mut [u8]) -> Option<Storage<'_>> {
     Arena::new(layout, BASE, window)?.storage()
+}
+
+/// Disposable target link only. The C owner verifies the silicon, linker
+/// bounds and DMA exclusion, and holds the lease until this call returns.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn mw_upper_init(base: *mut u8, end: u32, ring: u32) -> u32 {
+    use mountweazle_core::arena::CAPACITY;
+    if base.addr() != BASE as usize {
+        return 0;
+    }
+    // SAFETY: upper.c grants exclusive access to the entire contiguous
+    // linker-reserved span. Initialize before forming a slice. No reference
+    // escapes this synchronous call or survives release of the gate.
+    let window = unsafe {
+        base.write_bytes(0, CAPACITY);
+        core::slice::from_raw_parts_mut(base, CAPACITY)
+    };
+    let layout = ArenaLayout {
+        series: 7,
+        sram_kib: 224,
+        bss_end: end,
+        ring_start: end,
+        ring_bytes: ring,
+    };
+    u32::from(mw_measure_arena(layout, window).is_some())
 }

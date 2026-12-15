@@ -92,13 +92,13 @@ def deadline_left(deadline):
     return remaining
 
 
-def identify(board, port, bootloader):
+def identify(board, port, bootloader, expected_version=(1, 6)):
     require(port and port == board.port(), "port changed before open")
     connection = serial.Serial(port, timeout=2, write_timeout=2, exclusive=True)
     try:
         unit = Unit(connection)
         require(board.port() == port and (unit.hw_model, unit.hw_submodel) == (4, 2)
-                and unit.mcu_id == 7 and unit.mcu_sram_kb == 224 and unit.version == (1, 6),
+                and unit.mcu_id == 7 and unit.mcu_sram_kb == 224 and unit.version == expected_version,
                 "unexpected board or firmware")
         require(unit.update_mode == bootloader, "unexpected operating mode")
         if bootloader:
@@ -111,7 +111,7 @@ def identify(board, port, bootloader):
         raise
 
 
-def transition(board, unit, bootloader):
+def transition(board, unit, bootloader, expected_version=(1, 6)):
     start = time.monotonic()
     with closing(unit.ser):
         try:
@@ -121,12 +121,12 @@ def transition(board, unit, bootloader):
             pass
     deadline = start + TIMEOUT
     port = wait_port(board, deadline)
-    result = identify(board, port, bootloader)
+    result = identify(board, port, bootloader, expected_version)
     if time.monotonic() >= deadline:
         result.ser.close()
         raise TimeoutError("identification exceeded deadline")
     mode = "bootloader" if bootloader else "application"
-    print(f"{mode} 1.6 verified in {time.monotonic()-start:.3f} s", flush=True)
+    print(f"{mode} {expected_version[0]}.{expected_version[1]} verified in {time.monotonic()-start:.3f} s", flush=True)
     return result
 
 

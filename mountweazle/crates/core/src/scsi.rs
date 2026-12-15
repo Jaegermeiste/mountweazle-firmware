@@ -156,3 +156,31 @@ pub fn prepare(
         _ => Err(Sense::BAD_OPCODE),
     }
 }
+
+/// Isolated UFI 1.0 capacity/read experiment for a single synthetic LUN.
+/// Dispatch by subclass, never by guessing from the CDB length. No formatting,
+/// alternate geometries, or writable media. See section 4.10, tables 29–33.
+pub fn prepare_ufi_read(
+    cdb: &[u8],
+    medium: Medium,
+    reply: &mut [u8; 36],
+) -> Result<Operation, Sense> {
+    reply.fill(0);
+    if !medium.floppy() || cdb.len() != 12 {
+        return Err(Sense::BAD_FIELD);
+    }
+    match cdb {
+        [0x23, 0, 0, 0, 0, 0, 0, hi, lo, 0, 0, 0] => {
+            reply[3] = 8;
+            reply[4..8].copy_from_slice(&medium.blocks().to_be_bytes());
+            reply[8] = 2; // current formatted medium
+            reply[10..12].copy_from_slice(&(BLOCK as u16).to_be_bytes());
+            Ok(Operation::Reply(
+                usize::from(u16::from_be_bytes([*hi, *lo])).min(12),
+            ))
+        }
+        [0x25 | 0x28, .., 0, 0] => prepare(&cdb[..10], Sense::default(), medium, reply),
+        [0x23 | 0x25 | 0x28, ..] => Err(Sense::BAD_FIELD),
+        _ => Err(Sense::BAD_OPCODE),
+    }
+}

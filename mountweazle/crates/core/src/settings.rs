@@ -4,6 +4,14 @@
 //! staging; the returned view borrows the exact bytes that were validated.
 use crate::record::{self, Store};
 
+/// Applied only when constructing a fresh USB topology.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Diagnostics {
+    Disabled,
+    Letterless,
+    AutoLetter,
+}
+
 pub(crate) const MAX_PROFILES: usize = 8;
 pub(crate) const MAX_PAYLOAD: usize = 2030; // One 2048-byte M1 slot less its envelope.
 
@@ -45,6 +53,7 @@ pub struct Drive<'a> {
 #[derive(Debug, PartialEq, Eq)]
 pub struct Candidate<'a> {
     pub(crate) bytes: &'a [u8],
+    pub diagnostics: Diagnostics,
     drives: [Option<Drive<'a>>; 2],
 }
 
@@ -77,6 +86,7 @@ struct Profile<'a> {
 #[derive(Clone, Copy)]
 enum Section {
     System,
+    Diagnostics,
     Drive(usize),
     Override(usize),
     Profile(usize),
@@ -104,6 +114,8 @@ fn assign<T>(field: &mut Option<T>, value: T) -> Result<(), Problem> {
 #[derive(Default)]
 struct Parser<'a> {
     version: Option<()>,
+    diagnostic_enabled: Option<bool>,
+    auto_letter: Option<bool>,
     drives: [Binding<'a>; 2],
     profiles: [Profile<'a>; MAX_PROFILES],
     count: usize,
@@ -112,6 +124,7 @@ impl<'a> Parser<'a> {
     fn section(&mut self, name: &'a str, line: usize) -> Result<Section, Problem> {
         match name {
             "system" => Ok(Section::System),
+            "diagnostics" => Ok(Section::Diagnostics),
             "drive_a" | "drive_b" => {
                 let i = usize::from(name == "drive_b");
                 self.drives[i].line = line;
@@ -141,7 +154,12 @@ impl<'a> Parser<'a> {
     }
     fn field(&mut self, section: Section, key: &str, value: &'a str) -> Result<(), Problem> {
         let ms = || value.parse::<u16>().map_err(|_| Problem::InvalidValue);
+        let flag = || value.parse::<bool>().map_err(|_| Problem::InvalidValue);
         match (section, key) {
+            (Section::Diagnostics, "enabled") => assign(&mut self.diagnostic_enabled, flag()?),
+            (Section::Diagnostics, "auto_assign_drive_letter") => {
+                assign(&mut self.auto_letter, flag()?)
+            }
             (Section::System, "schema_version") if value == "1" => assign(&mut self.version, ()),
             (Section::System, "schema_version") => Err(Problem::Unsupported),
             (Section::Drive(i), "physical_unit") => assign(
@@ -260,7 +278,16 @@ pub fn validate<'a>(bytes: &'a [u8], limits: &Limits) -> Result<Candidate<'a>, I
             });
         }
     }
-    Ok(Candidate { bytes, drives })
+    let diagnostics = match (parser.diagnostic_enabled, parser.auto_letter) {
+        (Some(false), _) => Diagnostics::Disabled,
+        (_, Some(true)) => Diagnostics::AutoLetter,
+        _ => Diagnostics::Letterless,
+    };
+    Ok(Candidate {
+        bytes,
+        drives,
+        diagnostics,
+    })
 }
 
 #[derive(Debug, PartialEq, Eq)]

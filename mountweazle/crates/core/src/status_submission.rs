@@ -14,6 +14,7 @@ pub enum Error {
     Replay,
     Integrity,
     Conflict,
+    Staging(crate::diagnostic_fat::Error),
     Unrecoverable,
 }
 
@@ -76,4 +77,37 @@ pub fn prepare_receipt(
     }
     record::prepare(prepared, Store::StatusReceipt, id, submission).map_err(|_| Error::Request)?;
     Ok(target)
+}
+
+/// Call on a newly submitted, durably staged snapshot only. Borrow the FAT
+/// while reading both files. Retain the image for independent readback before
+/// and after the marker. A prepared receipt alone never acknowledges a request.
+pub fn stage_status<'a>(
+    volume: &crate::diagnostic_fat::Volume<'_>,
+    boot: u32,
+    active_generation: u32,
+    slots: [&[u8]; 2],
+    image: &'a mut [u8],
+) -> Result<crate::persistence::Write<'a>, Error> {
+    let mut request = [0; PAYLOAD.len()];
+    let mut submission = [0; LEN];
+    let n = volume
+        .staged_file(b"COMMAND INI", &mut request)
+        .map_err(Error::Staging)?;
+    let m = volume
+        .staged_file(b"SUBMIT  BIN", &mut submission)
+        .map_err(Error::Staging)?;
+    let index = prepare_receipt(
+        &request[..n],
+        &submission[..m],
+        boot,
+        active_generation,
+        slots,
+        image,
+    )?;
+    Ok(crate::persistence::Write {
+        index,
+        generation: u32::from_le_bytes(submission[8..12].try_into().unwrap()),
+        image,
+    })
 }

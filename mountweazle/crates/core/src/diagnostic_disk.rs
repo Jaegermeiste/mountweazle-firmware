@@ -19,6 +19,27 @@ pub struct Layout {
     table_crc: u32,
 }
 impl Layout {
+    /// Build once per attachment. Preserve access when an independent CDC
+    /// recovery path cannot be provided, or the operator requested recovery.
+    pub fn for_attach(
+        disk: [u8; 16],
+        partition: [u8; 16],
+        policy: crate::settings::Diagnostics,
+        cdc_available: bool,
+        recover: bool,
+    ) -> Result<Option<Self>, Error> {
+        use crate::settings::Diagnostics;
+        if policy == Diagnostics::Disabled && cdc_available && !recover {
+            return Ok(None);
+        }
+        Self::new(
+            disk,
+            partition,
+            !recover && policy == Diagnostics::AutoLetter,
+        )
+        .map(Some)
+    }
+
     pub fn new(disk: [u8; 16], partition: [u8; 16], auto_letter: bool) -> Result<Self, Error> {
         if disk == [0; 16] || partition == [0; 16] || disk == partition {
             return Err(Error::Corrupt);

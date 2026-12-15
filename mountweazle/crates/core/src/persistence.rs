@@ -26,7 +26,7 @@ pub enum Error {
 pub struct Write<'a> {
     pub index: usize,
     pub generation: u32,
-    image: &'a [u8],
+    pub(crate) image: &'a [u8],
 }
 impl Write<'_> {
     pub fn prepared(&self) -> &[u8] {

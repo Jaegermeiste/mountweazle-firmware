@@ -98,8 +98,16 @@ def measure_services(root, app, make, profile):
     flags = ",".join("-u,mw_measure_" + name for name in roots)
     extra = make.copy()
     extra[extra.index("window.elf")] = "services.elf"
-    extra[-1] += f" -Wl,{flags} {archive}"
+    extra[-1] += f" -Wl,{flags},-u,mw_upper_probe {archive}"
     script = (app / "window.ld").read_text()
+    script = replace_once(script, "MEMORY\n{", "MEMORY\n{\n  UPPER (rw) : ORIGIN = 0x20028000, LENGTH = 64K")
+    script = replace_once(script, "  /DISCARD/", """
+  .upper (NOLOAD) : {
+    mw_upper_start = .;
+    . += LENGTH(UPPER);
+    mw_upper_end = .;
+  } >UPPER
+  /DISCARD/""")
     # Sizes are exported from the exact target Rust compilation.
     sizes = run("arm-none-eabi-nm", "-S", "--defined-only", archive)
     reservations = [int(size,16) for size in re.findall(
@@ -139,6 +147,9 @@ def measure_services(root, app, make, profile):
         raise RuntimeError(tuned.stderr + (app / "services.map").read_text()[-200:])
     measured = symbols(app / "services.elf")
     assert all("mw_measure_" + name in measured for name in roots)
+    assert measured["mw_upper_start"] == 0x20028000
+    assert measured["mw_upper_end"] == 0x20038000
+    assert "mw_upper_probe" in measured and "mw_upper_init" in measured
     assert measured["u_buf"] == measured["_ebss"]
     assert measured["u_buf"] + 128 * 1024 <= 0x20028000
     end = measured["_ldat"] + measured["_edat"] - measured["_sdat"]
@@ -212,7 +223,20 @@ def build(root, profile):
               f"static SRAM={values['u_buf']-0x20000000} B "
               f"(+{values['u_buf']-baseline['u_buf']}), "
               f"flash delta={flash_end(values)-flash_end(baseline)} B")
-        measure_services(root, app, make, profile)
+        floppy = root / "src/floppy.c"
+        stock_floppy = floppy.read_text()
+        compile_floppy = make.copy()
+        compile_floppy[compile_floppy.index("window.elf")] = "floppy.o"
+        guarded = replace_once(stock_floppy, "void floppy_process(void)\n{\n    int len;",
+            (HERE / "upper.h").read_text() + "\nstatic struct upper_gate upper_gate;\n"
+            "void floppy_process(void)\n{\n    int len;\n    if (upper_gate.held) return;")
+        try:
+            floppy.write_text(guarded + "\n" + (HERE / "upper.c").read_text())
+            run(*compile_floppy, cwd=app)
+            measure_services(root, app, make, profile)
+        finally:
+            floppy.write_text(stock_floppy)
+            run(*compile_floppy, cwd=app)
         # Demonstrate that the stock foreground USB dispatch cannot be called
         # safely from this selection. Match the reason, not just a failed link.
         source = root / "src/window.c"
@@ -256,6 +280,9 @@ if __name__ == "__main__":
         run("tar", "-xf", archive, cwd=root)
         for name in ("window.c", "adapter.c", "adapter.h", "pma_ep0.c"):
             shutil.copyfile(HERE / name, root / "src" / name)
+        run("cc", "-std=c99", "-Wall", "-Wextra", "-Werror", HERE / "upper_test.c",
+            "-o", root / "upper-test")
+        run(root / "upper-test")
         compile_control(root, root, host=True)
         for profile in ("prod", "debug"):
             build(root, profile)

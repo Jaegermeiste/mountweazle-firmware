@@ -214,7 +214,7 @@ fn all_report_files_are_snapshot_bound_and_sector_protected() {
 fn explicit_live_status_submission_rejects_reordered_stale_and_replayed_files() {
     use mountweazle_core::{
         record,
-        status_submission::{Error as SubmitError, prepare_receipt},
+        status_submission::{Error as SubmitError, prepare_receipt, stage_status},
     };
     let mut workspace = mountweazle_core::diagnostic_fat::Workspace::empty();
     let mut v = Volume::new(b"boot=7", b"stable", &mut workspace).unwrap();
@@ -263,8 +263,26 @@ fn explicit_live_status_submission_rejects_reordered_stale_and_replayed_files() 
         prepare_receipt(&req[..n], &trigger, 7, 9, [&erased, &erased], &mut receipt),
         Ok(0)
     );
+    let mut staged = [0; 64];
+    let plan = stage_status(&v, 7, 9, [&erased, &erased], &mut staged).unwrap();
+    assert_eq!((plan.index, plan.generation), (0, 1));
+    assert_eq!(plan.prepared(), receipt);
+    for cut in 0..64 {
+        let mut torn = erased;
+        torn[..cut].copy_from_slice(&receipt[..cut]);
+        if cut == 63 {
+            torn[62] = 0;
+        }
+        assert!(plan.verify_after_marker(&torn).is_err());
+    }
+    plan.verify_before_marker(&receipt).unwrap();
     let mut committed = receipt;
     committed[62..].fill(0);
+    plan.verify_after_marker(&committed).unwrap();
+    assert!(matches!(
+        stage_status(&v, 7, 9, [&committed, &erased], &mut staged),
+        Err(SubmitError::Replay)
+    ));
     assert_eq!(
         prepare_receipt(
             &req[..n],

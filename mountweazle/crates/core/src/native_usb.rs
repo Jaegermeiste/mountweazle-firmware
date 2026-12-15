@@ -31,7 +31,8 @@ pub const DIAGNOSTIC_CONFIG: [u8; 98] = [
 pub struct DiagnosticPort {
     coding: [u8; 7],
     control_lines: u8,
-    status_line: [u8; 7],
+    status_line: [u8; 8],
+    recovery_requested: bool,
     used: usize,
     reply: Option<&'static [u8]>,
 }
@@ -42,7 +43,8 @@ impl Default for DiagnosticPort {
         Self {
             coding: [0, 0xc2, 1, 0, 0, 0, 8],
             control_lines: 0,
-            status_line: [0; 7],
+            status_line: [0; 8],
+            recovery_requested: false,
             used: 0,
             reply: None,
         }
@@ -115,6 +117,9 @@ impl DiagnosticPort {
                 let command = self.status_line.get(..self.used);
                 self.reply = Some(if matches!(command, Some(b"STATUS" | b"STATUS\r")) {
                     journal_status(journal)
+                } else if matches!(command, Some(b"RECOVER" | b"RECOVER\r")) {
+                    self.recovery_requested = true;
+                    b"diagnostics requested for next attach\r\n"
                 } else {
                     b"ERROR unknown command\r\n"
                 });
@@ -128,6 +133,12 @@ impl DiagnosticPort {
         }
         packet.len()
     }
+    /// Consume only when the owner has reached a safe detach boundary.
+    /// The command itself neither disconnects USB nor changes stored settings.
+    pub fn take_recovery_request(&mut self) -> bool {
+        core::mem::take(&mut self.recovery_requested)
+    }
+
     /// Transfer ownership of a reply to an available native CDC IN slot.
     /// Call only when the adapter can retain it through USB completion.
     pub fn take_reply(&mut self, endpoint: u8) -> Option<&'static [u8]> {
