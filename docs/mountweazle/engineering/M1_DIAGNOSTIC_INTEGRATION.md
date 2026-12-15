@@ -21,9 +21,11 @@ The sparse disk has 8,192 sectors, a protective MBR, primary and backup GPTs, an
 | Local fixture under the ignored session directory | SHA-256 |
 |---|---|
 | diagnostic-letterless-3/diagnostic.vhd | 2908a372922364d71fad65d73ce0a426538118c7278610ed3f324ef71a918ef3 |
-| diagnostic-auto-3/diagnostic.vhd | db49a58ca84fb66b40d068205653e861689979175ca2b5e3eab0bef53de379a0 |
+| win15-auto/diagnostic.vhd | 854831b9b290e6295f62bb260d0d0f616aa90f287c548401e4994ee1c68f19a6 |
 
-Local Windows build 10.0.26300.0 enforced its script policy before attachment. A separate Hyper-V query required additional permissions. The read-only Windows VHD test and hosted Server 2025 lane await execution. Even a successful virtual-disk test cannot establish physical USB identity. The native PID remains unassigned. [Windows fixture](../../../mountweazle/probes/diagnostic-volume/check_windows.ps1) · [Identifier application](https://github.com/pidcodes/pidcodes.github.com/pull/1457)
+On 2026-12-15 the elevated, read-only Windows 11 test at 8245828 (build 10.0.26300.0) identified FAT, read STATUS.TXT by volume GUID and detached both fixtures. The default received no letter. The opt-in received G:. Both labels were blank. The previous diagnostic-auto-3 file (db49a58c…) had bit 63 set in both tables and failed the opt-in check. Regenerating with `--auto-letter` and checking both tables produced the corrected image above. Independent Windows Server 2025 runs generated fresh images and observed no letter and E: respectively. USB binding, writable behavior and recovery remain open. [Windows 11 evidence](https://github.com/Jaegermeiste/mountweazle-firmware/issues/26#issuecomment-7743363624) · [Hosted runs](https://github.com/Jaegermeiste/mountweazle-firmware/issues/26#issuecomment-7743151512)
+
+The native PID remains unassigned. [Windows fixture](../../../mountweazle/probes/diagnostic-volume/check_windows.ps1) · [Identifier application](https://github.com/pidcodes/pidcodes.github.com/pull/1457)
 
 ## Link measurements and reproduction
 
@@ -46,4 +48,4 @@ python3 -B mountweazle/probes/diagnostic-volume/image.py /tmp/mw-letterless-new
 python3 -B mountweazle/probes/diagnostic-volume/image.py /tmp/mw-auto-new --auto-letter
 ```
 
-The probe also passed two Rust EP0 host tests and the mixed-language synthetic harness. Use fresh output directories for image tests. Next qualification steps are a policy-approved read-only Windows VHD test, followed after identifier approval by a separately authorized synthetic-media USB bench run. Field retention sizing additionally requires representative workload measurements.
+The probe also passed two Rust EP0 host tests and the mixed-language synthetic harness. Use fresh output directories for image tests. After identifier approval, the next USB qualification step requires a separately authorized synthetic-media bench run. Field retention sizing additionally requires representative workload measurements.

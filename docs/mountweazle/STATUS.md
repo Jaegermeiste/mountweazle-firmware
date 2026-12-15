@@ -102,7 +102,7 @@ M1 issues 25/27, base `0cf4cb6`, MW-USB-03, MW-DIAG-01, MW-LOG-02 and ADR-004/01
 
 ## M1 integrated host and link evidence
 
-[Diagnostic storage, journal workload and SRAM link results](engineering/M1_DIAGNOSTIC_INTEGRATION.md) cover local work on issues 24–29 at base `dba2059`. Both size-optimized retained-service links fit the application guard. The ordinary release links exceeded it. The Windows VHD run, native USB binding, on-board timing and field retention sizing are pending. M1 remains open.
+[Diagnostic storage, journal workload and SRAM link results](engineering/M1_DIAGNOSTIC_INTEGRATION.md) cover local work on issues 24–29 at base `dba2059`. Both size-optimized retained-service links fit the application guard. The ordinary release links exceeded it. On 2026-12-15 the read-only VHD checks passed on Windows 11 and Windows Server 2025. Native USB binding, on-board timing and field retention sizing remain pending. M1 remains open.
 
 ## External UFI reference
 
