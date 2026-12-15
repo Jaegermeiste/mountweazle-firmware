@@ -14,10 +14,15 @@
 4. Never weaken physical WP, board write-enable, preservation, media-generation checks, verified write default, physical write-through, safe host release, or timeout/safety envelopes to make tests pass. Fail closed for unsafe writes. No unsolicited raw protocol bytes. No auto replay of interrupted commands.
 5. Retain upstream C where practical; new higher-level logic in safe `no_std` Rust, host-testable where applicable; narrowly audited C ABI. Keep stock build and upstream diff minimal. No gratuitous global formatting or refactors.
 6. Prefer clear names/units, explicit state machines and contracts. Static memory by default. No unbounded retries/allocations, unchecked external lengths, unsafe blocks without documented invariants, unreviewed dependencies, fabricated placeholders or swallowed errors. Optimize only from measurement.
+   Use named compile-time constants for hardware capacities, addresses, protocol values and repeated sizes. Derive related limits from one definition with explicit units. Prefer scoped Rust `const` or C enums/macros over mutable globals. Keep independently specified test vectors literal when sharing constants would hide regressions.
 7. Mandatory tests/lint/format/budgets for new code. Run available appropriate checks; explicitly list not-run tests and blockers. Never mark requirement satisfied merely because implementation exists.
 8. Keep changes scoped and traceable. Record significant deviations as proposed ADRs, not silently changed requirements. Approved requirement changes need owner approval and baseline revision; implementation details may evolve with rationale. Update traceability/status/evidence and documentation with each milestone.
 9. Do not replace upstream README or license. MIT applies to original contributions only; preserve existing notices and inventory third-party licenses. No public USB identifier without authorization.
 10. Finish each work item with summary, changed files, requirement IDs, executed commands/results, measured resource impact (or unavailable), risks, deviations, next gate. Never claim hardware behavior from host simulation alone.
+
+## Upstream tracking
+
+Review the weekly Upstream watch and check both fork branches against Greaseweazle master before integrating changes. Inspect missing commits, licensing, compatibility and tests. Obtain authorization before publishing merges. Keep the validated stock baseline pinned until separately requalified.
 
 ## Build guidance
 Start with [setup](docs/mountweazle/DEV_SETUP.md). Exact commands and paths must be checked at pinned baseline. Do not automatically flash generated artifacts. Keep USB under Windows ownership for Windows validation. Keep user data/credentials/captures out of public Git unless sanitized and explicitly approved.

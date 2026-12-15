@@ -1,0 +1,33 @@
+name: Upstream watch
+on:
+  schedule:
+    - cron: '17 16 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    if: github.repository == 'Jaegermeiste/mountweazle-firmware'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check both branches for missing Greaseweazle commits
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init -q
+          git fetch --no-tags https://github.com/keirf/greaseweazle-firmware.git refs/heads/master:refs/remotes/upstream/master
+          git fetch --no-tags https://github.com/Jaegermeiste/mountweazle-firmware.git refs/heads/master:refs/remotes/origin/master refs/heads/mountweazle-dev:refs/remotes/origin/mountweazle-dev
+          echo "Greaseweazle master $(git rev-parse upstream/master)" >> "$GITHUB_STEP_SUMMARY"
+          status=0
+          for branch in master mountweazle-dev; do
+            missing=$(git rev-list --count "origin/$branch..upstream/master")
+            echo "* $branch at $(git rev-parse "origin/$branch") lacks $missing upstream commits" >> "$GITHUB_STEP_SUMMARY"
+            if (( missing )); then
+              echo "::warning::$branch needs review of $missing upstream commits"
+              status=1
+            fi
+          done
+          exit "$status"
