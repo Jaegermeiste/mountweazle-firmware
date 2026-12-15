@@ -94,7 +94,7 @@ def measure_services(root, app, make, profile):
     run("rustc", "--edition=2024", "--target", "thumbv7em-none-eabi",
         "--crate-type=staticlib", "-Copt-level=s", "-Cpanic=abort", footprint,
         "--extern", f"mountweazle_core={lib}", "-o", archive, cwd=crate)
-    roots = ("journal", "diagnostics", "mount", "settings", "transport", "layout", "submission")
+    roots = ("journal", "diagnostics", "mount", "settings", "transport", "layout", "submission", "arena")
     flags = ",".join("-u,mw_measure_" + name for name in roots)
     extra = make.copy()
     extra[extra.index("window.elf")] = "services.elf"
@@ -136,6 +136,8 @@ def measure_services(root, app, make, profile):
         raise RuntimeError(tuned.stderr + (app / "services.map").read_text()[-200:])
     measured = symbols(app / "services.elf")
     assert all("mw_measure_" + name in measured for name in roots)
+    assert measured["u_buf"] == measured["_ebss"]
+    assert measured["u_buf"] + 128 * 1024 <= 0x20028000
     end = measured["_ldat"] + measured["_edat"] - measured["_sdat"]
     print(f"{profile} retained services: flash {end-0x08004000} / 49152; "
           f"SRAM {measured['u_buf']-0x20000000} / 32768; "

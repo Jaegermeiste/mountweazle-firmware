@@ -3,6 +3,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+pub mod arena;
 pub mod backup_identity;
 pub mod bot;
 pub mod control;

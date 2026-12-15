@@ -2,6 +2,7 @@
 //! Link roots for a sizing ELF only; Rust ABI, never invoked by stock firmware.
 #![no_std]
 use mountweazle_core::{
+    arena::{Arena, BASE, Layout as ArenaLayout},
     bot::HostTransfer,
     diagnostic_fat::{Volume, Workspace},
     diagnostic_store::{self, Bank},
@@ -159,3 +160,13 @@ fn mw_measure_submission(
     ));
 }
 size_symbol!(mw_size_layout, mountweazle_core::diagnostic_disk::Layout);
+
+#[unsafe(no_mangle)]
+fn mw_measure_arena(
+    layout: ArenaLayout,
+    window: &mut [u8],
+    bytes: usize,
+    alignment: usize,
+) -> Option<&mut [u8]> {
+    Arena::new(layout, BASE, window)?.reserve(bytes, alignment)
+}

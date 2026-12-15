@@ -1,6 +1,6 @@
 # Stock V4.1 bench and offline recovery preflight
 
-2026-12-15 · development base `998ad3e` · MW-ENG-06, MW-REL-02, MW-USB-02/03 · issues #25, #29, #45. Scope is a live identification, offline host simulation and layout review. Drives were attached. The only live device command was stock application `gw info`. No drive selection, media I/O, reset request, bootloader switch, option-byte access or flash operation was performed by the operator.
+2026-12-15 · development base `998ad3e` · MW-ENG-06, MW-REL-02, MW-USB-02/03 · issues #25, #29, #45. The initial preflight covered live identification, offline host simulation and layout review. Drives were attached. During that preflight the only live command was stock application `gw info`. No drive selection, media I/O, reset request, bootloader switch, option-byte access or flash operation was performed by the operator.
 
 ## Stock identification
 
@@ -44,4 +44,30 @@ Both application transfers span eight 2 KiB pages from 0x08004000 to 0x08008000 
 
 The installed Ubuntu updater was exercised with serial and network entry points blocked and an in-memory model 4 device replacing open, reconnect and transfer. The production application was selected from 1.6. Equal-version and ordinary downgrade requests were skipped. Explicit downgrade in simulation selected 1.6 from 1.8. Wrong model, bootloader-only input, truncation and single-bit corruption were rejected. A nonzero simulated device acknowledgement produced `UPDATE FAILED` yet the installed CLI returned **0**. Require a complete successful transcript and independent post-reconnect version and identity checks. Stop on ambiguous outcomes. Never retry automatically.
 
-The host reconnect routine searches up to ten times at 0.5-second intervals after a mode switch. WSL forwarding across that transition, actual erase/program, forced recovery, rollback and return to service remain untested. Before any separately authorized bench transition, isolate drives and external power with the owner, verify the recovery route and test re-enumeration without programming. A failed reconnect requires rediscovery of the same board. Normal user-mode identification alone cannot qualify this route.
+The host reconnect routine searches up to ten times at 0.5-second intervals after a mode switch. The following follow-up records the physical mode test. Actual erase/program, forced recovery and rollback remain untested.
+
+## Information-only mode transition, 2026-12-15
+
+M1 base `241e4dd`, MW-REL-02 and MW-USB-03. The owner confirmed both drives were empty and permitted the connected test subject to risk review. The pinned V4.1 schematic (GW_V41_231112, R11–R22, U3/U4) shows pulled-up buffered outputs. In stock source `c839984`, the application requests bootloader entry with an SRAM flag and reset. The bootloader checks the UART strap on PA9/PA10, separate from the mapped drive controls. Its normal-mode command resets without calling update preparation. Application startup configures inactive outputs and BUS_NONE. This justified the limited test. Electrical transients were not instrumented. Keep physical programming, power interruptions and forced recovery subject to separate review.
+
+| Observation | Result |
+|---|---|
+| Start | One matched V4.1, stock application 1.6, 216 MHz, 224 KiB SRAM, 128 KiB buffer |
+| Application to bootloader | Host Tools 1.23+dfsg `usb_reopen` exhausted its search. usbipd-win 5.3.0 reported Shared. A temporary auto-attach session restored access. Identification confirmed bootloader 1.6, 144 MHz, 224 KiB SRAM, buffer field zero. |
+| Bootloader to application | The host search timed out again. The forwarding helper reported the device unavailable and then available five seconds later. Independent rediscovery confirmed application 1.6, 216 MHz and 128 KiB buffer. The serial matched the saved Windows capture privately. |
+| Cleanup | Temporary helper stopped. The device remained attached to WSL. No update file, erase, program, option change or drive command was issued. |
+
+**Gate remains open.** Both mode changes succeeded. Neither automatic reopen completed in the stock utility. A timeout leaves the device mode uncertain. Reidentify the same device before further action. Prove reliable reconnection in both directions with a bounded identity-aware wait or a supported native host before authorizing any update. A single observed reattachment interval cannot establish a safe timeout.
+
+## Upper SRAM investigation
+
+MW-ENG-06 and MW-ENG-03. The [no_std arena](../../../mountweazle/crates/core/src/arena.rs) partitions an exclusively borrowed 65,536-byte span at 0x20028000–0x20038000 (exclusive end). It checks series 0x07, 224 KiB SRAM, aligned static end, adjacent full 128 KiB ring, span base and extent. Bare-metal builds also check the slice address. Reservations consume alignment padding and return disjoint mutable slices. No heap, deallocation, raw hardware mapping or bootloader changes are involved. The caller must prove exclusive ownership, quiesce DMA and initialize reused bytes. A later platform adapter must establish these conditions before creating a Rust slice.
+
+[Three host tests](../../../mountweazle/crates/core/tests/arena.rs) exercise all series bytes, smaller configurations, corrupt geometry, full-window canaries, alignment, overflow and failed reservations. The two example 9,216-byte track spans are synthetic. All 63 core tests passed in both profiles with Rust 1.100.1. Format, warnings-denied Clippy and both Cortex-M4 library builds passed. Reproduce with the [M1 commands](M1_DIAGNOSTIC_INTEGRATION.md#link-measurements-and-reproduction). The [link probe](../../../mountweazle/probes/journal-sram/probe_window.py) now retains an eighth sizing root and checks both actual ring symbols and the maximum extent.
+
+| ARM GCC 14.2.1 profile | Optimized flash / 49,152 B | Static SRAM / 32,768 B | Gap from ring end to arena |
+|---|---:|---:|---:|
+| Production | 38,040 | 26,936 | 5,832 |
+| Debug | 39,656 | 27,064 | 5,704 |
+
+The optimized measurement adds 128 flash bytes per profile versus seven roots. The ordinary release dependency still exceeds the guard at 53,340 / 54,960 bytes. The gap is also the remaining static budget and cannot be counted twice. The arena is a host and link feasibility result. Actual upper SRAM access, DMA concurrency, stack peaks and sustained legacy performance await separate target validation.
