@@ -23,7 +23,7 @@ function Read-IdentityChain([string]$Leaf, [string]$Root, [scriptblock]$Lookup) 
         }
         $seen[$id] = $true
         $matchesFound = @(& $Lookup $id)
-        if ($matchesFound.Count -ne 1 -or $matchesFound[0].Id -ne $id) {
+        if ($matchesFound.Count -ne 1 -or $null -eq $matchesFound[0] -or $matchesFound[0].Id -ne $id) {
             throw 'Device absent or ambiguous'
         }
         $node = $matchesFound[0]
@@ -54,15 +54,16 @@ function Read-IdentityChain([string]$Leaf, [string]$Root, [scriptblock]$Lookup) 
 
 if ($PSCmdlet.ParameterSetName -eq 'Fixture') {
     if (!$SelfTest) { throw 'Use -SelfTest for offline fixtures' }
-    $root = 'USB\VID_0000&PID_0000\PRIVATE'
+    # Keep the simulated parent independent of the requested $Root in the caller scope.
+    $fixtureUsb = 'USB\VID_0000&PID_0000\PRIVATE'
     $leaf = 'USBSTOR\DiskFixture\PRIVATE&0'
-    $lookup = {
+    $fixtureLookup = {
         param($id)
-        [pscustomobject]@{Id=$id; Parent=$root; Hardware=@('USBSTOR\DiskFixture')
+        [pscustomobject]@{Id=$id; Parent=$fixtureUsb; Hardware=@('USBSTOR\DiskFixture')
             Compatible=@($kind); Status='OK'; Service='fixture'; Driver='fixture'; Class='fixture'}
     }
     foreach ($kind in 'USBSTOR\GenSFloppy','GenDisk','Unknown') {
-        $result = Read-IdentityChain $leaf $root $lookup
+        $result = Read-IdentityChain $leaf $fixtureUsb $fixtureLookup
         if ($result.GenDisk -ne ($kind -eq 'GenDisk') -or
             $result.GenSFloppy -ne ($kind -eq 'USBSTOR\GenSFloppy') -or
             $result.Nodes.Count -ne 2 -or ($result | ConvertTo-Json -Depth 6) -match 'PRIVATE') {
@@ -70,16 +71,25 @@ if ($PSCmdlet.ParameterSetName -eq 'Fixture') {
         }
     }
     $bad = @(
-        { Read-IdentityChain ($leaf+'*') $root $lookup },
-        { Read-IdentityChain $leaf ($root+'2') $lookup },
-        { Read-IdentityChain $leaf $root {param($id) & $lookup $id; & $lookup $id} },
-        { Read-IdentityChain $leaf $root {param($id) $n = & $lookup $id; $n.Parent=$id; $n} },
-        { Read-IdentityChain $leaf $root {param($id) $null} }
+        { Read-IdentityChain ($leaf+'*') $fixtureUsb $fixtureLookup },
+        { Read-IdentityChain $leaf ($fixtureUsb+'2') $fixtureLookup },
+        { Read-IdentityChain $leaf $fixtureUsb {param($id) & $fixtureLookup $id; & $fixtureLookup $id} },
+        { Read-IdentityChain $leaf $fixtureUsb {param($id) $n = & $fixtureLookup $id; $n.Parent=$id; $n} },
+        { Read-IdentityChain $leaf $fixtureUsb {param($id) $null} }
     )
-    foreach ($case in $bad) {
-        $rejected = $false
-        try { & $case | Out-Null } catch { $rejected=$true }
-        if (!$rejected) { throw 'Unsafe fixture accepted' }
+    $expected = @(
+        'Require exact storage and USB paths',
+        'Different physical USB parent',
+        'Device absent or ambiguous',
+        'Missing, ambiguous or cyclic device ancestry',
+        'Device absent or ambiguous'
+    )
+    for ($case = 0; $case -lt $bad.Count; $case++) {
+        $reason = $null
+        try { & $bad[$case] | Out-Null } catch { $reason = $_.Exception.Message }
+        if ($reason -ne $expected[$case]) {
+            throw "Fixture $case expected '$($expected[$case])', got '$reason'"
+        }
     }
     'PASS: 3 synthetic identity cases and 5 rejected paths. No device queries.'
     return
