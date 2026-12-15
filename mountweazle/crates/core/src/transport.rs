@@ -119,8 +119,8 @@ impl Transport {
         Ok(())
     }
 
-    pub(crate) fn remaining_in(&self) -> Option<u32> {
-        (self.phase == Phase::Transfer(Pipe::In)).then(|| self.intended - self.processed)
+    pub(crate) fn remaining(&self, pipe: Pipe) -> Option<u32> {
+        (self.phase == Phase::Transfer(pipe)).then(|| self.intended - self.processed)
     }
 
     /// Relevant bytes sent on IN or processed on OUT. Caller schedules at
@@ -168,14 +168,26 @@ impl Transport {
         };
     }
 
+    pub(crate) fn expected_clear(&self) -> Option<Pipe> {
+        match self.phase {
+            Phase::HaltForStatus(pipe) => Some(pipe),
+            Phase::ClearInAfterReset => Some(Pipe::In),
+            Phase::ClearOutAfterReset => Some(Pipe::Out),
+            _ => None,
+        }
+    }
+
     /// Observe completion of CLEAR_FEATURE(HALT). Physical endpoint halt and
     /// toggle handling belong to the adapter. Early/unrelated clears do not
     /// advance recovery. A normal data stall has its own clearance path.
     pub fn clear_halt(&mut self, pipe: Pipe) -> Result<(), Error> {
-        self.phase = match (self.phase, pipe) {
-            (Phase::HaltForStatus(expected), actual) if expected == actual => Phase::StatusReady,
-            (Phase::ClearInAfterReset, Pipe::In) => Phase::ClearOutAfterReset,
-            (Phase::ClearOutAfterReset, Pipe::Out) => Phase::AwaitCommand,
+        if self.expected_clear() != Some(pipe) {
+            return Err(Error::WrongPhase);
+        }
+        self.phase = match self.phase {
+            Phase::HaltForStatus(_) => Phase::StatusReady,
+            Phase::ClearInAfterReset => Phase::ClearOutAfterReset,
+            Phase::ClearOutAfterReset => Phase::AwaitCommand,
             _ => return Err(Error::WrongPhase),
         };
         Ok(())

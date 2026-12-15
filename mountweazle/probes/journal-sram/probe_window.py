@@ -98,9 +98,16 @@ def compile_control(root, app, host):
             HERE / "adapter_test.c", HERE / "pma_ep0.c", app / "ep0_probe.o", "-o", harness)
         run(harness)
         print("mixed C/Rust synthetic reset and late-idle test passed")
+        planner = root / "bulk-host.o"
+        run("cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-c",
+            PMA / "bulk_copy.c", "-o", planner)
+        bridge = root / "bulk-recovery"
+        run(*args[:-1], PMA / "recovery.rs", "--test", "-C", f"link-arg={planner}",
+            "-Dwarnings", "-o", bridge, cwd=crate)
+        print(run(bridge))
 
 
-def measure_services(root, app, make, profile, compare):
+def measure_services(root, app, make, profile, compare, emulate):
     # Retain operational paths without inventing an MCU flash backend or
     # enabling a new personality. Reserve simultaneous state in the same ELF.
     crate = REPO / "mountweazle/crates/core"
@@ -172,13 +179,16 @@ def measure_services(root, app, make, profile, compare):
         # Add the foreground copies separately to keep the four comparisons fair.
         bulk = app / "bulk_copy.o"
         run(*compile_arm, PMA / "bulk_copy.c", "-o", bulk)
-        extra[-1] += f" -Wl,-u,mw_bulk_stage_in,-u,mw_bulk_read_out {bulk}"
+        extra[-1] += f" -Wl,-u,mw_bulk_stage_in,-u,mw_bulk_read_out,-u,mw_bulk_plan {bulk}"
         for obj in (None, helpers):
             print(f"Final optimization s, compact memory {bool(obj)}, with PMA copies")
             link_services(app, extra, profile, roots, accounted, upper, opt, "s", obj)
             linked = symbols(app / "services.elf")
-            for name in ("mw_bulk_stage_in", "mw_bulk_read_out"):
+            for name in ("mw_bulk_stage_in", "mw_bulk_read_out", "mw_bulk_plan"):
                 assert APP_BASE <= linked[name] < APP_END
+        if emulate:
+            from emulate_services import verify
+            verify(app, linked, APP_BASE, APP_BYTES, SRAM_BASE, STATIC_BYTES)
 
 
 def link_services(app, extra, profile, roots, accounted, upper, opt, level, helpers):
@@ -226,7 +236,7 @@ def link_services(app, extra, profile, roots, accounted, upper, opt, level, help
           f"lower state {accounted}; upper storage {upper}; flash headroom {APP_END-end}")
 
 
-def build(root, profile, compare):
+def build(root, profile, compare, emulate):
     run("make", "-s", "-j4", profile + "-at32f4", cwd=root)
     app = root / "out/at32f4" / profile / "greaseweazle"
     compile_control(root, app, host=False)
@@ -301,7 +311,7 @@ def build(root, profile, compare):
         try:
             floppy.write_text(guarded + "\n" + (HERE / "upper.c").read_text())
             run(*compile_floppy, cwd=app)
-            measure_services(root, app, make, profile, compare)
+            measure_services(root, app, make, profile, compare, emulate)
         finally:
             floppy.write_text(stock_floppy)
             run(*compile_floppy, cwd=app)
@@ -343,7 +353,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--compare-size", action="store_true",
                         help="also measure size tuning and isolated Arm memory helpers")
+    parser.add_argument("--emulate", action="store_true",
+                        help="compare sizes and execute the compact Thumb link in Unicorn")
     args = parser.parse_args()
+    if args.emulate and not __debug__:
+        parser.error("emulation requires enabled assertions")
     with tempfile.TemporaryDirectory() as work:
         root = Path(work)
         if args.compare_size:
@@ -373,4 +387,4 @@ if __name__ == "__main__":
         run(root / "upper-adapter")
         compile_control(root, root, host=True)
         for profile in ("prod", "debug"):
-            build(root, profile, args.compare_size)
+            build(root, profile, args.compare_size or args.emulate, args.emulate)

@@ -71,7 +71,7 @@ fn readiness_identity_and_capacity() {
     assert_eq!(response.len(), 36);
     assert_eq!(&response[8..32], b"MW TEST RAM SCRATCH     ");
     assert_eq!(d.bulk_in(&mut [0; PACKET]), Err(Error::WrongPhase));
-    d.device.transport.clear_halt(Pipe::In).unwrap();
+    d.clear_halt(Pipe::In).unwrap();
     status(&mut d, 28, 0);
     d.bulk_out(&cbw(&[0x25, 0, 0, 0, 0, 0, 0, 0, 0, 0], 8, true))
         .unwrap();
@@ -131,15 +131,12 @@ fn interrupted_replacement_never_replays_or_partially_activates() {
         if reset {
             d.reset();
             assert_eq!(d.bulk_out(&[0xbb; PACKET]), Err(Error::WrongPhase));
-            assert_eq!(
-                d.device.transport.clear_halt(Pipe::Out),
-                Err(Error::WrongPhase)
-            );
-            d.device.transport.clear_halt(Pipe::In).unwrap();
-            d.device.transport.clear_halt(Pipe::Out).unwrap();
+            assert_eq!(d.clear_halt(Pipe::Out), Err(Error::WrongPhase));
+            d.clear_halt(Pipe::In).unwrap();
+            d.clear_halt(Pipe::Out).unwrap();
         } else {
             d.bulk_out(&[0xcc; 3]).unwrap();
-            d.device.transport.clear_halt(Pipe::Out).unwrap();
+            d.clear_halt(Pipe::Out).unwrap();
             status(&mut d, 512, 1);
             sense(&mut d, 0xb, 0);
         }
@@ -152,12 +149,12 @@ fn wrong_direction_blocks_write_and_requires_recovery() {
     let mut d = Device::default();
     d.bulk_out(&cbw(&rw(true, 0, 1), 512, true)).unwrap();
     assert_eq!(d.device.transport.phase(), Phase::HaltForStatus(Pipe::In));
-    d.device.transport.clear_halt(Pipe::In).unwrap();
+    d.clear_halt(Pipe::In).unwrap();
     status(&mut d, 512, 2);
     assert_eq!(d.device.transport.phase(), Phase::HaltBoth);
     d.reset();
-    d.device.transport.clear_halt(Pipe::In).unwrap();
-    d.device.transport.clear_halt(Pipe::Out).unwrap();
+    d.clear_halt(Pipe::In).unwrap();
+    d.clear_halt(Pipe::Out).unwrap();
     assert_eq!(read_blocks(&mut d, 0, 1), vec![0; BLOCK]);
 }
 
@@ -171,8 +168,8 @@ fn ram_slots_apply_backpressure_and_reset_cancels_unconsumed_packets() {
     assert_eq!(ep.queue_out(&ready), Err(Error::WrongPhase));
     ep.reset();
     assert_eq!(ep.service_out(), Err(Error::WrongPhase));
-    ep.device.transport.clear_halt(Pipe::In).unwrap();
-    ep.device.transport.clear_halt(Pipe::Out).unwrap();
+    ep.clear_halt(Pipe::In).unwrap();
+    ep.clear_halt(Pipe::Out).unwrap();
     ep.queue_out(&cbw(&[0x25, 0, 0, 0, 0, 0, 0, 0, 0, 0], 8, true))
         .unwrap();
     ep.service_out().unwrap();
@@ -186,8 +183,8 @@ fn ram_slots_apply_backpressure_and_reset_cancels_unconsumed_packets() {
     assert_eq!(ep.queue_out(&ready), Err(Error::WrongPhase));
     ep.reset();
     assert_eq!(ep.consume_in(&mut packet), Err(Error::WrongPhase));
-    ep.device.transport.clear_halt(Pipe::In).unwrap();
-    ep.device.transport.clear_halt(Pipe::Out).unwrap();
+    ep.clear_halt(Pipe::In).unwrap();
+    ep.clear_halt(Pipe::Out).unwrap();
     ep.queue_out(&ready).unwrap();
     ep.service_out().unwrap();
     ep.queue_in().unwrap();
@@ -228,8 +225,8 @@ fn ep0_routes_only_bot_requests_and_drains_packets_before_reset_ack() {
     assert_eq!(d.control(reset), Action::Reset);
     assert_eq!(d.consume_in(&mut [0; PACKET]), Err(Error::WrongPhase));
     assert_eq!(d.device.transport.phase(), Phase::ClearInAfterReset);
-    d.device.transport.clear_halt(Pipe::In).unwrap();
-    d.device.transport.clear_halt(Pipe::Out).unwrap();
+    d.clear_halt(Pipe::In).unwrap();
+    d.clear_halt(Pipe::Out).unwrap();
     assert_eq!(d.control(get), Action::ReplyMaxLun(0));
     d.bulk_out(&cbw(&[0; 6], 0, false)).unwrap();
     status(&mut d, 0, 0);
@@ -255,7 +252,7 @@ fn diagnostic_lun_reads_status_and_rejects_protected_multiblock_write() {
         d.bulk_out(pkt).unwrap();
     }
     if d.device.transport.phase() == Phase::HaltForStatus(Pipe::Out) {
-        d.device.transport.clear_halt(Pipe::Out).unwrap();
+        d.clear_halt(Pipe::Out).unwrap();
     }
     status(&mut d, 1024, 1);
     sense(&mut d, 7, 0x27);
@@ -286,7 +283,7 @@ fn diagnostic_write_success_requires_verified_durable_marker() {
         }
         if cut.is_some() {
             assert_eq!(d.device.transport.phase(), Phase::HaltForStatus(Pipe::Out));
-            d.device.transport.clear_halt(Pipe::Out).unwrap();
+            d.clear_halt(Pipe::Out).unwrap();
             status(&mut d, 512, 1);
             sense(&mut d, 3, 0x0c);
             assert_eq!(read_blocks(&mut d, START + 8, 1), vec![0x52; 512]);
@@ -320,7 +317,7 @@ fn synthetic_luns_share_one_bot_pair_and_keep_sense_independent() {
     let mut write = cbw(&rw(true, 0, 1), 512, false);
     write[13] = 1;
     d.bulk_out(&write).unwrap();
-    d.device.transport.clear_halt(Pipe::Out).unwrap();
+    d.clear_halt(Pipe::Out).unwrap();
     status(&mut d, 512, 1);
     sense(&mut d, 0, 0);
     let mut c = cbw(&[3, 0, 0, 0, 18, 0], 18, true);
@@ -349,7 +346,7 @@ fn ufi_current_capacity_matches_read_capacity_and_fat12() {
             }
             if alloc > 12 {
                 assert_eq!(d.device.transport.phase(), Phase::HaltForStatus(Pipe::In));
-                d.device.transport.clear_halt(Pipe::In).unwrap();
+                d.clear_halt(Pipe::In).unwrap();
             }
             status(&mut d, u32::from(alloc.saturating_sub(12)), 0);
         }
@@ -422,8 +419,8 @@ fn late_out_data_and_status_cannot_complete_identical_reissued_commands() {
         assert_eq!(d.finish_in(old_in, &mut buf), Err(Error::WrongPhase));
         assert!(d.queue_out(&cmd).is_err());
         assert!(d.drain_reset(true));
-        d.device.transport.clear_halt(Pipe::In).unwrap();
-        d.device.transport.clear_halt(Pipe::Out).unwrap();
+        d.clear_halt(Pipe::In).unwrap();
+        d.clear_halt(Pipe::Out).unwrap();
         let new_out = d.queue_out(&cmd).unwrap();
         assert_eq!(d.finish_out(old_out), Err(Error::WrongPhase));
         d.finish_out(new_out).unwrap();
@@ -493,8 +490,8 @@ fn ufi_identity_and_sense_survive_interleaved_diagnostic_traffic() {
     assert!(d.finish_in(old, &mut [0; 64]).is_err());
     assert_eq!(reply, b"journal pending\r\n");
     assert!(io.sent(ack));
-    d.device.transport.clear_halt(Pipe::In).unwrap();
-    d.device.transport.clear_halt(Pipe::Out).unwrap();
+    d.clear_halt(Pipe::In).unwrap();
+    d.clear_halt(Pipe::Out).unwrap();
     d.bulk_out(&cbw(&cmd, 36, true)).unwrap();
     assert_eq!(input(&mut d), data);
     status(&mut d, 0, 0);

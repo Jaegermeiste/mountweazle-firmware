@@ -120,3 +120,100 @@ fn bus_reset_invalidates_every_in_packet_before_reusing_the_buffer() {
         assert_eq!(t.phase(), Phase::AwaitCommand);
     }
 }
+
+const CLEAR_IN: [u8; 8] = [2, 1, 0, 0, 0x84, 0, 0, 0];
+const CLEAR_OUT: [u8; 8] = [2, 1, 0, 0, 0x05, 0, 0, 0];
+
+#[test]
+fn malformed_clear_and_superseded_ack_cannot_release_a_new_recovery() {
+    let mut io = BulkIo::default();
+    let mut t = Transport::default();
+    assert!(io.configure());
+    assert!(t.command(b"bad", 0).is_err());
+    assert!(io.begin_clear(&t, CLEAR_IN).is_err());
+    assert!(!io.may_arm_out(&t));
+    io.begin_reset(Reset::Class);
+    assert_eq!(io.drain(&mut t, true, true, true), Some(Reset::Class));
+    for setup in [CLEAR_IN, CLEAR_OUT] {
+        for byte in 0..setup.len() {
+            for value in 0..=u8::MAX {
+                if value != setup[byte] {
+                    let mut malformed = setup;
+                    malformed[byte] = value;
+                    assert!(io.begin_clear(&t, malformed).is_err());
+                }
+            }
+        }
+        let aborted = io.begin_clear(&t, setup).unwrap();
+        assert!(io.begin_clear(&t, setup).is_err());
+        io.cancel_clear();
+        let current = io.begin_clear(&t, setup).unwrap();
+        assert!(io.finish_clear(&mut t, aborted, true, true).is_err());
+        for (data0, ack) in [(false, false), (false, true), (true, false)] {
+            assert!(io.finish_clear(&mut t, current, data0, ack).is_err());
+            assert!(!io.may_arm_out(&t));
+        }
+        io.finish_clear(&mut t, current, true, true).unwrap();
+        assert!(io.finish_clear(&mut t, current, true, true).is_err());
+        assert_eq!(io.may_arm_out(&t), setup == CLEAR_OUT);
+    }
+    let ticket = io.queue_out(&t, b"cmd").unwrap();
+    assert!(!io.may_arm_out(&t));
+    io.take_out(ticket, true).unwrap();
+}
+
+#[test]
+fn repeated_resets_reject_control_status_from_the_previous_generation() {
+    for reason in [Reset::Class, Reset::Bus] {
+        let mut io = BulkIo::default();
+        let mut t = Transport::default();
+        assert!(io.configure());
+        io.begin_reset(Reset::Class);
+        io.drain(&mut t, true, true, true).unwrap();
+        let old = io.begin_clear(&t, CLEAR_IN).unwrap();
+        io.begin_reset(reason);
+        assert!(io.finish_clear(&mut t, old, true, true).is_err());
+        assert!(io.begin_clear(&t, CLEAR_IN).is_err());
+        assert_eq!(io.drain(&mut t, true, true, true), Some(reason));
+        if reason == Reset::Bus {
+            assert!(!io.may_arm_out(&t));
+            assert!(io.configure());
+            io.begin_reset(Reset::Class);
+            io.drain(&mut t, true, true, true).unwrap();
+        }
+        let new = io.begin_clear(&t, CLEAR_IN).unwrap();
+        assert!(io.finish_clear(&mut t, old, true, true).is_err());
+        io.finish_clear(&mut t, new, true, true).unwrap();
+        assert_eq!(t.phase(), Phase::ClearOutAfterReset);
+    }
+}
+
+#[test]
+fn final_out_waits_for_handler_and_short_device_transfer_halts_before_status() {
+    let mut t = Transport::default();
+    let mut io = BulkIo::default();
+    assert!(io.configure());
+    let mut cbw = [0; 31];
+    cbw[..8].copy_from_slice(b"USBCtail");
+    cbw[8] = 64;
+    cbw[14] = 10;
+    cbw[15] = 0x2a;
+    t.command(&cbw, 0).unwrap();
+    t.plan(HostTransfer::Out(3)).unwrap();
+    assert_eq!(io.queue_out(&t, &[1; 4]), Err(Error::InvalidCount));
+    let ticket = io.queue_out(&t, &[1; 3]).unwrap();
+    let (_, n) = io.take_out(ticket, true).unwrap();
+    t.progress(Pipe::Out, n as u32).unwrap();
+    assert!(!io.may_arm_out(&t));
+    assert!(io.queue_out(&t, &[2]).is_err());
+    t.finish(true).unwrap();
+    assert!(io.queue_in(&mut t, &[]).is_err());
+    assert!(io.begin_clear(&t, CLEAR_IN).is_err());
+    let clear = io.begin_clear(&t, CLEAR_OUT).unwrap();
+    io.finish_clear(&mut t, clear, true, true).unwrap();
+    let status = io.queue_in(&mut t, &[]).unwrap();
+    assert_eq!(&io.transmit(status).unwrap()[8..], &[61, 0, 0, 0, 0]);
+    assert!(!io.may_arm_out(&t));
+    io.sent(&mut t, status, true).unwrap();
+    assert!(io.may_arm_out(&t));
+}

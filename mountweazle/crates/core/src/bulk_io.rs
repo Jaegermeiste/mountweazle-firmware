@@ -11,6 +11,17 @@ pub const PACKET: usize = BULK_PACKET as usize;
 pub type InTicket = Ticket<BOT_IN>;
 pub type OutTicket = Ticket<BOT_OUT>;
 
+const EP0: u8 = 0;
+const ENDPOINT_RECIPIENT: u8 = 0x02;
+const CLEAR_FEATURE: u8 = 1;
+
+/// A logical control completion only. Never grants ownership of PMA.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ClearTicket {
+    id: Ticket<EP0>,
+    pipe: Pipe,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reset {
     Class,
@@ -30,6 +41,7 @@ enum Link {
 #[derive(Default)]
 pub struct BulkIo {
     link: Link,
+    clear: Slot<EP0>,
     rx: Slot<BOT_OUT>,
     tx: Slot<BOT_IN>,
     packet: Option<Packet>,
@@ -63,14 +75,70 @@ impl BulkIo {
     fn ready(&self) -> bool {
         matches!(self.link, Link::Configured) && self.packet.is_none()
     }
+    /// BOT recovery observer, not a general standard-request dispatcher.
+    /// Pass a new SETUP only after superseding any previous EP0 operation.
+    /// USB 2.0 §9.4.1, BOT §5.3.4. A failed match must not advance BOT.
+    pub fn begin_clear(&mut self, t: &Transport, setup: [u8; 8]) -> Result<ClearTicket, Error> {
+        let pipe = match setup {
+            [ENDPOINT_RECIPIENT, CLEAR_FEATURE, 0, 0, BOT_IN, 0, 0, 0] => Pipe::In,
+            [ENDPOINT_RECIPIENT, CLEAR_FEATURE, 0, 0, BOT_OUT, 0, 0, 0] => Pipe::Out,
+            _ => return Err(Error::WrongPhase),
+        };
+        if !self.ready() || t.expected_clear() != Some(pipe) {
+            return Err(Error::WrongPhase);
+        }
+        let id = self.clear.submit().ok_or(Error::WrongPhase)?;
+        Ok(ClearTicket { id, pipe })
+    }
+
+    /// Call when a new SETUP aborts control status. No hardware resources are
+    /// held by this logical observer. Old status interrupts retain their ID.
+    pub fn cancel_clear(&mut self) {
+        self.clear.cancel();
+        self.clear.drain(true);
+    }
+
+    /// Serialized with reset. Confirm the addressed bank stopped at DATA0
+    /// and the matching EP0 status ACK before advancing the recovery order.
+    pub fn finish_clear(
+        &mut self,
+        t: &mut Transport,
+        ticket: ClearTicket,
+        stopped_at_data0: bool,
+        status_acked: bool,
+    ) -> Result<(), Error> {
+        if !self.ready()
+            || t.expected_clear() != Some(ticket.pipe)
+            || !self
+                .clear
+                .complete(ticket.id, stopped_at_data0 && status_acked)
+        {
+            return Err(Error::WrongPhase);
+        }
+        t.clear_halt(ticket.pipe)
+    }
+
+    /// Only the foreground owner may rearm a stopped OUT bank. Recheck
+    /// in the same critical section as the endpoint register update.
+    pub fn may_arm_out(&self, t: &Transport) -> bool {
+        self.ready()
+            && self.rx.available()
+            && (t.phase() == Phase::AwaitCommand || t.remaining(Pipe::Out).is_some_and(|n| n > 0))
+    }
+
     /// Stage one received packet. Command processing and OUT residue
     /// accounting remain with the handler after take_out.
     pub fn queue_out(&mut self, t: &Transport, bytes: &[u8]) -> Result<OutTicket, Error> {
         if bytes.len() > PACKET {
             return Err(Error::InvalidCount);
         }
-        if !self.ready() || !matches!(t.phase(), Phase::AwaitCommand | Phase::Transfer(Pipe::Out)) {
+        if !self.may_arm_out(t) {
             return Err(Error::WrongPhase);
+        }
+        if t.remaining(Pipe::Out)
+            .is_some_and(|n| bytes.len() > n as usize)
+        {
+            return Err(Error::InvalidCount);
         }
         let ticket = self.rx.submit().ok_or(Error::WrongPhase)?;
         let mut packet = Packet {
@@ -112,7 +180,7 @@ impl BulkIo {
             data[..csw.len()].copy_from_slice(&csw);
             csw.len()
         } else {
-            let remaining = t.remaining_in().ok_or(Error::WrongPhase)?;
+            let remaining = t.remaining(Pipe::In).ok_or(Error::WrongPhase)?;
             if remaining == 0 || bytes.len() != PACKET.min(remaining as usize) {
                 return Err(Error::InvalidCount);
             }
@@ -172,6 +240,7 @@ impl BulkIo {
         if reason == Reset::Class && !matches!(self.link, Link::Configured) {
             return;
         }
+        self.cancel_clear();
         self.link = Link::Draining(reason);
         self.rx.cancel();
         self.tx.cancel();

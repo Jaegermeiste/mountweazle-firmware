@@ -148,3 +148,10 @@ Store sanitized evidence or local references; update TRACEABILITY.csv status onl
 Rust size tuning and a further 3,064 B with experimental Arm helpers.
 Foreground BOT bank copies cost 168 B. Keep the helpers isolated pending
 target execution and timing tests. No change to M1 acceptance or USB IDs.
+
+### M1 instruction-level tests and BOT clear recovery
+
+2026-12-15, base `a3c600b`, #11/#24/#25/#27. [Thumb and mixed recovery tests](engineering/M1_THUMB_RECOVERY.md)
+confirmed both assembly fast paths and rejection of stale clear acknowledgments.
+Compact links with foreground PMA leave 9,624/8,016 B production/debug flash.
+Keep default helpers pending physical timing evidence. M1 remains open.

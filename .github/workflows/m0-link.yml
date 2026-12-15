@@ -51,12 +51,25 @@ jobs:
           rustup show active-toolchain
           shellcheck validate.sh
           bash validate.sh "$RUNNER_TEMP/m0-proof"
+      - name: Emulate M1 Thumb memory helpers and BOT recovery plans
+        shell: bash
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          probe=mountweazle/probes/journal-sram
+          emu="$RUNNER_TEMP/m1-emulator"
+          python3 -m venv "$emu"
+          "$emu/bin/python" -m pip --isolated install --index-url https://pypi.org/simple \
+            --only-binary=:all: --require-hashes -r "$probe/requirements-emulator.txt"
+          "$emu/bin/python" -m pip check
+          "$emu/bin/python" -Bu "$probe/probe_window.py" --emulate 2>&1 | tee "$RUNNER_TEMP/m1-thumb.log"
       - name: Retain build evidence
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: m0-link-evidence
           path: |
+            ${{ runner.temp }}/m1-thumb.log
             ${{ runner.temp }}/m0-proof/validation.log
             ${{ runner.temp }}/m0-proof/link.su
             ${{ runner.temp }}/m0-proof/*/*.log

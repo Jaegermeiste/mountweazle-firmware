@@ -377,6 +377,17 @@ impl<'a> Endpoints<'a> {
         action
     }
 
+    pub fn clear_halt(&mut self, pipe: Pipe) -> Result<(), Error> {
+        let address = match pipe {
+            Pipe::In => BOT_IN,
+            Pipe::Out => BOT_OUT,
+        };
+        let setup = [2, 1, 0, 0, address, 0, 0, 0];
+        let ticket = self.io.begin_clear(&self.device.transport, setup)?;
+        self.io
+            .finish_clear(&mut self.device.transport, ticket, true, true)
+    }
+
     pub fn bulk_out(&mut self, bytes: &[u8]) -> Result<(), Error> {
         self.queue_out(bytes)?;
         self.service_out()

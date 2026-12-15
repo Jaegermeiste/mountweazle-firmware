@@ -4,11 +4,45 @@
 #include "bulk_copy.h"
 
 // Independent table and bank offsets from configuration C, USB_PMA.md.
+// Exhaust all register snapshots against independent register bit masks.
+static void test_plan(void)
+{
+    unsigned old, direction, action;
+    for (direction = 0; direction < 2; direction++) {
+        unsigned ep = direction ? 0x05 : 0x84;
+        unsigned status = direction ? 0x3000 : 0x0030;
+        unsigned toggle = direction ? 0x4000 : 0x0040;
+        unsigned stall = direction ? 0x1000 : 0x0010;
+        unsigned nak = direction ? 0x2000 : 0x0020;
+        for (old = 0; old <= UINT16_MAX; old++) {
+            unsigned fixed = old & ~(status | 0x4040u);
+            for (action = MW_HALT; action <= MW_ARM; action++) {
+                unsigned plan = mw_bulk_plan(old, ep, action);
+                unsigned expected = action == MW_ARM ? status : action == MW_HALT ? stall : nak;
+                unsigned after;
+                if (fixed != (ep & 15) || ((old & status) != nak &&
+                    ((old & status) != stall || action == MW_ARM))) {
+                    assert(!plan);
+                    continue;
+                }
+                assert((plan & 0x8f8f) == (0x8080 | (ep & 15)));
+                after = old ^ (plan & 0x7070);
+                assert((after & status) == expected);
+                assert((after & toggle) == (action == MW_CLEAR_DATA0 ? 0 : (old & toggle)));
+                assert(((after ^ old) & ~(status | toggle)) == 0);
+            }
+        }
+    }
+    assert(!mw_bulk_plan(0x24, 4, MW_ARM));
+    assert(!mw_bulk_plan(0x24, 0x84, 0));
+}
+
 int main(void)
 {
     uint32_t pma[256], expected[256];
     uint8_t packet[64], output[66], reference[66];
     unsigned i, n, length;
+    test_plan();
     for (i = 0; i < sizeof packet; i++)
         packet[i] = (uint8_t)(0xef - i);
     for (n = 0; n <= sizeof packet; n++) {

@@ -261,6 +261,13 @@ fn mw_measure_completion(
     } else {
         core::hint::black_box(tx.observe(ticket, index, outcome));
         core::hint::black_box(io.configure());
+        if let Ok(setup) = packet.try_into()
+            && let Ok(clear) = io.begin_clear(t, setup)
+        {
+            let _ =
+                core::hint::black_box(io.finish_clear(t, core::hint::black_box(clear), idle, idle));
+        }
+        core::hint::black_box(io.may_arm_out(t));
         let _ = core::hint::black_box(io.queue_out(t, packet));
         let _ = core::hint::black_box(io.take_out(out, idle));
         let _ = core::hint::black_box(io.queue_in(t, packet));

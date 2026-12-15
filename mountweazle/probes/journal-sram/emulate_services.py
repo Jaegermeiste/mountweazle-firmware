@@ -1,0 +1,136 @@
+# SPDX-License-Identifier: MIT
+"""Execute selected linked Thumb functions only. No board or MMIO mapping."""
+import hashlib
+import struct
+
+import unicorn as uc
+from unicorn import arm_const as arm
+
+from size_layout import run
+
+ARGS = (arm.UC_ARM_REG_R0, arm.UC_ARM_REG_R1, arm.UC_ARM_REG_R2, arm.UC_ARM_REG_R3)
+PRESERVED = tuple(getattr(arm, f"UC_ARM_REG_R{i}") for i in range(4, 12))
+MAX_STEPS = 50000
+MAX_LENGTH = 2048
+SPAN = MAX_LENGTH + 64
+DATA = bytes((i * 37 + 11) % 256 for i in range(2 * SPAN))
+PACKET = 64
+PMA_WORDS = 256  # configuration C, two logical bytes per CPU word
+WORD = struct.Struct("<I")
+
+
+def verify(app, linked, base, capacity, ram, ram_bytes):
+    binary = app / "services.bin"
+    run("arm-none-eabi-objcopy", "-O", "binary", app / "services.elf", binary)
+    image = binary.read_bytes()
+    assert len(image) == linked["_ldat"] + linked["_edat"] - linked["_sdat"] - base
+    cpu = uc.Uc(uc.UC_ARCH_ARM, uc.UC_MODE_THUMB | uc.UC_MODE_MCLASS)
+    cpu.ctl_set_cpu_model(arm.UC_CPU_ARM_CORTEX_M4)
+    cpu.mem_map(base, capacity, uc.UC_PROT_READ | uc.UC_PROT_EXEC)
+    cpu.mem_write(base, image)
+    cpu.mem_map(ram, ram_bytes, uc.UC_PROT_READ | uc.UC_PROT_WRITE)
+    stack = ram + ram_bytes
+    stop = base  # vector table, never executed
+    hits = set()
+    for name in ("memcpy_fast", "memset_fast"):
+        pc = linked[name]
+        cpu.hook_add(uc.UC_HOOK_CODE, lambda _, addr, size, key: hits.add(key),
+                     name, pc, pc)
+    calls = 0
+
+    def call(name, *args):
+        nonlocal calls
+        pc = linked[name]
+        assert base < pc < base + len(image)
+        cpu.reg_write(arm.UC_ARM_REG_SP, stack)
+        cpu.reg_write(arm.UC_ARM_REG_LR, stop | 1)
+        for reg in PRESERVED:
+            cpu.reg_write(reg, 0xACED0000 + reg)
+        for reg, value in zip(ARGS, args):
+            cpu.reg_write(reg, value)
+        cpu.emu_start(pc | 1, stop, count=MAX_STEPS)
+        assert cpu.reg_read(arm.UC_ARM_REG_PC) == stop, (name, args)
+        assert cpu.reg_read(arm.UC_ARM_REG_SP) == stack, (name, args)
+        assert all(cpu.reg_read(r) == 0xACED0000 + r for r in PRESERVED), (name, args)
+        calls += 1
+        return cpu.reg_read(ARGS[0])
+
+    check_memory(cpu, call, ram)
+    assert hits == {"memcpy_fast", "memset_fast"}, hits
+    memory_calls = calls
+    check_banks(cpu, call, ram)
+    print(f"Thumb {uc.__version__}: {memory_calls} memory, {calls-memory_calls} PMA calls, "
+          f"both stock fast paths reached, image SHA256 {hashlib.sha256(image).hexdigest()}")
+
+
+def check_memory(cpu, call, ram):
+    lengths = (*range(66), 127, 128, 129, 511, 512, 513, MAX_LENGTH)
+    for suffix, step in (("", 1), ("4", 4), ("8", 8)):
+        for n in lengths:
+            for dst in range(16, 32, step):
+                for operation, src in (("cpy", SPAN + 31 - dst if not suffix else SPAN),
+                                       ("move", dst - step), ("move", dst + step),
+                                       ("move", dst), ("set", None), ("clr", None)):
+                    cpu.mem_write(ram, DATA)
+                    expected = bytearray(DATA)
+                    if src is not None:
+                        args = (ram + dst, ram + src, n)
+                        expected[dst:dst+n] = DATA[src:src+n]
+                    else:
+                        value = 0x1234ABCD if operation == "set" else 0
+                        args = (ram + dst, n, value) if value else (ram + dst, n)
+                        expected[dst:dst+n] = bytes([value & 255]) * n
+                    call("__aeabi_mem" + operation + suffix, *args)
+                    assert cpu.mem_read(ram, len(DATA)) == expected, (operation, suffix, args)
+
+
+def check_banks(cpu, call, ram):
+    # Independent configuration C offsets and descriptor words from USB_PMA.md.
+    pma_bytes = PMA_WORDS * WORD.size
+    payload = ram + pma_bytes + 1  # deliberately unaligned
+    count = payload + PACKET + 3
+    for n in range(PACKET + 1):
+        pma = bytearray(b"\xa5" * pma_bytes)
+        for index, value in ((16, 336), (22, 400), (23, 0x8400 | n)):
+            WORD.pack_into(pma, index * WORD.size, value)
+        for i in range(0, PACKET, 2):
+            WORD.pack_into(pma, (200 + i//2) * WORD.size,
+                           0xFEED0000 | int.from_bytes(DATA[i:i+2], "little"))
+        cpu.mem_write(ram, bytes(pma))
+        cpu.mem_write(payload, DATA[:PACKET])
+        assert call("mw_bulk_stage_in", ram, payload, n) == 1
+        WORD.pack_into(pma, 17 * WORD.size, n)
+        for i in range(0, n, 2):
+            WORD.pack_into(pma, (168 + i//2) * WORD.size,
+                           int.from_bytes(DATA[i:min(i+2, n)], "little"))
+        assert cpu.mem_read(ram, pma_bytes) == pma
+        guard = b"\xee" * (PACKET + 2)
+        cpu.mem_write(payload - 1, guard)
+        cpu.mem_write(count, WORD.pack(0xffffffff))
+        if n:
+            assert not call("mw_bulk_read_out", ram, payload, n-1, count)
+            assert cpu.mem_read(payload - 1, len(guard)) == guard
+            assert cpu.mem_read(count, WORD.size) == WORD.pack(0xffffffff)
+        assert call("mw_bulk_read_out", ram, payload, n, count) == 1
+        assert cpu.mem_read(count, WORD.size) == WORD.pack(n)
+        assert cpu.mem_read(payload - 1, len(guard)) == guard[:1] + DATA[:n] + guard[n+1:]
+        assert cpu.mem_read(ram, pma_bytes) == pma
+    assert not call("mw_bulk_stage_in", ram, payload, PACKET+1)
+    assert cpu.mem_read(ram, pma_bytes) == pma
+    for invalid in (0, 0x8001, 0x8441, 0x87ff, 0xffff):
+        cpu.mem_write(ram + 23 * WORD.size, WORD.pack(invalid))
+        assert not call("mw_bulk_read_out", ram, payload, PACKET, count)
+
+    # Independent golden EP4 TX and EP5 RX transitions. Status is toggle-on-one.
+    halt, clear, arm_bank = 1, 2, 3
+    for ep, nak1, stall1, nak0, valid0 in (
+        (0x84, 0x0064, 0x0054, 0x0024, 0x0034),
+        (0x05, 0x6005, 0x5005, 0x2005, 0x3005),
+    ):
+        for old, action, expected in ((nak1, halt, stall1), (stall1, clear, nak0),
+                                      (nak1, clear, nak0), (nak0, arm_bank, valid0)):
+            plan = call("mw_bulk_plan", old, ep, action)
+            assert plan & 0x8080 == 0x8080
+            assert old ^ (plan & 0x7070) == expected
+        for old in (stall1, valid0, nak0 | 0x80, nak0 | 0x8000, nak0 | 0x100):
+            assert not call("mw_bulk_plan", old, ep, arm_bank)

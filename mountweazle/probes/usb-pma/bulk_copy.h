@@ -10,4 +10,10 @@
 bool mw_bulk_stage_in(volatile uint32_t *pma, const uint8_t *data, unsigned length);
 bool mw_bulk_read_out(const volatile uint32_t *pma, uint8_t *data,
                       unsigned capacity, unsigned *length);
+
+// Return a write plan only. Zero means reject and must never be written.
+// Serialize snapshot, ticket checks and application against reset and IRQ.
+// Class reset by itself must not change either HALT or the data toggle.
+enum mw_bulk_change { MW_HALT = 1, MW_CLEAR_DATA0, MW_ARM };
+uint16_t mw_bulk_plan(uint16_t snapshot, uint8_t endpoint, enum mw_bulk_change change);
 #endif
