@@ -1,6 +1,6 @@
 # Status and evidence ledger
 
-Updated 2026-12-14. Requirements Baseline 1.0 was approved 2026-12-10. The owner accepted the M0 software feasibility gate. M1 host-side transport work has started. The GitHub M0 milestone is closed with all eight items complete. Thirteen open destination issues retain the outstanding qualification work. [Closeout and verification checklists](https://github.com/Jaegermeiste/mountweazle-firmware/issues/2#issuecomment-7712565279) User-reported stock flux reads on GW A/B remain preliminary.
+Updated 2026-12-15. Requirements Baseline 1.0 was approved 2026-12-10. The owner accepted the M0 software feasibility gate. M1 host-side transport work has started. The GitHub M0 milestone is closed with all eight items complete. Thirteen open destination issues retain the outstanding qualification work. [Closeout and verification checklists](https://github.com/Jaegermeiste/mountweazle-firmware/issues/2#issuecomment-7712565279) User-reported stock flux reads on GW A/B remain preliminary.
 
 ## M0 — Baseline and feasibility
 
@@ -103,6 +103,10 @@ M1 issues 25/27, base `0cf4cb6`, MW-USB-03, MW-DIAG-01, MW-LOG-02 and ADR-004/01
 ## M1 integrated host and link evidence
 
 [Diagnostic storage, journal workload and SRAM link results](engineering/M1_DIAGNOSTIC_INTEGRATION.md) cover local work on issues 24–29 at base `dba2059`. Both size-optimized retained-service links fit the application guard. The ordinary release links exceeded it. On 2026-12-15 the read-only VHD checks passed on Windows 11 and Windows Server 2025. Native USB binding, on-board timing and field retention sizing remain pending. M1 remains open.
+
+## Stock bench preflight
+
+On 2026-12-15 read-only WSL identification confirmed V4.1 firmware 1.6, 224 KiB SRAM and a 128 KiB stream buffer. The [stock bench record](engineering/STOCK_BENCH.md) reconciles the static linker limit and documents an updater failure that returned exit code zero in simulation. Physical update, rollback and bootloader re-enumeration remain open.
 
 ## External UFI reference
 
