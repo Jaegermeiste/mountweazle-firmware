@@ -26,3 +26,12 @@ struct journal_clock {
 bool mw_window_step(struct journal_clock *, struct ep0_control *,
                     const struct ep0_event *, struct ep0_reply *,
                     uint32_t down_tick, bool physically_busy);
+
+// Register addresses are supplied by the target wrapper. PMA uses one CPU
+// word per two logical bytes on the 403A USBD peripheral. EP0 owns the first
+// descriptor and two fixed 64-byte banks at logical offsets 64 and 128.
+struct ep0_registers {
+    volatile uint32_t *istr, *endpoint, *address, *table, *pma;
+};
+bool mw_ep0_poll_registers(const struct ep0_registers *, struct journal_clock *,
+                           struct ep0_control *, uint32_t, bool);

@@ -6,12 +6,16 @@
 pub enum Store {
     Settings,
     Events,
+    DiagnosticStaging,
+    StatusReceipt,
 }
 impl Store {
     fn magic(self) -> [u8; 4] {
         match self {
             Self::Settings => *b"MWCF",
             Self::Events => *b"MWEV",
+            Self::DiagnosticStaging => *b"MWDS",
+            Self::StatusReceipt => *b"MWRC",
         }
     }
 }
@@ -28,14 +32,16 @@ pub enum Error {
 
 /// CRC-32/ISO-HDLC, check value 0xcbf43926 for ASCII 123456789.
 pub fn checksum(bytes: &[u8]) -> u32 {
-    let mut crc = u32::MAX;
+    !crc32_update(u32::MAX, bytes)
+}
+pub(crate) fn crc32_update(mut crc: u32, bytes: &[u8]) -> u32 {
     for &b in bytes {
         crc ^= u32::from(b);
         for _ in 0..8 {
             crc = (crc >> 1) ^ (0xedb88320 & 0u32.wrapping_sub(crc & 1));
         }
     }
-    !crc
+    crc
 }
 
 fn body_size(slot_size: usize) -> Result<usize, Error> {
@@ -53,8 +59,20 @@ pub fn prepare(
     generation: u32,
     payload: &[u8],
 ) -> Result<(), Error> {
+    prepare_with(slot, store, generation, payload.len(), |dst| {
+        dst.copy_from_slice(payload)
+    })
+}
+
+pub(crate) fn prepare_with(
+    slot: &mut [u8],
+    store: Store,
+    generation: u32,
+    len: usize,
+    fill: impl FnOnce(&mut [u8]),
+) -> Result<(), Error> {
     let end = body_size(slot.len())?;
-    if payload.len() > end - HEADER {
+    if len > end - HEADER {
         return Err(Error::Size);
     }
     if generation == 0 {
@@ -63,9 +81,9 @@ pub fn prepare(
     slot.fill(0xff);
     slot[..4].copy_from_slice(&store.magic());
     slot[4..6].copy_from_slice(&VERSION.to_le_bytes());
-    slot[6..8].copy_from_slice(&(payload.len() as u16).to_le_bytes());
+    slot[6..8].copy_from_slice(&(len as u16).to_le_bytes());
     slot[8..12].copy_from_slice(&generation.to_le_bytes());
-    slot[HEADER..HEADER + payload.len()].copy_from_slice(payload);
+    fill(&mut slot[HEADER..HEADER + len]);
     let crc = checksum(&slot[..end]);
     slot[end..end + 4].copy_from_slice(&crc.to_le_bytes());
     Ok(())

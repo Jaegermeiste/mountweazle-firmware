@@ -6,11 +6,17 @@
 pub mod backup_identity;
 pub mod bot;
 pub mod control;
+pub mod diagnostic_disk;
+pub mod diagnostic_fat;
+pub mod diagnostic_store;
 pub mod events;
 pub mod flash_service;
+pub mod journal_pools;
 pub mod native_usb;
 pub mod persistence;
 pub mod record;
+pub mod scsi;
 pub mod settings;
 pub mod snapshot;
+pub mod status_submission;
 pub mod transport;

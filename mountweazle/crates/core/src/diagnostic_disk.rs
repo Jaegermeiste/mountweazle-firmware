@@ -1,0 +1,105 @@
+// SPDX-License-Identifier: MIT
+//! Sparse GPT wrapper for the M1 synthetic diagnostic partition. No disk APIs.
+//! Identifiers are GPT wire-order bytes, supplied by the experiment owner.
+use crate::{
+    diagnostic_fat::{Error, SECTORS, Sector, Volume},
+    record,
+};
+pub const DISK_SECTORS: u32 = 8192;
+pub const START: u32 = 2048;
+const ENTRIES: u32 = 32; // 128 entries, 128 bytes each
+const LAST: u32 = DISK_SECTORS - 1;
+const BASIC_DATA: [u8; 16] = [
+    0xa2, 0xa0, 0xd0, 0xeb, 0xe5, 0xb9, 0x33, 0x44, 0x87, 0xc0, 0x68, 0xb6, 0xb7, 0x26, 0x99, 0xc7,
+];
+
+pub struct Layout {
+    disk: [u8; 16],
+    entry: [u8; 128],
+    table_crc: u32,
+}
+impl Layout {
+    pub fn new(disk: [u8; 16], partition: [u8; 16], auto_letter: bool) -> Result<Self, Error> {
+        if disk == [0; 16] || partition == [0; 16] || disk == partition {
+            return Err(Error::Corrupt);
+        }
+        let mut entry = [0; 128];
+        entry[..16].copy_from_slice(&BASIC_DATA);
+        entry[16..32].copy_from_slice(&partition);
+        entry[32..40].copy_from_slice(&u64::from(START).to_le_bytes());
+        entry[40..48].copy_from_slice(&u64::from(START + SECTORS - 1).to_le_bytes());
+        if !auto_letter {
+            entry[55] = 0x80;
+        }
+        for (word, ch) in entry[56..]
+            .as_chunks_mut::<2>()
+            .0
+            .iter_mut()
+            .zip("MountWeazle diagnostic".encode_utf16())
+        {
+            *word = ch.to_le_bytes();
+        }
+        let mut crc = record::crc32_update(!0, &entry);
+        for _ in 1..128 {
+            crc = record::crc32_update(crc, &[0; 128]);
+        }
+        Ok(Self {
+            disk,
+            entry,
+            table_crc: !crc,
+        })
+    }
+    pub fn read(&self, volume: &Volume<'_>, lba: u32, out: &mut Sector) -> Result<(), Error> {
+        out.fill(0);
+        match lba {
+            0 => {
+                // Protective MBR, single EE partition covering all remaining LBAs.
+                out[447..450].copy_from_slice(&[0, 2, 0]);
+                out[450] = 0xee;
+                out[451..454].fill(0xff);
+                out[454..458].copy_from_slice(&1u32.to_le_bytes());
+                out[458..462].copy_from_slice(&LAST.to_le_bytes());
+                out[510..].copy_from_slice(&[0x55, 0xaa]);
+            }
+            1 | LAST => {
+                out[..8].copy_from_slice(b"EFI PART");
+                out[8..12].copy_from_slice(&0x10000u32.to_le_bytes());
+                out[12..16].copy_from_slice(&92u32.to_le_bytes());
+                for (at, v) in [
+                    (24, lba),
+                    (32, if lba == 1 { LAST } else { 1 }),
+                    (40, 2 + ENTRIES),
+                    (48, LAST - ENTRIES - 1),
+                    (72, if lba == 1 { 2 } else { LAST - ENTRIES }),
+                ] {
+                    out[at..at + 8].copy_from_slice(&u64::from(v).to_le_bytes());
+                }
+                out[56..72].copy_from_slice(&self.disk);
+                out[80..84].copy_from_slice(&128u32.to_le_bytes());
+                out[84..88].copy_from_slice(&128u32.to_le_bytes());
+                out[88..92].copy_from_slice(&self.table_crc.to_le_bytes());
+                let crc = record::checksum(&out[..92]);
+                out[16..20].copy_from_slice(&crc.to_le_bytes());
+            }
+            n if n == 2 || n == LAST - ENTRIES => out[..128].copy_from_slice(&self.entry),
+            n if (START..START + SECTORS).contains(&n) => {
+                volume.read(n - START, out)?;
+                if n == START {
+                    out[28..32].copy_from_slice(&START.to_le_bytes());
+                }
+            }
+            n if n >= DISK_SECTORS => return Err(Error::Address),
+            _ => {}
+        }
+        Ok(())
+    }
+
+    pub fn partition_lba(lba: u32) -> Result<u32, Error> {
+        if lba >= DISK_SECTORS {
+            return Err(Error::Address);
+        }
+        lba.checked_sub(START)
+            .filter(|&n| n < SECTORS)
+            .ok_or(Error::Protected)
+    }
+}

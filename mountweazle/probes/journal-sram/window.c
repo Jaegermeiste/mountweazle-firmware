@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "adapter.h"
+#include "usb/hw_usbd.h"
 
 // Link probe only. No flash commands, vector activation or USB attachment.
 #define WINDOW __attribute__((section(".journal_window"), __noinline__))
@@ -32,10 +33,20 @@ const unsigned long journal_vectors[84] = {
 // The time budget is in down-counter ticks; sample at least once per wrap.
 WINDOW bool_t journal_poll_busy(struct journal_clock *clock,
                                 struct ep0_control *control,
-                                const struct ep0_event *event,
-                                struct ep0_reply *reply)
+                                const struct ep0_registers *registers)
 {
     uint32_t now = stk_now();
     bool busy = !!(flash->sr & FLASH_SR_BSY);
-    return mw_window_step(clock, control, event, reply, now, busy);
+    return mw_ep0_poll_registers(registers, clock, control, now, busy);
+}
+
+// Deliberately never called by stock firmware. Fixed default PMA only;
+// a relocated USB personality must supply its validated base separately.
+WINDOW bool_t journal_poll_default_ep0(struct journal_clock *clock,
+                                      struct ep0_control *control)
+{
+    static const struct ep0_registers regs __attribute__((section(".journal_constants"))) = {
+        &usb->istr, &usb->epr[0], &usb->daddr, &usb->btable, usb_buf
+    };
+    return journal_poll_busy(clock, control, &regs);
 }

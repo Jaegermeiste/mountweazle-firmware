@@ -1,0 +1,49 @@
+# M1 journal, diagnostic storage and synthetic USB integration
+
+Local engineering evidence on development commit `dba205987696790ccf718b8dabd2bff0e5f2375a`. M1 remains open. ARM GCC 14.2.1 and Rust 1.100.1. The standalone probes use temporary application builds and simulated devices.
+
+## Storage and transport
+
+| Work item | Host evidence | Outstanding qualification |
+|---|---|---|
+| #27, MW-LOG-01/02, ADR-015 | Filtered critical and routine events enter disjoint page pools. One controller serializes operations. A two-page critical and four-page routine fixture admitted one critical and 128 routine events across alternating sparse and burst workloads. Routine overflow discarded 48. The 32 routine batches required 28 erases, seven per routine page. The critical event survived with zero critical erases. | Collect per-class event rates, batch sizes, drops, erase counts, power-loss patterns and service intervals under representative workloads before selecting physical page counts, offsets or retention claims. |
+| #26, MW-DIAG-01–05, ADR-004/011 | A 26-sector FAT12 partition exposes stable generated reports and writable staging. The workspace reserves eight sectors for data plus one FAT and one directory sector. Tests reject protected changes, duplicate names, loops, cross-links and invalid chains. The anonymous two-bank store uses three 2 KiB pages per bank. Each of 6,144 pre-completion programming cuts preserves the prior generation. Corrupt banks trigger regeneration. | Verify actual Windows file operations, host caching and reset behavior, target stack use, persistent placement and physical recovery. |
+| #28, MW-CFG-01/02, ADR-012 | Configuration and separate profiles survive a temporary-file rename and assemble through the existing validator from one FAT snapshot. Explicit STATUS submission binds content length, CRC, boot and settings generation to a request ID. Receipts reject stale or duplicate requests. | Qualify end-to-end import on the target and host. The exercised command is read-only. |
+| #24/#29, MW-USB-01/02, MW-SCSI-01, MW-SEC-01, ADR-002/004/018 | The shared SCSI planner serves a sparse diagnostic GPT LUN and two optional generated, write-protected 1.44 MB and 720 KB floppy LUNs over one synthetic BOT pair. Fixtures exercise per-LUN sense, write protection, reads, failed staging and residue. | Native class/bulk wiring, command coverage, Windows binding, A:/B:, multi-LUN classification and physical ownership. |
+| #25/#27, MW-USB-03/05, ADR-004/015 | The SRAM probe handles default-map EP0 RESET/CTR/SETUP, delayed address assignment, packet-memory access and bounded control transfers. The mixed register harness runs with other endpoints quiescent. Negative link controls reject flash dependencies. | Measure on-chip reset, endpoint toggles, concurrent bulk traffic, latency, watchdog and sustained throughput. |
+
+[Journal workload tests](../../../mountweazle/crates/core/tests/journal_pools.rs) · [FAT fixtures](../../../mountweazle/crates/core/tests/diagnostic_fat.rs) · [Bank fault injection](../../../mountweazle/crates/core/tests/diagnostic_store.rs) · [Transport tests](../../../mountweazle/crates/core/tests/synthetic_scsi.rs) · [Owner retention decision](https://github.com/Jaegermeiste/mountweazle-firmware/issues/27#issuecomment-7726650440)
+
+## Independent image checks
+
+The sparse disk has 8,192 sectors, a protective MBR, primary and backup GPTs, and a Microsoft basic-data partition at 1 MiB. Both policies passed header and table CRC checks, Linux GPT verification and FAT12 identification. The default sets GPT bit 63 to request suppression of automatic drive-letter assignment. The opt-in clears it. Each new file uses fresh GUIDs. These two fixed VHD hashes identify specific fixtures. [UEFI GPT format](https://uefi.org/specs/UEFI/2.11/05_GUID_Partition_Table_Format.html) · [Microsoft GPT attributes](https://learn.microsoft.com/en-us/windows/win32/api/winioctl/ns-winioctl-partition_information_gpt)
+
+| Local fixture under the ignored session directory | SHA-256 |
+|---|---|
+| diagnostic-letterless-3/diagnostic.vhd | 2908a372922364d71fad65d73ce0a426538118c7278610ed3f324ef71a918ef3 |
+| diagnostic-auto-3/diagnostic.vhd | db49a58ca84fb66b40d068205653e861689979175ca2b5e3eab0bef53de379a0 |
+
+Local Windows build 10.0.26300.0 enforced its script policy before attachment. A separate Hyper-V query required additional permissions. The read-only Windows VHD test and hosted Server 2025 lane await execution. Even a successful virtual-disk test cannot establish physical USB identity. The native PID remains unassigned. [Windows fixture](../../../mountweazle/probes/diagnostic-volume/check_windows.ps1) · [Identifier application](https://github.com/pidcodes/pidcodes.github.com/pull/1457)
+
+## Link measurements and reproduction
+
+| Isolated ARM link | Production | Debug |
+|---|---:|---:|
+| SRAM execution window | 1,904 B | 1,904 B |
+| Window probe static SRAM | 8,688 B | 8,816 B |
+| Ordinary release Rust services, flash required against 49,152 B guard | 53,852 B | 55,472 B |
+| Size-optimized Rust services with fat LTO, flash used | 37,912 B | 39,528 B |
+| Size-optimized retained services, static SRAM used of 32,768 B | 26,936 B | 27,064 B |
+| Remaining flash / SRAM | 11,240 / 5,832 B | 9,624 / 5,704 B |
+
+The window alone adds 1,456 B of flash load and 2,416 B of static SRAM versus stock. The combined probe retains seven operational roots and reserves 18,248 B for model state and scratch. The C debug link uses size-optimized Rust. Runtime stack peaks, full integration, physical throughput and flash endurance remain unmeasured. [Combined footprint](../../../mountweazle/probes/diagnostic-volume/footprint.rs)
+
+From the core crate run `cargo fmt -- --check`, `cargo clippy --frozen --all-targets -- -D warnings`, `cargo test --frozen` and its release variant, then `cargo build --frozen --target thumbv7em-none-eabi` in debug and release. Sixty core tests passed in each host profile. From repository root run the following with the pinned tools available.
+
+```sh
+PATH="$PWD/.venv/bin:$PATH" python3 -B mountweazle/probes/journal-sram/probe_window.py
+python3 -B mountweazle/probes/diagnostic-volume/image.py /tmp/mw-letterless-new
+python3 -B mountweazle/probes/diagnostic-volume/image.py /tmp/mw-auto-new --auto-letter
+```
+
+The probe also passed two Rust EP0 host tests and the mixed-language synthetic harness. Use fresh output directories for image tests. Next qualification steps are a policy-approved read-only Windows VHD test, followed after identifier approval by a separately authorized synthetic-media USB bench run. Field retention sizing additionally requires representative workload measurements.

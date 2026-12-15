@@ -1,38 +1,106 @@
 // SPDX-License-Identifier: MIT
 //! Synchronous packet endpoints. A successful IN call includes its completion.
-use super::scratch::{self, CAPACITY, Operation, Sense};
+use mountweazle_core::{
+    diagnostic_disk::Layout,
+    scsi::{self, Medium, Operation, Sense},
+};
+const CAPACITY: usize = 1024;
 use mountweazle_core::{
     bot::HostTransfer,
+    diagnostic_fat::{SECTORS, Volume},
+    diagnostic_store::{self, Bank},
     transport::{Error, Phase, Pipe, Transport},
 };
 
 pub const PACKET: usize = 64;
 
-pub struct Device {
+// Serialized host-only NOR checkpoint backend. A torn target is retained for
+// cold recovery. Physical durability and latency need an MCU backend.
+struct StagingStore {
+    banks: [Bank; 2],
+    generation: Option<u32>,
+    cut: Option<usize>,
+}
+impl StagingStore {
+    fn new() -> Self {
+        Self {
+            banks: [[[0xff; 2048]; 3]; 2],
+            generation: None,
+            cut: None,
+        }
+    }
+    fn save(&mut self, volume: &Volume<'_>) -> bool {
+        let mut prepared = [[0xff; 2048]; 3];
+        let Ok((i, g)) = diagnostic_store::prepare(
+            volume,
+            self.banks.each_ref(),
+            self.generation,
+            &mut prepared,
+        ) else {
+            return false;
+        };
+        let limit = self.cut.take().unwrap_or(6144).min(6144);
+        let dest = &mut self.banks[i];
+        dest.fill([0xff; 2048]);
+        for offset in 0..limit.min(6142) {
+            dest[offset / 2048][offset % 2048] = prepared[offset / 2048][offset % 2048];
+        }
+        if limit < 6142 || diagnostic_store::verify(&prepared, dest, false).is_err() {
+            return false;
+        }
+        dest[2][2046..2046 + limit - 6142].fill(0);
+        if diagnostic_store::verify(&prepared, dest, true).is_err() {
+            return false;
+        }
+        self.generation = Some(g);
+        true
+    }
+}
+pub struct Device<'a> {
     pub transport: Transport,
     medium: [u8; CAPACITY],
-    staged: [u8; CAPACITY],
+    diagnostic: Option<Volume<'a>>,
+    store: Option<Box<StagingStore>>,
+    staged: Vec<u8>,
+    read_buffer: [u8; 512],
     reply: [u8; 36],
     operation: Operation,
     offset: usize,
-    sense: Sense,
+    sense: [Sense; 3],
+    selected: usize,
+    max_lun: u8,
+    layout: Option<Layout>,
 }
 
-impl Default for Device {
+impl Default for Device<'_> {
     fn default() -> Self {
         Self {
             transport: Transport::default(),
             medium: [0; CAPACITY],
-            staged: [0; CAPACITY],
+            diagnostic: None,
+            store: None,
+            staged: vec![0; CAPACITY],
+            read_buffer: [0; 512],
             reply: [0; 36],
             operation: Operation::Ready,
             offset: 0,
-            sense: Sense::default(),
+            sense: [Sense::default(); 3],
+            selected: 0,
+            max_lun: 0,
+            layout: None,
         }
     }
 }
 
-impl Device {
+impl Device<'_> {
+    fn selected_medium(&self) -> Medium {
+        match self.selected {
+            1 => Medium::Synthetic1440,
+            2 => Medium::Synthetic720,
+            _ if self.diagnostic.is_some() => Medium::Diagnostic,
+            _ => Medium::Scratch,
+        }
+    }
     /// Deliver one bulk OUT packet. Once in the data phase, even a packet
     /// beginning with a CBW signature is ordinary data.
     pub fn bulk_out(&mut self, packet: &[u8]) -> Result<(), Error> {
@@ -41,8 +109,29 @@ impl Device {
         }
         match self.transport.phase() {
             Phase::AwaitCommand => {
-                let cmd = self.transport.command(packet, 0)?;
-                let planned = scratch::prepare(cmd.cdb, self.sense, &mut self.reply);
+                let cmd = self.transport.command(packet, self.max_lun)?;
+                self.selected = usize::from(cmd.lun);
+                let planned = scsi::prepare(
+                    cmd.cdb,
+                    self.sense[self.selected],
+                    self.selected_medium(),
+                    &mut self.reply,
+                );
+                let planned = planned.and_then(|op| {
+                    if let Operation::Write { start, bytes } = op
+                        && self.diagnostic.is_some()
+                    {
+                        let first = Layout::partition_lba((start / 512) as u32)
+                            .map_err(|_| Sense::PROTECTED)?;
+                        Layout::partition_lba(((start + bytes - 1) / 512) as u32)
+                            .map_err(|_| Sense::PROTECTED)?;
+                        return Ok(Operation::Write {
+                            start: first as usize * 512,
+                            bytes,
+                        });
+                    }
+                    Ok(op)
+                });
                 self.offset = 0;
                 let intent = planned
                     .as_ref()
@@ -57,7 +146,7 @@ impl Device {
                             }
                         }
                         Err(sense) => {
-                            self.sense = sense;
+                            self.sense[self.selected] = sense;
                             self.transport.finish(false)?;
                         }
                     }
@@ -81,24 +170,75 @@ impl Device {
         self.staged[self.offset..self.offset + take].copy_from_slice(&packet[..take]);
         self.offset += take;
         if self.offset == bytes {
-            self.medium[start..start + bytes].copy_from_slice(&self.staged[..bytes]);
+            if let Some(volume) = &mut self.diagnostic {
+                let sectors = self.staged[..bytes].as_chunks::<512>().0;
+                for (i, sector) in sectors.iter().enumerate() {
+                    if volume
+                        .check_write((start / 512 + i) as u32, sector)
+                        .is_err()
+                    {
+                        self.sense[self.selected] = Sense::PROTECTED;
+                        self.transport.finish(false)?;
+                        return Ok(());
+                    }
+                }
+                for (i, sector) in sectors.iter().enumerate() {
+                    volume
+                        .write((start / 512 + i) as u32, sector)
+                        .expect("preflighted");
+                }
+                if let Some(store) = &mut self.store
+                    && !store.save(volume)
+                {
+                    // Fail the SCSI command and rebuild from the surviving bank.
+                    volume.regenerate();
+                    if let Ok(g) = diagnostic_store::restore(volume, store.banks.each_ref()) {
+                        store.generation = g;
+                    }
+                    self.sense[self.selected] = Sense::WRITE_ERROR;
+                    self.transport.finish(false)?;
+                    return Ok(());
+                }
+            } else {
+                self.medium[start..start + bytes].copy_from_slice(&self.staged[..bytes]);
+            }
             self.transport.progress(Pipe::Out, bytes as u32)?;
             self.transport.finish(true)?;
         } else if packet.len() < PACKET {
             // Partial staged bytes were never processed by the scratch LUN.
-            self.sense = Sense::ABORTED;
+            self.sense[self.selected] = Sense::ABORTED;
             self.transport.finish(false)?;
         }
         Ok(())
     }
 
-    fn next_data(&self) -> Result<&[u8], Error> {
+    fn next_data(&mut self) -> Result<&[u8], Error> {
         if self.transport.phase() != Phase::Transfer(Pipe::In) {
             return Err(Error::WrongPhase);
         }
         let data = match self.operation {
             Operation::Reply(n) | Operation::Sense(n) => &self.reply[..n],
-            Operation::Read { start, bytes } => &self.medium[start..start + bytes],
+            Operation::Read { start, bytes } => {
+                let absolute = start + self.offset;
+                let medium = self.selected_medium();
+                if medium.floppy() {
+                    medium
+                        .synthetic_sector((absolute / 512) as u32, &mut self.read_buffer)
+                        .map_err(|_| Error::InvalidCount)?;
+                    let at = absolute % 512;
+                    return Ok(&self.read_buffer[at..at + PACKET.min(bytes - self.offset)]);
+                }
+                if let Some(volume) = &self.diagnostic {
+                    self.layout
+                        .as_ref()
+                        .unwrap()
+                        .read(volume, (absolute / 512) as u32, &mut self.read_buffer)
+                        .map_err(|_| Error::InvalidCount)?;
+                    let at = absolute % 512;
+                    return Ok(&self.read_buffer[at..at + PACKET.min(bytes - self.offset)]);
+                }
+                &self.medium[start..start + bytes]
+            }
             _ => return Err(Error::WrongPhase),
         };
         Ok(&data[self.offset..data.len().min(self.offset + PACKET)])
@@ -113,7 +253,7 @@ impl Device {
         };
         if self.offset == total {
             if matches!(self.operation, Operation::Sense(_)) {
-                self.sense = Sense::default();
+                self.sense[self.selected] = Sense::default();
             }
             self.transport.finish(true)?;
         }
@@ -132,17 +272,40 @@ impl Device {
 /// One bounded RAM packet slot in each direction. Only the host's ACK of
 /// a queued CSW may advance the transport to the next command.
 #[derive(Default)]
-pub struct Endpoints {
-    pub device: Device,
+pub struct Endpoints<'a> {
+    pub device: Device<'a>,
     out_packet: Option<([u8; PACKET], usize)>,
     in_packet: Option<([u8; PACKET], usize, bool)>,
 }
 
-impl Endpoints {
+impl<'a> Endpoints<'a> {
+    pub fn diagnostic(
+        status: &'static [u8],
+        active: &'static [u8],
+        workspace: &'a mut mountweazle_core::diagnostic_fat::Workspace,
+    ) -> Self {
+        let mut ep = Self::default();
+        ep.device.diagnostic = Some(Volume::new(status, active, workspace).unwrap());
+        ep.device.layout = Some(Layout::new([1; 16], [2; 16], false).unwrap());
+        ep.device.store = Some(Box::new(StagingStore::new()));
+        ep.device.staged = vec![0; SECTORS as usize * 512];
+        ep
+    }
+    pub fn enable_synthetic_luns(&mut self) {
+        self.device.max_lun = 2;
+    }
+    pub fn cut_next_checkpoint(&mut self, after_bytes: usize) {
+        self.device.store.as_mut().unwrap().cut = Some(after_bytes);
+    }
+
     /// The configured scratch interface is number two and exposes LUN zero.
     pub fn control(&mut self, setup: [u8; 8]) -> mountweazle_core::control::Action {
         use mountweazle_core::control::{Action, dispatch};
-        let action = dispatch(setup, mountweazle_core::native_usb::MASS_STORAGE, 0);
+        let action = dispatch(
+            setup,
+            mountweazle_core::native_usb::MASS_STORAGE,
+            self.device.max_lun,
+        );
         if action == Action::Reset {
             self.reset();
         }

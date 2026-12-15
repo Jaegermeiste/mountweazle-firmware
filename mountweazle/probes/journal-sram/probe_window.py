@@ -29,6 +29,7 @@ def window_script(stock):
     _journal_start = .;
     KEEP(*(.journal_vectors))
     KEEP(*(.journal_window))
+    *(.journal_constants)
     KEEP(*ep0_probe.o(.text.mw_ep0_*))
     *ep0_probe.o(.text* .rodata*)
     *(.text.IRQ_USB_HP .text.IRQ_19 .text.handle_dblbuf_rx_transfer*
@@ -78,9 +79,67 @@ def compile_control(root, app, host):
     if host:
         harness = root / "adapter-test"
         run("cc", "-std=c99", "-Wall", "-Wextra", "-Werror", HERE / "adapter.c",
-            HERE / "adapter_test.c", app / "ep0_probe.o", "-o", harness)
+            HERE / "adapter_test.c", HERE / "pma_ep0.c", app / "ep0_probe.o", "-o", harness)
         run(harness)
         print("mixed C/Rust synthetic reset and late-idle test passed")
+
+
+def measure_services(root, app, make, profile):
+    # Retain operational paths without inventing an MCU flash backend or
+    # enabling a new personality. Reserve simultaneous state in the same ELF.
+    crate = REPO / "mountweazle/crates/core"
+    lib = root / "cargo/thumbv7em-none-eabi/release/libmountweazle_core.rlib"
+    footprint = HERE.parent / "diagnostic-volume/footprint.rs"
+    archive = app / "footprint.a"
+    run("rustc", "--edition=2024", "--target", "thumbv7em-none-eabi",
+        "--crate-type=staticlib", "-Copt-level=s", "-Cpanic=abort", footprint,
+        "--extern", f"mountweazle_core={lib}", "-o", archive, cwd=crate)
+    roots = ("journal", "diagnostics", "mount", "settings", "transport", "layout", "submission")
+    flags = ",".join("-u,mw_measure_" + name for name in roots)
+    extra = make.copy()
+    extra[extra.index("window.elf")] = "services.elf"
+    extra[-1] += f" -Wl,{flags} {archive}"
+    script = (app / "window.ld").read_text()
+    # Sizes are exported from the exact target Rust compilation.
+    sizes = run("arm-none-eabi-nm", "-S", "--defined-only", archive)
+    reservations = [int(size,16) for size in re.findall(
+        r"^\w+ (\w+) R mw_size_(?:pools|fat|bank|volume|port|bot|layout)$", sizes, re.M)]
+    if len(reservations) != 7:
+        raise ValueError("missing target storage sizes")
+    accounted = sum(reservations) + 2048  # shared journal scratch
+    (app / "services.ld").write_text(replace_once(script, "    _ebss = .;",
+        f"    . = ALIGN(8); . += {accounted}; . = ALIGN(8); _ebss = .;"))
+    extra[-1] += " -Wl,-Map=services.map"
+    first = subprocess.run(extra, cwd=app, text=True, capture_output=True)
+    if first.returncode:
+        if "flash load image outside application" not in first.stderr:
+            raise RuntimeError(first.stderr)
+        listing = (app / "services.map").read_text()
+        def address(symbol):
+            return int(re.search(r"^\s*(0x[0-9a-f]+)\s+" + symbol + " =", listing, re.M)[1], 16)
+        flash = address("_ldat") + address("_edat") - address("_sdat") - 0x08004000
+        print(f"{profile} ordinary release dependency: guarded link rejected {flash} / 49152 B")
+    # Optimize the transitive library too. Preserve all operational roots,
+    # the stock code, the physical update guard and the SRAM reservation.
+    opt = root / "sized-core"
+    run("env", "CARGO_PROFILE_RELEASE_OPT_LEVEL=z", "CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1",
+        "RUSTFLAGS=-Cembed-bitcode=yes -Cpanic=abort", "cargo", "build", "--frozen",
+        "--target", "thumbv7em-none-eabi", "--release", "--target-dir", opt, cwd=crate)
+    run("rustc", "--edition=2024", "--target", "thumbv7em-none-eabi", "--crate-type=staticlib",
+        "-Copt-level=z", "-Clto=fat", "-Ccodegen-units=1", "-Cpanic=abort", footprint,
+        "--extern", f"mountweazle_core={opt}/thumbv7em-none-eabi/release/libmountweazle_core.rlib",
+        "-o", archive, cwd=crate)
+    # Force Make to relink after replacing its external archive.
+    (app / "services.ld").touch()
+    tuned = subprocess.run(extra, cwd=app, text=True, capture_output=True)
+    if tuned.returncode:
+        raise RuntimeError(tuned.stderr + (app / "services.map").read_text()[-200:])
+    measured = symbols(app / "services.elf")
+    assert all("mw_measure_" + name in measured for name in roots)
+    end = measured["_ldat"] + measured["_edat"] - measured["_sdat"]
+    print(f"{profile} retained services: flash {end-0x08004000} / 49152; "
+          f"SRAM {measured['u_buf']-0x20000000} / 32768; "
+          f"model state+scratch {accounted}; flash headroom {0x08010000-end}")
 
 
 def build(root, profile):
@@ -100,7 +159,7 @@ def build(root, profile):
     main.write_text("void journal_copy_window(void);\n" + hooked)
     mk = root / "src/Makefile"
     stock_rules = mk.read_text()
-    mk.write_text(stock_rules + "\nOBJS += window.o ep0_probe.o adapter.o\n")
+    mk.write_text(stock_rules + "\nOBJS += window.o ep0_probe.o adapter.o pma_ep0.o\n")
     try:
         run(*make, cwd=app)
         values = symbols(app / "window.elf")
@@ -114,7 +173,7 @@ def build(root, profile):
         start, end = values["_journal_start"], values["_journal_end"]
         assert start % 512 == 0 and start == values["journal_vectors"]
         assert all(start <= values[name] < end for name in
-                   ("IRQ_19", "mw_window_step", "journal_poll_busy", "unexpected_vector", "mw_ep0_reset", "mw_ep0_setup",
+                   ("IRQ_19", "journal_poll_default_ep0", "mw_ep0_poll_registers", "mw_window_step", "journal_poll_busy", "unexpected_vector", "mw_ep0_reset", "mw_ep0_setup",
                     "mw_ep0_tx_len", "mw_ep0_tx_byte", "mw_ep0_in_complete", "mw_ep0_status_out"))
         assert baseline["vector_table"] == values["vector_table"] == 0x08004000
         assert values["_journal_load"] >= values["_etext"]
@@ -148,6 +207,7 @@ def build(root, profile):
               f"static SRAM={values['u_buf']-0x20000000} B "
               f"(+{values['u_buf']-baseline['u_buf']}), "
               f"flash delta={flash_end(values)-flash_end(baseline)} B")
+        measure_services(root, app, make, profile)
         # Demonstrate that the stock foreground USB dispatch cannot be called
         # safely from this selection. Match the reason, not just a failed link.
         source = root / "src/window.c"
@@ -189,7 +249,7 @@ if __name__ == "__main__":
         run("git", "archive", "-o", archive, STOCK, "--", "Makefile",
             "Rules.mk", "scripts", "inc", "src", cwd=REPO)
         run("tar", "-xf", archive, cwd=root)
-        for name in ("window.c", "adapter.c", "adapter.h"):
+        for name in ("window.c", "adapter.c", "adapter.h", "pma_ep0.c"):
             shutil.copyfile(HERE / name, root / "src" / name)
         compile_control(root, root, host=True)
         for profile in ("prod", "debug"):

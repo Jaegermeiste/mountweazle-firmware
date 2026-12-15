@@ -45,6 +45,18 @@ pub trait Flash {
     fn start(&mut self, index: usize, op: Operation, prepared: &[u8]) -> Result<(), Fault>;
 }
 
+/// Per-boot observed counts, saturating. An accepted erase launch counts even
+/// if readback or the operation later fails. A committed batch counts only
+/// after a successful complete-marker readback.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Workload {
+    pub erase_starts: u32,
+    pub batches: u32,
+    pub committed_events: u32,
+    pub smallest_batch: Option<u16>,
+    pub largest_batch: u16,
+}
+
 pub struct Service<const N: usize, const P: usize> {
     writer: JournalWriter<N, P>,
     timeout: core::num::NonZeroU32,
@@ -52,6 +64,7 @@ pub struct Service<const N: usize, const P: usize> {
     remaining: u8,
     running: Option<(Operation, u64)>,
     disabled: Option<Fault>,
+    workload: Workload,
 }
 
 impl<const N: usize, const P: usize> Service<N, P> {
@@ -65,6 +78,7 @@ impl<const N: usize, const P: usize> Service<N, P> {
             remaining: retry_limit,
             running: None,
             disabled: None,
+            workload: Workload::default(),
         }
     }
     pub fn enqueue(&mut self, event: Event) -> bool {
@@ -94,6 +108,25 @@ impl<const N: usize, const P: usize> Service<N, P> {
     }
     pub fn volatile_event(&self, index: usize) -> Option<Event> {
         self.writer.queued(index)
+    }
+    pub fn workload(&self) -> Workload {
+        self.workload
+    }
+    fn acknowledge(&mut self, slot: usize, page: &[u8]) -> bool {
+        let Ok(n) = self.writer.acknowledge(slot, page) else {
+            return false;
+        };
+        // The largest page holds fewer than 114 eighteen-byte events.
+        let size = n as u16;
+        self.workload.batches = self.workload.batches.saturating_add(1);
+        self.workload.committed_events = self
+            .workload
+            .committed_events
+            .saturating_add(u32::from(size));
+        self.workload.smallest_batch =
+            Some(self.workload.smallest_batch.map_or(size, |v| v.min(size)));
+        self.workload.largest_batch = self.workload.largest_batch.max(size);
+        true
     }
     fn failed(&mut self, f: Fault) {
         self.running = None;
@@ -131,7 +164,7 @@ impl<const N: usize, const P: usize> Service<N, P> {
                     let valid = match op {
                         Operation::Erase => page.len() == P && page.iter().all(|b| *b == 0xff),
                         Operation::ProgramBody => plan.verify_before_marker(page).is_ok(),
-                        Operation::ProgramMarker => self.writer.acknowledge(slot, page).is_ok(),
+                        Operation::ProgramMarker => self.acknowledge(slot, page),
                     };
                     if !valid {
                         self.failed(Fault::Readback);
@@ -146,9 +179,9 @@ impl<const N: usize, const P: usize> Service<N, P> {
             return self.state();
         }
         if plan.verify_after_marker(page).is_ok() {
-            self.writer
-                .acknowledge(slot, page)
-                .expect("same verified pending image");
+            if !self.acknowledge(slot, page) {
+                self.failed(Fault::Readback);
+            }
         } else if write_window {
             let op = if plan.verify_before_marker(page).is_ok() {
                 Operation::ProgramMarker
@@ -158,7 +191,12 @@ impl<const N: usize, const P: usize> Service<N, P> {
                 Operation::Erase
             };
             match flash.start(slot, op, plan.prepared()) {
-                Ok(()) => self.running = Some((op, now)),
+                Ok(()) => {
+                    if op == Operation::Erase {
+                        self.workload.erase_starts = self.workload.erase_starts.saturating_add(1);
+                    }
+                    self.running = Some((op, now));
+                }
                 Err(f) => self.failed(f),
             }
         }

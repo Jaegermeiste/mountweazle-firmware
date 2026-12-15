@@ -2,11 +2,11 @@
 //! Wire-level integration checks using only one synthetic volatile scratch LUN.
 #[path = "support/ram.rs"]
 mod ram;
-#[path = "support/scratch.rs"]
-mod scratch;
+
+use mountweazle_core::diagnostic_disk::{DISK_SECTORS, START};
+use mountweazle_core::scsi::BLOCK;
 use mountweazle_core::transport::{Error, Phase, Pipe};
 use ram::{Endpoints as Device, PACKET};
-use scratch::BLOCK;
 
 fn cbw(cdb: &[u8], length: u32, input: bool) -> [u8; 31] {
     let mut wire = [0; 31];
@@ -233,4 +233,101 @@ fn ep0_routes_only_bot_requests_and_drains_packets_before_reset_ack() {
     assert_eq!(d.control(get), Action::ReplyMaxLun(0));
     d.bulk_out(&cbw(&[0; 6], 0, false)).unwrap();
     status(&mut d, 0, 0);
+}
+
+#[test]
+fn diagnostic_lun_reads_status_and_rejects_protected_multiblock_write() {
+    let mut workspace = mountweazle_core::diagnostic_fat::Workspace::empty();
+    let mut d = Device::diagnostic(b"generation=7", b"known good", &mut workspace);
+    d.bulk_out(&cbw(&[0x25, 0, 0, 0, 0, 0, 0, 0, 0, 0], 8, true))
+        .unwrap();
+    let mut capacity = (DISK_SECTORS - 1).to_be_bytes().to_vec();
+    capacity.extend(512u32.to_be_bytes());
+    assert_eq!(input(&mut d), capacity);
+    status(&mut d, 0, 0);
+    let original = read_blocks(&mut d, START + 2, 2);
+    assert_eq!(&original[512..524], b"generation=7");
+    let mut proposed = original.clone();
+    proposed[96] = 0xe5;
+    d.bulk_out(&cbw(&rw(true, START + 2, 2), 1024, false))
+        .unwrap();
+    for pkt in proposed.chunks(PACKET) {
+        d.bulk_out(pkt).unwrap();
+    }
+    if d.device.transport.phase() == Phase::HaltForStatus(Pipe::Out) {
+        d.device.transport.clear_halt(Pipe::Out).unwrap();
+    }
+    status(&mut d, 1024, 1);
+    sense(&mut d, 7, 0x27);
+    assert_eq!(read_blocks(&mut d, START + 2, 2), original);
+    d.bulk_out(&cbw(&rw(true, START + 8, 1), 512, false))
+        .unwrap();
+    for _ in 0..8 {
+        d.bulk_out(&[0x57; 64]).unwrap();
+    }
+    status(&mut d, 0, 0);
+    assert_eq!(read_blocks(&mut d, START + 8, 1), vec![0x57; 512]);
+}
+
+#[test]
+fn diagnostic_write_success_requires_verified_durable_marker() {
+    let mut ws = mountweazle_core::diagnostic_fat::Workspace::empty();
+    let mut d = Device::diagnostic(b"status", b"active", &mut ws);
+    let mut value = 0x51;
+    for cut in [None, Some(513), Some(6143), None] {
+        if let Some(n) = cut {
+            d.cut_next_checkpoint(n);
+        }
+        value += 1;
+        d.bulk_out(&cbw(&rw(true, START + 8, 1), 512, false))
+            .unwrap();
+        for _ in 0..8 {
+            d.bulk_out(&[value; 64]).unwrap();
+        }
+        if cut.is_some() {
+            assert_eq!(d.device.transport.phase(), Phase::HaltForStatus(Pipe::Out));
+            d.device.transport.clear_halt(Pipe::Out).unwrap();
+            status(&mut d, 512, 1);
+            sense(&mut d, 3, 0x0c);
+            assert_eq!(read_blocks(&mut d, START + 8, 1), vec![0x52; 512]);
+        } else {
+            status(&mut d, 0, 0);
+            assert_eq!(read_blocks(&mut d, START + 8, 1), vec![value; 512]);
+        }
+    }
+}
+
+#[test]
+fn synthetic_luns_share_one_bot_pair_and_keep_sense_independent() {
+    let mut ws = mountweazle_core::diagnostic_fat::Workspace::empty();
+    let mut d = Device::diagnostic(b"status", b"active", &mut ws);
+    d.enable_synthetic_luns();
+    assert_eq!(
+        d.control([0xa1, 0xfe, 0, 0, 2, 0, 1, 0]),
+        mountweazle_core::control::Action::ReplyMaxLun(2)
+    );
+    for (lun, blocks) in [(1, 2880u32), (2, 1440)] {
+        let mut c = cbw(&rw(false, 0, 1), 512, true);
+        c[13] = lun;
+        d.bulk_out(&c).unwrap();
+        let mut boot = vec![];
+        for _ in 0..8 {
+            boot.extend(input(&mut d));
+        }
+        status(&mut d, 0, 0);
+        assert_eq!(u32::from(u16::from_le_bytes([boot[19], boot[20]])), blocks);
+    }
+    let mut write = cbw(&rw(true, 0, 1), 512, false);
+    write[13] = 1;
+    d.bulk_out(&write).unwrap();
+    d.device.transport.clear_halt(Pipe::Out).unwrap();
+    status(&mut d, 512, 1);
+    sense(&mut d, 0, 0);
+    let mut c = cbw(&[3, 0, 0, 0, 18, 0], 18, true);
+    c[13] = 1;
+    d.bulk_out(&c).unwrap();
+    let data = input(&mut d);
+    assert_eq!((data[2], data[12]), (7, 0x27));
+    status(&mut d, 0, 0);
+    assert_eq!(&read_blocks(&mut d, 1, 1)[..8], b"EFI PART");
 }

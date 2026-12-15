@@ -100,6 +100,10 @@ M1 issues 25/27, base `0cf4cb6`, MW-USB-03, MW-DIAG-01, MW-LOG-02 and ADR-004/01
 
 **Retention sizing input.** In a [host rotation test](../../mountweazle/crates/core/tests/persistence.rs) with disjoint two-page fault and four-page routine rings, 32 routine batches left the fault page intact. At 2,048 bytes per page the current eight-entry queue admits seven routine events or eight critical events per full batch. Each event occupies 18 bytes; the current format commits one batch per page. This fixture retained 28 routine events after eight rotations and the original eight critical events. Sparse flushes can retain as few as one event per page. The 95-page envelope is shared with other stores. These fixture counts establish neither a field retention target nor a wear lifetime. The [owner disposition](https://github.com/Jaegermeiste/mountweazle-firmware/issues/27#issuecomment-7726650440) reserves flash for critical faults, keeps routine history best-effort and calls for sizing both pools from measured workloads. Physical offsets and page counts remain open. [Approved flash envelope](engineering/FLASH_UPDATE_ENVELOPE.md)
 
+## M1 integrated host and link evidence
+
+[Diagnostic storage, journal workload and SRAM link results](engineering/M1_DIAGNOSTIC_INTEGRATION.md) cover local work on issues 24–29 at base `dba2059`. Both size-optimized retained-service links fit the application guard. The ordinary release links exceeded it. The Windows VHD run, native USB binding, on-board timing and field retention sizing are pending. M1 remains open.
+
 ## External UFI reference
 
 Jamie Craig's pinned implementation was inspected in a separate checkout. The [reference review](EXTERNAL_UFI_REVIEW.md) records source observations, author reports and independent host checks. The default PMA budget reproduces the reported 576-byte composite allocation. Hardware and host compatibility gates remain open.
