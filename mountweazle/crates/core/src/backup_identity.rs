@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
-//! Stable MWBK source identity, independent of writable flash and USB.
+//! Stable MWBK source identity and domain-separated logical role fingerprints.
 const DOMAIN: &[u8] = b"MountWeazle/backup-origin/v1\0";
-const MESSAGE_LEN: usize = DOMAIN.len() + 12;
-const _: () = assert!(MESSAGE_LEN < 56);
+const UID_BYTES: usize = 12;
+const _: () = assert!(DOMAIN.len() + UID_BYTES < 56);
 
 // SHA-256 initial state and round constants (FIPS 180-4 §§4.2.2, 5.3.3).
 const INITIAL: [u32; 8] = [
@@ -23,9 +23,36 @@ const ROUND: [u32; 64] = [
 /// order, serialized little-endian. This public fingerprint is linkable.
 /// The integration layer supplies the factory words; no device access here.
 pub fn backup_id(uid_words: [u32; 3]) -> [u8; 12] {
+    digest(DOMAIN, uid_words)
+}
+
+/// Role tags are stable across LUN reordering, media changes and erase.
+/// These digests are linkable. They do not authenticate a host or board.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Role {
+    DriveA,
+    DriveB,
+    Diagnostics,
+}
+
+pub fn lun_id(role: Role, uid_words: [u32; 3]) -> Option<[u8; UID_BYTES]> {
+    if uid_words == [0; 3] || uid_words == [u32::MAX; 3] {
+        return None;
+    }
+    let domain = match role {
+        Role::DriveA => b"MountWeazle/lun-role/A/v1\0",
+        Role::DriveB => b"MountWeazle/lun-role/B/v1\0",
+        Role::Diagnostics => b"MountWeazle/lun-role/D/v1\0",
+    };
+    Some(digest(domain, uid_words))
+}
+
+// Only fixed local domains are accepted. Single padded SHA-256 block.
+fn digest(domain: &'static [u8], uid_words: [u32; 3]) -> [u8; UID_BYTES] {
+    let message_len = domain.len() + UID_BYTES;
     let mut block = [0u8; 64];
-    block[..DOMAIN.len()].copy_from_slice(DOMAIN);
-    for (dest, word) in block[DOMAIN.len()..MESSAGE_LEN]
+    block[..domain.len()].copy_from_slice(domain);
+    for (dest, word) in block[domain.len()..message_len]
         .as_chunks_mut::<4>()
         .0
         .iter_mut()
@@ -33,8 +60,8 @@ pub fn backup_id(uid_words: [u32; 3]) -> [u8; 12] {
     {
         *dest = word.to_le_bytes();
     }
-    block[MESSAGE_LEN] = 0x80;
-    block[56..].copy_from_slice(&((MESSAGE_LEN * 8) as u64).to_be_bytes());
+    block[message_len] = 0x80;
+    block[56..].copy_from_slice(&((message_len * 8) as u64).to_be_bytes());
     let mut schedule =
         core::array::from_fn::<_, 16, _>(|i| u32::from_be_bytes(block.as_chunks::<4>().0[i]));
     let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = INITIAL;

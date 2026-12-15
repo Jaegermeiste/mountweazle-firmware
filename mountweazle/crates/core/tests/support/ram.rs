@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 //! Synchronous packet endpoints. A successful IN call includes its completion.
 use mountweazle_core::{
+    completion::{Slot, Ticket},
     diagnostic_disk::Layout,
+    native_usb::{BOT_IN, BOT_OUT, BULK_PACKET},
     scsi::{self, Medium, Operation, Sense},
 };
 const CAPACITY: usize = 1024;
@@ -12,11 +14,12 @@ use mountweazle_core::{
     transport::{Error, Phase, Pipe, Transport},
 };
 
-pub const PACKET: usize = 64;
+pub const PACKET: usize = BULK_PACKET as usize;
 
 // Serialized host-only NOR checkpoint backend. A torn target is retained for
 // cold recovery. Physical durability and latency need an MCU backend.
 struct StagingStore {
+    controller: Slot<0>,
     banks: [Bank; 2],
     generation: Option<u32>,
     cut: Option<usize>,
@@ -24,14 +27,16 @@ struct StagingStore {
 impl StagingStore {
     fn new() -> Self {
         Self {
-            banks: [[[0xff; 2048]; 3]; 2],
+            controller: Slot::default(),
+            banks: [[[0xff; mountweazle_core::record::PAGE_BYTES]; 3]; 2],
             generation: None,
             cut: None,
         }
     }
     fn save(&mut self, volume: &Volume<'_>) -> bool {
-        let mut prepared = [[0xff; 2048]; 3];
-        let Ok((i, g)) = diagnostic_store::prepare(
+        let mut prepared = [[0xff; mountweazle_core::record::PAGE_BYTES]; 3];
+        use mountweazle_core::persistence::{Commit, Progress};
+        let Ok(plan) = diagnostic_store::replacement(
             volume,
             self.banks.each_ref(),
             self.generation,
@@ -39,17 +44,28 @@ impl StagingStore {
         ) else {
             return false;
         };
-        let limit = self.cut.take().unwrap_or(6144).min(6144);
-        let dest = &mut self.banks[i];
-        dest.fill([0xff; 2048]);
-        for offset in 0..limit.min(6142) {
-            dest[offset / 2048][offset % 2048] = prepared[offset / 2048][offset % 2048];
-        }
-        if limit < 6142 || diagnostic_store::verify(&prepared, dest, false).is_err() {
+        let (i, g) = (plan.index, plan.generation);
+        let Ok((mut tx, body)) = Commit::begin(&mut self.controller, plan) else {
             return false;
+        };
+        const END: usize = size_of::<Bank>();
+        const MARKER: usize = END - mountweazle_core::record::MARKER_BYTES;
+        let limit = self.cut.take().unwrap_or(END).min(END);
+        let dest = &mut self.banks[i];
+        dest.fill([0xff; mountweazle_core::record::PAGE_BYTES]);
+        for offset in 0..limit.min(MARKER) {
+            dest.as_flattened_mut()[offset] = tx.plan().prepared()[offset];
         }
-        dest[2][2046..2046 + limit - 6142].fill(0);
-        if diagnostic_store::verify(&prepared, dest, true).is_err() {
+        let result = if limit < MARKER {
+            Err(())
+        } else {
+            Ok(dest.as_flattened())
+        };
+        let Progress::ProgramMarker(marker) = tx.observe(body, i, Some(result)) else {
+            return false;
+        };
+        dest.as_flattened_mut()[MARKER..limit].fill(0);
+        if tx.observe(marker, i, Some(Ok(dest.as_flattened()))) != Progress::Verified {
             return false;
         }
         self.generation = Some(g);
@@ -68,6 +84,7 @@ pub struct Device<'a> {
     offset: usize,
     sense: [Sense; 3],
     selected: usize,
+    serials: Option<[scsi::UnitSerial; 3]>,
     ufi: Option<Medium>,
     max_lun: u8,
     layout: Option<Layout>,
@@ -87,6 +104,7 @@ impl Default for Device<'_> {
             offset: 0,
             sense: [Sense::default(); 3],
             selected: 0,
+            serials: None,
             ufi: None,
             max_lun: 0,
             layout: None,
@@ -117,7 +135,16 @@ impl Device<'_> {
                 let cmd = self.transport.command(packet, self.max_lun)?;
                 self.selected = usize::from(cmd.lun);
                 let planned = if let Some(medium) = self.ufi {
-                    scsi::prepare_ufi_read(cmd.cdb, medium, &mut self.reply)
+                    scsi::prepare_ufi_read(
+                        cmd.cdb,
+                        self.sense[self.selected],
+                        medium,
+                        &mut self.reply,
+                    )
+                } else if let Some(ids) = &self.serials
+                    && matches!(cmd.cdb, [0x12, 1, ..])
+                {
+                    ids[self.selected].inquiry(cmd.cdb, &mut self.reply)
                 } else {
                     scsi::prepare(
                         cmd.cdb,
@@ -149,6 +176,9 @@ impl Device<'_> {
                 if matches!(self.transport.phase(), Phase::Execute | Phase::Transfer(_)) {
                     match planned {
                         Ok(op) => {
+                            if self.ufi.is_some() && !matches!(op, Operation::Sense(_)) {
+                                self.sense[self.selected] = Sense::default();
+                            }
                             self.operation = op;
                             if self.transport.phase() == Phase::Execute {
                                 self.transport.finish(true)?;
@@ -261,7 +291,7 @@ impl Device<'_> {
             _ => return Err(Error::WrongPhase),
         };
         if self.offset == total {
-            if matches!(self.operation, Operation::Sense(_)) {
+            if self.ufi.is_none() && matches!(self.operation, Operation::Sense(_)) {
                 self.sense[self.selected] = Sense::default();
             }
             self.transport.finish(true)?;
@@ -283,8 +313,10 @@ impl Device<'_> {
 #[derive(Default)]
 pub struct Endpoints<'a> {
     pub device: Device<'a>,
-    out_packet: Option<([u8; PACKET], usize)>,
-    in_packet: Option<([u8; PACKET], usize, bool)>,
+    rx: Slot<BOT_OUT>,
+    tx: Slot<BOT_IN>,
+    out_packet: Option<([u8; PACKET], usize, Ticket<BOT_OUT>)>,
+    in_packet: Option<([u8; PACKET], usize, bool, Ticket<BOT_IN>)>,
 }
 
 impl<'a> Endpoints<'a> {
@@ -305,6 +337,15 @@ impl<'a> Endpoints<'a> {
         ep.device.store = Some(Box::new(StagingStore::new()));
         ep.device.staged = vec![0; SECTORS as usize * 512];
         ep
+    }
+    pub fn identify_synthetic_luns(&mut self, uid: [u32; 3]) -> Option<()> {
+        use mountweazle_core::{backup_identity::Role::*, scsi::UnitSerial};
+        self.device.serials = Some([
+            UnitSerial::new(Diagnostics, uid)?,
+            UnitSerial::new(DriveA, uid)?,
+            UnitSerial::new(DriveB, uid)?,
+        ]);
+        Some(())
     }
     pub fn enable_synthetic_luns(&mut self) {
         self.device.max_lun = 2;
@@ -337,7 +378,7 @@ impl<'a> Endpoints<'a> {
         self.consume_in(bytes)
     }
 
-    pub fn queue_out(&mut self, bytes: &[u8]) -> Result<(), Error> {
+    pub fn queue_out(&mut self, bytes: &[u8]) -> Result<Ticket<BOT_OUT>, Error> {
         if bytes.len() > PACKET {
             return Err(Error::InvalidCount);
         }
@@ -351,17 +392,25 @@ impl<'a> Endpoints<'a> {
         }
         let mut packet = [0; PACKET];
         packet[..bytes.len()].copy_from_slice(bytes);
-        self.out_packet = Some((packet, bytes.len()));
-        Ok(())
+        let ticket = self.rx.submit().ok_or(Error::WrongPhase)?;
+        self.out_packet = Some((packet, bytes.len(), ticket));
+        Ok(ticket)
     }
 
     pub fn service_out(&mut self) -> Result<(), Error> {
-        let (packet, n) = self.out_packet.take().ok_or(Error::WrongPhase)?;
+        self.finish_out(self.out_packet.as_ref().ok_or(Error::WrongPhase)?.2)
+    }
+
+    pub fn finish_out(&mut self, ticket: Ticket<BOT_OUT>) -> Result<(), Error> {
+        if !self.rx.complete(ticket, true) {
+            return Err(Error::WrongPhase);
+        }
+        let (packet, n, _) = self.out_packet.take().ok_or(Error::WrongPhase)?;
         self.device.bulk_out(&packet[..n])
     }
 
-    pub fn queue_in(&mut self) -> Result<(), Error> {
-        if self.in_packet.is_some() {
+    pub fn queue_in(&mut self) -> Result<Ticket<BOT_IN>, Error> {
+        if !self.tx.available() || self.in_packet.is_some() {
             return Err(Error::WrongPhase);
         }
         let mut packet = [0; PACKET];
@@ -375,12 +424,24 @@ impl<'a> Endpoints<'a> {
             packet[..data.len()].copy_from_slice(data);
             data.len()
         };
-        self.in_packet = Some((packet, n, status));
-        Ok(())
+        let ticket = self.tx.submit().ok_or(Error::WrongPhase)?;
+        self.in_packet = Some((packet, n, status, ticket));
+        Ok(ticket)
     }
 
     pub fn consume_in(&mut self, bytes: &mut [u8; PACKET]) -> Result<usize, Error> {
-        let (packet, n, status) = self.in_packet.take().ok_or(Error::WrongPhase)?;
+        self.finish_in(self.in_packet.as_ref().ok_or(Error::WrongPhase)?.3, bytes)
+    }
+
+    pub fn finish_in(
+        &mut self,
+        ticket: Ticket<BOT_IN>,
+        bytes: &mut [u8; PACKET],
+    ) -> Result<usize, Error> {
+        if !self.tx.complete(ticket, true) {
+            return Err(Error::WrongPhase);
+        }
+        let (packet, n, status, _) = self.in_packet.take().ok_or(Error::WrongPhase)?;
         if status {
             self.device.transport.status_sent()?;
         } else {
@@ -392,8 +453,22 @@ impl<'a> Endpoints<'a> {
 
     /// Cancel both slots before applying BOT reset to the command handler.
     pub fn reset(&mut self) {
+        self.begin_reset();
+        assert!(self.drain_reset(true));
+    }
+
+    pub fn begin_reset(&mut self) {
+        self.tx.cancel();
+        self.rx.cancel();
+    }
+
+    pub fn drain_reset(&mut self, both_idle: bool) -> bool {
+        if !self.tx.drain(both_idle) || !self.rx.drain(both_idle) {
+            return false;
+        }
         self.in_packet = None;
         self.out_packet = None;
         self.device.reset();
+        true
     }
 }

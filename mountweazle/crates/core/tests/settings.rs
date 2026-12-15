@@ -196,3 +196,164 @@ fn diagnostic_topology_survives_commit_with_independent_cdc_recovery() {
         assert_eq!(sector[55], flag);
     }
 }
+
+#[test]
+fn cancelled_cdc_bytes_cannot_request_recovery_after_reset() {
+    use mountweazle_core::{flash_service::State, native_usb::DiagnosticIo};
+    let mut io = DiagnosticIo::default();
+    let old = io.arm_out().unwrap();
+    assert_eq!(io.received(old, b"STATUS\n", State::Idle), Some(7));
+    let (reply, _) = io.send().unwrap();
+    let late = io.arm_out().unwrap();
+    io.begin_reset();
+    assert!(!io.drain_reset(false));
+    assert!(!io.sent(reply));
+    assert!(io.arm_out().is_none());
+    assert!(io.drain_reset(true));
+    let current = io.arm_out().unwrap();
+    assert_eq!(io.received(late, b"RECOVER\n", State::Idle), None);
+    assert_eq!(io.received(current, b"RECOVER\n", State::Idle), Some(8));
+    let (ack, _) = io.send().unwrap();
+    assert!(!io.sent(reply));
+    assert!(!io.take_recovery_request());
+    assert!(io.sent(ack));
+    assert!(io.take_recovery_request());
+    assert!(!io.take_recovery_request());
+}
+
+#[test]
+fn asynchronous_settings_require_distinct_body_and_marker_completions() {
+    use mountweazle_core::persistence::{Commit, Controller, Progress, replacement};
+    let candidate = validate(ONE.as_bytes(), &LIMITS).unwrap();
+    let erased = [0xff; SIZE];
+    let mut image = erased;
+    let mut controller = Controller::default();
+    let mut stale = None;
+    for fault in 0..9 {
+        let plan = replacement([&erased; 2], None, &candidate, &LIMITS, &mut image).unwrap();
+        let mut readback = plan.prepared().to_vec();
+        let (mut tx, body) = Commit::begin(&mut controller, plan).unwrap();
+        if let Some(old) = stale {
+            assert_eq!(tx.observe(old, 0, Some(Ok(&readback))), Progress::Waiting);
+        }
+        stale = Some(body);
+        assert_eq!(tx.observe(body, 0, None), Progress::Waiting);
+        if fault == 0 {
+            tx.cancel();
+            assert!(!tx.drain_cancelled(false));
+            assert_eq!(tx.observe(body, 0, Some(Ok(&readback))), Progress::Waiting);
+            assert!(tx.drain_cancelled(true));
+            continue;
+        }
+        if fault == 1 {
+            readback[3] ^= 1;
+        }
+        let result = if fault == 2 {
+            Err(())
+        } else {
+            Ok(readback.as_slice())
+        };
+        let step = tx.observe(body, usize::from(fault == 3), Some(result));
+        if fault <= 3 {
+            assert_eq!(step, Progress::Discarded);
+            continue;
+        }
+        let Progress::ProgramMarker(marker) = step else {
+            panic!("body readback");
+        };
+        stale = Some(marker);
+        readback[SIZE - 2..].fill(0);
+        assert_eq!(tx.observe(body, 0, Some(Ok(&readback))), Progress::Waiting);
+        if fault == 4 {
+            tx.cancel();
+            assert_eq!(
+                tx.observe(marker, 0, Some(Ok(&readback))),
+                Progress::Waiting
+            );
+            assert!(tx.drain_cancelled(true));
+            assert_eq!(
+                settings::recover(&readback, &erased, &LIMITS)
+                    .unwrap()
+                    .unwrap()
+                    .0,
+                1
+            );
+            continue;
+        }
+        if fault == 5 {
+            readback[SIZE - 1] = 0xff;
+        }
+        if fault == 6 {
+            readback[0] ^= 1;
+        }
+        let observed = if fault == 7 {
+            Err(())
+        } else {
+            Ok(readback.as_slice())
+        };
+        assert_eq!(
+            tx.observe(marker, 0, Some(observed)),
+            if fault == 8 {
+                Progress::Verified
+            } else {
+                Progress::Discarded
+            }
+        );
+        assert_eq!(
+            tx.observe(marker, 0, Some(Ok(&readback))),
+            Progress::Waiting
+        );
+    }
+}
+
+#[test]
+fn diagnostic_reset_cannot_authorize_a_settings_marker_on_the_same_controller() {
+    use mountweazle_core::{
+        diagnostic_fat::{Volume, Workspace},
+        diagnostic_store::{self, Bank},
+        persistence::{self, Commit, Controller, Progress},
+        record::{MARKER_BYTES, PAGE_BYTES},
+    };
+    let mut controller = Controller::default();
+    let mut workspace = Workspace::empty();
+    let volume = Volume::new(b"status", b"active", &mut workspace).unwrap();
+    let erased: Bank = [[0xff; PAGE_BYTES]; 3];
+    let mut image = erased;
+    let mut readback = erased;
+    let delayed = {
+        let plan = diagnostic_store::replacement(&volume, [&erased; 2], None, &mut image).unwrap();
+        let (mut tx, body) = Commit::begin(&mut controller, plan).unwrap();
+        readback
+            .as_flattened_mut()
+            .copy_from_slice(tx.plan().prepared());
+        let Progress::ProgramMarker(marker) =
+            tx.observe(body, 0, Some(Ok(readback.as_flattened())))
+        else {
+            panic!("expected marker")
+        };
+        tx.cancel();
+        assert!(!tx.drain_cancelled(false));
+        readback[2][PAGE_BYTES - MARKER_BYTES..].fill(0);
+        assert!(tx.drain_cancelled(true));
+        marker
+    };
+    // A late physical marker is discoverable, but it cannot acknowledge
+    // the cancelled USB transaction or the next operation on slot zero.
+    assert_eq!(
+        diagnostic_store::newest([&readback, &erased]),
+        Ok(Some((0, 1)))
+    );
+    let candidate = validate(ONE.as_bytes(), &LIMITS).unwrap();
+    let mut slot = [0xff; SIZE];
+    let plan =
+        persistence::replacement([&[0xff; SIZE]; 2], None, &candidate, &LIMITS, &mut slot).unwrap();
+    let (mut tx, body) = Commit::begin(&mut controller, plan).unwrap();
+    let mut bytes = tx.plan().prepared().to_vec();
+    assert_eq!(tx.observe(delayed, 0, Some(Ok(&bytes))), Progress::Waiting);
+    let Progress::ProgramMarker(marker) = tx.observe(body, 0, Some(Ok(&bytes))) else {
+        panic!("expected settings marker")
+    };
+    bytes[SIZE - MARKER_BYTES..].fill(0);
+    assert_eq!(tx.observe(delayed, 0, Some(Ok(&bytes))), Progress::Waiting);
+    assert_eq!(tx.observe(marker, 0, Some(Ok(&bytes))), Progress::Verified);
+}

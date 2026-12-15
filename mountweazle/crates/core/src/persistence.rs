@@ -99,7 +99,7 @@ pub fn journal_batch<'a, const N: usize>(
     image: &'a mut [u8],
 ) -> Result<(Write<'a>, usize), Error> {
     if !(2..=95).contains(&pages.len())
-        || !(64..=2048).contains(&image.len())
+        || !(64..=crate::record::PAGE_BYTES).contains(&image.len())
         || !image.len().is_multiple_of(2)
     {
         return Err(Error::Size);
@@ -242,5 +242,105 @@ impl<const N: usize, const PAGE: usize> JournalWriter<N, PAGE> {
         }
         self.pending = None;
         Ok(p.count)
+    }
+}
+
+use crate::completion::{Slot, Ticket};
+
+/// One retained controller slot across transactions and USB resets. The
+/// platform holds the outer SRAM lease until actual controller drain. No
+/// interrupt may retain the borrowed image or manufacture a completion.
+pub type Controller = Slot<0>;
+pub type Submission = Ticket<0>;
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Progress {
+    Waiting,
+    ProgramMarker(Submission),
+    Verified,
+    Discarded,
+}
+
+#[must_use]
+pub struct Commit<'a> {
+    controller: &'a mut Controller,
+    plan: Write<'a>,
+    marker: bool,
+    finished: bool,
+}
+
+impl<'a> Commit<'a> {
+    /// Call under exclusive storage ownership after validating the inactive
+    /// destination. The first ticket covers an erase/body operation.
+    pub fn begin(
+        controller: &'a mut Controller,
+        plan: Write<'a>,
+    ) -> Result<(Self, Submission), Error> {
+        let ticket = controller.submit().ok_or(Error::Busy)?;
+        Ok((
+            Self {
+                controller,
+                plan,
+                marker: false,
+                finished: false,
+            },
+            ticket,
+        ))
+    }
+
+    pub fn plan(&self) -> &Write<'a> {
+        &self.plan
+    }
+
+    /// A timeout or reset revokes both stages. An uncertain marker may
+    /// already be durable. Recover by scanning the slots, never by replay.
+    pub fn cancel(&mut self) {
+        if !self.finished {
+            self.controller.cancel();
+        }
+    }
+
+    pub fn drain_cancelled(&mut self, quiescent: bool) -> bool {
+        if self.finished || !self.controller.drain(quiescent) {
+            return false;
+        }
+        self.finished = true;
+        true
+    }
+
+    /// None means still busy. Err means a terminal controller failure.
+    /// Only pass fresh independent readback of the indicated destination.
+    pub fn observe(
+        &mut self,
+        ticket: Submission,
+        index: usize,
+        outcome: Option<Result<&[u8], ()>>,
+    ) -> Progress {
+        if self.finished || !self.controller.complete(ticket, outcome.is_some()) {
+            return Progress::Waiting;
+        }
+        self.finished = true;
+        let Some(Ok(bytes)) = outcome else {
+            return Progress::Discarded;
+        };
+        if index != self.plan.index {
+            return Progress::Discarded;
+        }
+        if self.marker {
+            return if self.plan.verify_after_marker(bytes).is_ok() {
+                Progress::Verified
+            } else {
+                Progress::Discarded
+            };
+        }
+        if self.plan.verify_before_marker(bytes).is_err() {
+            return Progress::Discarded;
+        }
+        let Some(next) = self.controller.submit() else {
+            return Progress::Discarded;
+        };
+        self.finished = false;
+        self.marker = true;
+        Progress::ProgramMarker(next)
     }
 }

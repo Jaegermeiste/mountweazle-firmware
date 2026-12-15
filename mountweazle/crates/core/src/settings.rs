@@ -13,7 +13,7 @@ pub enum Diagnostics {
 }
 
 pub(crate) const MAX_PROFILES: usize = 8;
-pub(crate) const MAX_PAYLOAD: usize = 2030; // One 2048-byte M1 slot less its envelope.
+pub(crate) const MAX_PAYLOAD: usize = record::MAX_PAYLOAD;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Problem {

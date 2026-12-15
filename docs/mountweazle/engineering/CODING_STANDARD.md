@@ -3,6 +3,9 @@
 Normative principles: readable, maintainable, defensive and deterministic code; safe Rust for new high-level logic; preserve upstream C conventions in inherited files. Inspired by Clean Code, CERT C, BARR-C, JPL Power of Ten and Design by Contract; no claim of certification or formal MISRA compliance.
 
 ## Readability
+
+Use named compile-time constants for hardware limits, memory regions, endpoint addresses and repeated format sizes. Derive related bounds from the owning definition. Prefer Rust `const` or scoped C constants and macros over mutable globals. Keep independent golden wire bytes and boundary values in tests where deriving them from the implementation would hide a regression.
+
 Use descriptive intention-revealing snake_case, subsystem-prefixed C API names, explicit units (`motor_start_timeout_ms`, `step_interval_us`, `target_cylinder`, `spindle_rpm_x100`, `host_bytes_written`). Short names only in obvious local scope. Avoid Hungarian notation except established upstream style, cryptic flags, magic constants and unexplained abbreviations. Use named constants for protocol/physical values, cite spec or measured reason. Prefer explicit enums/state transitions over mutually inconsistent booleans. Separate command validation, block mapping, codec, flux and logging responsibilities; dependency directions clear. Avoid gratuitous abstraction, duplicate logic, premature optimization and speculative features. DRY/KISS/YAGNI pragmatically. Optimize only with measured CPU, memory or latency evidence; document trade-offs and verify regression.
 
 Soft review triggers for new code (not automatic rejection): about 50 executable lines/function, cyclomatic complexity >10, nesting >3 levels, >5–6 parameters, 100-character line guideline. Justify where complete state machine is clearer than forced fragmentation. Use clang-format/rustfmt on new code only; do not reformat inherited code wholesale.

@@ -58,7 +58,7 @@ impl<const C: usize, const R: usize, const N: usize, const P: usize> JournalPool
             || R < 2
             || C.checked_add(R).is_none_or(|n| n > 95)
             || N < 2
-            || !(64..=2048).contains(&P)
+            || !(64..=crate::record::PAGE_BYTES).contains(&P)
             || !P.is_multiple_of(2)
         {
             return Err(Error::Size);

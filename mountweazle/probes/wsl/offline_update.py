@@ -63,8 +63,9 @@ class Simulation:
     def unit(self, connection):
         version = OLD if self.loader else self.version
         return SimpleNamespace(ser=connection, hw_model=4, hw_submodel=2,
-                               mcu_id=7, mcu_sram_kb=224, usb_buf_kb=128,
-                               mcu_mhz=144 if self.loader else 216,
+                               mcu_id=link.AT32F403A_ID, mcu_sram_kb=link.EXTENDED_SRAM_KIB,
+                               usb_buf_kb=link.STREAM_KIB,
+                               mcu_mhz=link.LOADER_MHZ if self.loader else link.APPLICATION_MHZ,
                                update_mode=self.loader, update_jumpered=False,
                                can_mode_switch=True, jumperless_update=True,
                                version=version, switch_fw_mode=self.switch,

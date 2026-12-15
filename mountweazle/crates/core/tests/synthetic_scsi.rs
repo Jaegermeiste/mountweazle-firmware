@@ -377,24 +377,200 @@ fn ufi_read_probe_rejects_cross_subclass_and_unsupported_fields() {
     let valid = [0x23, 0, 0, 0, 0, 0, 0, 0, 12, 0, 0, 0];
     assert!(prepare(&valid, Sense::default(), m, &mut reply).is_err());
     for other in [Medium::Diagnostic, Medium::Scratch] {
-        assert!(prepare_ufi_read(&valid, other, &mut reply).is_err());
+        assert!(prepare_ufi_read(&valid, Sense::default(), other, &mut reply).is_err());
     }
     for n in 0..=16 {
         let mut cmd = valid.to_vec();
         cmd.resize(n, 0);
-        assert_eq!(prepare_ufi_read(&cmd, m, &mut reply).is_ok(), n == 12);
+        assert_eq!(
+            prepare_ufi_read(&cmd, Sense::default(), m, &mut reply).is_ok(),
+            n == 12
+        );
     }
     for i in [1, 2, 3, 4, 5, 6, 9, 10, 11] {
         let mut cmd = valid;
         cmd[i] = 0xff;
-        assert!(prepare_ufi_read(&cmd, m, &mut reply).is_err());
+        assert!(prepare_ufi_read(&cmd, Sense::default(), m, &mut reply).is_err());
     }
     for op in [0x25, 0x28, 0x2a] {
         let mut cmd = [0; 12];
         cmd[0] = op;
-        assert!(prepare_ufi_read(&cmd[..10], m, &mut reply).is_err());
-        assert_eq!(prepare_ufi_read(&cmd, m, &mut reply).is_ok(), op != 0x2a);
+        assert!(prepare_ufi_read(&cmd[..10], Sense::default(), m, &mut reply).is_err());
+        assert_eq!(
+            prepare_ufi_read(&cmd, Sense::default(), m, &mut reply).is_ok(),
+            op != 0x2a
+        );
         cmd[11] = 1;
-        assert!(prepare_ufi_read(&cmd, m, &mut reply).is_err());
+        assert!(prepare_ufi_read(&cmd, Sense::default(), m, &mut reply).is_err());
+    }
+}
+
+#[test]
+fn late_out_data_and_status_cannot_complete_identical_reissued_commands() {
+    for status_phase in [false, true] {
+        let mut d = Device::default();
+        let cmd = cbw(&[0x25, 0, 0, 0, 0, 0, 0, 0, 0, 0], 8, true);
+        let old_out = d.queue_out(&cmd).unwrap();
+        d.finish_out(old_out).unwrap();
+        if status_phase {
+            assert_eq!(input(&mut d).len(), 8);
+        }
+        let old_in = d.queue_in().unwrap();
+        let mut buf = [0xaa; PACKET];
+        d.begin_reset();
+        assert!(!d.drain_reset(false));
+        assert_eq!(d.finish_in(old_in, &mut buf), Err(Error::WrongPhase));
+        assert!(d.queue_out(&cmd).is_err());
+        assert!(d.drain_reset(true));
+        d.device.transport.clear_halt(Pipe::In).unwrap();
+        d.device.transport.clear_halt(Pipe::Out).unwrap();
+        let new_out = d.queue_out(&cmd).unwrap();
+        assert_eq!(d.finish_out(old_out), Err(Error::WrongPhase));
+        d.finish_out(new_out).unwrap();
+        if status_phase {
+            assert_eq!(input(&mut d).len(), 8);
+        }
+        let new_in = d.queue_in().unwrap();
+        assert_eq!(d.finish_in(old_in, &mut buf), Err(Error::WrongPhase));
+        assert_eq!(buf, [0xaa; PACKET]);
+        assert_eq!(
+            d.finish_in(new_in, &mut buf).unwrap(),
+            if status_phase { 13 } else { 8 }
+        );
+        assert_eq!(d.finish_in(new_in, &mut buf), Err(Error::WrongPhase));
+        if !status_phase {
+            status(&mut d, 0, 0);
+        }
+        assert_eq!(d.device.transport.phase(), Phase::AwaitCommand);
+    }
+}
+
+#[test]
+fn ufi_identity_and_sense_survive_interleaved_diagnostic_traffic() {
+    use mountweazle_core::{flash_service::State, native_usb::DiagnosticIo, scsi::Medium};
+    let mut io = DiagnosticIo::default();
+    let mut d = Device::ufi(Medium::Synthetic1440);
+    for op in [0, 3, 0x12] {
+        for pos in 1..12 {
+            if pos == 4 && op != 0 {
+                continue;
+            }
+            let mut invalid = [0; 12];
+            invalid[0] = op;
+            invalid[pos] = 1;
+            d.bulk_out(&cbw(&invalid, 0, false)).unwrap();
+            status(&mut d, 0, 1);
+        }
+    }
+    for n in [8, 18, 18] {
+        let mut sense = [0; 12];
+        sense[0] = 3;
+        sense[4] = n;
+        d.bulk_out(&cbw(&sense, n.into(), true)).unwrap();
+        let data = input(&mut d);
+        assert_eq!(&data[..8], &[0x70, 0, 5, 0, 0, 0, 0, 10]);
+        if n == 18 {
+            assert_eq!(data[12], 0x24);
+        }
+        status(&mut d, 0, 0);
+    }
+    d.bulk_out(&cbw(&[0; 12], 0, false)).unwrap();
+    status(&mut d, 0, 0);
+    d.bulk_out(&cbw(&[3, 0, 0, 0, 18, 0, 0, 0, 0, 0, 0, 0], 18, true))
+        .unwrap();
+    assert_eq!(input(&mut d)[2], 0);
+    status(&mut d, 0, 0);
+    let cmd = [0x12, 0, 0, 0, 36, 0, 0, 0, 0, 0, 0, 0];
+    d.bulk_out(&cbw(&cmd, 36, true)).unwrap();
+    let id = io.arm_out().unwrap();
+    assert_eq!(io.received(id, b"STATUS\n", State::Pending), Some(7));
+    let (ack, reply) = io.send().unwrap();
+    let data = input(&mut d);
+    assert_eq!(&data[..5], &[0, 0x80, 0, 1, 31]);
+    assert_eq!(&data[32..], b"0.01");
+    let old = d.queue_in().unwrap();
+    d.control([0x21, 0xff, 0, 0, 2, 0, 0, 0]);
+    assert!(d.finish_in(old, &mut [0; 64]).is_err());
+    assert_eq!(reply, b"journal pending\r\n");
+    assert!(io.sent(ack));
+    d.device.transport.clear_halt(Pipe::In).unwrap();
+    d.device.transport.clear_halt(Pipe::Out).unwrap();
+    d.bulk_out(&cbw(&cmd, 36, true)).unwrap();
+    assert_eq!(input(&mut d), data);
+    status(&mut d, 0, 0);
+}
+
+#[test]
+fn logical_identity_uses_role_not_lun_geometry_or_backup_domain() {
+    use mountweazle_core::{
+        backup_identity::{Role::*, backup_id, lun_id},
+        scsi::{Operation, UnitSerial},
+    };
+    // Python hashlib.sha256(domain + bytes(range(12))) independent vectors.
+    let uid = [0x03020100, 0x07060504, 0x0b0a0908];
+    let expected = [
+        (DriveA, b"9cf9b56f52882fd0019f0143"),
+        (DriveB, b"fff935019b38535bef3dd467"),
+        (Diagnostics, b"f819f06aa3faf9061304b643"),
+    ];
+    let mut reply = [0; 36];
+    for order in [[0, 1, 2], [2, 0, 1], [1, 2, 0]] {
+        for i in order {
+            let (role, golden) = expected[i];
+            let id = UnitSerial::new(role, uid).unwrap();
+            assert_ne!(lun_id(role, uid).unwrap(), backup_id(uid));
+            assert!(UnitSerial::new(role, [0; 3]).is_none());
+            assert!(UnitSerial::new(role, [u32::MAX; 3]).is_none());
+            assert!(matches!(
+                id.inquiry(&[0x12, 1, 0, 0, 6, 0], &mut reply),
+                Ok(Operation::Reply(6))
+            ));
+            assert_eq!(&reply[..6], &[0, 0, 0, 2, 0, 0x80]);
+            for alloc in [0, 1, 4, 27, 28, 255] {
+                let Ok(Operation::Reply(n)) = id.inquiry(&[0x12, 1, 0x80, 0, alloc, 0], &mut reply)
+                else {
+                    panic!()
+                };
+                assert_eq!(n, usize::from(alloc.min(28)));
+                assert_eq!(&reply[..4], &[0, 0x80, 0, 24]);
+                assert_eq!(&reply[4..28], golden);
+            }
+            for bad in [
+                [0x12, 0, 0x80, 0, 28, 0],
+                [0x12, 1, 0x83, 0, 28, 0],
+                [0x12, 1, 0, 0, 28, 1],
+            ] {
+                assert!(id.inquiry(&bad, &mut reply).is_err());
+            }
+        }
+    }
+    let mut unique = std::collections::HashSet::new();
+    for n in 1..=1024 {
+        for role in [DriveA, DriveB, Diagnostics] {
+            assert!(unique.insert(lun_id(role, [n, 2, 3]).unwrap()));
+        }
+    }
+}
+
+#[test]
+fn transparent_vpd_distinguishes_three_roles_across_cold_attach() {
+    for _ in 0..2 {
+        let mut ws = mountweazle_core::diagnostic_fat::Workspace::empty();
+        let mut d = Device::diagnostic(b"status", b"active", &mut ws);
+        d.enable_synthetic_luns();
+        d.identify_synthetic_luns([0x03020100, 0x07060504, 0x0b0a0908])
+            .unwrap();
+        for (lun, expected) in [
+            (2, b"fff935019b38535bef3dd467"),
+            (0, b"f819f06aa3faf9061304b643"),
+            (1, b"9cf9b56f52882fd0019f0143"),
+        ] {
+            let mut c = cbw(&[0x12, 1, 0x80, 0, 28, 0], 28, true);
+            c[13] = lun;
+            d.bulk_out(&c).unwrap();
+            let data = input(&mut d);
+            assert_eq!(&data[4..], expected);
+            status(&mut d, 0, 0);
+        }
     }
 }

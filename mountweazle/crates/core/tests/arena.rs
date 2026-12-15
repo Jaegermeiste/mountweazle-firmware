@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: MIT
-use mountweazle_core::arena::{Arena, BASE, CAPACITY, Layout};
+use mountweazle_core::arena::{AT32F403A_SERIES, Arena, BASE, CAPACITY, EXTENDED_SRAM_KIB, Layout};
 
 const STOCK: Layout = Layout {
-    series: 0x07,
-    sram_kib: 224,
+    series: AT32F403A_SERIES,
+    sram_kib: EXTENDED_SRAM_KIB,
     bss_end: 0x2000_1880,
     ring_start: 0x2000_1880,
-    ring_bytes: 131072,
+    ring_bytes: mountweazle_core::arena::STREAM_BYTES,
 };
 
 #[test]
 fn preserve_static_and_stream_bytes_through_maximum_linker_usage() {
-    let mut ram = vec![0x5a; 224 * 1024];
+    let mut ram = vec![0x5a; EXTENDED_SRAM_KIB as usize * 1024];
     for size in [6272, 6400, 26936, 27064, 32768] {
         let end = 0x2000_0000 + size;
         let layout = Layout {

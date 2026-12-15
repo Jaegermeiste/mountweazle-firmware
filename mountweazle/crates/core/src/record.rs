@@ -21,6 +21,9 @@ impl Store {
 }
 const HEADER: usize = 12;
 const TRAILER: usize = 6;
+pub const PAGE_BYTES: usize = 2048;
+pub const MARKER_BYTES: usize = 2;
+pub const MAX_PAYLOAD: usize = PAGE_BYTES - HEADER - TRAILER;
 const VERSION: u16 = 1;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
@@ -45,7 +48,7 @@ pub(crate) fn crc32_update(mut crc: u32, bytes: &[u8]) -> u32 {
 }
 
 fn body_size(slot_size: usize) -> Result<usize, Error> {
-    if !(HEADER + TRAILER..=2048).contains(&slot_size) || !slot_size.is_multiple_of(2) {
+    if !(HEADER + TRAILER..=PAGE_BYTES).contains(&slot_size) || !slot_size.is_multiple_of(2) {
         return Err(Error::Size);
     }
     Ok(slot_size - TRAILER)

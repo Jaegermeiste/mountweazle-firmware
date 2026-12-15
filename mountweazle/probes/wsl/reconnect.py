@@ -15,6 +15,11 @@ from serial.tools.list_ports import comports
 
 USB_ID = (0x1209, 0x4D69)
 TIMEOUT = 30
+AT32F403A_ID = 7
+EXTENDED_SRAM_KIB = 224
+STREAM_KIB = 128
+LOADER_MHZ = 144
+APPLICATION_MHZ = 216
 
 
 def require(condition, message):
@@ -98,13 +103,13 @@ def identify(board, port, bootloader, expected_version=(1, 6)):
     try:
         unit = Unit(connection)
         require(board.port() == port and (unit.hw_model, unit.hw_submodel) == (4, 2)
-                and unit.mcu_id == 7 and unit.mcu_sram_kb == 224 and unit.version == expected_version,
+                and unit.mcu_id == AT32F403A_ID and unit.mcu_sram_kb == EXTENDED_SRAM_KIB and unit.version == expected_version,
                 "unexpected board or firmware")
         require(unit.update_mode == bootloader, "unexpected operating mode")
         if bootloader:
-            require(not unit.update_jumpered and unit.mcu_mhz == 144, "unexpected bootloader")
+            require(not unit.update_jumpered and unit.mcu_mhz == LOADER_MHZ, "unexpected bootloader")
         else:
-            require(unit.mcu_mhz == 216 and unit.usb_buf_kb == 128, "unexpected application")
+            require(unit.mcu_mhz == APPLICATION_MHZ and unit.usb_buf_kb == STREAM_KIB, "unexpected application")
         return unit
     except BaseException:
         connection.close()

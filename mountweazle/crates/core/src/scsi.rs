@@ -38,7 +38,9 @@ impl Medium {
             out[13] = if hd { 1 } else { 2 };
             out[14] = 1;
             out[16] = 2;
-            out[17] = if hd { 224 } else { 112 };
+            const HD_ROOT_ENTRIES: u8 = 224;
+            const DD_ROOT_ENTRIES: u8 = 112;
+            out[17] = if hd { HD_ROOT_ENTRIES } else { DD_ROOT_ENTRIES };
             out[19..21].copy_from_slice(&(self.blocks() as u16).to_le_bytes());
             out[21] = media;
             out[22] = fat;
@@ -157,11 +159,12 @@ pub fn prepare(
     }
 }
 
-/// Isolated UFI 1.0 capacity/read experiment for a single synthetic LUN.
+/// Isolated UFI 1.0 identity, sense and read experiment for a single synthetic LUN.
 /// Dispatch by subclass, never by guessing from the CDB length. No formatting,
-/// alternate geometries, or writable media. See section 4.10, tables 29–33.
+/// alternate geometries, or writable media. See §§4.2, 4.9–11 and 4.16.
 pub fn prepare_ufi_read(
     cdb: &[u8],
+    sense: Sense,
     medium: Medium,
     reply: &mut [u8; 36],
 ) -> Result<Operation, Sense> {
@@ -170,6 +173,16 @@ pub fn prepare_ufi_read(
         return Err(Sense::BAD_FIELD);
     }
     match cdb {
+        [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] => Ok(Operation::Ready),
+        [0x12, 0, 0, 0, n, 0, 0, 0, 0, 0, 0, 0] => {
+            // UFI has its own version and response format, even when
+            // sharing the fixture's vendor and product text.
+            let op = prepare(&[0x12, 0, 0, 0, *n, 0], sense, medium, reply)?;
+            reply[2..4].copy_from_slice(&[0, 1]);
+            reply[32..36].copy_from_slice(b"0.01");
+            Ok(op)
+        }
+        [3, 0, 0, 0, _, 0, 0, 0, 0, 0, 0, 0] => prepare(&cdb[..6], sense, medium, reply),
         [0x23, 0, 0, 0, 0, 0, 0, hi, lo, 0, 0, 0] => {
             reply[3] = 8;
             reply[4..8].copy_from_slice(&medium.blocks().to_be_bytes());
@@ -180,7 +193,53 @@ pub fn prepare_ufi_read(
             ))
         }
         [0x25 | 0x28, .., 0, 0] => prepare(&cdb[..10], Sense::default(), medium, reply),
-        [0x23 | 0x25 | 0x28, ..] => Err(Sense::BAD_FIELD),
+        [0 | 3 | 0x12 | 0x23 | 0x25 | 0x28, ..] => Err(Sense::BAD_FIELD),
         _ => Err(Sense::BAD_OPCODE),
+    }
+}
+
+/// Synthetic transparent-SCSI VPD experiment only. Bind identities once per
+/// board and logical role, never to media geometry or a transient LUN index.
+/// UFI 1.0 §4.2 requires EVPD zero and does not dispatch here.
+pub struct UnitSerial([u8; 12]);
+
+impl UnitSerial {
+    pub fn new(role: crate::backup_identity::Role, uid: [u32; 3]) -> Option<Self> {
+        crate::backup_identity::lun_id(role, uid).map(Self)
+    }
+
+    pub fn inquiry(&self, cdb: &[u8], reply: &mut [u8; 36]) -> Result<Operation, Sense> {
+        const SUPPORTED: u8 = 0;
+        const SERIAL: u8 = 0x80;
+        const HEX: &[u8; 16] = b"0123456789abcdef";
+        const HEADER: usize = 4;
+        reply.fill(0);
+        let &[0x12, 1, page, hi, lo, 0] = cdb else {
+            return Err(Sense::BAD_FIELD);
+        };
+        let len = match page {
+            SUPPORTED => {
+                reply[HEADER..HEADER + 2].copy_from_slice(&[SUPPORTED, SERIAL]);
+                2
+            }
+            SERIAL => {
+                for (pair, byte) in reply[HEADER..]
+                    .as_chunks_mut::<2>()
+                    .0
+                    .iter_mut()
+                    .zip(self.0)
+                {
+                    pair[0] = HEX[usize::from(byte >> 4)];
+                    pair[1] = HEX[usize::from(byte & 0xf)];
+                }
+                self.0.len() * 2
+            }
+            _ => return Err(Sense::BAD_FIELD),
+        };
+        reply[1] = page;
+        reply[3] = len as u8;
+        Ok(Operation::Reply(
+            (HEADER + len).min(usize::from(u16::from_be_bytes([hi, lo]))),
+        ))
     }
 }

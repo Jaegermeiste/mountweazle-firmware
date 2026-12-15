@@ -11,6 +11,9 @@ from size_layout import run
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
+STREAM_BYTES = 128 * 1024
+UPPER_BASE = 0x20000000 + 32 * 1024 + STREAM_BYTES
+SRAM_END = 0x20000000 + 224 * 1024
 STOCK = "e6396e9ca5fa8b58b8bfbb76805443cc215c339c"
 
 
@@ -94,13 +97,13 @@ def measure_services(root, app, make, profile):
     run("rustc", "--edition=2024", "--target", "thumbv7em-none-eabi",
         "--crate-type=staticlib", "-Copt-level=s", "-Cpanic=abort", footprint,
         "--extern", f"mountweazle_core={lib}", "-o", archive, cwd=crate)
-    roots = ("journal", "diagnostics", "mount", "settings", "transport", "layout", "submission", "arena")
+    roots = ("journal", "diagnostics", "mount", "settings", "transport", "layout", "submission", "arena", "completion")
     flags = ",".join("-u,mw_measure_" + name for name in roots)
     extra = make.copy()
     extra[extra.index("window.elf")] = "services.elf"
-    extra[-1] += f" -Wl,{flags},-u,mw_upper_probe {archive}"
+    extra[-1] += f" -Wl,{flags},-u,mw_upper_probe,-u,mw_upper_begin,-u,mw_upper_event {archive}"
     script = (app / "window.ld").read_text()
-    script = replace_once(script, "MEMORY\n{", "MEMORY\n{\n  UPPER (rw) : ORIGIN = 0x20028000, LENGTH = 64K")
+    script = replace_once(script, "MEMORY\n{", f"MEMORY\n{{\n  UPPER (rw) : ORIGIN = {UPPER_BASE:#x}, LENGTH = {SRAM_END - UPPER_BASE}")
     script = replace_once(script, "  /DISCARD/", """
   .upper (NOLOAD) : {
     mw_upper_start = .;
@@ -111,8 +114,8 @@ def measure_services(root, app, make, profile):
     # Sizes are exported from the exact target Rust compilation.
     sizes = run("arm-none-eabi-nm", "-S", "--defined-only", archive)
     reservations = [int(size,16) for size in re.findall(
-        r"^\w+ (\w+) R mw_size_(?:pools|fat|storage|volume|port|bot|layout)$", sizes, re.M)]
-    if len(reservations) != 7:
+        r"^\w+ (\w+) R mw_size_(?:pools|fat|storage|volume|port|bot|layout|async)$", sizes, re.M)]
+    if len(reservations) != 8:
         raise ValueError("missing target storage sizes")
     upper = int(re.search(r"^\w+ (\w+) R mw_size_upper$", sizes, re.M)[1], 16)
     if upper != 8192:
@@ -147,11 +150,12 @@ def measure_services(root, app, make, profile):
         raise RuntimeError(tuned.stderr + (app / "services.map").read_text()[-200:])
     measured = symbols(app / "services.elf")
     assert all("mw_measure_" + name in measured for name in roots)
-    assert measured["mw_upper_start"] == 0x20028000
-    assert measured["mw_upper_end"] == 0x20038000
+    assert measured["mw_upper_start"] == UPPER_BASE
+    assert measured["mw_upper_end"] == SRAM_END
     assert "mw_upper_probe" in measured and "mw_upper_init" in measured
+    assert "mw_upper_begin" in measured and "mw_upper_event" in measured
     assert measured["u_buf"] == measured["_ebss"]
-    assert measured["u_buf"] + 128 * 1024 <= 0x20028000
+    assert measured["u_buf"] + STREAM_BYTES <= UPPER_BASE
     end = measured["_ldat"] + measured["_edat"] - measured["_sdat"]
     print(f"{profile} retained services: flash {end-0x08004000} / 49152; "
           f"SRAM {measured['u_buf']-0x20000000} / 32768; "
@@ -283,6 +287,10 @@ if __name__ == "__main__":
         run("cc", "-std=c99", "-Wall", "-Wextra", "-Werror", HERE / "upper_test.c",
             "-o", root / "upper-test")
         run(root / "upper-test")
+        run("cc", "-std=c99", "-Wall", "-Wextra", "-Werror", "-no-pie",
+            f"-Wl,--defsym=mw_upper_start={UPPER_BASE:#x},--defsym=mw_upper_end={SRAM_END:#x}",
+            HERE / "upper_adapter_test.c", "-o", root / "upper-adapter")
+        run(root / "upper-adapter")
         compile_control(root, root, host=True)
         for profile in ("prod", "debug"):
             build(root, profile)

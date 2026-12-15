@@ -187,14 +187,14 @@ fn critical_arrival_cannot_hijack_busy_routine_controller() {
 #[test]
 fn upper_sram_keeps_diagnostic_image_intact_during_journal_commit() {
     use mountweazle_core::{
-        arena::{Arena, BASE, CAPACITY, Layout},
+        arena::{AT32F403A_SERIES, Arena, BASE, CAPACITY, EXTENDED_SRAM_KIB, Layout},
         diagnostic_fat::{Volume, Workspace},
         diagnostic_store::{self, Bank},
     };
     let mut memory = vec![0xa5; CAPACITY];
     let layout = Layout {
-        series: 7,
-        sram_kib: 224,
+        series: AT32F403A_SERIES,
+        sram_kib: EXTENDED_SRAM_KIB,
         bss_end: 0x2000_8000,
         ring_start: 0x2000_8000,
         ring_bytes: 128 * 1024,

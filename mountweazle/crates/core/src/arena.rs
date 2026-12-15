@@ -3,14 +3,16 @@
 //! The platform must supply an exclusive window with the stated physical base.
 //! No code here maps hardware, changes SRAM options or starts DMA.
 
-const SRAM_BASE: u32 = 0x2000_0000;
+pub const AT32F403A_SERIES: u8 = 0x07;
+pub const EXTENDED_SRAM_KIB: u32 = 224;
+pub const SRAM_BASE: u32 = 0x2000_0000;
 const MIN_STATIC: u32 = SRAM_BASE + 8 + 512 + 1024; // aligned flag and both stacks
 const STATIC_LIMIT: u32 = SRAM_BASE + 32 * 1024;
-const STREAM_BYTES: u32 = 128 * 1024;
+pub const STREAM_BYTES: u32 = 128 * 1024;
 /// First byte above the worst-case static region and full legacy stream ring.
 pub const BASE: u32 = STATIC_LIMIT + STREAM_BYTES;
 /// Capacity in bytes for the extended 224 KiB configuration.
-pub const CAPACITY: usize = 64 * 1024;
+pub const CAPACITY: usize = (SRAM_BASE + EXTENDED_SRAM_KIB * 1024 - BASE) as usize;
 
 /// Snapshot from MCU identification, linker symbols and the actual ring setup.
 #[derive(Clone, Copy)]
@@ -33,7 +35,7 @@ impl<'a> Arena<'a> {
     /// The caller must exclude all other owners, including DMA, for this lifetime.
     pub fn new(layout: Layout, base: u32, window: &'a mut [u8]) -> Option<Self> {
         // AT32F403A series byte from inc/mcu/at32/f4.h.
-        if layout.series != 0x07 || layout.sram_kib != 224 {
+        if layout.series != AT32F403A_SERIES || layout.sram_kib != EXTENDED_SRAM_KIB {
             return None;
         }
         if !(MIN_STATIC..=STATIC_LIMIT).contains(&layout.bss_end)

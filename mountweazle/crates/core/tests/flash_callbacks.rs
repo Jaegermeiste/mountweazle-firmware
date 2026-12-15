@@ -3,7 +3,7 @@
 //! software receiving its notification are independently scheduled events.
 use mountweazle_core::{
     events::{Event, Kind},
-    persistence::JournalWriter,
+    persistence::{Controller, JournalWriter, Submission},
     record::{self, Store},
 };
 
@@ -26,6 +26,7 @@ impl Op {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Ticket {
+    submission: Submission,
     epoch: u32,
     serial: u32,
 }
@@ -41,6 +42,7 @@ struct Bench<const P: usize> {
     pages: [[u8; P]; 2],
     writer: JournalWriter<4, P>,
     hardware: Option<Command<P>>,
+    controller: Controller,
     waiting: Option<Ticket>,
     epoch: u32,
     serial: u32,
@@ -52,6 +54,7 @@ impl<const P: usize> Bench<P> {
             pages: [[0xff; P]; 2],
             writer: JournalWriter::default(),
             hardware: None,
+            controller: Controller::default(),
             waiting: None,
             epoch: 1,
             serial: 0,
@@ -95,6 +98,7 @@ impl<const P: usize> Bench<P> {
         };
         self.serial = self.serial.checked_add(1).unwrap();
         let ticket = Ticket {
+            submission: self.controller.submit().unwrap(),
             epoch: self.epoch,
             serial: self.serial,
         };
@@ -131,10 +135,21 @@ impl<const P: usize> Bench<P> {
                 }
             }
         }
+        if self.waiting.is_none() {
+            assert!(self.controller.drain(true));
+        }
         command.ticket
     }
     fn deliver(&mut self, ticket: Ticket) -> bool {
-        if self.hardware.is_none() && self.waiting == Some(ticket) {
+        // Compare the shared implementation to the independent epoch model.
+        let accepted = self
+            .controller
+            .complete(ticket.submission, self.hardware.is_none());
+        assert_eq!(
+            accepted,
+            self.hardware.is_none() && self.waiting == Some(ticket)
+        );
+        if accepted {
             self.waiting = None;
             true
         } else {
@@ -157,6 +172,11 @@ impl<const P: usize> Bench<P> {
         panic!("batch exceeded erase, body, marker and readback sequence");
     }
     fn invalidate(&mut self, cold: bool) {
+        self.controller.cancel();
+        assert_eq!(
+            self.controller.drain(self.hardware.is_none()),
+            self.hardware.is_none()
+        );
         self.epoch += 1;
         self.serial = 0;
         self.waiting = None;
@@ -279,7 +299,7 @@ fn old_notification_cannot_complete_a_reused_serial_after_retry() {
     let valid = b.stop_hardware(62);
     assert_eq!(late.serial, valid.serial);
     assert_ne!(late.epoch, valid.epoch);
-    assert!(!b.deliver(late)); // hardware idle; only the epoch distinguishes them
+    assert!(!b.deliver(late)); // hardware idle, same local serial
     assert_eq!(b.waiting, Some(valid));
     assert!(b.deliver(valid));
     b.finish_batch();

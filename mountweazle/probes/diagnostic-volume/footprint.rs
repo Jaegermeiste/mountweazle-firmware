@@ -2,14 +2,17 @@
 //! Link roots for a sizing ELF only; Rust ABI, never invoked by stock firmware.
 #![no_std]
 use mountweazle_core::{
-    arena::{Arena, BASE, Layout as ArenaLayout, Storage},
+    arena::{AT32F403A_SERIES, Arena, BASE, EXTENDED_SRAM_KIB, Layout as ArenaLayout, Storage},
     bot::HostTransfer,
+    completion::{Slot, Ticket},
     diagnostic_fat::{Volume, Workspace},
     diagnostic_store::{self, Bank},
     events::{Event, Filter},
     flash_service::{Completion, Fault, Flash, Operation},
     journal_pools::{JournalFlash, JournalPools},
-    native_usb::DiagnosticPort,
+    native_usb::DiagnosticIo,
+    native_usb::{BOT_IN, BOT_OUT, BULK_PACKET},
+    persistence::{Commit, Controller, Submission},
     settings, snapshot,
     transport::Transport,
 };
@@ -21,8 +24,8 @@ fn panic(_: &core::panic::PanicInfo<'_>) -> ! {
     }
 }
 
-type Pools = JournalPools<2, 4, 8, 2048>;
-type Page = [u8; 2048];
+use mountweazle_core::{diagnostic_store::Page, record::PAGE_BYTES};
+type Pools = JournalPools<2, 4, 8, PAGE_BYTES>;
 struct Backend<'a> {
     pages: &'a [Page; 6],
     status: Completion,
@@ -74,7 +77,10 @@ fn mw_measure_diagnostics(
     let _ = core::hint::black_box(v.write(lba, sector));
     let _ = core::hint::black_box(v.read(lba, sector));
     let _ = core::hint::black_box(v.candidate(sector));
-    let _ = core::hint::black_box(diagnostic_store::prepare(v, banks, generation, image));
+    if let Ok(plan) = diagnostic_store::replacement(v, banks, generation, image) {
+        let mut controller = Controller::default();
+        let _ = core::hint::black_box(Commit::begin(&mut controller, plan));
+    }
     let _ = core::hint::black_box(diagnostic_store::verify(image, banks[0], true));
     let _ = core::hint::black_box(diagnostic_store::recover_mount(v, banks));
 }
@@ -101,7 +107,7 @@ fn mw_measure_settings(
 #[unsafe(no_mangle)]
 fn mw_measure_transport(
     t: &mut Transport,
-    p: &mut DiagnosticPort,
+    p: &mut DiagnosticIo,
     wrapper: &[u8],
     setup: [u8; 8],
     data: &[u8],
@@ -110,7 +116,17 @@ fn mw_measure_transport(
     let _ = core::hint::black_box(t.command(wrapper, 0));
     let _ = core::hint::black_box(t.plan(intent));
     let _ = core::hint::black_box(p.control(setup, data));
-    core::hint::black_box(p.receive(2, data, mountweazle_core::flash_service::State::Idle));
+    if let Some(id) = p.arm_out() {
+        core::hint::black_box(p.received(
+            core::hint::black_box(id),
+            data,
+            mountweazle_core::flash_service::State::Idle,
+        ));
+    }
+    if let Some((id, reply)) = p.send() {
+        core::hint::black_box(reply);
+        core::hint::black_box(p.sent(core::hint::black_box(id)));
+    }
     core::hint::black_box(p.take_recovery_request());
 }
 
@@ -127,13 +143,26 @@ size_symbol!(mw_size_fat, Workspace);
 size_symbol!(mw_size_storage, Storage<'static>);
 size_symbol!(mw_size_upper, (Bank, Page));
 size_symbol!(mw_size_volume, Volume<'static>);
-size_symbol!(mw_size_port, DiagnosticPort);
+size_symbol!(mw_size_port, DiagnosticIo);
+size_symbol!(
+    mw_size_async,
+    (
+        Controller,
+        Commit<'static>,
+        Slot<BOT_OUT>,
+        Slot<BOT_IN>,
+        [mountweazle_core::scsi::UnitSerial; 3],
+        [u8; 2 * BULK_PACKET as usize]
+    )
+);
 size_symbol!(mw_size_bot, Transport);
 
 #[unsafe(no_mangle)]
 fn mw_measure_layout(
     v: &Volume<'_>,
     medium: mountweazle_core::scsi::Medium,
+    uid: [u32; 3],
+    role: mountweazle_core::backup_identity::Role,
     guid: [u8; 16],
     part: [u8; 16],
     policy: settings::Diagnostics,
@@ -151,8 +180,11 @@ fn mw_measure_layout(
     if let Ok(Some(layout)) = Layout::for_attach(guid, part, policy, cdc, recovery) {
         let _ = core::hint::black_box(layout.read(v, address, sector));
     }
+    if let Some(id) = scsi::UnitSerial::new(role, uid) {
+        let _ = core::hint::black_box(id.inquiry(cdb, reply));
+    }
     let _ = core::hint::black_box(scsi::prepare(cdb, Sense::default(), medium, reply));
-    let _ = core::hint::black_box(scsi::prepare_ufi_read(cdb, medium, reply));
+    let _ = core::hint::black_box(scsi::prepare_ufi_read(cdb, Sense::default(), medium, reply));
     let _ = core::hint::black_box(medium.synthetic_sector(address, sector));
 }
 #[unsafe(no_mangle)]
@@ -194,11 +226,43 @@ unsafe extern "C" fn mw_upper_init(base: *mut u8, end: u32, ring: u32) -> u32 {
         core::slice::from_raw_parts_mut(base, CAPACITY)
     };
     let layout = ArenaLayout {
-        series: 7,
-        sram_kib: 224,
+        series: AT32F403A_SERIES,
+        sram_kib: EXTENDED_SRAM_KIB,
         bss_end: end,
         ring_start: end,
         ring_bytes: ring,
     };
     u32::from(mw_measure_arena(layout, window).is_some())
+}
+
+#[unsafe(no_mangle)]
+fn mw_measure_completion(
+    tx: &mut Commit<'_>,
+    ticket: Submission,
+    index: usize,
+    outcome: Option<Result<&[u8], ()>>,
+    reset: bool,
+    idle: bool,
+    port: &mut DiagnosticIo,
+    rx: &mut Slot<BOT_OUT>,
+    out: Ticket<BOT_OUT>,
+    send: &mut Slot<BOT_IN>,
+    input: Ticket<BOT_IN>,
+) {
+    if reset {
+        tx.cancel();
+        port.begin_reset();
+        rx.cancel();
+        send.cancel();
+        core::hint::black_box((
+            tx.drain_cancelled(idle),
+            port.drain_reset(idle),
+            rx.drain(idle),
+            send.drain(idle),
+        ));
+    } else {
+        core::hint::black_box(tx.observe(ticket, index, outcome));
+        core::hint::black_box((rx.complete(out, idle), send.complete(input, idle)));
+        core::hint::black_box((rx.submit(), send.submit()));
+    }
 }

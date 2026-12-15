@@ -5,6 +5,12 @@
 pub const CDC_CONTROL: u8 = 0;
 pub const CDC_DATA: u8 = 1;
 pub const MASS_STORAGE: u8 = 2;
+pub const CDC_NOTIFY: u8 = 0x81;
+pub const CDC_OUT: u8 = 0x02;
+pub const CDC_IN: u8 = 0x83;
+pub const BOT_IN: u8 = 0x84;
+pub const BOT_OUT: u8 = 0x05;
+pub const BULK_PACKET: u8 = 64;
 
 /// Full-speed configuration with a CDC ACM function and a transparent SCSI
 /// function for the diagnostic volume. This fixture does not describe a floppy.
@@ -17,13 +23,13 @@ pub const DIAGNOSTIC_CONFIG: [u8; 98] = [
     5, 0x24, 1, 0, CDC_DATA,            // No call management
     4, 0x24, 2, 2,                      // Line coding/control state, serial state
     5, 0x24, 6, CDC_CONTROL, CDC_DATA,   // Union descriptor
-    7, 5, 0x81, 3, 16, 0, 16,
+    7, 5, CDC_NOTIFY, 3, 16, 0, 16,
     9, 4, CDC_DATA, 0, 2, 0x0a, 0, 0, 0,
-    7, 5, 0x02, 2, 64, 0, 0,
-    7, 5, 0x83, 2, 64, 0, 0,
+    7, 5, CDC_OUT, 2, BULK_PACKET, 0, 0,
+    7, 5, CDC_IN, 2, BULK_PACKET, 0, 0,
     9, 4, MASS_STORAGE, 0, 2, 8, 6, 0x50, 0,
-    7, 5, 0x84, 2, 64, 0, 0,
-    7, 5, 0x05, 2, 64, 0, 0,
+    7, 5, BOT_IN, 2, BULK_PACKET, 0, 0,
+    7, 5, BOT_OUT, 2, BULK_PACKET, 0, 0,
 ];
 
 /// Diagnostic-only ACM control state. No baud value is a firmware command.
@@ -109,7 +115,7 @@ impl DiagnosticPort {
         packet: &[u8],
         journal: crate::flash_service::State,
     ) -> usize {
-        if endpoint != 0x02 || packet.len() > 64 || self.reply.is_some() {
+        if endpoint != CDC_OUT || packet.len() > usize::from(BULK_PACKET) || self.reply.is_some() {
             return 0;
         }
         for (index, &b) in packet.iter().enumerate() {
@@ -142,7 +148,7 @@ impl DiagnosticPort {
     /// Transfer ownership of a reply to an available native CDC IN slot.
     /// Call only when the adapter can retain it through USB completion.
     pub fn take_reply(&mut self, endpoint: u8) -> Option<&'static [u8]> {
-        if endpoint == 0x83 {
+        if endpoint == CDC_IN {
             self.reply.take()
         } else {
             None
@@ -159,5 +165,73 @@ fn journal_status(state: crate::flash_service::State) -> &'static [u8] {
         State::VolatileOnly(Fault::Program) => b"journal volatile: program error\r\n",
         State::VolatileOnly(Fault::Protection) => b"journal volatile: protected\r\n",
         State::VolatileOnly(Fault::Readback) => b"journal volatile: readback error\r\n",
+    }
+}
+
+/// Keep both endpoint counters across bus resets. A BOT class reset does
+/// not reset this independent function. Retain a queued reply until ACK.
+#[derive(Default)]
+pub struct DiagnosticIo {
+    port: DiagnosticPort,
+    rx: crate::completion::Slot<CDC_OUT>,
+    tx: crate::completion::Slot<CDC_IN>,
+    pending: Option<&'static [u8]>,
+}
+
+impl DiagnosticIo {
+    /// EP0 serializes setup transactions and stops dispatch before bus reset.
+    pub fn control(&mut self, setup: [u8; 8], data: &[u8]) -> PortReply {
+        self.port.control(setup, data)
+    }
+
+    pub fn arm_out(&mut self) -> Option<crate::completion::Ticket<CDC_OUT>> {
+        if self.port.reply.is_some() || self.port.recovery_requested {
+            return None;
+        }
+        self.rx.submit()
+    }
+    /// Caller retains the unconsumed suffix and resubmits it before new bytes.
+    pub fn received(
+        &mut self,
+        ticket: crate::completion::Ticket<CDC_OUT>,
+        packet: &[u8],
+        state: crate::flash_service::State,
+    ) -> Option<usize> {
+        self.rx
+            .complete(ticket, true)
+            .then(|| self.port.receive(CDC_OUT, packet, state))
+    }
+    pub fn send(&mut self) -> Option<(crate::completion::Ticket<CDC_IN>, &'static [u8])> {
+        if !self.tx.available() {
+            return None;
+        }
+        let reply = self.port.take_reply(CDC_IN)?;
+        self.pending = Some(reply);
+        Some((self.tx.submit()?, reply))
+    }
+    pub fn sent(&mut self, ticket: crate::completion::Ticket<CDC_IN>) -> bool {
+        if !self.tx.complete(ticket, true) {
+            return false;
+        }
+        self.pending = None;
+        true
+    }
+    pub fn begin_reset(&mut self) {
+        self.rx.cancel();
+        self.tx.cancel();
+    }
+    pub fn drain_reset(&mut self, both_idle: bool) -> bool {
+        if !self.rx.drain(both_idle) || !self.tx.drain(both_idle) {
+            return false;
+        }
+        self.pending = None;
+        self.port = DiagnosticPort::default();
+        true
+    }
+    pub fn take_recovery_request(&mut self) -> bool {
+        self.pending.is_none()
+            && self.port.reply.is_none()
+            && self.rx.available()
+            && self.port.take_recovery_request()
     }
 }
