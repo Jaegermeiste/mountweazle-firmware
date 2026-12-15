@@ -119,6 +119,10 @@ impl Transport {
         Ok(())
     }
 
+    pub(crate) fn remaining_in(&self) -> Option<u32> {
+        (self.phase == Phase::Transfer(Pipe::In)).then(|| self.intended - self.processed)
+    }
+
     /// Relevant bytes sent on IN or processed on OUT. Caller schedules at
     /// most the intended data; this model chooses HALT over padding/discard.
     pub fn progress(&mut self, pipe: Pipe, bytes: u32) -> Result<(), Error> {

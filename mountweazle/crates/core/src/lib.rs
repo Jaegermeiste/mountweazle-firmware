@@ -6,6 +6,7 @@
 pub mod arena;
 pub mod backup_identity;
 pub mod bot;
+pub mod bulk_io;
 pub mod completion;
 pub mod control;
 pub mod diagnostic_disk;

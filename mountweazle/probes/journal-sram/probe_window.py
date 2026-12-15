@@ -101,7 +101,7 @@ def measure_services(root, app, make, profile):
     flags = ",".join("-u,mw_measure_" + name for name in roots)
     extra = make.copy()
     extra[extra.index("window.elf")] = "services.elf"
-    extra[-1] += f" -Wl,{flags},-u,mw_upper_probe,-u,mw_upper_begin,-u,mw_upper_event {archive}"
+    extra[-1] += f" -Wl,{flags},-u,mw_ep0_storage,-u,mw_upper_probe,-u,mw_upper_begin,-u,mw_upper_event {archive}"
     script = (app / "window.ld").read_text()
     script = replace_once(script, "MEMORY\n{", f"MEMORY\n{{\n  UPPER (rw) : ORIGIN = {UPPER_BASE:#x}, LENGTH = {SRAM_END - UPPER_BASE}")
     script = replace_once(script, "  /DISCARD/", """
@@ -150,6 +150,7 @@ def measure_services(root, app, make, profile):
         raise RuntimeError(tuned.stderr + (app / "services.map").read_text()[-200:])
     measured = symbols(app / "services.elf")
     assert all("mw_measure_" + name in measured for name in roots)
+    assert 0x20000000 <= measured["mw_ep0_storage"] < measured["_ebss"]
     assert measured["mw_upper_start"] == UPPER_BASE
     assert measured["mw_upper_end"] == SRAM_END
     assert "mw_upper_probe" in measured and "mw_upper_init" in measured

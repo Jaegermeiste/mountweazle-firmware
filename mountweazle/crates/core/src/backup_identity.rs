@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 //! Stable MWBK source identity and domain-separated logical role fingerprints.
 const DOMAIN: &[u8] = b"MountWeazle/backup-origin/v1\0";
-const UID_BYTES: usize = 12;
+pub(crate) const UID_BYTES: usize = 12;
+const NATIVE_DOMAIN: &[u8] = b"MountWeazle/native-usb-serial/v1\0";
+const _: () = assert!(NATIVE_DOMAIN.len() + UID_BYTES < 56);
 const _: () = assert!(DOMAIN.len() + UID_BYTES < 56);
 
 // SHA-256 initial state and round constants (FIPS 180-4 §§4.2.2, 5.3.3).
@@ -35,16 +37,25 @@ pub enum Role {
     Diagnostics,
 }
 
-pub fn lun_id(role: Role, uid_words: [u32; 3]) -> Option<[u8; UID_BYTES]> {
+/// Never reuse the backup origin or a LUN identifier as the USB serial.
+pub fn native_id(uid_words: [u32; 3]) -> Option<[u8; UID_BYTES]> {
+    checked_id(NATIVE_DOMAIN, uid_words)
+}
+
+fn checked_id(domain: &'static [u8], uid_words: [u32; 3]) -> Option<[u8; UID_BYTES]> {
     if uid_words == [0; 3] || uid_words == [u32::MAX; 3] {
         return None;
     }
+    Some(digest(domain, uid_words))
+}
+
+pub fn lun_id(role: Role, uid_words: [u32; 3]) -> Option<[u8; UID_BYTES]> {
     let domain = match role {
         Role::DriveA => b"MountWeazle/lun-role/A/v1\0",
         Role::DriveB => b"MountWeazle/lun-role/B/v1\0",
         Role::Diagnostics => b"MountWeazle/lun-role/D/v1\0",
     };
-    Some(digest(domain, uid_words))
+    checked_id(domain, uid_words)
 }
 
 // Only fixed local domains are accepted. Single padded SHA-256 block.

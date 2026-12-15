@@ -2,8 +2,10 @@
 #include <stdint.h>
 #include <stdbool.h>
 
+#define MW_SERIAL_CHARS 24
 struct ep0_control {
-    uint8_t phase, address, pending_address, offset, limit;
+    uint8_t phase, address, pending_address, offset, limit, descriptor;
+    uint8_t serial[MW_SERIAL_CHARS]; /* uppercase hex, initialized before attach */
 };
 
 // A bounded snapshot taken by the future PMA adapter. Reset supersedes all

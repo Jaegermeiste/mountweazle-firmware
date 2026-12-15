@@ -89,3 +89,32 @@ fn diagnostic_line_changes_are_isolated_from_bot_and_legacy() {
     );
     assert_eq!(dispatch(set, MASS_STORAGE, 0), Action::Unhandled);
 }
+
+#[test]
+fn native_serial_uses_a_separate_domain_and_no_writable_state() {
+    use mountweazle_core::{
+        backup_identity::{Role::*, backup_id, lun_id, native_id},
+        native_usb::controller_serial,
+    };
+    // Independent SHA-256 vectors for UID bytes 00..0b and 0c..17.
+    for (uid, expected) in [
+        (
+            [0x03020100, 0x07060504, 0x0b0a0908],
+            b"8B0A6328E4B8B86464B7C9C5",
+        ),
+        (
+            [0x0f0e0d0c, 0x13121110, 0x17161514],
+            b"38F53B58F507B638621A36E6",
+        ),
+    ] {
+        assert_eq!(controller_serial(uid).as_ref(), Some(expected));
+        let id = native_id(uid).unwrap();
+        assert_ne!(id, backup_id(uid));
+        for role in [DriveA, DriveB, Diagnostics] {
+            assert_ne!(Some(id), lun_id(role, uid));
+        }
+    }
+    for invalid in [[0; 3], [u32::MAX; 3]] {
+        assert_eq!(controller_serial(invalid), None);
+    }
+}

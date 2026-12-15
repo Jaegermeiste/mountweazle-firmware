@@ -235,3 +235,18 @@ impl DiagnosticIo {
             && self.port.take_recovery_request()
     }
 }
+
+pub const SERIAL_CHARS: usize = 2 * crate::backup_identity::UID_BYTES;
+
+/// Generate once before USB attachment, outside any flash-busy window.
+/// A linkable public identifier only. Never read the UID in the EP0 path.
+pub fn controller_serial(uid: [u32; 3]) -> Option<[u8; SERIAL_CHARS]> {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let digest = crate::backup_identity::native_id(uid)?;
+    let mut serial = [0; SERIAL_CHARS];
+    for (pair, b) in serial.as_chunks_mut::<2>().0.iter_mut().zip(digest) {
+        pair[0] = HEX[usize::from(b >> 4)];
+        pair[1] = HEX[usize::from(b & 0xf)];
+    }
+    Some(serial)
+}

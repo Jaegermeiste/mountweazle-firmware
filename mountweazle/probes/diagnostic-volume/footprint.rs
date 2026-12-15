@@ -4,14 +4,13 @@
 use mountweazle_core::{
     arena::{AT32F403A_SERIES, Arena, BASE, EXTENDED_SRAM_KIB, Layout as ArenaLayout, Storage},
     bot::HostTransfer,
-    completion::{Slot, Ticket},
+    bulk_io::{BulkIo, InTicket, OutTicket, Reset},
     diagnostic_fat::{Volume, Workspace},
     diagnostic_store::{self, Bank},
     events::{Event, Filter},
     flash_service::{Completion, Fault, Flash, Operation},
     journal_pools::{JournalFlash, JournalPools},
     native_usb::DiagnosticIo,
-    native_usb::{BOT_IN, BOT_OUT, BULK_PACKET},
     persistence::{Commit, Controller, Submission},
     settings, snapshot,
     transport::Transport,
@@ -149,10 +148,8 @@ size_symbol!(
     (
         Controller,
         Commit<'static>,
-        Slot<BOT_OUT>,
-        Slot<BOT_IN>,
+        BulkIo,
         [mountweazle_core::scsi::UnitSerial; 3],
-        [u8; 2 * BULK_PACKET as usize]
     )
 );
 size_symbol!(mw_size_bot, Transport);
@@ -180,6 +177,7 @@ fn mw_measure_layout(
     if let Ok(Some(layout)) = Layout::for_attach(guid, part, policy, cdc, recovery) {
         let _ = core::hint::black_box(layout.read(v, address, sector));
     }
+    core::hint::black_box(mountweazle_core::native_usb::controller_serial(uid));
     if let Some(id) = scsi::UnitSerial::new(role, uid) {
         let _ = core::hint::black_box(id.inquiry(cdb, reply));
     }
@@ -244,25 +242,29 @@ fn mw_measure_completion(
     reset: bool,
     idle: bool,
     port: &mut DiagnosticIo,
-    rx: &mut Slot<BOT_OUT>,
-    out: Ticket<BOT_OUT>,
-    send: &mut Slot<BOT_IN>,
-    input: Ticket<BOT_IN>,
+    io: &mut BulkIo,
+    t: &mut Transport,
+    out: OutTicket,
+    input: InTicket,
+    packet: &[u8],
+    reason: Reset,
 ) {
     if reset {
         tx.cancel();
-        port.begin_reset();
-        rx.cancel();
-        send.cancel();
-        core::hint::black_box((
-            tx.drain_cancelled(idle),
-            port.drain_reset(idle),
-            rx.drain(idle),
-            send.drain(idle),
-        ));
+        if reason == Reset::Bus {
+            port.begin_reset();
+            core::hint::black_box(port.drain_reset(idle));
+        }
+        io.begin_reset(reason);
+        let drained = core::hint::black_box(tx.drain_cancelled(idle));
+        core::hint::black_box(io.drain(t, idle, idle, drained));
     } else {
         core::hint::black_box(tx.observe(ticket, index, outcome));
-        core::hint::black_box((rx.complete(out, idle), send.complete(input, idle)));
-        core::hint::black_box((rx.submit(), send.submit()));
+        core::hint::black_box(io.configure());
+        let _ = core::hint::black_box(io.queue_out(t, packet));
+        let _ = core::hint::black_box(io.take_out(out, idle));
+        let _ = core::hint::black_box(io.queue_in(t, packet));
+        core::hint::black_box(io.transmit(input));
+        let _ = core::hint::black_box(io.sent(t, input, idle));
     }
 }

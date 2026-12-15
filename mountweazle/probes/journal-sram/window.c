@@ -5,6 +5,8 @@
 // Link probe only. No flash commands, vector activation or USB attachment.
 #define WINDOW __attribute__((section(".journal_window"), __noinline__))
 
+/* Include the complete cached control state in the SRAM link budget. */
+struct ep0_control mw_ep0_storage;
 extern void IRQ_19(void);
 extern char _journal_load[], _journal_start[], _journal_end[];
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Synchronous packet endpoints. A successful IN call includes its completion.
 use mountweazle_core::{
+    bulk_io::{BulkIo, Reset},
     completion::{Slot, Ticket},
     diagnostic_disk::Layout,
     native_usb::{BOT_IN, BOT_OUT, BULK_PACKET},
@@ -284,7 +285,6 @@ impl Device<'_> {
     }
 
     fn complete_in(&mut self, size: usize) -> Result<(), Error> {
-        self.transport.progress(Pipe::In, size as u32)?;
         self.offset += size;
         let total = match self.operation {
             Operation::Reply(n) | Operation::Sense(n) | Operation::Read { bytes: n, .. } => n,
@@ -304,19 +304,28 @@ impl Device<'_> {
         self.operation = Operation::Ready;
         self.offset = 0;
         self.staged.fill(0);
-        self.transport.bulk_reset();
     }
 }
 
-/// One bounded RAM packet slot in each direction. Only the host's ACK of
+/// One shared packet and simulated completion events. Only the host's ACK of
 /// a queued CSW may advance the transport to the next command.
-#[derive(Default)]
 pub struct Endpoints<'a> {
     pub device: Device<'a>,
-    rx: Slot<BOT_OUT>,
-    tx: Slot<BOT_IN>,
-    out_packet: Option<([u8; PACKET], usize, Ticket<BOT_OUT>)>,
-    in_packet: Option<([u8; PACKET], usize, bool, Ticket<BOT_IN>)>,
+    io: BulkIo,
+    queued_out: Option<Ticket<BOT_OUT>>,
+    queued_in: Option<Ticket<BOT_IN>>,
+}
+impl Default for Endpoints<'_> {
+    fn default() -> Self {
+        let mut io = BulkIo::default();
+        assert!(io.configure());
+        Self {
+            device: Device::default(),
+            io,
+            queued_out: None,
+            queued_in: None,
+        }
+    }
 }
 
 impl<'a> Endpoints<'a> {
@@ -379,95 +388,70 @@ impl<'a> Endpoints<'a> {
     }
 
     pub fn queue_out(&mut self, bytes: &[u8]) -> Result<Ticket<BOT_OUT>, Error> {
-        if bytes.len() > PACKET {
-            return Err(Error::InvalidCount);
-        }
-        if self.out_packet.is_some()
-            || !matches!(
-                self.device.transport.phase(),
-                Phase::AwaitCommand | Phase::Transfer(Pipe::Out)
-            )
-        {
-            return Err(Error::WrongPhase);
-        }
-        let mut packet = [0; PACKET];
-        packet[..bytes.len()].copy_from_slice(bytes);
-        let ticket = self.rx.submit().ok_or(Error::WrongPhase)?;
-        self.out_packet = Some((packet, bytes.len(), ticket));
+        let ticket = self.io.queue_out(&self.device.transport, bytes)?;
+        self.queued_out = Some(ticket);
         Ok(ticket)
     }
-
     pub fn service_out(&mut self) -> Result<(), Error> {
-        self.finish_out(self.out_packet.as_ref().ok_or(Error::WrongPhase)?.2)
+        self.finish_out(self.queued_out.ok_or(Error::WrongPhase)?)
     }
-
     pub fn finish_out(&mut self, ticket: Ticket<BOT_OUT>) -> Result<(), Error> {
-        if !self.rx.complete(ticket, true) {
-            return Err(Error::WrongPhase);
-        }
-        let (packet, n, _) = self.out_packet.take().ok_or(Error::WrongPhase)?;
-        self.device.bulk_out(&packet[..n])
+        let (data, n) = self.io.take_out(ticket, true)?;
+        self.queued_out = None;
+        self.device.bulk_out(&data[..n])
     }
-
     pub fn queue_in(&mut self) -> Result<Ticket<BOT_IN>, Error> {
-        if !self.tx.available() || self.in_packet.is_some() {
+        if self.queued_in.is_some() {
             return Err(Error::WrongPhase);
         }
-        let mut packet = [0; PACKET];
-        let status = self.device.transport.phase() == Phase::StatusReady;
-        // For data, leave progress pending until the host consumes the packet.
-        let n = if status {
-            packet[..13].copy_from_slice(&self.device.transport.take_status()?);
-            13
-        } else {
+        let mut bytes = [0; PACKET];
+        let mut len = 0;
+        if self.device.transport.phase() != Phase::StatusReady {
             let data = self.device.next_data()?;
-            packet[..data.len()].copy_from_slice(data);
-            data.len()
-        };
-        let ticket = self.tx.submit().ok_or(Error::WrongPhase)?;
-        self.in_packet = Some((packet, n, status, ticket));
+            len = data.len();
+            bytes[..len].copy_from_slice(data);
+        }
+        let ticket = self
+            .io
+            .queue_in(&mut self.device.transport, &bytes[..len])?;
+        self.queued_in = Some(ticket);
         Ok(ticket)
     }
-
     pub fn consume_in(&mut self, bytes: &mut [u8; PACKET]) -> Result<usize, Error> {
-        self.finish_in(self.in_packet.as_ref().ok_or(Error::WrongPhase)?.3, bytes)
+        self.finish_in(self.queued_in.ok_or(Error::WrongPhase)?, bytes)
     }
-
     pub fn finish_in(
         &mut self,
         ticket: Ticket<BOT_IN>,
         bytes: &mut [u8; PACKET],
     ) -> Result<usize, Error> {
-        if !self.tx.complete(ticket, true) {
-            return Err(Error::WrongPhase);
+        let data = self.io.transmit(ticket).ok_or(Error::WrongPhase)?;
+        let n = data.len();
+        bytes[..n].copy_from_slice(data);
+        let completed = self.io.sent(&mut self.device.transport, ticket, true)?;
+        self.queued_in = None;
+        if let Some(size) = completed {
+            self.device.complete_in(size)?;
         }
-        let (packet, n, status, _) = self.in_packet.take().ok_or(Error::WrongPhase)?;
-        if status {
-            self.device.transport.status_sent()?;
-        } else {
-            self.device.complete_in(n)?;
-        }
-        bytes[..n].copy_from_slice(&packet[..n]);
         Ok(n)
     }
-
-    /// Cancel both slots before applying BOT reset to the command handler.
     pub fn reset(&mut self) {
         self.begin_reset();
         assert!(self.drain_reset(true));
     }
-
     pub fn begin_reset(&mut self) {
-        self.tx.cancel();
-        self.rx.cancel();
+        self.io.begin_reset(Reset::Class);
     }
-
     pub fn drain_reset(&mut self, both_idle: bool) -> bool {
-        if !self.tx.drain(both_idle) || !self.rx.drain(both_idle) {
+        if self
+            .io
+            .drain(&mut self.device.transport, both_idle, both_idle, true)
+            .is_none()
+        {
             return false;
         }
-        self.in_packet = None;
-        self.out_packet = None;
+        self.queued_in = None;
+        self.queued_out = None;
         self.device.reset();
         true
     }

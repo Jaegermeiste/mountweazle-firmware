@@ -36,6 +36,14 @@ static void pma_register_path(void)
     assert(!mw_ep0_poll_registers(&regs,&clock,&ep,95,false));
     assert(address==(0x80|27) && pma[3]==0x8407 && clock.expired);
     assert((endpoint_after(old,endpoint)&0x3000)==0x3000);
+    // USB serial is served from RAM even when the flash controller is busy.
+    for (unsigned j=0; j<MW_SERIAL_CHARS; j++) ep.serial[j]='A';
+    endpoint=0xa800; pma[3]=8; pma[64]=0x0680; pma[65]=0x0303;
+    pma[66]=0x0409; pma[67]=255;
+    assert(mw_ep0_poll_registers(&regs,&clock,&ep,94,true));
+    assert(pma[1]==50 && pma[32]==0x0332);
+    for (unsigned j=0; j<MW_SERIAL_CHARS; j++) assert(pma[33+j]=='A');
+    assert(pma[57]==0xabababab);
     // Bad setup length: cannot fetch stale request or dispatch its contents.
     endpoint=0xa800;pma[3]=3;
     mw_ep0_poll_registers(&regs,&clock,&ep,94,false);
@@ -71,6 +79,18 @@ int main(void)
     event = (struct ep0_event){ .in_complete = true, .status_out = true };
     mw_window_step(&clock, &ep, &event, &out, 0xfffffa, false);
     assert(ep.phase == 0 && out.length == -1 && clock.expired);
+    /* Independent synthetic serial survives a bus reset while flash is busy. */
+    static const uint8_t serial[] = "8B0A6328E4B8B86464B7C9C5";
+    for (unsigned i=0; i<MW_SERIAL_CHARS; i++) ep.serial[i]=serial[i];
+    event = (struct ep0_event){ .bus_reset=true };
+    mw_window_step(&clock, &ep, &event, &out, 1, true);
+    event = (struct ep0_event){ .setup=true, .kind_request=0x0680,
+                                .value=0x0303, .index=0x0409, .length=255 };
+    mw_window_step(&clock, &ep, &event, &out, 0, true);
+    assert(out.length==50 && out.packet[0]==50 && out.packet[1]==3);
+    for (unsigned i=0; i<MW_SERIAL_CHARS; i++) {
+        assert(out.packet[2+i*2]==serial[i] && !out.packet[3+i*2]);
+    }
     pma_register_path();
     return 0;
 }
