@@ -11,12 +11,40 @@
 
 
 /*
- * GREASEWEAZLE COMMAND SET
+ * GREASEWEAZLE COMMAND PACKETS
  * 
+ * All command packets are of the form:
+ *  uint8_t command_code;
+ *  uint8_t packet_length;
+ *  uint8_t data[packet_length-2];
+ * The device WILL accept any such packet, even if not a recognised or
+ * well-constructed command (in which case an error will be returned).
+ *
+ * All command packets receive a 2-byte acknowledgement:
+ *  uint8_t command_code; <- echoed from the command packet
+ *  uint6_t ack_code;
+ * A non-error acknowledgement (ie. ack_code == ACK_OKAY) may be followed
+ * by a command-specific packet or byte stream in either direction.
+ *
  * NOTE: Commands cannot be pipelined. Do not issue a new command until the
  * previous command is completed with all expected bytes received by the host.
  */
 
+/*
+ * THIRD-PARTY DEVICES AND PROTOCOL EXTENSIONS
+ *
+ * The following codes and indexes are reserved for third-party extensions to
+ * the Greaseweazle command set and protocol:
+ *  * Command codes (CMD_*) 0xF0-0xFF inclusive
+ *  * Ack codes (ACK_*) 0xF0-0xFF inclusive
+ *  * Bus codes (BUS_*) 0xF0-0xFF inclusive
+ *  * CMD_GET_INFO indexes 0xF0-0xFF inclusive
+ *  * CMD_{GET,SET}_PARAMS indexes 0xF0-0xFF inclusive
+ */
+
+/*
+ * COMMAND CODES
+ */
 /* CMD_GET_INFO, length=3, idx. Returns 32 bytes after ACK. */
 #define CMD_GET_INFO        0
 /* [BOOTLOADER] CMD_UPDATE, length=6, <update_len>. 
