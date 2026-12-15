@@ -103,10 +103,13 @@ def measure_services(root, app, make, profile):
     # Sizes are exported from the exact target Rust compilation.
     sizes = run("arm-none-eabi-nm", "-S", "--defined-only", archive)
     reservations = [int(size,16) for size in re.findall(
-        r"^\w+ (\w+) R mw_size_(?:pools|fat|bank|volume|port|bot|layout)$", sizes, re.M)]
+        r"^\w+ (\w+) R mw_size_(?:pools|fat|storage|volume|port|bot|layout)$", sizes, re.M)]
     if len(reservations) != 7:
         raise ValueError("missing target storage sizes")
-    accounted = sum(reservations) + 2048  # shared journal scratch
+    upper = int(re.search(r"^\w+ (\w+) R mw_size_upper$", sizes, re.M)[1], 16)
+    if upper != 8192:
+        raise ValueError("unexpected upper storage size")
+    accounted = sum(reservations)  # bank and journal page live in upper SRAM
     (app / "services.ld").write_text(replace_once(script, "    _ebss = .;",
         f"    . = ALIGN(8); . += {accounted}; . = ALIGN(8); _ebss = .;"))
     extra[-1] += " -Wl,-Map=services.map"
@@ -141,7 +144,7 @@ def measure_services(root, app, make, profile):
     end = measured["_ldat"] + measured["_edat"] - measured["_sdat"]
     print(f"{profile} retained services: flash {end-0x08004000} / 49152; "
           f"SRAM {measured['u_buf']-0x20000000} / 32768; "
-          f"model state+scratch {accounted}; flash headroom {0x08010000-end}")
+          f"lower state {accounted}; upper storage {upper}; flash headroom {0x08010000-end}")
 
 
 def build(root, profile):

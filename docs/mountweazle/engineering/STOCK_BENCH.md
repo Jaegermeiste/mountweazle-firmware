@@ -71,3 +71,30 @@ MW-ENG-06 and MW-ENG-03. The [no_std arena](../../../mountweazle/crates/core/src
 | Debug | 39,656 | 27,064 | 5,704 |
 
 The optimized measurement adds 128 flash bytes per profile versus seven roots. The ordinary release dependency still exceeds the guard at 53,340 / 54,960 bytes. The gap is also the remaining static budget and cannot be counted twice. The arena is a host and link feasibility result. Actual upper SRAM access, DMA concurrency, stack peaks and sustained legacy performance await separate target validation.
+
+## Bounded WSL reconnection, 2026-12-15
+
+Local follow-up on `21c5e8b`, #25 and #45, MW-USB-03 and MW-REL-02. The [stock-only probe](../../../mountweazle/probes/wsl/reconnect.py) uses Ubuntu Host Tools 1.23+dfsg and usbipd-win 5.3.0. Windows and Linux identities must agree. It checks the selected bus, Windows instance and sharing ID, unique Linux port and serial, model, MCU, memory, firmware version and mode. It issues each mode switch once, waits for loss of the old attachment, and requests at most one explicit reattachment per transition. It rejects success after 30 seconds per transition. The outer process timeout limits the full trial. No persistent attachment loop is needed.
+
+| Trial | Application to bootloader | Bootloader to application |
+|---|---:|---:|
+| 1 | 5.737 s | 5.643 s |
+| 2 | 5.938 s | 5.891 s |
+| 3 | 6.073 s | 5.890 s |
+
+Elapsed times run from the mode request through verified identification. All six transitions passed on the same V4.1 with empty drives attached. Independent final identification matched the private stock serial, application 1.6, 216 MHz, 224 KiB SRAM and 128 KiB stream buffer. No firmware transfer, programming or drive operation occurred. Three trials establish repeatability on this setup only. The stock updater still uses its own short reconnect loop. This probe deliberately requires stock 1.6 in both modes. Future update work needs a separately reviewed path for the expected new application version, transport failure and rollback.
+
+Run `/usr/bin/python3 -B mountweazle/probes/wsl/test_reconnect.py` offline. Four tests passed, covering identity or sharing changes, wrong or duplicate ports, delayed reattachment, stale devices and no command replay. For a separately authorized physical trial, first establish the current bus ID with usbipd, confirm the stock application and idle, empty drives, and ensure exclusive serial access. With the device already forwarded to WSL and dialout access active, run `timeout 75s /usr/bin/python3 -B mountweazle/probes/wsl/reconnect.py --busid BUSID --round-trip` with the verified bus ID. A timeout or error can leave the controller in either mode. Stop and rediscover identity and mode independently before further action.
+
+## M1 diagnostic and journal storage integration
+
+Local follow-up on `21c5e8b`, #26 and #27, MW-ENG-03/06, MW-DIAG-01 and MW-LOG-02. The [storage reservation](../../../mountweazle/crates/core/src/arena.rs) takes one aligned, zeroed 8 KiB span. The first 6 KiB holds the inactive diagnostic bank image and the last 2 KiB is a journal scratch page. Allocation from a fresh arena leaves 56 KiB. A short arena loses no capacity on failure. The [host integration test](../../../mountweazle/crates/core/tests/journal_pools.rs) prepares a diagnostic image, commits a simulated critical event through the journal service, verifies the bank before and after sealing and checks untouched bytes beyond the reservation. The two buffers have separate owners. The physical flash controller still requires serialization.
+
+| Eight-root size-optimized link | Production | Debug |
+|---|---:|---:|
+| Flash bytes | 38,056 | 39,672 |
+| Lower static SRAM bytes | 18,752 | 18,880 |
+| Remaining lower bytes | 14,016 | 13,888 |
+| Upper storage bytes | 8,192 | 8,192 |
+
+The target-sized storage handle costs eight bytes, freeing 8,184 lower bytes in each link at a 16-byte flash increase versus the prior arena probe. The target storage size and ring extent are checked in the link experiment. Ordinary release dependencies still exceed the flash guard at 53,324 / 54,944 bytes. Both 65-test profiles, formatting, warnings-denied Clippy, Cortex-M4 builds, mixed harness and link guards passed using the preceding reproduction procedure. These are host and link measurements. The target still needs an exclusive platform mapping, DMA exclusion, measured stack margin and physical verification before use.

@@ -124,3 +124,15 @@ fn padding_failure_is_atomic_and_live_slices_are_disjoint() {
     assert_eq!((window[512], window[19 * 512], window[37 * 512]), (2, 3, 4));
     assert_eq!(window[CAPACITY - 1], 4);
 }
+
+#[test]
+fn insufficient_storage_space_preserves_existing_reservations() {
+    let mut window = vec![0x53; CAPACITY];
+    let mut arena = Arena::new(STOCK, BASE, &mut window).unwrap();
+    let used = CAPACITY - 8192 + 1;
+    let prior = arena.reserve(used, 1).unwrap();
+    assert!(arena.storage().is_none());
+    assert_eq!(arena.remaining(), CAPACITY - used);
+    assert!(prior.iter().all(|&byte| byte == 0x53));
+    assert!(window.iter().all(|&byte| byte == 0x53));
+}

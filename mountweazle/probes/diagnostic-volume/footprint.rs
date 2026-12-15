@@ -2,7 +2,7 @@
 //! Link roots for a sizing ELF only; Rust ABI, never invoked by stock firmware.
 #![no_std]
 use mountweazle_core::{
-    arena::{Arena, BASE, Layout as ArenaLayout},
+    arena::{Arena, BASE, Layout as ArenaLayout, Storage},
     bot::HostTransfer,
     diagnostic_fat::{Volume, Workspace},
     diagnostic_store::{self, Bank},
@@ -55,10 +55,11 @@ fn mw_measure_journal(
     window: bool,
     pages: &[Page; 6],
     status: Completion,
-    scratch: &mut Page,
+    storage: &mut Storage<'_>,
 ) {
     core::hint::black_box(p.enqueue(e, f));
-    let _ = core::hint::black_box(p.poll(now, window, &mut Backend { pages, status }, scratch));
+    let _ =
+        core::hint::black_box(p.poll(now, window, &mut Backend { pages, status }, storage.journal));
 }
 #[unsafe(no_mangle)]
 fn mw_measure_diagnostics(
@@ -67,8 +68,9 @@ fn mw_measure_diagnostics(
     sector: &mut [u8; 512],
     banks: [&Bank; 2],
     generation: Option<u32>,
-    image: &mut Bank,
+    storage: &mut Storage<'_>,
 ) {
+    let image = &mut *storage.image;
     let _ = core::hint::black_box(v.write(lba, sector));
     let _ = core::hint::black_box(v.read(lba, sector));
     let _ = core::hint::black_box(v.candidate(sector));
@@ -120,7 +122,8 @@ macro_rules! size_symbol {
 }
 size_symbol!(mw_size_pools, Pools);
 size_symbol!(mw_size_fat, Workspace);
-size_symbol!(mw_size_bank, Bank);
+size_symbol!(mw_size_storage, Storage<'static>);
+size_symbol!(mw_size_upper, (Bank, Page));
 size_symbol!(mw_size_volume, Volume<'static>);
 size_symbol!(mw_size_port, DiagnosticPort);
 size_symbol!(mw_size_bot, Transport);
@@ -162,11 +165,6 @@ fn mw_measure_submission(
 size_symbol!(mw_size_layout, mountweazle_core::diagnostic_disk::Layout);
 
 #[unsafe(no_mangle)]
-fn mw_measure_arena(
-    layout: ArenaLayout,
-    window: &mut [u8],
-    bytes: usize,
-    alignment: usize,
-) -> Option<&mut [u8]> {
-    Arena::new(layout, BASE, window)?.reserve(bytes, alignment)
+fn mw_measure_arena(layout: ArenaLayout, window: &mut [u8]) -> Option<Storage<'_>> {
+    Arena::new(layout, BASE, window)?.storage()
 }

@@ -106,7 +106,7 @@ M1 issues 25/27, base `0cf4cb6`, MW-USB-03, MW-DIAG-01, MW-LOG-02 and ADR-004/01
 
 ## Stock bench preflight
 
-On 2026-12-15 read-only WSL identification confirmed V4.1 firmware 1.6, 224 KiB SRAM and a 128 KiB stream buffer. The [stock bench record](engineering/STOCK_BENCH.md) reconciles the static linker limit and documents an updater failure that returned exit code zero in simulation. A subsequent [information-only mode test](engineering/STOCK_BENCH.md#information-only-mode-transition-2026-12-15) confirmed bootloader 1.6 and return to application 1.6. Automatic reconnect timed out both ways. Physical update and rollback remain open. The [64 KiB arena](engineering/STOCK_BENCH.md#upper-sram-investigation) passed host and sizing checks.
+On 2026-12-15 read-only WSL identification confirmed V4.1 firmware 1.6, 224 KiB SRAM and a 128 KiB stream buffer. The [stock bench record](engineering/STOCK_BENCH.md) reconciles the static linker limit and documents an updater failure that returned exit code zero in simulation. A subsequent [information-only mode test](engineering/STOCK_BENCH.md#information-only-mode-transition-2026-12-15) confirmed bootloader 1.6 and return to application 1.6. The stock reconnect timed out both ways. A [bounded WSL probe](engineering/STOCK_BENCH.md#bounded-wsl-reconnection-2026-12-15) subsequently passed three round trips on the same board. Physical update and rollback remain open. The [M1 storage probe](engineering/STOCK_BENCH.md#m1-diagnostic-and-journal-storage-integration) moved 8 KiB into the guarded arena in host and sizing tests.
 
 ## External UFI reference
 

@@ -183,3 +183,50 @@ fn critical_arrival_cannot_hijack_busy_routine_controller() {
         Some(event(Kind::UsbControllerFault, 2))
     );
 }
+
+#[test]
+fn upper_sram_keeps_diagnostic_image_intact_during_journal_commit() {
+    use mountweazle_core::{
+        arena::{Arena, BASE, CAPACITY, Layout},
+        diagnostic_fat::{Volume, Workspace},
+        diagnostic_store::{self, Bank},
+    };
+    let mut memory = vec![0xa5; CAPACITY];
+    let layout = Layout {
+        series: 7,
+        sram_kib: 224,
+        bss_end: 0x2000_8000,
+        ring_start: 0x2000_8000,
+        ring_bytes: 128 * 1024,
+    };
+    let mut arena = Arena::new(layout, BASE, &mut memory).unwrap();
+    let storage = arena.storage().unwrap();
+    assert_eq!(arena.remaining(), 56 * 1024);
+    assert!(storage.image.iter().flatten().all(|b| *b == 0));
+    assert_eq!(storage.journal, &[0; 2048]);
+    let mut workspace = Workspace::empty();
+    let mut volume = Volume::new(b"status", b"active", &mut workspace).unwrap();
+    volume.write(8, &[0x52; 512]).unwrap();
+    let erased: Bank = [[0xff; 2048]; 3];
+    assert_eq!(
+        diagnostic_store::prepare(&volume, [&erased; 2], None, storage.image),
+        Ok((0, 1))
+    );
+    let mut readback = *storage.image;
+    let (mut owner, mut nor) = (pools(), Nor::default());
+    owner.enqueue(event(Kind::UsbControllerFault, 1), &FILTER);
+    for tick in 0..16 {
+        if owner
+            .poll(tick, true, &mut nor, storage.journal)
+            .unwrap()
+            .is_none()
+        {
+            break;
+        }
+    }
+    assert_eq!(owner.service(Pool::Critical).workload().committed_events, 1);
+    diagnostic_store::verify(storage.image, &readback, false).unwrap();
+    readback[2][2046..].fill(0);
+    diagnostic_store::verify(storage.image, &readback, true).unwrap();
+    assert!(memory[8192..].iter().all(|byte| *byte == 0xa5));
+}

@@ -77,3 +77,27 @@ impl<'a> Arena<'a> {
         Some(&mut reserved[padding..])
     }
 }
+
+use crate::diagnostic_store::{Bank, Page};
+
+/// Exclusive M1 storage buffers. Keep the image live through readback while
+/// the journal service uses a separate page. Flash operations still serialize.
+pub struct Storage<'a> {
+    pub image: &'a mut Bank,
+    pub journal: &'a mut Page,
+}
+
+impl<'a> Arena<'a> {
+    /// Claim both buffers atomically at setup and discard prior SRAM contents.
+    /// The caller must finish any previous DMA before acquiring the arena.
+    pub fn storage(&mut self) -> Option<Storage<'a>> {
+        let bytes = self.reserve(size_of::<Bank>() + size_of::<Page>(), size_of::<Page>())?;
+        bytes.fill(0);
+        let (image, journal) = bytes.split_at_mut(size_of::<Bank>());
+        let (pages, _) = image.as_chunks_mut::<{ size_of::<Page>() }>();
+        Some(Storage {
+            image: pages.try_into().ok()?,
+            journal: journal.try_into().ok()?,
+        })
+    }
+}
