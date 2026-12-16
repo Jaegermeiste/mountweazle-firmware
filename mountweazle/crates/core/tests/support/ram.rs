@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Synchronous packet endpoints. A successful IN call includes its completion.
 use mountweazle_core::{
-    bulk_io::{BulkIo, Reset},
     completion::{Slot, Ticket},
+    composite::{Composite, Drained, Idle, Reply},
     diagnostic_disk::Layout,
     native_usb::{BOT_IN, BOT_OUT, BULK_PACKET},
     scsi::{self, Medium, Operation, Sense},
@@ -87,7 +87,6 @@ pub struct Device<'a> {
     selected: usize,
     serials: Option<[scsi::UnitSerial; 3]>,
     ufi: Option<Medium>,
-    max_lun: u8,
     layout: Option<Layout>,
 }
 
@@ -107,7 +106,6 @@ impl Default for Device<'_> {
             selected: 0,
             serials: None,
             ufi: None,
-            max_lun: 0,
             layout: None,
         }
     }
@@ -127,13 +125,13 @@ impl Device<'_> {
     }
     /// Deliver one bulk OUT packet. Once in the data phase, even a packet
     /// beginning with a CBW signature is ordinary data.
-    pub fn bulk_out(&mut self, packet: &[u8]) -> Result<(), Error> {
+    fn bulk_out(&mut self, owner: &Composite, packet: &[u8]) -> Result<(), Error> {
         if packet.len() > PACKET {
             return Err(Error::InvalidCount);
         }
         match self.transport.phase() {
             Phase::AwaitCommand => {
-                let cmd = self.transport.command(packet, self.max_lun)?;
+                let cmd = owner.command(&mut self.transport, packet)?;
                 self.selected = usize::from(cmd.lun);
                 let planned = if let Some(medium) = self.ufi {
                     scsi::prepare_ufi_read(
@@ -311,14 +309,14 @@ impl Device<'_> {
 /// a queued CSW may advance the transport to the next command.
 pub struct Endpoints<'a> {
     pub device: Device<'a>,
-    io: BulkIo,
+    pub io: Composite,
     queued_out: Option<Ticket<BOT_OUT>>,
     queued_in: Option<Ticket<BOT_IN>>,
 }
 impl Default for Endpoints<'_> {
     fn default() -> Self {
-        let mut io = BulkIo::default();
-        assert!(io.configure());
+        let mut io = Composite::default();
+        assert!(io.configure(0));
         Self {
             device: Device::default(),
             io,
@@ -357,22 +355,34 @@ impl<'a> Endpoints<'a> {
         Some(())
     }
     pub fn enable_synthetic_luns(&mut self) {
-        self.device.max_lun = 2;
+        // Only a fresh fixture can change topology. Simulate deconfiguration.
+        assert_eq!(self.device.transport.phase(), Phase::AwaitCommand);
+        assert!(self.queued_in.is_none() && self.queued_out.is_none());
+        self.io.bus_reset();
+        let idle = Idle {
+            ep0: true,
+            bulk_out: true,
+            bulk_in: true,
+            storage: true,
+            cdc_in: true,
+            cdc_out: true,
+            cdc_notify: true,
+        };
+        assert_eq!(
+            self.io.drain(&mut self.device.transport, idle),
+            Some(Drained::Unconfigured)
+        );
+        assert!(self.io.configure(2));
     }
     pub fn cut_next_checkpoint(&mut self, after_bytes: usize) {
         self.device.store.as_mut().unwrap().cut = Some(after_bytes);
     }
 
-    /// The configured scratch interface is number two and exposes LUN zero.
-    pub fn control(&mut self, setup: [u8; 8]) -> mountweazle_core::control::Action {
-        use mountweazle_core::control::{Action, dispatch};
-        let action = dispatch(
-            setup,
-            mountweazle_core::native_usb::MASS_STORAGE,
-            self.device.max_lun,
-        );
-        if action == Action::Reset {
-            self.reset();
+    pub fn control(&mut self, setup: [u8; 8]) -> Reply {
+        let action = self.io.setup(setup);
+        if action == Reply::CancelStorage {
+            assert_eq!(self.drain_reset(true), Some(Drained::AckClassReset));
+            return Reply::Ack;
         }
         action
     }
@@ -383,9 +393,18 @@ impl<'a> Endpoints<'a> {
             Pipe::Out => BOT_OUT,
         };
         let setup = [2, 1, 0, 0, address, 0, 0, 0];
-        let ticket = self.io.begin_clear(&self.device.transport, setup)?;
-        self.io
-            .finish_clear(&mut self.device.transport, ticket, true, true)
+        self.io.new_setup();
+        let ticket = self
+            .io
+            .bulk()
+            .ok_or(Error::WrongPhase)?
+            .begin_clear(&self.device.transport, setup)?;
+        self.io.bulk().ok_or(Error::WrongPhase)?.finish_clear(
+            &mut self.device.transport,
+            ticket,
+            true,
+            true,
+        )
     }
 
     pub fn bulk_out(&mut self, bytes: &[u8]) -> Result<(), Error> {
@@ -399,7 +418,11 @@ impl<'a> Endpoints<'a> {
     }
 
     pub fn queue_out(&mut self, bytes: &[u8]) -> Result<Ticket<BOT_OUT>, Error> {
-        let ticket = self.io.queue_out(&self.device.transport, bytes)?;
+        let ticket = self
+            .io
+            .bulk()
+            .ok_or(Error::WrongPhase)?
+            .queue_out(&self.device.transport, bytes)?;
         self.queued_out = Some(ticket);
         Ok(ticket)
     }
@@ -407,9 +430,13 @@ impl<'a> Endpoints<'a> {
         self.finish_out(self.queued_out.ok_or(Error::WrongPhase)?)
     }
     pub fn finish_out(&mut self, ticket: Ticket<BOT_OUT>) -> Result<(), Error> {
-        let (data, n) = self.io.take_out(ticket, true)?;
+        let (data, n) = self
+            .io
+            .bulk()
+            .ok_or(Error::WrongPhase)?
+            .take_out(ticket, true)?;
         self.queued_out = None;
-        self.device.bulk_out(&data[..n])
+        self.device.bulk_out(&self.io, &data[..n])
     }
     pub fn queue_in(&mut self) -> Result<Ticket<BOT_IN>, Error> {
         if self.queued_in.is_some() {
@@ -424,6 +451,8 @@ impl<'a> Endpoints<'a> {
         }
         let ticket = self
             .io
+            .bulk()
+            .ok_or(Error::WrongPhase)?
             .queue_in(&mut self.device.transport, &bytes[..len])?;
         self.queued_in = Some(ticket);
         Ok(ticket)
@@ -436,10 +465,19 @@ impl<'a> Endpoints<'a> {
         ticket: Ticket<BOT_IN>,
         bytes: &mut [u8; PACKET],
     ) -> Result<usize, Error> {
-        let data = self.io.transmit(ticket).ok_or(Error::WrongPhase)?;
+        let data = self
+            .io
+            .bulk()
+            .ok_or(Error::WrongPhase)?
+            .transmit(ticket)
+            .ok_or(Error::WrongPhase)?;
         let n = data.len();
         bytes[..n].copy_from_slice(data);
-        let completed = self.io.sent(&mut self.device.transport, ticket, true)?;
+        let completed = self.io.bulk().ok_or(Error::WrongPhase)?.sent(
+            &mut self.device.transport,
+            ticket,
+            true,
+        )?;
         self.queued_in = None;
         if let Some(size) = completed {
             self.device.complete_in(size)?;
@@ -448,22 +486,26 @@ impl<'a> Endpoints<'a> {
     }
     pub fn reset(&mut self) {
         self.begin_reset();
-        assert!(self.drain_reset(true));
+        assert_eq!(self.drain_reset(true), Some(Drained::AckClassReset));
     }
     pub fn begin_reset(&mut self) {
-        self.io.begin_reset(Reset::Class);
+        assert_eq!(
+            self.io.setup([0x21, 0xff, 0, 0, 2, 0, 0, 0]),
+            Reply::CancelStorage
+        );
     }
-    pub fn drain_reset(&mut self, both_idle: bool) -> bool {
-        if self
-            .io
-            .drain(&mut self.device.transport, both_idle, both_idle, true)
-            .is_none()
-        {
-            return false;
-        }
+    pub fn drain_reset(&mut self, both_idle: bool) -> Option<Drained> {
+        let idle = Idle {
+            bulk_in: both_idle,
+            bulk_out: both_idle,
+            storage: true,
+            ..Idle::default()
+        };
+        // Storage retirement is independent of which request owns EP0 status.
+        let result = self.io.drain(&mut self.device.transport, idle)?;
         self.queued_in = None;
         self.queued_out = None;
         self.device.reset();
-        true
+        Some(result)
     }
 }

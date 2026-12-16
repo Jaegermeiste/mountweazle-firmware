@@ -3,6 +3,7 @@
 #[path = "support/ram.rs"]
 mod ram;
 
+use mountweazle_core::composite::{Drained, Reply};
 use mountweazle_core::diagnostic_disk::{DISK_SECTORS, START};
 use mountweazle_core::scsi::BLOCK;
 use mountweazle_core::transport::{Error, Phase, Pipe};
@@ -222,12 +223,12 @@ fn ep0_routes_only_bot_requests_and_drains_packets_before_reset_ack() {
     }
     assert_eq!(dispatch(get, 2, 16), Action::Stall);
     assert_eq!(d.device.transport.phase(), Phase::StatusInFlight);
-    assert_eq!(d.control(reset), Action::Reset);
+    assert_eq!(d.control(reset), Reply::Ack);
     assert_eq!(d.consume_in(&mut [0; PACKET]), Err(Error::WrongPhase));
     assert_eq!(d.device.transport.phase(), Phase::ClearInAfterReset);
     d.clear_halt(Pipe::In).unwrap();
     d.clear_halt(Pipe::Out).unwrap();
-    assert_eq!(d.control(get), Action::ReplyMaxLun(0));
+    assert_eq!(d.control(get), Reply::MaxLun(0));
     d.bulk_out(&cbw(&[0; 6], 0, false)).unwrap();
     status(&mut d, 0, 0);
 }
@@ -299,10 +300,7 @@ fn synthetic_luns_share_one_bot_pair_and_keep_sense_independent() {
     let mut ws = mountweazle_core::diagnostic_fat::Workspace::empty();
     let mut d = Device::diagnostic(b"status", b"active", &mut ws);
     d.enable_synthetic_luns();
-    assert_eq!(
-        d.control([0xa1, 0xfe, 0, 0, 2, 0, 1, 0]),
-        mountweazle_core::control::Action::ReplyMaxLun(2)
-    );
+    assert_eq!(d.control([0xa1, 0xfe, 0, 0, 2, 0, 1, 0]), Reply::MaxLun(2));
     for (lun, blocks) in [(1, 2880u32), (2, 1440)] {
         let mut c = cbw(&rw(false, 0, 1), 512, true);
         c[13] = lun;
@@ -415,10 +413,10 @@ fn late_out_data_and_status_cannot_complete_identical_reissued_commands() {
         let old_in = d.queue_in().unwrap();
         let mut buf = [0xaa; PACKET];
         d.begin_reset();
-        assert!(!d.drain_reset(false));
+        assert_eq!(d.drain_reset(false), None);
         assert_eq!(d.finish_in(old_in, &mut buf), Err(Error::WrongPhase));
         assert!(d.queue_out(&cmd).is_err());
-        assert!(d.drain_reset(true));
+        assert_eq!(d.drain_reset(true), Some(Drained::AckClassReset));
         d.clear_halt(Pipe::In).unwrap();
         d.clear_halt(Pipe::Out).unwrap();
         let new_out = d.queue_out(&cmd).unwrap();
@@ -444,8 +442,7 @@ fn late_out_data_and_status_cannot_complete_identical_reissued_commands() {
 
 #[test]
 fn ufi_identity_and_sense_survive_interleaved_diagnostic_traffic() {
-    use mountweazle_core::{flash_service::State, native_usb::DiagnosticIo, scsi::Medium};
-    let mut io = DiagnosticIo::default();
+    use mountweazle_core::{flash_service::State, scsi::Medium};
     let mut d = Device::ufi(Medium::Synthetic1440);
     for op in [0, 3, 0x12] {
         for pos in 1..12 {
@@ -479,6 +476,7 @@ fn ufi_identity_and_sense_survive_interleaved_diagnostic_traffic() {
     status(&mut d, 0, 0);
     let cmd = [0x12, 0, 0, 0, 36, 0, 0, 0, 0, 0, 0, 0];
     d.bulk_out(&cbw(&cmd, 36, true)).unwrap();
+    let io = d.io.diagnostics().unwrap();
     let id = io.arm_out().unwrap();
     assert_eq!(io.received(id, b"STATUS\n", State::Pending), Some(7));
     let (ack, reply) = io.send().unwrap();
@@ -489,7 +487,7 @@ fn ufi_identity_and_sense_survive_interleaved_diagnostic_traffic() {
     d.control([0x21, 0xff, 0, 0, 2, 0, 0, 0]);
     assert!(d.finish_in(old, &mut [0; 64]).is_err());
     assert_eq!(reply, b"journal pending\r\n");
-    assert!(io.sent(ack));
+    assert!(d.io.diagnostics().unwrap().sent(ack));
     d.clear_halt(Pipe::In).unwrap();
     d.clear_halt(Pipe::Out).unwrap();
     d.bulk_out(&cbw(&cmd, 36, true)).unwrap();
@@ -570,4 +568,26 @@ fn transparent_vpd_distinguishes_three_roles_across_cold_attach() {
             status(&mut d, 0, 0);
         }
     }
+}
+
+#[test]
+fn superseded_reset_releases_staged_data_without_a_status_ack() {
+    let mut d = Device::default();
+    let cmd = cbw(&[0x25, 0, 0, 0, 0, 0, 0, 0, 0, 0], 8, true);
+    d.bulk_out(&cmd).unwrap();
+    let old = d.queue_in().unwrap();
+    d.begin_reset();
+    assert!(matches!(
+        d.control([0xa1, 0x21, 0, 0, 0, 0, 7, 0]),
+        Reply::LineCoding(_)
+    ));
+    assert_eq!(d.drain_reset(true), Some(Drained::Superseded));
+    d.clear_halt(Pipe::In).unwrap();
+    d.clear_halt(Pipe::Out).unwrap();
+    d.bulk_out(&cmd).unwrap();
+    let new = d.queue_in().unwrap();
+    let mut bytes = [0xaa; PACKET];
+    assert_eq!(d.finish_in(old, &mut bytes), Err(Error::WrongPhase));
+    assert_eq!(d.finish_in(new, &mut bytes), Ok(8));
+    status(&mut d, 0, 0);
 }

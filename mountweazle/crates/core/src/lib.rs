@@ -8,6 +8,7 @@ pub mod backup_identity;
 pub mod bot;
 pub mod bulk_io;
 pub mod completion;
+pub mod composite;
 pub mod control;
 pub mod diagnostic_disk;
 pub mod diagnostic_fat;

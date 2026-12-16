@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 //! USB MSC Bulk-Only Transport 1.0, sections 5.1 and 6.2.
 
+/// BOT 1.0 §5.1, bCBWLUN occupies four bits.
+pub const MAX_LUN: u8 = 0x0f;
+
 /// The host's declared data phase, independent of the SCSI command's intent.
 #[derive(Debug, PartialEq, Eq)]
 pub enum HostTransfer {
@@ -44,7 +47,7 @@ pub fn decode(packet: &[u8], max_lun: u8) -> Result<Command<'_>, DecodeError> {
         return Err(DecodeError::ReservedFlags);
     }
     let lun = bytes[13];
-    if lun > 15 || lun > max_lun {
+    if lun > MAX_LUN || lun > max_lun {
         return Err(DecodeError::UnsupportedLun);
     }
     let command_length = usize::from(bytes[14]);

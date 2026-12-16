@@ -3,8 +3,10 @@
 //! Diagnostic CDC is separate from the BOT interface. Device identification
 //! and the stock legacy configuration are owned by the integration layer.
 pub const CDC_CONTROL: u8 = 0;
+pub(crate) const SET_LINE_CODING: [u8; 8] = [0x21, 0x20, 0, 0, CDC_CONTROL, 0, 7, 0];
 pub const CDC_DATA: u8 = 1;
 pub const MASS_STORAGE: u8 = 2;
+pub const SERIAL_STATE_BYTES: usize = 10;
 pub const CDC_NOTIFY: u8 = 0x81;
 pub const CDC_OUT: u8 = 0x02;
 pub const CDC_IN: u8 = 0x83;
@@ -95,7 +97,7 @@ impl DiagnosticPort {
 
     /// Prepare a CDC SERIAL_STATE notification (CDC PSTN 1.2 §6.5.4).
     /// This virtual port has no physical modem or UART fault inputs.
-    pub const fn serial_state(&self) -> [u8; 10] {
+    pub const fn serial_state(&self) -> [u8; SERIAL_STATE_BYTES] {
         [0xa1, 0x20, 0, 0, CDC_CONTROL, 0, 2, 0, 0, 0]
     }
 
@@ -189,6 +191,10 @@ pub struct DiagnosticIo {
 }
 
 impl DiagnosticIo {
+    pub(crate) const fn serial_state(&self) -> [u8; SERIAL_STATE_BYTES] {
+        self.port.serial_state()
+    }
+
     /// EP0 serializes setup transactions and stops dispatch before bus reset.
     pub fn control(&mut self, setup: [u8; 8], data: &[u8]) -> PortReply {
         self.port.control(setup, data)

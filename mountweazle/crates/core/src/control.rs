@@ -30,7 +30,7 @@ pub fn dispatch(setup: [u8; 8], interface: u8, max_lun: u8) -> Action {
         return Action::Stall;
     }
     match (kind, request, len_lo) {
-        (0xa1, 0xfe, 1) if max_lun <= 15 => Action::ReplyMaxLun(max_lun),
+        (0xa1, 0xfe, 1) if max_lun <= crate::bot::MAX_LUN => Action::ReplyMaxLun(max_lun),
         (0x21, 0xff, 0) => Action::Reset,
         _ => Action::Stall,
     }

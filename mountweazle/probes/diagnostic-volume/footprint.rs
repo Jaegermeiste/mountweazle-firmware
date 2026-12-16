@@ -4,13 +4,13 @@
 use mountweazle_core::{
     arena::{AT32F403A_SERIES, Arena, BASE, EXTENDED_SRAM_KIB, Layout as ArenaLayout, Storage},
     bot::HostTransfer,
-    bulk_io::{BulkIo, InTicket, OutTicket, Reset},
+    bulk_io::{InTicket, OutTicket, Reset},
+    composite::{Composite, Idle, Reply},
     diagnostic_fat::{Volume, Workspace},
     diagnostic_store::{self, Bank},
     events::{Event, Filter},
     flash_service::{Completion, Fault, Flash, Operation},
     journal_pools::{JournalFlash, JournalPools},
-    native_usb::DiagnosticIo,
     persistence::{Commit, Controller, Submission},
     settings, snapshot,
     transport::Transport,
@@ -106,15 +106,22 @@ fn mw_measure_settings(
 #[unsafe(no_mangle)]
 fn mw_measure_transport(
     t: &mut Transport,
-    p: &mut DiagnosticIo,
+    owner: &mut Composite,
     wrapper: &[u8],
     setup: [u8; 8],
     data: &[u8],
     intent: HostTransfer,
 ) {
-    let _ = core::hint::black_box(t.command(wrapper, 0));
+    let _ = core::hint::black_box(owner.command(t, wrapper));
     let _ = core::hint::black_box(t.plan(intent));
-    let _ = core::hint::black_box(p.control(setup, data));
+    if let Reply::ReceiveCoding(ticket) = core::hint::black_box(owner.setup(setup)) {
+        core::hint::black_box(owner.coding_out(core::hint::black_box(ticket), data));
+    }
+    if let Some((id, notification)) = owner.serial_state() {
+        core::hint::black_box(notification);
+        core::hint::black_box(owner.notified(core::hint::black_box(id), true));
+    }
+    let Some(p) = owner.diagnostics() else { return };
     if let Some(id) = p.arm_out() {
         core::hint::black_box(p.received(
             core::hint::black_box(id),
@@ -142,13 +149,12 @@ size_symbol!(mw_size_fat, Workspace);
 size_symbol!(mw_size_storage, Storage<'static>);
 size_symbol!(mw_size_upper, (Bank, Page));
 size_symbol!(mw_size_volume, Volume<'static>);
-size_symbol!(mw_size_port, DiagnosticIo);
+size_symbol!(mw_size_port, Composite);
 size_symbol!(
     mw_size_async,
     (
         Controller,
         Commit<'static>,
-        BulkIo,
         [mountweazle_core::scsi::UnitSerial; 3],
     )
 );
@@ -241,8 +247,7 @@ fn mw_measure_completion(
     outcome: Option<Result<&[u8], ()>>,
     reset: bool,
     idle: bool,
-    port: &mut DiagnosticIo,
-    io: &mut BulkIo,
+    owner: &mut Composite,
     t: &mut Transport,
     out: OutTicket,
     input: InTicket,
@@ -252,15 +257,23 @@ fn mw_measure_completion(
     if reset {
         tx.cancel();
         if reason == Reset::Bus {
-            port.begin_reset();
-            core::hint::black_box(port.drain_reset(idle));
+            owner.bus_reset();
         }
-        io.begin_reset(reason);
-        let drained = core::hint::black_box(tx.drain_cancelled(idle));
-        core::hint::black_box(io.drain(t, idle, idle, drained));
+        let storage = core::hint::black_box(tx.drain_cancelled(idle));
+        let observation = Idle {
+            ep0: idle,
+            bulk_out: idle,
+            bulk_in: idle,
+            storage,
+            cdc_in: idle,
+            cdc_out: idle,
+            cdc_notify: idle,
+        };
+        core::hint::black_box(owner.drain(t, core::hint::black_box(observation)));
     } else {
         core::hint::black_box(tx.observe(ticket, index, outcome));
-        core::hint::black_box(io.configure());
+        core::hint::black_box(owner.configure(index as u8));
+        let Some(io) = owner.bulk() else { return };
         if let Ok(setup) = packet.try_into()
             && let Ok(clear) = io.begin_clear(t, setup)
         {

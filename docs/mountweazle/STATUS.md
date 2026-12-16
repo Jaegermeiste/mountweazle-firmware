@@ -213,3 +213,59 @@ are for local execution with the workflow toolchain, pending hosted rerun.
 |---|---|---|
 | Linker only | `78fe0b1520305f223b3ca86eeb4a36bc4f12ae0733c9eb92069d4ffe706eaf6e` | `6ce05c2d27dd39428717408d189ff7e3c96aab69378c3a95eb0a881229c59b60` |
 | With CDC | `e548407e662e2dc9df88b4cf70e646ba51b1d644769e856e23bc81b7bdc16141` | `0636069caa732e5bc57ecff222c813675ad314af8b8280ac7c975b07b9b1318e` |
+
+## M1 · Composite control and reset ownership · 2026-12-15
+
+**Published and measured.** The [hosted rerun](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/49689070948)
+at `7002c418cbe2462302f09fc5119386a4b474be47` passed the Windows diagnostic
+and AT32F4 jobs after the segment split in `6466f0f` and CDC retention fix
+in `7002c41`. Both compact images matched the With CDC hashes above. Each
+profile exercised 9,636 memory calls and 218 PMA calls, reaching both stock
+fast paths. Both additional CI runs passed. This run predates the changes below.
+
+**Local implementation on 7002c41.** Issues #11, #24 and #25, MW-USB-01/03,
+MW-SEC-01, MW-ENG-03/06, ADR-003/004. Partial T-USB-01/03 evidence.
+[Composite](../../mountweazle/crates/core/src/composite.rs) serializes
+configuration C class requests and shares one inclusive LUN limit between
+GET MAX LUN and wrapper validation. Forward every SETUP before dispatching
+standard requests. Only the current control transfer can complete coding
+or HALT recovery. BOT reset waits for both bulk banks and the storage owner.
+CDC continues independently, including an on-demand SERIAL_STATE ticket.
+Bus reset additionally waits for EP0 and all three CDC banks before allowing
+fresh configuration. Keep the owner and counters alive across resets.
+The adapter must supply a coherent idle observation, retain notification
+bytes until ACK and never reset the individual functions behind the owner.
+
+**Host verification.** The [routing suite](../../mountweazle/crates/core/tests/composite.rs)
+covers 8,160 single-byte mutations, 256 configured limits, 4,096 wrapper
+pairs, all 8 storage and 128 bus idle combinations, repeated resets and
+stale completions. The [RAM SCSI suite](../../mountweazle/crates/core/tests/synthetic_scsi.rs)
+now uses the same owner. A new regression reproduced WrongPhase on reissued
+READ CAPACITY when a CDC SETUP superseded the pending reset status. The RAM
+adapter now retires queued packets and staged data even when no reset ACK
+is due. It rejects the late completion and finishes the replacement read.
+
+**Reproduction and resources.** Rust 1.100.1 in mountweazle/crates/core,
+`cargo fmt -- --check`, `cargo clippy --frozen --all-targets -- -D warnings`,
+`cargo test --frozen` and `cargo build --frozen --target thumbv7em-none-eabi`
+all exited zero. Repeat test and build with `--release`. Both profiles passed
+96 tests including 17 SCSI cases. Run the Thumb probe above with `--emulate`
+on each of the two Arm toolchains. Both passed twelve sizing links apiece
+and the same helper counts as hosted. The workflow toolchain produced these
+local compact image SHA-256 values with PMA copies and final s.
+
+| Profile | Existing helpers B | Compact B | Compact free B | Lower SRAM B | Compact SHA-256 |
+|---|---:|---:|---:|---:|---|
+| Production | 43,812 | 40,748 | 8,404 | 19,264 | `b6c6059d9933cb46bba604570f79577095252f650cd041144b63fcb5cf3fab93` |
+| Debug | 45,420 | 42,356 | 6,796 | 19,392 | `0cec141175b090c6dad966bbab636028585138e1b23472ab3087b28d9b92d355` |
+
+**Calculated** against the published sizing probe with the same options,
++840 B flash and +16 B aligned lower SRAM per profile. Upper storage remains
+8,192 B. No new heap, PMA allocation, IRQ, timer, DMA, flux, persistent or
+bootloader reservation. **Unverified** stack high-water, timing, actual bank
+idle signals, silicon behavior, Windows binding and simultaneous traffic.
+The linker retains foreground methods for sizing. Emulation exercises memory
+and PMA helpers only. This does not install the dispatcher in the flash-busy
+SRAM handler or assign a USB identity. Next check hosted hashes, then test
+the controller adapter against simulated bank and status events before any
+separately authorized device trial. M1 remains open.
