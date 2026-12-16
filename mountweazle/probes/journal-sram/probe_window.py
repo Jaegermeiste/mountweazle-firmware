@@ -40,7 +40,7 @@ def window_script(stock):
     # Claim the specific input sections before the stock .text* wildcard.
     # Forward address expressions put the load image after stock .text.
     block = """
-  .flags ORIGIN(RAM) (NOLOAD) : { _reset_flag = .; . += 4; } >RAM
+  .flags ORIGIN(RAM) (NOLOAD) : { _reset_flag = .; . += 4; } >RAM :flag
   .window ALIGN(512) : AT (_eunwind) {
     _journal_start = .;
     KEEP(*(.journal_vectors))
@@ -53,13 +53,25 @@ def window_script(stock):
       .text.clear_ctr*)
     . = ALIGN(4);
     _journal_end = .;
-  } >RAM
+  } >RAM :window
   _journal_load = LOADADDR(.window);
 """
     flags = re.compile(r"  \.flags : \{[^}]+\} >RAM")
     if len(flags.findall(stock)) != 1:
         raise ValueError("missing stock reset flag reservation")
-    script = flags.sub("", stock)
+    # Give each discontinuous region its own segment. In particular the
+    # copied code and mutable state are adjacent in both VMA and LMA.
+    # Let ld derive permissions from sections, so an RWX regression fails.
+    script = replace_once(flags.sub("", stock), "SECTIONS", """PHDRS
+{
+  flash PT_LOAD;
+  flag PT_LOAD;
+  window PT_LOAD;
+  state PT_LOAD;
+}
+SECTIONS""")
+    script = replace_once(script, "  } >FLASH", "  } >FLASH :flash")
+    script = script.replace("  } >RAM", "  } >RAM :state")
     script = replace_once(script, "  .text :", block + "  .text ORIGIN(FLASH) :")
     script = replace_once(script, ".data : AT (_etext)",
                           ".ARM.exidx : { *(.ARM.exidx*) _eunwind = .; } >FLASH\n"
@@ -69,6 +81,18 @@ NOCROSSREFS_TO(.text .window)
 ASSERT(LOADADDR(.data) + SIZEOF(.data) <= ORIGIN(FLASH) + LENGTH(FLASH),
        "flash load image outside application")
 """
+
+
+def load_headers(elf):
+    headers = run("arm-none-eabi-readelf", "-lW", elf)
+    loads = [line.split() for line in headers.splitlines() if line.lstrip().startswith("LOAD ")]
+    permissions = ["".join(row[6:-1]) for row in loads]
+    expected = ["RE", "RW", "RE", "RW"]
+    if elf.name == "services.elf":
+        expected.append("RW")
+    if permissions != expected:
+        raise ValueError(f"unexpected {elf.name} segment permissions: {permissions}")
+    return headers
 
 
 def symbols(elf):
@@ -124,12 +148,13 @@ def measure_services(root, app, make, profile, compare, emulate):
     extra[-1] += f" -Wl,{flags},-u,mw_ep0_storage,-u,mw_upper_probe,-u,mw_upper_begin,-u,mw_upper_event {archive}"
     script = (app / "window.ld").read_text()
     script = replace_once(script, "MEMORY\n{", f"MEMORY\n{{\n  UPPER (rw) : ORIGIN = {UPPER_BASE:#x}, LENGTH = {SRAM_END - UPPER_BASE}")
+    script = replace_once(script, "  state PT_LOAD;", "  state PT_LOAD;\n  upper PT_LOAD;")
     script = replace_once(script, "  /DISCARD/", """
   .upper (NOLOAD) : {
     mw_upper_start = .;
     . += LENGTH(UPPER);
     mw_upper_end = .;
-  } >UPPER
+  } >UPPER :upper
   /DISCARD/""")
     # Sizes are exported from the exact target Rust compilation.
     sizes = run("arm-none-eabi-nm", "-S", "--defined-only", archive)
@@ -207,6 +232,7 @@ def link_services(app, extra, profile, roots, accounted, upper, opt, level, help
     tuned = subprocess.run(extra, cwd=app, text=True, capture_output=True)
     if tuned.returncode:
         raise RuntimeError(tuned.stderr + (app / "services.map").read_text()[-200:])
+    load_headers(app / "services.elf")
     measured = symbols(app / "services.elf")
     assert APP_BASE == measured["vector_table"]
     assert measured["_journal_load"] >= measured["_etext"]
@@ -245,7 +271,7 @@ def build(root, profile, compare, emulate):
     make = ["make", "-s", "-f", str(root / "Rules.mk"), "window.elf",
             f"ROOT={root}", "mcu=at32f4", "at32f4=y", f"{profile}=y",
             "greaseweazle=y", "FW_MAJOR=1", "FW_MINOR=8",
-            "LDFLAGS-y=-Wl,--fatal-warnings,-z,noexecstack,-z,max-page-size=4096"]
+            "LDFLAGS-y=-Wl,--fatal-warnings,--warn-rwx-segments,-z,noexecstack,-z,max-page-size=4096"]
     main = root / "src/main.c"
     original = main.read_text()
     hooked = replace_once(original, "    canary_init();",
@@ -257,7 +283,7 @@ def build(root, profile, compare, emulate):
     try:
         run(*make, cwd=app)
         values = symbols(app / "window.elf")
-        headers = run("arm-none-eabi-readelf", "-lW", app / "window.elf")
+        headers = load_headers(app / "window.elf")
         ranges = sorted((int(base, 16), int(base, 16) + int(size, 16))
                         for base, size in re.findall(
                             r"^\s*LOAD\s+\S+\s+\S+\s+(0x\w+)\s+(0x\w+)", headers, re.M)
