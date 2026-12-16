@@ -168,11 +168,21 @@ fn journal_status(state: crate::flash_service::State) -> &'static [u8] {
     }
 }
 
+// At most one packet is retained. Snapshot the journal state at receipt so
+// host backpressure cannot change the answer to a previously received line.
+struct Remainder {
+    data: [u8; BULK_PACKET as usize],
+    start: u8,
+    end: u8,
+    state: crate::flash_service::State,
+}
+
 /// Keep both endpoint counters across bus resets. A BOT class reset does
 /// not reset this independent function. Retain a queued reply until ACK.
 #[derive(Default)]
 pub struct DiagnosticIo {
     port: DiagnosticPort,
+    remainder: Option<Remainder>,
     rx: crate::completion::Slot<CDC_OUT>,
     tx: crate::completion::Slot<CDC_IN>,
     pending: Option<&'static [u8]>,
@@ -185,21 +195,39 @@ impl DiagnosticIo {
     }
 
     pub fn arm_out(&mut self) -> Option<crate::completion::Ticket<CDC_OUT>> {
-        if self.port.reply.is_some() || self.port.recovery_requested {
+        if self.remainder.is_some() || self.port.reply.is_some() || self.port.recovery_requested {
             return None;
         }
         self.rx.submit()
     }
-    /// Caller retains the unconsumed suffix and resubmits it before new bytes.
+    /// Accept one entire completed packet, including any suffix after LF.
+    /// A stale ticket never consumes bytes. A malformed count invalidates
+    /// the partial line through the next LF, preventing command splicing.
     pub fn received(
         &mut self,
         ticket: crate::completion::Ticket<CDC_OUT>,
         packet: &[u8],
         state: crate::flash_service::State,
     ) -> Option<usize> {
-        self.rx
-            .complete(ticket, true)
-            .then(|| self.port.receive(CDC_OUT, packet, state))
+        if !self.rx.complete(ticket, true) {
+            return None;
+        }
+        if packet.len() > usize::from(BULK_PACKET) {
+            self.port.used = self.port.status_line.len() + 1;
+            return Some(0);
+        }
+        let used = self.port.receive(CDC_OUT, packet, state);
+        if used < packet.len() {
+            let mut data = [0; BULK_PACKET as usize];
+            data[..packet.len()].copy_from_slice(packet);
+            self.remainder = Some(Remainder {
+                data,
+                start: used as u8,
+                end: packet.len() as u8,
+                state,
+            });
+        }
+        Some(packet.len())
     }
     pub fn send(&mut self) -> Option<(crate::completion::Ticket<CDC_IN>, &'static [u8])> {
         if !self.tx.available() {
@@ -207,6 +235,15 @@ impl DiagnosticIo {
         }
         let reply = self.port.take_reply(CDC_IN)?;
         self.pending = Some(reply);
+        // The parser now has space for exactly one more reply. Never spin
+        // or rearm OUT while there is still an unparsed suffix.
+        if let Some(rest) = &mut self.remainder {
+            let bytes = &rest.data[usize::from(rest.start)..usize::from(rest.end)];
+            rest.start += self.port.receive(CDC_OUT, bytes, rest.state) as u8;
+            if rest.start == rest.end {
+                self.remainder = None;
+            }
+        }
         Some((self.tx.submit()?, reply))
     }
     pub fn sent(&mut self, ticket: crate::completion::Ticket<CDC_IN>) -> bool {
@@ -225,11 +262,13 @@ impl DiagnosticIo {
             return false;
         }
         self.pending = None;
+        self.remainder = None;
         self.port = DiagnosticPort::default();
         true
     }
     pub fn take_recovery_request(&mut self) -> bool {
         self.pending.is_none()
+            && self.remainder.is_none()
             && self.port.reply.is_none()
             && self.rx.available()
             && self.port.take_recovery_request()

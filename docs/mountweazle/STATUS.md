@@ -155,3 +155,61 @@ target execution and timing tests. No change to M1 acceptance or USB IDs.
 confirmed both assembly fast paths and rejection of stale clear acknowledgments.
 Compact links with foreground PMA leave 9,624/8,016 B production/debug flash.
 Keep default helpers pending physical timing evidence. M1 remains open.
+
+### Hosted linker diagnosis and CDC packet handling
+
+2026-12-15 · Development base `6857958`, M1 issues #11, #24–26.
+MW-USB-01/03, MW-DIAG-01/02, MW-SEC-01, MW-ENG-03/06.
+T-USB-01/03, T-SEC-01, ADR-003/004/018.
+
+[Hosted run 49626380829](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/49626380829)
+passed the Windows job, Rust checks and stock proof. The emulator step
+stopped before Thumb execution. The loader combined adjacent executable
+`.window` and writable `.data` and `.bss` into one RWE segment. The local
+distribution linker disabled this warning by default. Explicitly enabling
+`--warn-rwx-segments` reproduced the failure with fatal warnings.
+The local correction separates flash, reset flag, SRAM code, mutable state
+and optional upper storage with PHDRS. It derives permissions from input
+sections, checks every successful probe link with readelf and keeps
+warnings fatal. This changes ELF metadata only. Both binary digests in
+[M1 Thumb recovery](engineering/M1_THUMB_RECOVERY.md) matched on the local
+toolchain with the correction alone. No MPU configuration is implied.
+
+The [diagnostic adapter](../../mountweazle/crates/core/src/native_usb.rs)
+previously retired the OUT ticket after parsing one line, leaving the caller
+responsible for retaining any suffix. It now accepts the entire valid packet,
+retains at most one packet and parses at most one further line when moving a
+reply into the IN slot. It snapshots journal status at packet receipt. A class
+reset leaves this state intact. A drained bus reset discards it. A malformed
+byte count invalidates the partial line through LF to prevent joining two
+fragments into a recovery request. Recovery remains gated on acknowledgment
+of all accepted replies and a safe detach boundary.
+
+[Host tests](../../mountweazle/crates/core/tests/native_usb.rs) exercise
+every split of five mixed commands, 65 reset positions in a packet of 64
+line feeds, malformed counts, duplicate completions, BOT class reset and
+recovery followed by another status request. Frozen debug and release tests
+each passed 88 cases. Formatting, Clippy with warnings denied, both Thumb
+library builds and the twelve sizing links passed. Repeat the commands in
+the Thumb record with the isolated emulator and Rust 1.100.1. Each profile
+again passed 9,636 helper and 218 PMA calls. The CDC cases run on the host.
+
+With PMA and final s, the adapter adds 380 B flash per profile. Existing
+helpers use 42,972/44,580 B production/debug. Compact helpers use
+39,908/41,516 B, leaving 9,244/7,636 B. Lower static usage rose 72 B to
+19,248/19,376 B including alignment. Upper state, endpoint allocation, DMA
+and IRQ reservations stay unchanged. No hardware, media, Windows USB
+binding, timing or M1 exit claim follows from these checks.
+
+Repeat with the archive URL and SHA-256 in the [workflow](../../.github/workflows/m0-link.yml)
+and prepend its bin directory to PATH. With the verified Arm GNU 14.2.Rel1
+archive (ld 2.43.1.20241119), both the isolated linker correction on
+6857958 and the subsequent CDC variant passed locally. The distribution
+toolchain (ld 2.45.50.20251209) produced equal sizes and different binary
+hashes. Compare only like toolchains. The following compact SHA-256 values
+are for local execution with the workflow toolchain, pending hosted rerun.
+
+| Variant | Production | Debug |
+|---|---|---|
+| Linker only | `78fe0b1520305f223b3ca86eeb4a36bc4f12ae0733c9eb92069d4ffe706eaf6e` | `6ce05c2d27dd39428717408d189ff7e3c96aab69378c3a95eb0a881229c59b60` |
+| With CDC | `e548407e662e2dc9df88b4cf70e646ba51b1d644769e856e23bc81b7bdc16141` | `0636069caa732e5bc57ecff222c813675ad314af8b8280ac7c975b07b9b1318e` |

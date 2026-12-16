@@ -118,3 +118,166 @@ fn native_serial_uses_a_separate_domain_and_no_writable_state() {
         assert_eq!(controller_serial(invalid), None);
     }
 }
+
+#[test]
+fn multiple_lines_survive_every_packet_split_and_reply_backpressure() {
+    use mountweazle_core::{flash_service::State, native_usb::DiagnosticIo};
+    let commands = b"STATUS\r\nSTATUS\nBAD\nSTATUS\nRECOVER\n";
+    for cut in 0..=commands.len() {
+        let mut io = DiagnosticIo::default();
+        let mut replies = Vec::new();
+        for chunk in [&commands[..cut], &commands[cut..]] {
+            if chunk.is_empty() {
+                continue;
+            }
+            let ticket = io.arm_out().unwrap();
+            assert_eq!(io.received(ticket, chunk, State::Idle), Some(chunk.len()));
+            assert_eq!(io.received(ticket, chunk, State::Idle), None);
+            while let Some((id, reply)) = io.send() {
+                replies.push(reply);
+                assert!(io.send().is_none());
+                assert!(!io.take_recovery_request());
+                assert!(io.sent(id));
+                assert!(!io.sent(id));
+            }
+        }
+        assert_eq!(
+            replies.as_slice(),
+            &[
+                b"journal idle\r\n".as_slice(),
+                b"journal idle\r\n",
+                b"ERROR unknown command\r\n",
+                b"journal idle\r\n",
+                b"diagnostics requested for next attach\r\n"
+            ]
+        );
+        assert!(io.take_recovery_request());
+        assert!(!io.take_recovery_request());
+    }
+}
+
+#[test]
+fn full_packet_drains_one_line_per_send_and_bus_reset_discards_the_suffix() {
+    use mountweazle_core::{
+        flash_service::State,
+        native_usb::{BULK_PACKET, DiagnosticIo},
+    };
+    let lines = [b'\n'; BULK_PACKET as usize];
+    for cut in 0..=lines.len() {
+        let mut io = DiagnosticIo::default();
+        let rx = io.arm_out().unwrap();
+        assert_eq!(io.received(rx, &lines, State::Idle), Some(lines.len()));
+        for _ in 0..cut {
+            assert!(io.arm_out().is_none());
+            let (tx, message) = io.send().unwrap();
+            assert_eq!(message, b"ERROR unknown command\r\n");
+            assert!(io.sent(tx));
+        }
+        let pending = io.send();
+        assert_eq!(pending.is_none(), cut == lines.len());
+        io.begin_reset();
+        assert!(!io.drain_reset(false));
+        assert!(io.send().is_none());
+        assert!(io.drain_reset(true));
+        if let Some((late, _)) = pending {
+            assert!(!io.sent(late));
+        }
+        assert!(io.send().is_none());
+        assert!(io.arm_out().is_some());
+    }
+}
+
+#[test]
+fn invalid_count_cannot_join_two_fragments_into_a_recovery_command() {
+    use mountweazle_core::{
+        flash_service::State,
+        native_usb::{BULK_PACKET, DiagnosticIo},
+    };
+    let mut io = DiagnosticIo::default();
+    for (input, accepted) in [
+        (b"RECO".as_slice(), 4),
+        (&[0; BULK_PACKET as usize + 1], 0),
+        (b"VER\nSTATUS\n", 11),
+    ] {
+        let rx = io.arm_out().unwrap();
+        assert_eq!(io.received(rx, input, State::Pending), Some(accepted));
+    }
+    for expected in [
+        b"ERROR unknown command\r\n".as_slice(),
+        b"journal pending\r\n",
+    ] {
+        let (tx, msg) = io.send().unwrap();
+        assert_eq!(msg, expected);
+        assert!(io.sent(tx));
+    }
+    assert!(!io.take_recovery_request());
+}
+
+#[test]
+fn bot_reset_preserves_cdc_backlog_but_bus_reset_retires_it() {
+    use mountweazle_core::{
+        bulk_io::{BulkIo, Reset},
+        flash_service::State,
+        native_usb::DiagnosticIo,
+        transport::{Phase, Transport},
+    };
+    let mut bot = BulkIo::default();
+    let mut transport = Transport::default();
+    assert!(bot.configure());
+    let mut io = DiagnosticIo::default();
+    let commands = b"STATUS\nSTATUS\nRECOVER\n";
+    let input = io.arm_out().unwrap();
+    assert_eq!(
+        io.received(input, commands, State::Pending),
+        Some(commands.len())
+    );
+    let (first, message) = io.send().unwrap();
+    assert_eq!(message, b"journal pending\r\n");
+    bot.begin_reset(Reset::Class);
+    assert!(bot.drain(&mut transport, true, true, false).is_none());
+    assert!(io.sent(first));
+    let (second, message) = io.send().unwrap();
+    assert_eq!(message, b"journal pending\r\n");
+    assert_eq!(
+        bot.drain(&mut transport, true, true, true),
+        Some(Reset::Class)
+    );
+    assert_eq!(transport.phase(), Phase::ClearInAfterReset);
+    assert!(!io.sent(first));
+    assert!(io.sent(second));
+    let (late, message) = io.send().unwrap();
+    assert!(message.starts_with(b"diagnostics requested"));
+    assert!(!io.take_recovery_request());
+    bot.begin_reset(Reset::Bus);
+    io.begin_reset();
+    assert_eq!(
+        bot.drain(&mut transport, true, true, true),
+        Some(Reset::Bus)
+    );
+    assert!(io.drain_reset(true));
+    assert!(!io.sent(late));
+    assert!(!io.take_recovery_request());
+    assert!(io.send().is_none());
+}
+
+#[test]
+fn recover_waits_for_all_accepted_replies_including_trailing_status() {
+    use mountweazle_core::{flash_service::State, native_usb::DiagnosticIo};
+    let mut io = DiagnosticIo::default();
+    let input = io.arm_out().unwrap();
+    let commands = b"RECOVER\nSTATUS\n";
+    assert_eq!(
+        io.received(input, commands, State::Idle),
+        Some(commands.len())
+    );
+    let (first, _) = io.send().unwrap();
+    assert!(io.sent(first));
+    assert!(io.arm_out().is_none());
+    assert!(!io.take_recovery_request());
+    let (last, status) = io.send().unwrap();
+    assert_eq!(status, b"journal idle\r\n");
+    assert!(!io.take_recovery_request());
+    assert!(io.sent(last));
+    assert!(io.take_recovery_request());
+    assert!(!io.take_recovery_request());
+}
