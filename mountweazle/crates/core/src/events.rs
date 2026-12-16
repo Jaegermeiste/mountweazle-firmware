@@ -120,20 +120,22 @@ impl<const N: usize> Queue<N> {
     }
 }
 
+pub const EVENT_BYTES: usize = 18;
+
 /// Wire-v1 batch payload. The slot envelope checks length and content via CRC;
 /// each event is 18 little-endian bytes (ID, boot ID, sequence, uptime).
 /// This is a snapshot. Keep the peeked prefix in the queue until the driver
 /// confirms durable commit. Return the number of complete records encoded.
 pub fn encode_batch<const N: usize>(queue: &Queue<N>, out: &mut [u8]) -> usize {
     let mut count = 0;
-    for (offset, bytes) in out.as_chunks_mut::<18>().0.iter_mut().enumerate() {
+    for (offset, bytes) in out.as_chunks_mut::<EVENT_BYTES>().0.iter_mut().enumerate() {
         let Some(event) = queue.peek(offset) else {
             break;
         };
         bytes[..2].copy_from_slice(&(event.kind as u16).to_le_bytes());
         bytes[2..6].copy_from_slice(&event.boot_id.to_le_bytes());
         bytes[6..10].copy_from_slice(&event.sequence.to_le_bytes());
-        bytes[10..18].copy_from_slice(&event.uptime_us.to_le_bytes());
+        bytes[10..EVENT_BYTES].copy_from_slice(&event.uptime_us.to_le_bytes());
         count += 1;
     }
     count

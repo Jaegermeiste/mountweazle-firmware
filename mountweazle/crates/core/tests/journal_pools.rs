@@ -230,3 +230,115 @@ fn upper_sram_keeps_diagnostic_image_intact_during_journal_commit() {
     diagnostic_store::verify(storage.image, &readback, true).unwrap();
     assert!(memory[8192..].iter().all(|byte| *byte == 0xa5));
 }
+
+// Capacity sensitivity only. No choice of physical addresses or production split.
+const SETTINGS_PAGES: usize = 2;
+const DIAGNOSTIC_PAGES: usize =
+    2 * size_of::<mountweazle_core::diagnostic_store::Bank>() / record::PAGE_BYTES;
+const CRITICAL_PAGES: usize = 2;
+const NON_ROUTINE: usize = SETTINGS_PAGES + DIAGNOSTIC_PAGES + CRITICAL_PAGES;
+const BATCHES: usize = 128;
+
+fn rotation<const ROUTINE: usize>(available: usize, arrivals: usize) {
+    assert_eq!(NON_ROUTINE + ROUTINE, available);
+    let mut owner = JournalPools::<CRITICAL_PAGES, ROUTINE, 8, { record::PAGE_BYTES }>::new(
+        NonZeroU32::new(8).unwrap(),
+        0,
+    )
+    .unwrap();
+    let mut nor = Nor {
+        pages: vec![[0xff; record::PAGE_BYTES]; CRITICAL_PAGES + ROUTINE],
+        ..Nor::default()
+    };
+    let mut scratch = [0; record::PAGE_BYTES];
+    let mut tick = 0;
+    for batch in 0..BATCHES {
+        if batch == 0 {
+            assert_eq!(
+                owner.enqueue(event(Kind::UsbControllerFault, 0), &FILTER),
+                Some(true)
+            );
+        }
+        for i in 0..arrivals {
+            assert_eq!(
+                owner.enqueue(
+                    event(Kind::BotReset, (batch * arrivals + i) as u32),
+                    &FILTER
+                ),
+                Some(i < 7)
+            );
+        }
+        let mut idle = false;
+        for _ in 0..16 {
+            tick += 1;
+            if owner
+                .poll(tick, true, &mut nor, &mut scratch)
+                .unwrap()
+                .is_none()
+            {
+                idle = true;
+                break;
+            }
+        }
+        assert!(idle);
+    }
+    let service = owner.service(Pool::Routine);
+    let accepted = arrivals.min(7);
+    assert_eq!(service.dropped() as usize, BATCHES * (arrivals - accepted));
+    assert_eq!(service.workload().erase_starts as usize, BATCHES - ROUTINE);
+    assert_eq!(
+        service.workload().committed_events as usize,
+        BATCHES * accepted
+    );
+    let fault = record::inspect(&nor.pages[0], Store::Events)
+        .unwrap()
+        .unwrap();
+    assert_eq!(fault.generation, 1);
+    assert_eq!(&fault.payload[..2], &3u16.to_le_bytes());
+    assert!(nor.pages[1].iter().all(|&b| b == 0xff));
+    let mut retained = vec![];
+    for page in &nor.pages[CRITICAL_PAGES..] {
+        let entry = record::inspect(page, Store::Events).unwrap().unwrap();
+        assert_eq!(entry.payload.len(), accepted * 18);
+        retained.push(entry.generation as usize);
+    }
+    retained.sort_unstable();
+    assert_eq!(
+        retained,
+        (BATCHES - ROUTINE + 1..=BATCHES).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn cct7_layouts_preserve_critical_events_under_sparse_and_burst_rotation() {
+    // Independent expected page counts after bootloader, slot and guard.
+    for arrivals in [1, 10] {
+        rotation::<85>(95, arrivals);
+        rotation::<77>(87, arrivals);
+        rotation::<45>(55, arrivals);
+    }
+}
+
+#[test]
+fn first_rotation_skips_torn_slots_and_never_overwrites_unknown_history() {
+    for blank in [None, Some(0), Some(1), Some(3)] {
+        let (mut owner, mut nor) = (pools(), Nor::default());
+        for (i, page) in nor.pages[2..].iter_mut().enumerate() {
+            if Some(i) != blank {
+                page[0] = 0;
+            }
+        }
+        owner.enqueue(event(Kind::BotReset, 1), &FILTER);
+        let result = owner.poll(0, true, &mut nor, &mut [0; 2048]);
+        match blank {
+            Some(index) => {
+                assert!(result.is_ok());
+                assert_eq!(nor.starts, [(2 + index, Operation::ProgramBody)]);
+            }
+            None => {
+                assert_eq!(result, Err(Error::Damaged));
+                assert!(nor.starts.is_empty());
+            }
+        }
+    }
+}

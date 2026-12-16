@@ -99,10 +99,18 @@ impl<const N: usize, const P: usize> Service<N, P> {
     /// Called with a coherent idle ring snapshot. Disabled services retain
     /// their queued records for volatile diagnostics.
     pub fn begin(&mut self, pages: &[&[u8]], scratch: &mut [u8]) -> Result<(), persistence::Error> {
+        self.begin_iter(pages.iter().copied(), scratch)
+    }
+
+    pub(crate) fn begin_iter<'p>(
+        &mut self,
+        pages: impl ExactSizeIterator<Item = &'p [u8]>,
+        scratch: &mut [u8],
+    ) -> Result<(), persistence::Error> {
         if self.disabled.is_some() {
             return Err(persistence::Error::Unavailable);
         }
-        self.writer.begin(pages, scratch)?;
+        self.writer.begin_iter(pages, scratch)?;
         self.remaining = self.retry_limit;
         Ok(())
     }

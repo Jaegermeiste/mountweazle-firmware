@@ -4,7 +4,7 @@
 use crate::{
     events::{Event, Filter, Severity},
     flash_service::{Completion, Fault, Flash, Operation, Service, State},
-    persistence::Error,
+    persistence::{Error, MAX_STORE_PAGES},
 };
 use core::num::NonZeroU32;
 
@@ -56,7 +56,7 @@ impl<const C: usize, const R: usize, const N: usize, const P: usize> JournalPool
     pub fn new(timeout: NonZeroU32, retries: u8) -> Result<Self, Error> {
         if C < 2
             || R < 2
-            || C.checked_add(R).is_none_or(|n| n > 95)
+            || C.checked_add(R).is_none_or(|n| n > MAX_STORE_PAGES)
             || N < 2
             || !(64..=crate::record::PAGE_BYTES).contains(&P)
             || !P.is_multiple_of(2)
@@ -119,10 +119,14 @@ impl<const C: usize, const R: usize, const N: usize, const P: usize> JournalPool
                 }) else {
                     return Ok(None);
                 };
-                match pool {
-                    Pool::Critical => begin::<C, N, P>(&mut self.critical, backend, 0, scratch)?,
-                    Pool::Routine => begin::<R, N, P>(&mut self.routine, backend, C, scratch)?,
-                }
+                // Keep the idle backend borrowed across one scan. Avoid a
+                // stack table of two machine words per page and share the
+                // same scan for both pools regardless of their lengths.
+                let (service, range) = match pool {
+                    Pool::Critical => (&mut self.critical, 0..C),
+                    Pool::Routine => (&mut self.routine, C..C + R),
+                };
+                service.begin_iter(range.map(|i| backend.page(i)), scratch)?;
                 self.active = Some(pool);
                 pool
             }
@@ -149,14 +153,4 @@ impl<const C: usize, const R: usize, const N: usize, const P: usize> JournalPool
         }
         Ok(Some((pool, state)))
     }
-}
-
-fn begin<const COUNT: usize, const N: usize, const P: usize>(
-    service: &mut Service<N, P>,
-    flash: &impl JournalFlash,
-    first: usize,
-    scratch: &mut [u8],
-) -> Result<(), Error> {
-    let pages: [&[u8]; COUNT] = core::array::from_fn(|i| flash.page(first + i));
-    service.begin(&pages, scratch)
 }

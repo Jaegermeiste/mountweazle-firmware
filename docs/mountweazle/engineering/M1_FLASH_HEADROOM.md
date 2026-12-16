@@ -154,3 +154,125 @@ formatting, strict Clippy, both Thumb builds, three bridge tests, three
 EP0 tests, mixed harness and twelve sizing links passed. The two compact
 hashes remain identical to hosted. These additions are host-only with zero
 target resource delta. No firmware or persistent layout was changed.
+
+## Offline update alternatives and M1 journal sizing · 2026-12-15
+
+Base `c369e49c4176a4f3505f9787a7a7d11dc561dd02`, issues #11/#27/#45.
+MW-REL-02, MW-ENG-03/06, MW-LOG-02, MW-CFG-01, ADR-003/015.
+Partial T-REL-02 and T-ENG-03/06 evidence. [Hosted CI](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/49716497539)
+passed Windows diagnostics, the three simulated bank tests and both compact
+Thumb runs with the previously recorded hashes. The work below is local.
+
+### Layout decision pending
+
+**Calculated** for the marked V4.1 AT32F403ACCT7, assuming 256 KiB flash,
+16 KiB bootloader, application at 0x08004000 and one 2 KiB guard after
+each nominal slot. Ends are exclusive. Production margins use the new
+40,724 B compact sizing link. Only the first row is approved.
+
+| Slot | Raw limit B | Transfer B | Erase end | Store start | Store KiB | Margin B |
+|---|---:|---:|---|---|---:|---:|
+| 48 KiB | 49,152 | 49,160 | 0x08010800 | 0x08010800 | 190 | 8,428 |
+| 64 KiB | 65,524 | 65,532 | 0x08014000 | 0x08014800 | 174 | 24,800 |
+| 128 KiB | 131,072 | 131,080 | 0x08024800 | 0x08024800 | 110 | 90,348 |
+
+**Recommendation for review.** Keep the 48 KiB guard enforced today.
+Evaluate placing all long-lived stores in the top 110 KiB from the first
+native deployment, even if initial applications use a conventional catalogue
+with a 65,524 B cap. This avoids moving the stores again if 128 KiB is
+needed. It gives up 64 KiB of potential storage relative to the smaller
+candidate. Do not silently reinterpret an existing layout. At maximum size
+the two candidate erases intersect 7 and 40 pages respectively of the
+[approved storage envelope](FLASH_UPDATE_ENVELOPE.md). Require positive
+density and variant evidence, compatible layout metadata, migration and
+verified backup or separately confirmed loss before changing it. The board
+marking is planning input. The installed silicon and loader remain unqualified.
+
+### Package and recovery experiment
+
+**Documented.** Compare `git diff c839984 e6396e9 -- src/fw_update.c`.
+Only the mode-switch delay differs. Both revisions accept a 32-bit length,
+erase on preparation, program sequentially and check the final CRC16. Both
+use a non-erased first stack word to permit ordinary application handoff
+without checking the complete image on startup. See [source](../../../src/fw_update.c).
+The [packer](../../../scripts/mk_update.py) and [linker](../../../src/target.ld.S)
+still enforce 48 KiB. Neither a second catalogue entry nor another update
+command appends a fragment. The parser selects the first match and every
+update starts at the same base.
+
+**Measured offline.** [RAM-only tests](test_update_layouts.py) used Ubuntu
+greaseweazle 1.23+dfsg-1build1, tools/update.py SHA-256
+`4b820f579045e035e935adbbe817d031fb00234dde9a1ab7a79e88401bf2e7bd`,
+usb.py `7badc129544f51ed1792a56e03040956bbea02438da7748bb9b5b457574c9fdc`.
+The real parser accepted the synthetic maximum small GWUP entry. Four
+additional raw bytes overflow the catalogue length. A distinct test frame
+(MWT0, slot size, density, 32-bit payload length, standard transfer footer)
+was rejected by the stock parser as intended. A trusted fixture digest,
+geometry, boundary, type, version, size and CRC were checked separately.
+Only the extracted bytes reached the installed command encoder with a mock
+serial object. Both lengths and success/failure ACKs survived. A simulated
+short write with an artificial success ACK also returned success. A future
+host must check byte counts, deadlines, final result and reidentified version
+independently. A digest alone does not authenticate a publisher.
+
+The model checked 49,149 aligned lengths across both candidates, page erases,
+halfword prefixes, rejected geometry and corruption, CRC failure cleanup
+and shorter rollback. A partial first word can already pass the boot check.
+Shorter rollback leaves stale trailing pages. Never infer a clean tail,
+resume an interrupted transfer automatically or rely on normal startup for
+recovery. Require separately authorized forced-loader recovery evidence,
+stock rollback and readback before a real trial. These experiments use
+non-executable patterns, no device handles and no distributable image.
+
+### Journal pressure and stack
+
+**Measured host simulation.** [Journal rotation](../../../mountweazle/crates/core/tests/journal_pools.rs)
+used two settings pages, two three-page diagnostic banks, two critical
+pages and all remaining pages for routine events. This is an upper-bound
+scenario with no other stores. Each run submitted one critical fault and
+128 routine batches, either one or ten arrivals per batch. Seven of ten
+fit per burst, so 384 events dropped at ingress per burst run regardless
+of flash size. The critical record survived every run.
+
+| Slot | Routine pages | Sparse / burst events retained | Routine erases per run |
+|---|---:|---:|---:|
+| 48 KiB | 85 | 85 / 595 | 43 |
+| 64 KiB | 77 | 77 / 539 | 51 |
+| 128 KiB | 45 | 45 / 315 | 83 |
+
+The old scheduler put every page reference on the stack. The shared scan
+borrows one page at a time, tracks the first blank during validation and
+retains frozen-batch and generation checks. A torn first rotation skips dirty
+pages and fails closed without a blank. The backend must stay coherent and
+idle during the scan. Time still scales with page count. No field lifetime
+or USB latency follows from the synthetic workload.
+
+**Measured Thumb assembly.** The [frame probe](journal_frames.py) uses a
+frozen release library and final s, fat LTO, one codegen unit. The journal
+root frame including register saves at 4/45/77/85 routine pages changed
+from 120/448/704/768 B to 160 B each. The small case costs 40 B more.
+This excludes callees and interrupts. An intermediate scan used 144 B but
+added 312 B flash. Sharing both ring paths saved 24 B versus published
+with unchanged static SRAM. Final s with PMA copies used 43,788/45,396 B
+with existing helpers or 40,724/42,332 B compact. Lower static SRAM stayed
+19,264/19,392 B and upper storage 8,192 B. No change to endpoints, DMA,
+timers, stack reservations, bootloader, linker, flash allocation or PID.
+
+**Reproduce from root** with Rust 1.100.1, workflow Arm GNU 14.2.Rel1 and
+the existing virtual environment. For the old frame comparison copy the
+probe into the same relative path in a disposable archive of c369e49.
+
+```sh
+.venv/bin/python -B -m unittest discover -s docs/mountweazle/engineering -p 'test_*py'
+RUSTUP_TOOLCHAIN=stable python3 -B docs/mountweazle/engineering/journal_frames.py
+```
+
+Repeat the core commands in [STATUS](../STATUS.md) and the workflow's
+`probe_window.py --emulate` command. Exit zero for 13 Python tests, 98 Rust
+tests per profile, formatting, strict Clippy, both Thumb builds, 12 sizing
+links and both helper simulations (9,636 memory and 218 PMA calls each).
+Ordinary untuned links still exceed 48 KiB and were rejected as expected.
+Compact production/debug SHA-256 values were
+`a164b1d297866fda256ddf2db5540209f71b59ed3466ff601e81324f3769886d`
+and `cc346b34a70d7c3c9da6c0d2c2954c84f0954839be3940d93676aab1529f668d`.
+No hardware, firmware update, physical media or Windows binding test ran.

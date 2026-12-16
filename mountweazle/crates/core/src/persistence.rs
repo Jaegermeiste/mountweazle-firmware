@@ -2,7 +2,7 @@
 //! Layout-independent M1 persistence planning. Callers own disjoint erase
 //! domains and serialize reads through commit. No hardware access here.
 use crate::{
-    events::{Queue, encode_batch},
+    events::{EVENT_BYTES, Queue, encode_batch},
     record::{self, Store},
     settings::{self, Candidate, Limits},
 };
@@ -89,6 +89,16 @@ pub fn replacement<'a>(
     })
 }
 
+/// Upper bound from the approved CCT7 layout. A real backend must expose
+/// only the dedicated ring, excluding settings and other reserved stores.
+pub(crate) const MAX_STORE_PAGES: usize = {
+    const CCT7_KIB: usize = 256;
+    const BOOT_KIB: usize = 16;
+    const STOCK_APP_KIB: usize = 48;
+    const GUARD_PAGES: usize = 1;
+    (CCT7_KIB - BOOT_KIB - STOCK_APP_KIB) * 1024 / record::PAGE_BYTES - GUARD_PAGES
+};
+
 /// One batch per erase page for the rotation experiment. Provision separate
 /// rings for faults and routine events. The caller dequeues the returned prefix
 /// only after verify_after_marker succeeds. No fixed physical addresses.
@@ -98,7 +108,17 @@ pub fn journal_batch<'a, const N: usize>(
     payload: &mut [u8],
     image: &'a mut [u8],
 ) -> Result<(Write<'a>, usize), Error> {
-    if !(2..=95).contains(&pages.len())
+    scan(pages.iter().copied(), queue, payload, image)
+}
+
+fn scan<'a, 'p, const N: usize>(
+    pages: impl ExactSizeIterator<Item = &'p [u8]>,
+    queue: &Queue<N>,
+    payload: &mut [u8],
+    image: &'a mut [u8],
+) -> Result<(Write<'a>, usize), Error> {
+    let count_pages = pages.len();
+    if !(2..=MAX_STORE_PAGES).contains(&count_pages)
         || !(64..=crate::record::PAGE_BYTES).contains(&image.len())
         || !image.len().is_multiple_of(2)
     {
@@ -108,7 +128,8 @@ pub fn journal_batch<'a, const N: usize>(
     let mut origin = None;
     let mut newest = 0;
     let mut next = 0;
-    for (index, page) in pages.iter().enumerate() {
+    let mut erased = None;
+    for (index, page) in pages.enumerate() {
         if page.len() != image.len() {
             return Err(Error::Size);
         }
@@ -116,7 +137,7 @@ pub fn journal_batch<'a, const N: usize>(
             // Every surviving generation must map to one distinct position
             // in the same circular sequence, including after a torn erase.
             let phase =
-                (index + pages.len() - record.generation as usize % pages.len()) % pages.len();
+                (index + count_pages - record.generation as usize % count_pages) % count_pages;
             if origin.is_some_and(|first| first != phase) {
                 return Err(Error::Damaged);
             }
@@ -124,27 +145,33 @@ pub fn journal_batch<'a, const N: usize>(
             oldest = oldest.min(record.generation);
             if record.generation > newest {
                 newest = record.generation;
-                next = (index + 1) % pages.len();
+                next = (index + 1) % count_pages;
             }
+        } else if newest == 0 && erased.is_none() && page.iter().all(|&b| b == 0xff) {
+            erased = Some(index);
         }
     }
-    if newest != 0 && (newest - oldest) as usize >= pages.len() {
+    if newest != 0 && (newest - oldest) as usize >= count_pages {
         return Err(Error::Damaged);
     }
     if newest == 0 {
-        next = pages
-            .iter()
-            .position(|p| p.iter().all(|&b| b == 0xff))
-            .ok_or(Error::Damaged)?;
+        next = erased.ok_or(Error::Damaged)?;
     }
     let generation = newest.checked_add(1).ok_or(Error::FullGeneration)?;
-    let capacity = payload.len().min(image.len() - 18);
+    let capacity = payload
+        .len()
+        .min(image.len() - (record::PAGE_BYTES - record::MAX_PAYLOAD));
     let count = encode_batch(queue, &mut payload[..capacity]);
     if count == 0 {
         return Err(Error::Empty);
     }
-    record::prepare(image, Store::Events, generation, &payload[..18 * count])
-        .map_err(Error::Record)?;
+    record::prepare(
+        image,
+        Store::Events,
+        generation,
+        &payload[..EVENT_BYTES * count],
+    )
+    .map_err(Error::Record)?;
     Ok((
         Write {
             index: next,
@@ -199,10 +226,18 @@ impl<const N: usize, const PAGE: usize> JournalWriter<N, PAGE> {
     /// Freeze the current FIFO prefix. An outstanding write must be reconciled
     /// against its target page before another batch can start.
     pub fn begin(&mut self, pages: &[&[u8]], scratch: &mut [u8]) -> Result<(), Error> {
+        self.begin_iter(pages.iter().copied(), scratch)
+    }
+
+    pub(crate) fn begin_iter<'p>(
+        &mut self,
+        pages: impl ExactSizeIterator<Item = &'p [u8]>,
+        scratch: &mut [u8],
+    ) -> Result<(), Error> {
         if self.pending.is_some() {
             return Err(Error::Busy);
         }
-        let (write, count) = journal_batch(pages, &self.queue, scratch, &mut self.image)?;
+        let (write, count) = scan(pages, &self.queue, scratch, &mut self.image)?;
         self.pending = Some(Pending {
             index: write.index,
             generation: write.generation,
