@@ -84,3 +84,73 @@ Clippy with warnings denied, 80 tests per debug/release profile and both
 Thumb builds passed. The mixed harness and three EP0 tests passed. Windows
 binding, recovery and device timing remain open. PID request
 [1457](https://github.com/pidcodes/pidcodes.github.com/pull/1457) is pending.
+
+## V1 capacity sensitivity and simulated banks · 2026-12-15
+
+**Measured at a73253b.** The [hosted run](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/49699353650)
+passed Windows diagnostics and AT32F4, with both additional CI runs green.
+The compact s production/debug SHA-256 values match the composite entry in
+[STATUS](../STATUS.md). Each profile exercised 9,636 memory and 218 PMA
+calls including both stock fast paths. The sizing harness retains selected
+services alongside stock code. It includes some measurement scaffolding and
+omits final integration. Compact helpers still need timing qualification.
+
+**Estimate, issues #11 and #27, MW-ENG-03/06, MW-REL-02, ADR-015.**
+Treat exhaustion of the stock application slot by V1 as likely. Even compact
+production uses 40,748 of 49,152 bytes (82.9%), debug 42,356 (86.2%).
+Existing helpers leave only 5,340/3,732 B. Finishing M1, M2 ownership,
+POST and scheduling, M3 codecs and cache, M4 verification and formatting,
+M5 live maintenance and M6 fixes all share the remaining margin. Legacy code
+already present must not be counted twice. Host tests and documentation add
+no target bytes. The [roadmap](../ROADMAP.md) does not supply linked sizes
+for future modules. F1 is separate. Re-link after each integration and
+measure both incremental cost and simultaneous retained services.
+
+**Calculated** with `.venv/bin/python -B docs/mountweazle/engineering/forecast_flash.py`
+from the root. [Offline model](forecast_flash.py) checks 16,382 aligned
+lengths through the first unrepresentable one. The scenarios below are
+net growth after optimization, not assigned milestone budgets.
+
+| Net growth | Production margin B | Debug margin B |
+|---|---:|---:|
+| 4 KiB | 4,308 | 2,700 |
+| 8 KiB | 212 | -1,396 |
+| 16 KiB | -7,980 | -9,588 |
+| 32 KiB | -24,364 | -25,972 |
+
+**Documented constraints.** The [linker](../../../src/target.ld.S) and
+[packer](../../../scripts/mk_update.py) cap AT32 applications at 48 KiB.
+The unsigned 16-bit catalogue length includes eight footer bytes.
+Rounding (65,535 − 8) down to four-byte alignment gives 65,524 B raw.
+This is a format ceiling only. At that length the erase ends at 0x08014000,
+seven pages into the [current persistence region](FLASH_UPDATE_ENVELOPE.md).
+The [bootloader source](../../../src/fw_update.c) accepts a 32-bit command
+length and checks physical bounds. That does not enforce a storage boundary
+or qualify the installed bootloader for an alternative transfer.
+
+**Decision pending.** Keep the approved layout and stock recovery unchanged.
+Evaluate a separate offline package and host preflight for the marked
+256 KiB CCT7 before fixing journal addresses. A hypothetical 128 KiB slot
+leaves 110 KiB after the 16 KiB bootloader and 2 KiB guard. The corresponding
+96/160 KiB options leave 142/78 KiB. All exceed a single stock UPD entry.
+Compare against measured journal and critical-log workloads, enforce exact
+density and page boundaries, and test interruption, verified settings
+restoration, rollback and stock interoperability. No slot change, feature
+removal, hardware operation or custom update approval is implied.
+
+**Local tests on a73253b, #24/#25, MW-USB-01/03, T-USB-01/03, ADR-003/004.**
+The [host bridge](../../../mountweazle/probes/usb-pma/recovery.rs) links
+the actual C packet copies and register planner to the Rust composite owner.
+Configuration C uses fake AT32F403A PMA, USB 2.0 §§9.1/9.4 and BOT 1.0
+§§5–6. Verified cached USB2, BOT and CDC digests. Bad RX counts and a
+swapped TX address fail closed. READ CAPACITY data and CSW use independent
+ACKs. Reset before and after a simulated ACK in either phase rejects stale
+staging and completions across reconfiguration. RX input assumes a stopped
+bank. IRQ ordering, hardware activity and Windows USB binding remain open.
+
+Repeat the composite checks in STATUS and the workflow-toolchain
+`probe_window.py --emulate` run. All 96 core tests per profile, Rust
+formatting, strict Clippy, both Thumb builds, three bridge tests, three
+EP0 tests, mixed harness and twelve sizing links passed. The two compact
+hashes remain identical to hosted. These additions are host-only with zero
+target resource delta. No firmware or persistent layout was changed.
