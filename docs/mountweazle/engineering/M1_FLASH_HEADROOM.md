@@ -128,7 +128,7 @@ The [bootloader source](../../../src/fw_update.c) accepts a 32-bit command
 length and checks physical bounds. That does not enforce a storage boundary
 or qualify the installed bootloader for an alternative transfer.
 
-**Decision pending.** Keep the approved layout and stock recovery unchanged.
+**Historical proposal.** Keep the approved layout and stock recovery unchanged.
 Evaluate a separate offline package and host preflight for the marked
 256 KiB CCT7 before fixing journal addresses. A hypothetical 128 KiB slot
 leaves 110 KiB after the 16 KiB bootloader and 2 KiB guard. The corresponding
@@ -163,12 +163,14 @@ Partial T-REL-02 and T-ENG-03/06 evidence. [Hosted CI](https://github.com/Jaeger
 passed Windows diagnostics, the three simulated bank tests and both compact
 Thumb runs with the previously recorded hashes. The work below is local.
 
-### Layout decision pending
+### Historical layout comparison
+
+The owner subsequently [approved 128 KiB growth and upper 110 KiB persistence](FLASH_UPDATE_ENVELOPE.md#approved-m1-growth-envelope). The table below records the earlier alternatives.
 
 **Calculated** for the marked V4.1 AT32F403ACCT7, assuming 256 KiB flash,
 16 KiB bootloader, application at 0x08004000 and one 2 KiB guard after
 each nominal slot. Ends are exclusive. Production margins use the new
-40,724 B compact sizing link. Only the first row is approved.
+40,724 B compact sizing link. At the time only the first row was approved.
 
 | Slot | Raw limit B | Transfer B | Erase end | Store start | Store KiB | Margin B |
 |---|---:|---:|---|---|---:|---:|
@@ -176,7 +178,7 @@ each nominal slot. Ends are exclusive. Production margins use the new
 | 64 KiB | 65,524 | 65,532 | 0x08014000 | 0x08014800 | 174 | 24,800 |
 | 128 KiB | 131,072 | 131,080 | 0x08024800 | 0x08024800 | 110 | 90,348 |
 
-**Recommendation for review.** Keep the 48 KiB guard enforced today.
+**Original recommendation.** Keep the 48 KiB guard enforced today.
 Evaluate placing all long-lived stores in the top 110 KiB from the first
 native deployment, even if initial applications use a conventional catalogue
 with a 65,524 B cap. This avoids moving the stores again if 128 KiB is

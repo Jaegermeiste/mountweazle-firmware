@@ -269,3 +269,67 @@ and PMA helpers only. This does not install the dispatcher in the flash-busy
 SRAM handler or assign a USB identity. Next check hosted hashes, then test
 the controller adapter against simulated bank and status events before any
 separately authorized device trial. M1 remains open.
+
+## M1 growth envelope and host updater
+
+2026-12-15 · Issues #11, #27, #45. MW-REL-02, MW-LOG-02, MW-CFG-01,
+MW-ENG-03/06, ADR-003/015. Partial T-REL-02 and T-ENG-03/06 evidence.
+The [hosted run](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/49717936300)
+at `fd3a966c6407a46ee14c3163bf7c333e984925c9` passed Windows diagnostics
+and both Thumb profiles. Both additional CI runs passed. The changes below
+are local on that base.
+
+**Approved.** The [CCT7 envelope](engineering/FLASH_UPDATE_ENVELOPE.md#approved-m1-growth-envelope)
+reserves the upper 110 KiB independent of application size. Stock builds
+retain the 48 KiB guard. The new layout does not authorize a larger transfer.
+
+**Host compatibility.** Stock Greaseweazle 1.23 cannot consume a 128 KiB
+application through its update CLI. Windows distribution VERSION 1.23 was
+inspected statically, without launching the blocked executable. SHA-256:
+
+| File | Digest |
+|---|---|
+| gw.exe | `654602a5d2c8ce7a828164838edb7e06e90f2a908f1238383ef7a95c4d797996` |
+| lib/greaseweazle/tools/update.pyc | `4b61516a2c6c1caa95be39b6c8c845dd6d6618cc35c2958316e1b2591d9f2bc3` |
+| lib/greaseweazle/usb.pyc | `fcbbb4333e7e4cacf6a857aa8797db0dfc2da1547bf9dd0fdb5294d057933f65` |
+
+Inspect with `strings -n 3` on the packaged modules. The parser contains
+GWUP, `<2H`, upd_len, footer and CRC constants. The USB module contains
+`<2BI` and update_main_firmware. These match the Ubuntu 1.23+dfsg
+[source observations and package arithmetic](engineering/M1_FLASH_HEADROOM.md#package-and-recovery-experiment).
+A 16-bit entry length includes eight footer bytes. Longword alignment caps
+raw data at 65,524 B. The 32-bit transport length applies after extraction.
+
+**Measured on Linux.** The [installed command entry point](engineering/test_update_layouts.py)
+ran with mocked files, mode and device, with serial and network blocked.
+With and without force, raw 128 KiB, the footer-bearing payload and MWT0
+failed before transfer. A maximum conventional catalogue delivered 65,532 B.
+A second matching entry was ignored. The lower-level mocked command encoded
+131,080 B. This establishes framing only. Recommend a separate MountWeazle
+host updater for extended images, retaining stock tools for stock recovery.
+Require independent trusted artifact and target checks, exact byte counts,
+bounded deadlines, verified completion and post-update identification.
+No production updater, live transfer or Windows execution was tested.
+
+**Local M1 model.** [Page partition tests](../../mountweazle/crates/core/tests/flash_layout.rs)
+enumerated 3,249 pairs, accepting 990 disjoint splits. The experimental
+packing reserves two settings pages and two three-page diagnostic banks.
+Up to 47 pages remain for critical and routine rings with at least two each.
+Other stores would reduce this ceiling. Internal offsets are provisional.
+The page planner validates supplied geometry and cannot authenticate it.
+A RAM fixture committed two settings and diagnostic generations and recovered
+generation two after a maximum application and three shorter overwrites.
+It checked bootloader and store sentinels. This is independent of actual
+loader handoff or media. Old 77/85-page routine rings are rejected.
+The journal root frame stayed 160 B for 4, 16, 32 and 45 routine pages.
+
+**Reproduction.** Repeat the [sizing and test commands](engineering/M1_FLASH_HEADROOM.md#journal-pressure-and-stack)
+with the workflow toolchain. Exit zero for 14 Python tests, stock boundary
+walk, 101 Rust tests in each profile, strict Clippy, formatting, both Thumb
+builds and twelve optimized sizing links. Both emulations matched the
+published compact SHA-256 values, 9,636 memory and 218 PMA calls each.
+The retained sizing paths still use 40,724/42,332 B compact flash and
+19,264/19,392 B lower static SRAM with 8,192 B upper storage. The new page
+planner is host-tested and not retained as a hardware backend. Its final
+integration cost and runtime stack high-water remain unknown. PID request
+1457 remains open. No hardware or release qualification changed.

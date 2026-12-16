@@ -5,7 +5,8 @@ import struct
 import tempfile
 import unittest
 
-from check_flash_envelope import APP, BASE, FLASH_END, GUARD, PAGE, PERSIST, packaged_erase_end
+from check_flash_envelope import (APP, BASE, FLASH_END, GUARD, PAGE, PERSIST,
+                                  STOCK_ERASE_LIMIT, packaged_erase_end)
 
 # Synthetic settings set: schema, board profile, active generation, selected
 # mechanism profile and its write-protection flag. No journal or live requests.
@@ -55,10 +56,12 @@ class RecoveryFixture:
 
 class LayoutTests(unittest.TestCase):
     def test_layout(self):
-        self.assertEqual((APP-BASE, GUARD-APP, PERSIST-GUARD), (16384, 49152, 2048))
-        self.assertEqual(FLASH_END-PERSIST, 95*PAGE)
-        self.assertEqual(packaged_erase_end(b"GW", 49152+8), PERSIST)
-        self.assertEqual(packaged_erase_end(b"GW", 49152), GUARD)
+        self.assertEqual((APP-BASE, GUARD-APP, PERSIST-GUARD), (16384, 131072, 2048))
+        self.assertEqual(PERSIST, 0x08024800)
+        self.assertEqual(STOCK_ERASE_LIMIT, 0x08010800)
+        self.assertEqual(FLASH_END-PERSIST, 55*PAGE)
+        self.assertEqual(packaged_erase_end(b"GW", 49152+8), STOCK_ERASE_LIMIT)
+        self.assertEqual(packaged_erase_end(b"GW", 49152), 0x08010000)
         self.assertEqual(packaged_erase_end(b"BL", 16384), APP)
         for role, size in [(b"GW", 49164), (b"GW", 49159), (b"GW", 8),
                            (b"BL", 16388), (b"??", 12)]:

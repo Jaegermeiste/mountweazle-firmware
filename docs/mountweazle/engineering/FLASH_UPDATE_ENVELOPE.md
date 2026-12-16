@@ -1,5 +1,33 @@
 # M0 stock update erase envelope
 
+## Approved M1 growth envelope
+
+**Owner decision, 2026-12-15.** For the marked AT32F403ACCT7, reserve
+128 KiB for application growth and the upper 110 KiB for persistence.
+This replaces the earlier 95-page planning allowance. The historical stock
+measurements below remain valid. The stock 48 KiB linker and package limits
+remain independently enforced. No firmware update or new bootloader is approved.
+
+| Range (end exclusive) | Size | Purpose |
+|---|---:|---|
+| 0x08000000–0x08004000 | 16 KiB | Existing bootloader |
+| 0x08004000–0x08024000 | 128 KiB | Application growth |
+| 0x08024000–0x08024800 | 2 KiB | Footer and page erase guard |
+| 0x08024800–0x08040000 | 110 KiB | 55 persistent pages |
+
+The store base stays fixed for stock, conventional catalogue and extended
+transfers. The 131,080-byte maximum transfer includes the footer and its
+rounded erase ends exactly at the persistent boundary. Never select the
+base from the received image. Reject previous geometry, unknown density and
+incompatible layout metadata before writing. Preserve verified settings
+backup and explicit loss confirmation for factory reset. Forced recovery,
+physical density, migration, measured wear and timing remain open.
+
+[Host limits](check_flash_envelope.py) · [Rust page plan](../../../mountweazle/crates/core/src/flash_layout.rs)
+· [Update and recovery tests](test_update_layouts.py) · [M1 evidence](../STATUS.md#m1-growth-envelope-and-host-updater)
+
+## Historical stock measurements
+
 Issue #19, MW-REL-02 / T-REL-02, ADR-003. Local offline assessment at development revision 0b9b326, baseline e6396e9. The aim is to bound flash pages touched by the stock AT32 update entry points before selecting any persistent region. Scope is the F403A 2 KiB-page configuration. No flash region has been allocated.
 
 ## Reproduce

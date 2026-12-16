@@ -14,6 +14,7 @@ pub mod diagnostic_disk;
 pub mod diagnostic_fat;
 pub mod diagnostic_store;
 pub mod events;
+pub mod flash_layout;
 pub mod flash_service;
 pub mod journal_pools;
 pub mod native_usb;

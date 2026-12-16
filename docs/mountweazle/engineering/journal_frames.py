@@ -15,7 +15,7 @@ def measure(tmp):
                     "--target-dir", tmp], cwd=CORE, check=True)
     lib = tmp / TARGET / "release/libmountweazle_core.rlib"
     source = (ROOT / "mountweazle/probes/diagnostic-volume/footprint.rs").read_text()
-    for routine in (4, 45, 77, 85):
+    for routine in (4, 16, 32, 45):
         variant = source
         for old, new, count in [
             ("JournalPools<2, 4,", f"JournalPools<2, {routine},", 1),

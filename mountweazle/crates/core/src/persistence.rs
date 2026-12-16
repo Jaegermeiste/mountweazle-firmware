@@ -3,6 +3,7 @@
 //! domains and serialize reads through commit. No hardware access here.
 use crate::{
     events::{EVENT_BYTES, Queue, encode_batch},
+    flash_layout::{JOURNAL_LIMIT, MIN_RING},
     record::{self, Store},
     settings::{self, Candidate, Limits},
 };
@@ -89,16 +90,6 @@ pub fn replacement<'a>(
     })
 }
 
-/// Upper bound from the approved CCT7 layout. A real backend must expose
-/// only the dedicated ring, excluding settings and other reserved stores.
-pub(crate) const MAX_STORE_PAGES: usize = {
-    const CCT7_KIB: usize = 256;
-    const BOOT_KIB: usize = 16;
-    const STOCK_APP_KIB: usize = 48;
-    const GUARD_PAGES: usize = 1;
-    (CCT7_KIB - BOOT_KIB - STOCK_APP_KIB) * 1024 / record::PAGE_BYTES - GUARD_PAGES
-};
-
 /// One batch per erase page for the rotation experiment. Provision separate
 /// rings for faults and routine events. The caller dequeues the returned prefix
 /// only after verify_after_marker succeeds. No fixed physical addresses.
@@ -118,7 +109,7 @@ fn scan<'a, 'p, const N: usize>(
     image: &'a mut [u8],
 ) -> Result<(Write<'a>, usize), Error> {
     let count_pages = pages.len();
-    if !(2..=MAX_STORE_PAGES).contains(&count_pages)
+    if !(MIN_RING..=JOURNAL_LIMIT - MIN_RING).contains(&count_pages)
         || !(64..=crate::record::PAGE_BYTES).contains(&image.len())
         || !image.len().is_multiple_of(2)
     {

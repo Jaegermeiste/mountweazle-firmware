@@ -311,10 +311,17 @@ fn rotation<const ROUTINE: usize>(available: usize, arrivals: usize) {
 
 #[test]
 fn cct7_layouts_preserve_critical_events_under_sparse_and_burst_rotation() {
-    // Independent expected page counts after bootloader, slot and guard.
+    // The former 48/64 KiB experiments no longer represent legal budgets.
+    let timeout = NonZeroU32::new(8).unwrap();
+    for bad in [
+        JournalPools::<2, 85, 8, 2048>::new(timeout, 0).err(),
+        JournalPools::<2, 77, 8, 2048>::new(timeout, 0).err(),
+        JournalPools::<2, 46, 8, 2048>::new(timeout, 0).err(),
+    ] {
+        assert_eq!(bad, Some(Error::Size));
+    }
     for arrivals in [1, 10] {
-        rotation::<85>(95, arrivals);
-        rotation::<77>(87, arrivals);
+        rotation::<4>(14, arrivals);
         rotation::<45>(55, arrivals);
     }
 }

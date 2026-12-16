@@ -16,7 +16,10 @@ BASE = 0x08000000
 APP = BASE + 16384
 PAGE = 2048
 RAW_APP_LIMIT = 48 * 1024
-GUARD = APP + RAW_APP_LIMIT
+# The stock linker and packer remain independently constrained.
+STOCK_ERASE_LIMIT = APP + RAW_APP_LIMIT + PAGE
+APP_SLOT = 128 * 1024
+GUARD = APP + APP_SLOT
 PERSIST = GUARD + PAGE
 FLASH_END = BASE + 256 * 1024
 STOCK = "ca2222fc55d84a2d95855086273b48f825383d526f58eba5de2dce526648db2e"
@@ -44,7 +47,7 @@ def packaged_erase_end(kind, length):
     """Preflight one validated stock entry including its eight-byte footer."""
     if kind == b"GW" and length > RAW_APP_LIMIT + 8:
         raise ValueError("Application exceeds stock package ceiling")
-    return erase_end(kind, length, PERSIST)
+    return erase_end(kind, length, STOCK_ERASE_LIMIT)
 
 
 def check_full_images(archive, payloads, recovery):
@@ -117,7 +120,7 @@ def boundaries():
     for raw in range(4, 49153, 4):
         length = raw + 8
         pages = range(APP, APP + length, PAGE)
-        assert packaged_erase_end(b"GW", length) == pages[-1] + PAGE <= PERSIST
+        assert packaged_erase_end(b"GW", length) == pages[-1] + PAGE <= STOCK_ERASE_LIMIT
     for limit in (BASE+65536, BASE+65536+PAGE, BASE+256*1024):
         maximum = limit - APP
         assert erase_end(b"GW", maximum, limit) == limit

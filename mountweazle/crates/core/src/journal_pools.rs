@@ -3,8 +3,9 @@
 //! Backend index zero is the start of the journal reservation, never MCU flash zero.
 use crate::{
     events::{Event, Filter, Severity},
+    flash_layout::rings_fit,
     flash_service::{Completion, Fault, Flash, Operation, Service, State},
-    persistence::{Error, MAX_STORE_PAGES},
+    persistence::Error,
 };
 use core::num::NonZeroU32;
 
@@ -54,9 +55,7 @@ pub struct JournalPools<const C: usize, const R: usize, const N: usize, const P:
 
 impl<const C: usize, const R: usize, const N: usize, const P: usize> JournalPools<C, R, N, P> {
     pub fn new(timeout: NonZeroU32, retries: u8) -> Result<Self, Error> {
-        if C < 2
-            || R < 2
-            || C.checked_add(R).is_none_or(|n| n > MAX_STORE_PAGES)
+        if !rings_fit(C, R)
             || N < 2
             || !(64..=crate::record::PAGE_BYTES).contains(&P)
             || !P.is_multiple_of(2)

@@ -1,22 +1,23 @@
 # SPDX-License-Identifier: MIT
 """Offline CCT7 experiment. No device, executable payload or package file output."""
 from hashlib import sha256
-from pathlib import Path
+from contextlib import redirect_stdout
+from io import StringIO
 import struct
 import sys
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, mock_open, patch
 
 import crcmod.predefined
-from check_flash_envelope import APP, BASE, FLASH_END, PAGE, PERSIST, RAW_APP_LIMIT, erase_end
+from check_flash_envelope import APP, BASE, FLASH_END, PAGE, PERSIST, APP_SLOT, STOCK_ERASE_LIMIT, erase_end
 from forecast_flash import ALIGN, FOOTER, RAW_FORMAT_MAX
 
 KIB = 1024
 MODEL = 4
 SMALL = 64 * KIB
-LARGE = 128 * KIB
-# One whole guard after each slot. The smaller catalogue never needs this page.
+LARGE = APP_SLOT
+# The transfer profile never selects the persistent boundary.
 LIMIT = {SMALL: RAW_FORMAT_MAX, LARGE: LARGE}
 HEADER = struct.Struct("<4sIII")  # experimental tag, slot, density, transfer size
 TAG = b"MWT0"
@@ -47,7 +48,7 @@ def frame(slot, data):
 
 def preflight(blob, expected_hash, slot, density, protected):
     """Independent simulated target facts and trusted digest required before erase."""
-    if slot not in LIMIT or density != DENSITY or protected != APP + slot + PAGE:
+    if slot not in LIMIT or density != DENSITY or protected != PERSIST:
         raise ValueError("unknown geometry or unmigrated store")
     if not HEADER.size + FOOTER < len(blob) <= HEADER.size + LIMIT[slot] + FOOTER:
         raise ValueError("size")
@@ -67,7 +68,7 @@ def preflight(blob, expected_hash, slot, density, protected):
 class Layouts(unittest.TestCase):
     def test_all_aligned_sizes(self):
         for slot, limit in LIMIT.items():
-            protected = APP + slot + PAGE
+            protected = PERSIST
             for raw in range(ALIGN, limit + ALIGN, ALIGN):
                 length = raw + FOOTER
                 last_page = (length - 1) // PAGE
@@ -83,12 +84,13 @@ class Layouts(unittest.TestCase):
 
     def test_reject_before_erase(self):
         for slot in LIMIT:
-            protected = APP + slot + PAGE
+            protected = PERSIST
             data = payload(PAGE)
             blob = frame(slot, data)
             digest = sha256(blob).digest()
             for size, start in [(0, protected), (DENSITY // 2, protected),
-                                (DENSITY, PERSIST), (DENSITY, protected - PAGE)]:
+                                (DENSITY, STOCK_ERASE_LIMIT), (DENSITY, APP + SMALL + PAGE),
+                                (DENSITY, protected - PAGE)]:
                 with self.assertRaises(ValueError):
                     preflight(blob, digest, slot, size, start)
             with self.assertRaises(ValueError):
@@ -105,7 +107,7 @@ class Layouts(unittest.TestCase):
 
     def test_cuts_crc_failure_and_short_rollback(self):
         for slot, limit in LIMIT.items():
-            protected = APP + slot + PAGE
+            protected = PERSIST
             blob = frame(slot, payload(limit))
             data, end = preflight(blob, sha256(blob).digest(), slot, DENSITY, protected)
             flash = bytearray(b"Z" * DENSITY)
@@ -132,6 +134,36 @@ class Layouts(unittest.TestCase):
             self.assertEqual(flash[old_end:old_end + ALIGN], PATTERN)
             self.assertEqual((flash[:start], flash[stop:]), outside)
 
+    def test_linux_cli_catalogue_limit(self):
+        # Exercise the installed command entry point. Only RAM files and a
+        # mocked unit are visible. No serial constructor, reconnect or network.
+        sys.path.append("/usr/lib/python3/dist-packages")
+        from greaseweazle import error
+        from greaseweazle.tools import update
+        small = payload(RAW_FORMAT_MAX)
+        large = payload(LARGE)
+        unit = SimpleNamespace(hw_model=MODEL, update_mode=True, can_mode_switch=False,
+                               jumperless_update=False, version=(1, 6),
+                               update_main_firmware=Mock(return_value=0))
+        with patch.object(update.serial, "Serial", side_effect=AssertionError), \
+             patch.object(update.util, "usb_open", return_value=unit), \
+             patch.object(update.util, "usb_reopen", side_effect=AssertionError), \
+             patch.object(update.requests, "get", side_effect=AssertionError), \
+             redirect_stdout(StringIO()):
+            for force in ([], ["--force"]):
+                args = ["gw", "update", "--file", "fixture.upd", *force]
+                for invalid in (large[:-FOOTER], large, frame(LARGE, large)):
+                    unit.update_main_firmware.reset_mock()
+                    with patch("builtins.open", mock_open(read_data=invalid)):
+                        with self.assertRaisesRegex(error.Fatal, "valid UPD"):
+                            update.main(args)
+                    unit.update_main_firmware.assert_not_called()
+                for valid in (catalogue(small), catalogue(small, payload(PAGE))):
+                    unit.update_main_firmware.reset_mock()
+                    with patch("builtins.open", mock_open(read_data=valid)):
+                        update.main(args)
+                    unit.update_main_firmware.assert_called_once_with(small)
+
     def test_installed_parser_and_mock_transport(self):
         # Optional Debian host tools, required for this test. Never instantiate Unit.
         sys.path.append("/usr/lib/python3/dist-packages")
@@ -155,7 +187,7 @@ class Layouts(unittest.TestCase):
             self.assertEqual(usb.Unit.update_main_firmware(stub, small), 0)
             for slot, limit in LIMIT.items():
                 blob = frame(slot, payload(limit))
-                data, _ = preflight(blob, sha256(blob).digest(), slot, DENSITY, APP + slot + PAGE)
+                data, _ = preflight(blob, sha256(blob).digest(), slot, DENSITY, PERSIST)
                 for ack in (0, 1):
                     stub.ser.reset_mock()
                     stub._send_cmd.reset_mock()
