@@ -1,0 +1,359 @@
+// SPDX-License-Identifier: MIT
+use mountweazle_core::{
+    record::{self, Store},
+    settings::{self, Limits, Problem, RecoveryError, validate},
+};
+const ONE: &str = "[system]\nschema_version=1\n[drive_a]\nphysical_unit=0\nprofile=bench\ninstance_id=test-a\n[profile.bench]\nhead_settle_ms=12\n";
+const TWO: &str = "[drive_b]\nphysical_unit=1\ninstance_id=test-b\nprofile=bench\n[drive_b.overrides]\nhead_settle_ms=16\n";
+const LIMITS: Limits = [Some(8..=20), Some(10..=16)]; // synthetic board only
+const SIZE: usize = 256;
+fn sealed(text: &str, generation: u32) -> [u8; SIZE] {
+    let mut slot = [0xff; SIZE];
+    validate(text.as_bytes(), &LIMITS)
+        .unwrap()
+        .prepare(&mut slot, generation)
+        .unwrap();
+    slot[SIZE - 2..].fill(0);
+    slot
+}
+#[test]
+fn resolves_all_dependencies_before_exposing_an_active_view() {
+    let text = format!("; snapshot\n{}{}", ONE, TWO).replace('\n', "\r\n");
+    let set = validate(text.as_bytes(), &LIMITS).unwrap();
+    let [Some(a), Some(b)] = set.drives() else {
+        panic!("two configured units")
+    };
+    assert_eq!(
+        (a.unit, a.instance, a.profile, a.head_settle_ms),
+        (0, "test-a", "bench", 12)
+    );
+    assert_eq!(
+        (b.unit, b.instance, b.profile, b.head_settle_ms),
+        (1, "test-b", "bench", 16)
+    );
+}
+#[test]
+fn rejected_replacement_preserves_every_active_byte() {
+    let active = sealed(ONE, 8);
+    for (text, reason) in [
+        (
+            ONE.replace("profile=bench", "profile=missing"),
+            Problem::MissingProfile,
+        ),
+        (ONE.replace("unit=0", "unit=300"), Problem::OutsideEnvelope),
+        (ONE.replace("ms=12", "ms=65536"), Problem::InvalidValue),
+        (ONE.replace("ms=12", "ms=0"), Problem::OutsideEnvelope),
+        (
+            ONE.replace("schema_version=1", "schema_version=2"),
+            Problem::Unsupported,
+        ),
+        (ONE.replace("instance_id=test-a\n", ""), Problem::Missing),
+        (
+            ONE.replace("profile=bench", "profile=bench\nprofile=bench"),
+            Problem::Duplicate,
+        ),
+        (ONE.replace("[system]", "[system"), Problem::Syntax),
+        (format!("{ONE}[profile.extra]\n"), Problem::Missing),
+        (
+            format!("{ONE}{}", TWO.replace("unit=1", "unit=0")),
+            Problem::UnitConflict,
+        ),
+        (
+            format!("{ONE}{}", TWO.replace("test-b", "test-a")),
+            Problem::InstanceConflict,
+        ),
+        (
+            format!("{ONE}{}", TWO.replace("ms=16", "ms=17")),
+            Problem::OutsideEnvelope,
+        ),
+        (
+            format!("{ONE}[drive_a.overrides]\nignore_wp=true"),
+            Problem::Unsupported,
+        ),
+    ] {
+        let mut spare = [0xff; SIZE];
+        assert_eq!(
+            validate(text.as_bytes(), &LIMITS)
+                .map(|set| set.prepare(&mut spare, 9))
+                .unwrap_err()
+                .problem,
+            reason
+        );
+        assert_eq!(spare, [0xff; SIZE]);
+        let (generation, prior) = settings::recover(&active, &spare, &LIMITS)
+            .unwrap()
+            .unwrap();
+        assert_eq!(generation, 8);
+        assert_eq!(
+            prior.drives(),
+            validate(ONE.as_bytes(), &LIMITS).unwrap().drives()
+        );
+    }
+}
+#[test]
+fn rejects_out_of_bounds_and_unavailable_units() {
+    assert_eq!(
+        validate(&[0xff], &LIMITS).unwrap_err().problem,
+        Problem::Syntax
+    );
+    assert_eq!(
+        validate(&[b' '; 2031], &LIMITS).unwrap_err().problem,
+        Problem::TooLarge
+    );
+    assert_eq!(
+        validate(ONE.as_bytes(), &[None, None]).unwrap_err().problem,
+        Problem::OutsideEnvelope
+    );
+    let mut text = ONE.to_owned();
+    for n in 0..8 {
+        text.push_str(&format!("[profile.p{n}]\nhead_settle_ms=12\n"));
+    }
+    assert_eq!(
+        validate(text.as_bytes(), &LIMITS).unwrap_err().problem,
+        Problem::ProfileLimit
+    );
+}
+#[test]
+fn torn_updates_recover_exactly_one_semantically_validated_set() {
+    let text = format!("{ONE}{TWO}");
+    let old = sealed(ONE, 1);
+    let new = sealed(&text, 2);
+    for cut in 0..=SIZE {
+        let mut interrupted = [0xff; SIZE];
+        interrupted[..cut].copy_from_slice(&new[..cut]);
+        let (generation, set) = settings::recover(&interrupted, &old, &LIMITS)
+            .unwrap()
+            .unwrap();
+        assert_eq!(generation, if cut == SIZE { 2 } else { 1 });
+        assert_eq!(set.drives()[1].is_some(), cut == SIZE);
+    }
+    // A correct CRC cannot authorize stale or incompatible profile semantics.
+    let mut bad = [0xff; SIZE];
+    record::prepare(
+        &mut bad,
+        Store::Settings,
+        3,
+        ONE.replace("profile=bench", "profile=nope").as_bytes(),
+    )
+    .unwrap();
+    bad[SIZE - 2..].fill(0);
+    assert!(
+        matches!(settings::recover(&old,&bad,&LIMITS),Err(RecoveryError::Invalid{generation:3,reason}) if reason.problem==Problem::MissingProfile)
+    );
+}
+
+#[test]
+fn diagnostic_topology_survives_commit_with_independent_cdc_recovery() {
+    use mountweazle_core::{
+        diagnostic_disk::Layout,
+        diagnostic_fat::{Volume, Workspace},
+        flash_service::State,
+        native_usb::DiagnosticPort,
+        settings::Diagnostics,
+    };
+    let original = sealed(ONE, 1);
+    let enabled = validate(ONE.as_bytes(), &LIMITS).unwrap();
+    assert_eq!(enabled.diagnostics, Diagnostics::Letterless);
+    for invalid in [
+        "enabled=1",
+        "enabled=true\nenabled=false",
+        "auto_assign_drive_letter=yes",
+    ] {
+        let text = format!("{ONE}[diagnostics]\n{invalid}\n");
+        assert!(validate(text.as_bytes(), &LIMITS).is_err());
+    }
+    let stored = sealed(&format!("{ONE}[diagnostics]\nenabled=false\n"), 2);
+    let (_, config) = settings::recover(&original, &stored, &LIMITS)
+        .unwrap()
+        .unwrap();
+    let policy = config.diagnostics;
+    let attach = |policy, cdc, recovery| {
+        Layout::for_attach([1; 16], [2; 16], policy, cdc, recovery).unwrap()
+    };
+    assert!(attach(policy, true, false).is_none());
+    assert!(attach(policy, false, false).is_some());
+    let mut port = DiagnosticPort::default();
+    assert_eq!(port.receive(2, b"RECOVER!\n", State::Idle), 9);
+    assert!(!port.take_recovery_request());
+    port.take_reply(0x83).unwrap();
+    assert_eq!(port.receive(2, b"RECO", State::Idle), 4);
+    assert!(!port.take_recovery_request());
+    assert_eq!(port.receive(2, b"VER\r\n", State::Idle), 5);
+    assert!(
+        port.take_reply(0x83)
+            .unwrap()
+            .starts_with(b"diagnostics requested")
+    );
+    let restored = attach(policy, true, port.take_recovery_request()).unwrap();
+    assert!(attach(policy, true, port.take_recovery_request()).is_none());
+    let auto_text = format!("{ONE}[diagnostics]\nauto_assign_drive_letter=true\n");
+    let auto = validate(auto_text.as_bytes(), &LIMITS).unwrap().diagnostics;
+    let mut workspace = Workspace::empty();
+    let volume = Volume::new(b"status", b"active", &mut workspace).unwrap();
+    let mut sector = [0; 512];
+    for (layout, flag) in [(restored, 0x80), (attach(auto, true, false).unwrap(), 0)] {
+        layout.read(&volume, 2, &mut sector).unwrap();
+        assert_eq!(sector[55], flag);
+    }
+}
+
+#[test]
+fn cancelled_cdc_bytes_cannot_request_recovery_after_reset() {
+    use mountweazle_core::{flash_service::State, native_usb::DiagnosticIo};
+    let mut io = DiagnosticIo::default();
+    let old = io.arm_out().unwrap();
+    assert_eq!(io.received(old, b"STATUS\n", State::Idle), Some(7));
+    let (reply, _) = io.send().unwrap();
+    let late = io.arm_out().unwrap();
+    io.begin_reset();
+    assert!(!io.drain_reset(false));
+    assert!(!io.sent(reply));
+    assert!(io.arm_out().is_none());
+    assert!(io.drain_reset(true));
+    let current = io.arm_out().unwrap();
+    assert_eq!(io.received(late, b"RECOVER\n", State::Idle), None);
+    assert_eq!(io.received(current, b"RECOVER\n", State::Idle), Some(8));
+    let (ack, _) = io.send().unwrap();
+    assert!(!io.sent(reply));
+    assert!(!io.take_recovery_request());
+    assert!(io.sent(ack));
+    assert!(io.take_recovery_request());
+    assert!(!io.take_recovery_request());
+}
+
+#[test]
+fn asynchronous_settings_require_distinct_body_and_marker_completions() {
+    use mountweazle_core::persistence::{Commit, Controller, Progress, replacement};
+    let candidate = validate(ONE.as_bytes(), &LIMITS).unwrap();
+    let erased = [0xff; SIZE];
+    let mut image = erased;
+    let mut controller = Controller::default();
+    let mut stale = None;
+    for fault in 0..9 {
+        let plan = replacement([&erased; 2], None, &candidate, &LIMITS, &mut image).unwrap();
+        let mut readback = plan.prepared().to_vec();
+        let (mut tx, body) = Commit::begin(&mut controller, plan).unwrap();
+        if let Some(old) = stale {
+            assert_eq!(tx.observe(old, 0, Some(Ok(&readback))), Progress::Waiting);
+        }
+        stale = Some(body);
+        assert_eq!(tx.observe(body, 0, None), Progress::Waiting);
+        if fault == 0 {
+            tx.cancel();
+            assert!(!tx.drain_cancelled(false));
+            assert_eq!(tx.observe(body, 0, Some(Ok(&readback))), Progress::Waiting);
+            assert!(tx.drain_cancelled(true));
+            continue;
+        }
+        if fault == 1 {
+            readback[3] ^= 1;
+        }
+        let result = if fault == 2 {
+            Err(())
+        } else {
+            Ok(readback.as_slice())
+        };
+        let step = tx.observe(body, usize::from(fault == 3), Some(result));
+        if fault <= 3 {
+            assert_eq!(step, Progress::Discarded);
+            continue;
+        }
+        let Progress::ProgramMarker(marker) = step else {
+            panic!("body readback");
+        };
+        stale = Some(marker);
+        readback[SIZE - 2..].fill(0);
+        assert_eq!(tx.observe(body, 0, Some(Ok(&readback))), Progress::Waiting);
+        if fault == 4 {
+            tx.cancel();
+            assert_eq!(
+                tx.observe(marker, 0, Some(Ok(&readback))),
+                Progress::Waiting
+            );
+            assert!(tx.drain_cancelled(true));
+            assert_eq!(
+                settings::recover(&readback, &erased, &LIMITS)
+                    .unwrap()
+                    .unwrap()
+                    .0,
+                1
+            );
+            continue;
+        }
+        if fault == 5 {
+            readback[SIZE - 1] = 0xff;
+        }
+        if fault == 6 {
+            readback[0] ^= 1;
+        }
+        let observed = if fault == 7 {
+            Err(())
+        } else {
+            Ok(readback.as_slice())
+        };
+        assert_eq!(
+            tx.observe(marker, 0, Some(observed)),
+            if fault == 8 {
+                Progress::Verified
+            } else {
+                Progress::Discarded
+            }
+        );
+        assert_eq!(
+            tx.observe(marker, 0, Some(Ok(&readback))),
+            Progress::Waiting
+        );
+    }
+}
+
+#[test]
+fn diagnostic_reset_cannot_authorize_a_settings_marker_on_the_same_controller() {
+    use mountweazle_core::{
+        diagnostic_fat::{Volume, Workspace},
+        diagnostic_store::{self, Bank},
+        persistence::{self, Commit, Controller, Progress},
+        record::{MARKER_BYTES, PAGE_BYTES},
+    };
+    let mut controller = Controller::default();
+    let mut workspace = Workspace::empty();
+    let volume = Volume::new(b"status", b"active", &mut workspace).unwrap();
+    let erased: Bank = [[0xff; PAGE_BYTES]; 3];
+    let mut image = erased;
+    let mut readback = erased;
+    let delayed = {
+        let plan = diagnostic_store::replacement(&volume, [&erased; 2], None, &mut image).unwrap();
+        let (mut tx, body) = Commit::begin(&mut controller, plan).unwrap();
+        readback
+            .as_flattened_mut()
+            .copy_from_slice(tx.plan().prepared());
+        let Progress::ProgramMarker(marker) =
+            tx.observe(body, 0, Some(Ok(readback.as_flattened())))
+        else {
+            panic!("expected marker")
+        };
+        tx.cancel();
+        assert!(!tx.drain_cancelled(false));
+        readback[2][PAGE_BYTES - MARKER_BYTES..].fill(0);
+        assert!(tx.drain_cancelled(true));
+        marker
+    };
+    // A late physical marker is discoverable, but it cannot acknowledge
+    // the cancelled USB transaction or the next operation on slot zero.
+    assert_eq!(
+        diagnostic_store::newest([&readback, &erased]),
+        Ok(Some((0, 1)))
+    );
+    let candidate = validate(ONE.as_bytes(), &LIMITS).unwrap();
+    let mut slot = [0xff; SIZE];
+    let plan =
+        persistence::replacement([&[0xff; SIZE]; 2], None, &candidate, &LIMITS, &mut slot).unwrap();
+    let (mut tx, body) = Commit::begin(&mut controller, plan).unwrap();
+    let mut bytes = tx.plan().prepared().to_vec();
+    assert_eq!(tx.observe(delayed, 0, Some(Ok(&bytes))), Progress::Waiting);
+    let Progress::ProgramMarker(marker) = tx.observe(body, 0, Some(Ok(&bytes))) else {
+        panic!("expected settings marker")
+    };
+    bytes[SIZE - MARKER_BYTES..].fill(0);
+    assert_eq!(tx.observe(delayed, 0, Some(Ok(&bytes))), Progress::Waiting);
+    assert_eq!(tx.observe(marker, 0, Some(Ok(&bytes))), Progress::Verified);
+}

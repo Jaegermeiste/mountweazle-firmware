@@ -8,8 +8,7 @@ MountWeazle is an independent open-source extension of Greaseweazle firmware. It
 ## Install into the fork
 Extract the archive into a temporary directory. Copy `AGENTS.md` and `docs/mountweazle/` into the **root of the firmware fork**, reviewing any existing AGENTS.md before merging. Do not overwrite upstream README/license. Open that root in Codex under WSL. No firmware source or executable binary is included. The package is not a firmware release.
 
-Suggested first Codex prompt:
-> Read AGENTS.md and docs/mountweazle/START_HERE.md, REQUIREMENTS.md, DECISIONS.md, ROADMAP.md and VALIDATION_BACKLOG.md. Begin M0 only. Inspect the actual fork and worktree, identify the upstream baseline, verify the stock AT32F4 build and recovery documentation, and plan the minimal C/Rust linking experiment. Report evidence and blockers. Do not flash, modify bootloader, push, or perform destructive media operations. Keep scope and requirements intact.
+For an installed checkout, the introductory reading sequence is maintained in the engineering execution procedure. The archive installation instructions above apply only when integrating the original handoff package.
 
 ## Current checkpoint
 

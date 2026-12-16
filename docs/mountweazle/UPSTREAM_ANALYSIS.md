@@ -1,5 +1,7 @@
 # Upstream source investigation guide
 
+The [M0 execution record](engineering/M0_EXECUTION.md) and [resource budget](engineering/M0_RESOURCE_BUDGET.md) give the checked results for the investigation areas below, including the distinct packer and bootloader bounds. Use those measured and source-backed results when assessing earlier provisional figures.
+
 The validated firmware 1.8 baseline is `e6396e9ca5fa8b58b8bfbb76805443cc215c339c` on `mountweazle-dev`. Its tree matches the locally recorded `upstream/master`. Tag `v1.6` (`c839984`) is an ancestor. Use the [stock build evidence](engineering/M0_STOCK_BUILD.md) for build results and keep the official host tools repository as the protocol oracle. The source inventory and hardware constraints below still require review.
 
 | Source area (verify path at baseline) | Investigation |

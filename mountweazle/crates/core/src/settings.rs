@@ -1,0 +1,316 @@
+// SPDX-License-Identifier: MIT
+//! M1 settings bundle. The caller assembles an immutable snapshot of the INI
+//! settings and named mechanism-profile sections. All text is checked before
+//! staging; the returned view borrows the exact bytes that were validated.
+use crate::record::{self, Store};
+
+/// Applied only when constructing a fresh USB topology.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Diagnostics {
+    Disabled,
+    Letterless,
+    AutoLetter,
+}
+
+pub(crate) const MAX_PROFILES: usize = 8;
+pub(crate) const MAX_PAYLOAD: usize = record::MAX_PAYLOAD;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Problem {
+    TooLarge,
+    Syntax,
+    Unsupported,
+    Duplicate,
+    Missing,
+    ProfileLimit,
+    MissingProfile,
+    InvalidValue,
+    UnitConflict,
+    InstanceConflict,
+    OutsideEnvelope,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Invalid {
+    /// One-based line, or zero for a bundle-wide failure.
+    pub line: usize,
+    pub problem: Problem,
+}
+
+/// Trusted per-unit limits supplied by the board/mechanism integration layer.
+/// Absent units are unavailable. Values are milliseconds; the parser supplies
+/// no physical timing defaults.
+pub type Limits = [Option<core::ops::RangeInclusive<u16>>; 2];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Drive<'a> {
+    pub unit: usize,
+    pub instance: &'a str,
+    pub profile: &'a str,
+    pub head_settle_ms: u16,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Candidate<'a> {
+    pub(crate) bytes: &'a [u8],
+    pub diagnostics: Diagnostics,
+    drives: [Option<Drive<'a>>; 2],
+}
+
+impl<'a> Candidate<'a> {
+    pub fn drives(&self) -> &[Option<Drive<'a>>; 2] {
+        &self.drives
+    }
+
+    /// Prepare an erased-marker record in a caller-owned staging buffer.
+    /// The caller owns generation sequencing, readback and the commit marker.
+    pub fn prepare(&self, slot: &mut [u8], generation: u32) -> Result<(), record::Error> {
+        record::prepare(slot, Store::Settings, generation, self.bytes)
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+struct Binding<'a> {
+    line: usize,
+    unit: Option<usize>,
+    instance: Option<&'a str>,
+    profile: Option<&'a str>,
+    settle: Option<u16>,
+}
+#[derive(Clone, Copy, Default)]
+struct Profile<'a> {
+    name: &'a str,
+    settle: Option<u16>,
+    line: usize,
+}
+#[derive(Clone, Copy)]
+enum Section {
+    System,
+    Diagnostics,
+    Drive(usize),
+    Override(usize),
+    Profile(usize),
+}
+
+pub(crate) fn identifier(value: &str) -> Result<&str, Problem> {
+    if value.is_empty()
+        || !value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+    {
+        return Err(Problem::InvalidValue);
+    }
+    Ok(value)
+}
+
+fn assign<T>(field: &mut Option<T>, value: T) -> Result<(), Problem> {
+    if field.is_some() {
+        return Err(Problem::Duplicate);
+    }
+    *field = Some(value);
+    Ok(())
+}
+
+#[derive(Default)]
+struct Parser<'a> {
+    version: Option<()>,
+    diagnostic_enabled: Option<bool>,
+    auto_letter: Option<bool>,
+    drives: [Binding<'a>; 2],
+    profiles: [Profile<'a>; MAX_PROFILES],
+    count: usize,
+}
+impl<'a> Parser<'a> {
+    fn section(&mut self, name: &'a str, line: usize) -> Result<Section, Problem> {
+        match name {
+            "system" => Ok(Section::System),
+            "diagnostics" => Ok(Section::Diagnostics),
+            "drive_a" | "drive_b" => {
+                let i = usize::from(name == "drive_b");
+                self.drives[i].line = line;
+                Ok(Section::Drive(i))
+            }
+            "drive_a.overrides" | "drive_b.overrides" => {
+                Ok(Section::Override(usize::from(name == "drive_b.overrides")))
+            }
+            _ => {
+                let id = identifier(name.strip_prefix("profile.").ok_or(Problem::Unsupported)?)?;
+                if self.profiles[..self.count].iter().any(|p| p.name == id) {
+                    return Err(Problem::Duplicate);
+                }
+                let profile = self
+                    .profiles
+                    .get_mut(self.count)
+                    .ok_or(Problem::ProfileLimit)?;
+                *profile = Profile {
+                    name: id,
+                    settle: None,
+                    line,
+                };
+                self.count += 1;
+                Ok(Section::Profile(self.count - 1))
+            }
+        }
+    }
+    fn field(&mut self, section: Section, key: &str, value: &'a str) -> Result<(), Problem> {
+        let ms = || value.parse::<u16>().map_err(|_| Problem::InvalidValue);
+        let flag = || value.parse::<bool>().map_err(|_| Problem::InvalidValue);
+        match (section, key) {
+            (Section::Diagnostics, "enabled") => assign(&mut self.diagnostic_enabled, flag()?),
+            (Section::Diagnostics, "auto_assign_drive_letter") => {
+                assign(&mut self.auto_letter, flag()?)
+            }
+            (Section::System, "schema_version") if value == "1" => assign(&mut self.version, ()),
+            (Section::System, "schema_version") => Err(Problem::Unsupported),
+            (Section::Drive(i), "physical_unit") => assign(
+                &mut self.drives[i].unit,
+                value.parse().map_err(|_| Problem::InvalidValue)?,
+            ),
+            (Section::Drive(i), "profile") => {
+                assign(&mut self.drives[i].profile, identifier(value)?)
+            }
+            (Section::Drive(i), "instance_id") => {
+                assign(&mut self.drives[i].instance, identifier(value)?)
+            }
+            (Section::Override(i), "head_settle_ms") => assign(&mut self.drives[i].settle, ms()?),
+            (Section::Profile(i), "head_settle_ms") => assign(&mut self.profiles[i].settle, ms()?),
+            _ => Err(Problem::Unsupported),
+        }
+    }
+    fn resolve(&self, b: Binding<'a>, limits: &Limits) -> Result<Drive<'a>, Problem> {
+        let unit = b.unit.ok_or(Problem::Missing)?;
+        let range = limits
+            .get(unit)
+            .and_then(Option::as_ref)
+            .ok_or(Problem::OutsideEnvelope)?;
+        let name = b.profile.ok_or(Problem::Missing)?;
+        let profile = self.profiles[..self.count]
+            .iter()
+            .find(|p| p.name == name)
+            .ok_or(Problem::MissingProfile)?;
+        let base = profile.settle.ok_or(Problem::Missing)?;
+        let effective = b.settle.unwrap_or(base);
+        if !range.contains(&base) || !range.contains(&effective) {
+            return Err(Problem::OutsideEnvelope);
+        }
+        Ok(Drive {
+            unit,
+            instance: b.instance.ok_or(Problem::Missing)?,
+            profile: name,
+            head_settle_ms: effective,
+        })
+    }
+}
+
+/// Validate the supported version-one subset without allocating or mutating
+/// active state. Unknown settings cannot silently disappear during activation.
+pub fn validate<'a>(bytes: &'a [u8], limits: &Limits) -> Result<Candidate<'a>, Invalid> {
+    if bytes.len() > MAX_PAYLOAD {
+        return Err(Invalid {
+            line: 0,
+            problem: Problem::TooLarge,
+        });
+    }
+    let text = core::str::from_utf8(bytes).map_err(|_| Invalid {
+        line: 0,
+        problem: Problem::Syntax,
+    })?;
+    let mut parser = Parser::default();
+    let mut section = None;
+    for (index, raw) in text.lines().enumerate() {
+        let line = index + 1;
+        let error = |problem| Invalid { line, problem };
+        let raw = raw.trim_matches([' ', '\t']);
+        if raw.is_empty() || raw.starts_with(['#', ';']) {
+            continue;
+        }
+        if raw.starts_with('[') {
+            let name = raw
+                .strip_prefix('[')
+                .and_then(|s| s.strip_suffix(']'))
+                .ok_or_else(|| error(Problem::Syntax))?;
+            section = Some(parser.section(name, line).map_err(error)?);
+        } else {
+            let (key, value) = raw.split_once('=').ok_or_else(|| error(Problem::Syntax))?;
+            parser
+                .field(
+                    section.ok_or_else(|| error(Problem::Syntax))?,
+                    key.trim(),
+                    value.trim(),
+                )
+                .map_err(error)?;
+        }
+    }
+    if parser.version.is_none() || parser.drives.iter().all(|b| b.line == 0) {
+        return Err(Invalid {
+            line: 0,
+            problem: Problem::Missing,
+        });
+    }
+    for p in &parser.profiles[..parser.count] {
+        if p.settle.is_none() {
+            return Err(Invalid {
+                line: p.line,
+                problem: Problem::Missing,
+            });
+        }
+    }
+    let mut drives = [None; 2];
+    for (i, b) in parser.drives.into_iter().enumerate() {
+        if b.line != 0 || b.settle.is_some() {
+            drives[i] = Some(parser.resolve(b, limits).map_err(|problem| Invalid {
+                line: b.line,
+                problem,
+            })?);
+        }
+    }
+    if let [Some(a), Some(b)] = drives {
+        if a.unit == b.unit {
+            return Err(Invalid {
+                line: parser.drives[1].line,
+                problem: Problem::UnitConflict,
+            });
+        }
+        if a.instance == b.instance {
+            return Err(Invalid {
+                line: parser.drives[1].line,
+                problem: Problem::InstanceConflict,
+            });
+        }
+    }
+    let diagnostics = match (parser.diagnostic_enabled, parser.auto_letter) {
+        (Some(false), _) => Diagnostics::Disabled,
+        (_, Some(true)) => Diagnostics::AutoLetter,
+        _ => Diagnostics::Letterless,
+    };
+    Ok(Candidate {
+        bytes,
+        drives,
+        diagnostics,
+    })
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum RecoveryError {
+    Envelope(record::Error),
+    Invalid { generation: u32, reason: Invalid },
+}
+
+/// A committed envelope is only usable after validating it against today's
+/// board limits. Report a rejected latest set to the caller for diagnostics;
+/// activation of an older generation requires an explicit recovery policy.
+pub fn recover<'a>(
+    first: &'a [u8],
+    second: &'a [u8],
+    limits: &Limits,
+) -> Result<Option<(u32, Candidate<'a>)>, RecoveryError> {
+    let Some(record) = record::latest_settings(first, second).map_err(RecoveryError::Envelope)?
+    else {
+        return Ok(None);
+    };
+    let candidate = validate(record.payload, limits).map_err(|reason| RecoveryError::Invalid {
+        generation: record.generation,
+        reason,
+    })?;
+    Ok(Some((record.generation, candidate)))
+}

@@ -1,0 +1,224 @@
+--- a/src/usb/hw_usbd_at32f4.c
++++ b/src/usb/hw_usbd_at32f4.c
+@@ -12,6 +12,58 @@
+  */
+ 
+ #include "hw_usbd.h"
++
++#ifdef MW_PMA_APP
++#include "layout.h"
++#define CRM_USBBUFS (1u << 24)
++#define PMA_EXPANDED 0x40007800u
++static struct pma_slot slots[4];
++static bool_t expanded;
++
++static void probe_stop(void)
++{
++    usb->cntr = USB_CNTR_FRES;
++    for (;;)
++        cpu_relax();
++}
++
++static void probe_init(void)
++{
++    struct pma_cursor p = {64, 1280, 0};
++    unsigned int i, revision;
++    if (at32f4_series != AT32F403A)
++        return;
++    revision = (*(volatile uint8_t *)0x1ffff7f1 >> 4) & 7;
++    if ((revision != 1 && revision != 2)
++        || (rcc->apb1enr & (RCC_APB1ENR_CAN1EN | RCC_APB1ENR_CAN2EN)))
++        return;
++    usb->cntr = USB_CNTR_FRES;
++    delay_us(10);
++    *RCC_MISC |= CRM_USBBUFS;
++    if (!(*RCC_MISC & CRM_USBBUFS))
++        probe_stop();
++    usb_buf = (volatile uint32_t *)PMA_EXPANDED;
++    usb_bufd = (volatile struct usb_bufd *)PMA_EXPANDED;
++    /* Two passes distinguish aliases across the entire logical pool.
++     * Only while the controller is quiescent and CAN clocks are off. */
++    for (i = 0; i < p.capacity/2; i++)
++        usb_buf[i] = (uint16_t)(0xa55a ^ i);
++    for (i = 0; i < p.capacity/2; i++)
++        if ((uint16_t)usb_buf[i] != (uint16_t)(0xa55a ^ i))
++            probe_stop();
++    for (i = 0; i < p.capacity/2; i++)
++        usb_buf[i] = 0;
++    if (!pma_reserve(&p, 0, 1, 64, 2, &slots[0]))
++        probe_stop();
++    /* Exercise the relocated high range in actual CDC transfers. */
++    p.end = 512;
++    if (!pma_reserve(&p, 1, 0, 64, 1, &slots[1])
++        || !pma_reserve(&p, 2, 1, 64, 2, &slots[2])
++        || !pma_reserve(&p, 3, 0, 64, 2, &slots[3]))
++        probe_stop();
++    expanded = TRUE;
++}
++#endif
+ 
+ void IRQ_19(void) __attribute__((alias("IRQ_USB_HP")));
+ #define USB_HP_IRQ 19
+@@ -68,6 +120,9 @@
+     /* Turn on clock. */
+     rcc->apb1enr |= RCC_APB1ENR_USBEN;
+ 
++#ifdef MW_PMA_APP
++    probe_init();
++#endif
+     /* Exit power-down state. */
+     usb->cntr &= ~USB_CNTR_PDWN;
+     delay_us(10);
+@@ -82,6 +137,16 @@
+ 
+ static void usbd_deinit(void)
+ {
++#ifdef MW_PMA_APP
++    if (expanded) {
++        IRQx_disable(USB_HP_IRQ);
++        usb->cntr = USB_CNTR_FRES;
++        *RCC_MISC &= ~CRM_USBBUFS;
++        usb_buf = (volatile uint32_t *)USB_BUF_BASE;
++        usb_bufd = (volatile struct usb_bufd *)USB_BUF_BASE;
++        expanded = FALSE;
++    }
++#endif
+     rcc->apb1enr &= ~RCC_APB1ENR_USBEN;
+ }
+ 
+@@ -230,6 +295,20 @@
+     volatile struct usb_bufd *bd;
+     struct ep *ep;
+ 
++#ifdef MW_PMA_APP
++    if (expanded) {
++        /* Upstream uses a zero-length, unsent notification. Give it a
++         * full descriptor-sized bank. Reject any other configuration. */
++        if (epnr == 0x81 && type == EPT_INTERRUPT && size == 0)
++            size = 64;
++        else if (!((epnr == 0 && type == EPT_CONTROL)
++                   || ((epnr == 2 || epnr == 0x83) && type == EPT_DBLBUF)))
++            probe_stop();
++        if (size != 64)
++            probe_stop();
++        buf_end = slots[epnr & 0x7f].start;
++    }
++#endif
+     in = !!(epnr & 0x80);
+     epnr &= 0x7f;
+     ep = &eps[epnr];
+@@ -296,6 +375,31 @@
+     usb->epr[epnr] = new_epr;
+ }
+ 
++#ifdef MW_PMA_APP
++/* Called only on F403A from the EP0 request handler. Preserve EP0. */
++bool_t probe_set_configuration(void)
++{
++    unsigned int i;
++    uint32_t pri;
++    if (!expanded)
++        return cdc_acm_set_configuration();
++    if (ep0.req.wValue > 1 || ep0.req.wLength || ep0.req.wIndex)
++        return FALSE;
++    pri = IRQ_save(USB_IRQ_PRI);
++    for (i = 1; i < 8; i++) {
++        /* Write current toggle/status bits to clear; write zero to CTR. */
++        usb->epr[i] = usb->epr[i] & 0x7070;
++    }
++    IRQx_clear_pending(USB_HP_IRQ);
++    memset(eps + 1, 0, sizeof(eps) - sizeof(eps[0]));
++    usb_cdc_acm_ops.reset();
++    if (ep0.req.wValue)
++        cdc_acm_set_configuration();
++    IRQ_restore(pri);
++    return TRUE;
++}
++#endif
++
+ static void usbd_setaddr(uint8_t addr)
+ {
+     pending_addr = addr;
+@@ -303,6 +407,11 @@
+ 
+ static void handle_reset(void)
+ {
++#ifdef MW_PMA_APP
++    uint32_t pri = IRQ_save(USB_IRQ_PRI);
++    if (expanded)
++        IRQx_clear_pending(USB_HP_IRQ);
++#endif
+     /* Reinitialise class-specific subsystem. */
+     usb_cdc_acm_ops.reset();
+ 
+@@ -315,9 +424,16 @@
+ 
+     /* Prepare for Enumeration: Set up Endpoint 0 at Address 0. */
+     pending_addr = 0;
++#ifdef MW_PMA_APP
++    if (expanded)
++        usb->btable = 0;
++#endif
+     buf_end = 64;
+     usb_configure_ep(0, EPT_CONTROL, EP0_MPS);
+     usb->daddr = USB_DADDR_EF | USB_DADDR_ADD(0);
++#ifdef MW_PMA_APP
++    IRQ_restore(pri);
++#endif
+ }
+ 
+ static void clear_ctr(uint8_t ep, uint16_t ctr)
+--- a/src/usb/hw_usbd.h
++++ b/src/usb/hw_usbd.h
+@@ -101,8 +101,13 @@
+ 
+ /* C-accessible registers. */
+ static USB usb = (struct usb *)USB_BASE;
++#ifdef MW_PMA_APP
++static volatile struct usb_bufd *usb_bufd = (volatile struct usb_bufd *)USB_BUF_BASE;
++static volatile uint32_t *usb_buf = (volatile uint32_t *)USB_BUF_BASE;
++#else
+ static USB_BUFD usb_bufd = (struct usb_bufd *)USB_BUF_BASE;
+ static USB_BUF usb_buf = (uint32_t *)USB_BUF_BASE;
++#endif
+ 
+ /*
+  * Local variables:
+--- a/src/usb/defs.h
++++ b/src/usb/defs.h
+@@ -104,6 +104,9 @@
+ 
+ extern const struct usb_driver dwc_otg;
+ extern const struct usb_driver usbd;
++#ifdef MW_PMA_APP
++bool_t probe_set_configuration(void);
++#endif
+ 
+ #define WARN printk
+ 
+--- a/src/usb/core.c
++++ b/src/usb/core.c
+@@ -89,7 +89,12 @@
+     } else if ((req->bmRequestType == 0x00)
+               && (req->bRequest == SET_CONFIGURATION)) {
+ 
+-        handled = cdc_acm_set_configuration();
++#ifdef MW_PMA_APP
++        if (at32f4_series == AT32F403A)
++            handled = probe_set_configuration();
++        else
++#endif
++            handled = cdc_acm_set_configuration();
+ 
+     } else if ((req->bmRequestType&0x7f) == 0x21) {
+ 
+--- a/src/usb/Makefile
++++ b/src/usb/Makefile
+@@ -1,3 +1,7 @@
++ifeq ($(mcu):$(target):$(MW_PMA),at32f4:greaseweazle:expanded)
++CFLAGS += -DMW_PMA_APP -iquote $(ROOT)/mountweazle/probes/usb-pma
++endif
++
+ OBJS += config.o
+ OBJS += core.o
+ OBJS += cdc_acm.o

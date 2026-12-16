@@ -1,0 +1,101 @@
+name: M0 stock and mixed linkage
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  at32f4:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Prepare isolated build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y srecord clang-format clang-tidy clang cppcheck shellcheck
+          python3 -m venv "$RUNNER_TEMP/m0-venv"
+          "$RUNNER_TEMP/m0-venv/bin/pip" install crcmod==1.7 intelhex==2.3.0
+          cd "$RUNNER_TEMP"
+          arm=arm-gnu-toolchain-14.2.rel1-x86_64-arm-none-eabi
+          curl -fsSLO "https://developer.arm.com/-/media/Files/downloads/gnu/14.2.rel1/binrel/$arm.tar.xz"
+          echo "62a63b981fe391a9cbad7ef51b17e49aeaa3e7b0d029b36ca1e9c3b2a9b78823  $arm.tar.xz" | sha256sum -c -
+          tar -xf "$arm.tar.xz"
+          echo "$RUNNER_TEMP/$arm/bin" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/m0-venv/bin" >> "$GITHUB_PATH"
+      - name: Verify host recovery policy and interrupted persistence
+        working-directory: docs/mountweazle/engineering
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B -c 'from check_flash_envelope import boundaries; boundaries()'
+          python3 -B test_recovery_policy.py -v
+          python3 -B test_persistence_cuts.py -v
+      - name: Check M1 host transport and ARM library
+        working-directory: mountweazle/crates/core
+        run: |
+          cargo fmt -- --check
+          cargo clippy --frozen --all-targets -- -D warnings
+          cargo test --frozen
+          cargo test --frozen --release
+          cargo build --frozen --release --target thumbv7em-none-eabi
+      - name: Verify the pinned baseline and link-only proof
+        run: |
+          cd mountweazle/probes/m0-link
+          rustup show active-toolchain
+          shellcheck validate.sh
+          bash validate.sh "$RUNNER_TEMP/m0-proof"
+      - name: Emulate M1 Thumb memory helpers and BOT recovery plans
+        shell: bash
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          probe=mountweazle/probes/journal-sram
+          emu="$RUNNER_TEMP/m1-emulator"
+          python3 -m venv "$emu"
+          "$emu/bin/python" -m pip --isolated install --index-url https://pypi.org/simple \
+            --only-binary=:all: --require-hashes -r "$probe/requirements-emulator.txt"
+          "$emu/bin/python" -m pip check
+          "$emu/bin/python" -Bu "$probe/probe_window.py" --emulate 2>&1 | tee "$RUNNER_TEMP/m1-thumb.log"
+      - name: Retain build evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: m0-link-evidence
+          path: |
+            ${{ runner.temp }}/m1-thumb.log
+            ${{ runner.temp }}/m0-proof/validation.log
+            ${{ runner.temp }}/m0-proof/link.su
+            ${{ runner.temp }}/m0-proof/*/*.log
+            ${{ runner.temp }}/m0-proof/*/*.map
+            ${{ runner.temp }}/m0-proof/*/*.txt
+
+  m1-diagnostic-volume:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check synthetic identity classification and reject ambiguous paths
+        shell: pwsh
+        run: ./mountweazle/probes/windows/inspect_identity.ps1 -SelfTest
+      - name: Exercise both synthetic diagnostic GPT policies
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($policy in @('letterless', 'auto')) {
+            $dir = Join-Path $env:RUNNER_TEMP ("mw-diag-" + [guid]::NewGuid())
+            $options = @()
+            if ($policy -eq 'auto') { $options += '--auto-letter' }
+            python mountweazle/probes/diagnostic-volume/image.py $dir @options
+            if ($LASTEXITCODE -ne 0) { throw "Fixture creation failed" }
+            $vhd = Join-Path $dir 'diagnostic.vhd'
+            $hash = (Get-FileHash -LiteralPath $vhd).Hash
+            ./mountweazle/probes/diagnostic-volume/check_windows.ps1 -Image $vhd -Sha256 $hash -Policy $policy
+          }

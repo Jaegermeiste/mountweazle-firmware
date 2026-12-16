@@ -1,0 +1,211 @@
+[
+  {
+    "file": "rm.pdf",
+    "publisher": "Artery",
+    "identity_revision": "AT32F403A/407/407A RM 2.06",
+    "url": "https://www.arterychip.com/download/RM/RM_AT32F403A_407_EN_V2.06.pdf",
+    "sections": "pp.49,73; ch.24 table 24-1",
+    "retrieved_utc": "2026-12-13",
+    "sha256": "b7c44693d70e3b86fe0f56b14ed9c2fcc30f409ac4931de01e144ed259eef84b",
+    "redistribution": "Local review only; rights not cleared",
+    "status": "pinned"
+  },
+  {
+    "file": "es.pdf",
+    "publisher": "Artery",
+    "identity_revision": "ES0002 2.0.17 B/C",
+    "url": "https://www.arterychip.com/download/Errata/ES0002_AT32F403A_407_Errata_Sheet_V2.0.17_EN.pdf",
+    "sections": "revision ID; limitations matrix and history",
+    "retrieved_utc": "2026-12-13",
+    "sha256": "5739489af3690c937b245d65c703d516ba4c1ade9602e6b1f7445d0f24db1d53",
+    "redistribution": "Local review only; rights not cleared",
+    "status": "pinned"
+  },
+  {
+    "file": "es-old.pdf",
+    "publisher": "Artery",
+    "identity_revision": "ES0002 2.0.10 including revision A",
+    "url": "https://www.arterychip.com/download/Errata/ES0002_AT32F403A_407_Errata_Sheet_EN_V2.0.10.pdf",
+    "sections": "1.13.1 and 1.13.2; B fix for broadcast hubs and IN endpoint restriction",
+    "retrieved_utc": "2026-12-13",
+    "sha256": "6ca4962c24c31d90193e3647a9432eb0024da330dbaa8e50fb4519526fbedec4",
+    "redistribution": "Local review only; rights not cleared",
+    "status": "pinned"
+  },
+  {
+    "file": "ds.pdf",
+    "publisher": "Artery",
+    "identity_revision": "AT32F403A DS 2.04",
+    "url": "https://www.arterychip.com/download/DS/DS_AT32F403A_V2.04_EN.pdf",
+    "sections": "ordering codes, USBFS, memory",
+    "retrieved_utc": "2026-12-13",
+    "sha256": "ecb9065f4fa0d17c6072c310ce4eec5e3086190517e008b579e45ad8cf3884a5",
+    "redistribution": "Local review only; rights not cleared",
+    "status": "pinned"
+  },
+  {
+    "file": "can-usb.pdf",
+    "publisher": "Artery",
+    "identity_revision": "FAQ0088 V2.0.0",
+    "url": "https://www.arterytek.com/download/FAQ/FAQ0088_How_to_use_USB_and_CAN_simultaneously_EN_V2.0.0.pdf",
+    "sections": "USB/CAN IRQ vector remapping",
+    "retrieved_utc": "2026-12-13",
+    "sha256": "18fddd35ecd0d10c1f040e7d3f4cb3865f845b76c31bb97c52acd2f59bf7b9c7",
+    "redistribution": "Local review only; rights not cleared",
+    "status": "pinned"
+  },
+  {
+    "file": "bsp.zip",
+    "publisher": "ArteryTek",
+    "identity_revision": "AT32F403A_407 Firmware Library v2.2.3 ff2e35beda7d96421754dc7c990cc53cd9e50fc9",
+    "url": "https://codeload.github.com/ArteryTek/AT32F403A_407_Firmware_Library/zip/ff2e35beda7d96421754dc7c990cc53cd9e50fc9",
+    "sections": "drivers USB, CRM; usbd_core; F403A composite_vcp_msc and vcp_loopback",
+    "retrieved_utc": "2026-12-13",
+    "sha256": "68f95686a98f707f783b01e5a7f9f7f141c1bba424edbafc3024cea1471a4299",
+    "redistribution": "Local review only; rights not cleared",
+    "status": "pinned"
+  },
+  {
+    "file": "board.zip",
+    "publisher": "Greaseweazle",
+    "identity_revision": "V4.1 GW_V41_231112",
+    "url": "https://raw.githubusercontent.com/wiki/keirf/greaseweazle/assets/v4.1/GW_V41_231112.zip",
+    "sections": "schematic and assembly BOM U2; pinned wiki commit a0231928126a6ecfecab7dacd7a0380a6f29413d",
+    "retrieved_utc": "2026-12-13",
+    "sha256": "5c90b2f05338f72f3948082da8077534ef31e5c0efcbd9654a4fe877c7acafde",
+    "redistribution": "Local review only; rights not cleared",
+    "status": "pinned"
+  },
+  {
+    "file": "arm.pdf",
+    "publisher": "Arm",
+    "identity_revision": "Cortex-M4 Devices Generic User Guide DUI 0553B",
+    "url": "https://documentation-service.arm.com/static/5f2ac76d60a93e65927bbdc5",
+    "sections": "memory model, exception entry, NVIC",
+    "retrieved_utc": "2026-12-13",
+    "sha256": "a388721e2c87fdf0a70c40545b6a72d390afdf87d47f654a6577e5e61cd92b30",
+    "redistribution": "Local review only; rights not cleared",
+    "status": "pinned"
+  },
+  {
+    "file": "usb2.zip",
+    "publisher": "USB-IF",
+    "identity_revision": "USB 2.0 package 2025-06-03",
+    "url": "https://www.usb.org/sites/default/files/usb_20_20250603.zip",
+    "sections": "ch. 5,8,9; interface association descriptor ECN",
+    "retrieved_utc": "2026-12-13",
+    "sha256": "5fe9c53c04033818af396e8852b3acbca5c3a76ba92fab549fd81cd0ea7b3692",
+    "redistribution": "Local review only; rights not cleared",
+    "status": "pinned"
+  },
+  {
+    "file": "bot.pdf",
+    "publisher": "USB-IF",
+    "identity_revision": "MSC BOT 1.0",
+    "url": "https://www.usb.org/sites/default/files/usbmassbulk_10.pdf",
+    "sections": "CBW, CSW, GET_MAX_LUN and reset recovery",
+    "retrieved_utc": "2026-12-13",
+    "sha256": "9137e8eefaf366ba32c7f081719a75a403c48004d47f4252ec36d711dda84a23",
+    "redistribution": "Local review only; rights not cleared",
+    "status": "pinned"
+  },
+  {
+    "file": "ufi.pdf",
+    "publisher": "USB-IF",
+    "identity_revision": "UFI 1.0",
+    "url": "https://www.usb.org/sites/default/files/usbmass-ufi10.pdf",
+    "sections": "interface protocol and command set",
+    "retrieved_utc": "2026-12-13",
+    "sha256": "f7348c60fa398fd6d733dcd0422d0bbe07219c4ef615decced6ffa697656ad18",
+    "redistribution": "Local review only; rights not cleared",
+    "status": "pinned"
+  },
+  {
+    "file": "cdc.zip",
+    "publisher": "USB-IF",
+    "identity_revision": "CDC 1.2 / PSTN ACM 1.2",
+    "url": "https://www.usb.org/sites/default/files/CDC1.2_WMC1.1_012011_0.zip",
+    "sections": "ACM functional descriptors, union, notification",
+    "retrieved_utc": "2026-12-13",
+    "sha256": "25dd732ab7cec565b18ddb171622c56ce983f73552cde94c2201988d7b0aebcd",
+    "redistribution": "Local review only; rights not cleared",
+    "status": "pinned"
+  },
+  {
+    "file": "win-composite.md",
+    "publisher": "Microsoft",
+    "identity_revision": "Windows driver docs 9200c269",
+    "url": "https://raw.githubusercontent.com/MicrosoftDocs/windows-driver-docs/9200c269a81be4c37b92a989e67b0dc64833b7eb/windows-driver-docs-pr/usbcon/usb-common-class-generic-parent-driver.md",
+    "sections": "Usbccgp parent binding",
+    "retrieved_utc": "2026-12-13",
+    "sha256": "a7a81f1764649daba4d96f7505a357afc56b3d3a8b7c512b106f868eb7981932",
+    "redistribution": "Local review only; rights not cleared",
+    "status": "pinned"
+  },
+  {
+    "file": "win-storage.md",
+    "publisher": "Microsoft",
+    "identity_revision": "Windows driver docs 9200c269",
+    "url": "https://raw.githubusercontent.com/MicrosoftDocs/windows-driver-docs/9200c269a81be4c37b92a989e67b0dc64833b7eb/windows-driver-docs-pr/usbcon/supported-usb-classes.md",
+    "sections": "inbox storage and serial drivers",
+    "retrieved_utc": "2026-12-13",
+    "sha256": "3365a5690904550020edbc0daa5c6f53e0fb063921136357e775d74962fd6ea0",
+    "redistribution": "Local review only; rights not cleared",
+    "status": "pinned"
+  },
+  {
+    "file": "teac.pdf",
+    "publisher": "TEAC (Bitsavers archive)",
+    "identity_revision": "FD-505-000 specification, scan edition unmarked; includes installation guide",
+    "url": "https://bitsavers.trailing-edge.com/pdf/teac/FD-505_Specification.pdf",
+    "sections": "interface pinout, jumpers, operating timing",
+    "retrieved_utc": "2026-12-13",
+    "sha256": "609f88746be0100da2f7f6131afcce575fe33a0772707bda5ccddf716aa2b7c3",
+    "redistribution": "Local review only; rights not cleared",
+    "status": "pinned"
+  },
+  {
+    "file": "ecma125.pdf",
+    "publisher": "Ecma International",
+    "identity_revision": "ECMA-125 first edition 1987",
+    "url": "https://ecma-international.org/wp-content/uploads/ECMA-125_1st_edition_december_1987.pdf",
+    "sections": "track layout, recording and interchange",
+    "retrieved_utc": "2026-12-13",
+    "sha256": "9bb40cae1e934de4b63f2a2124db4ac793095e4860efd92b2747e5fc845e799e",
+    "redistribution": "Local review only; rights not cleared",
+    "status": "pinned"
+  },
+  {
+    "file": "ecma147.pdf",
+    "publisher": "Ecma International",
+    "identity_revision": "ECMA-147 first edition 1990",
+    "url": "https://ecma-international.org/wp-content/uploads/ECMA-147_1st_edition_december_1990.pdf",
+    "sections": "track layout, recording and interchange",
+    "retrieved_utc": "2026-12-13",
+    "sha256": "04b3ead46c4cff4082fa183df3fc40b415c0a617b0f6cd2311606ab0312fcdcd",
+    "redistribution": "Local review only; rights not cleared",
+    "status": "pinned"
+  },
+  {
+    "file": "spc5.pdf",
+    "publisher": "INCITS T10",
+    "identity_revision": "spc5 working draft r22",
+    "url": "https://www.t10.org/cgi-bin/ac.pl?t=f&f=spc5r22.pdf",
+    "sections": "primary commands and sense",
+    "retrieved_utc": null,
+    "sha256": null,
+    "redistribution": "Local review only; rights not cleared",
+    "status": "T10 guest notification and registration form; no PDF retrieved"
+  },
+  {
+    "file": "sbc4.pdf",
+    "publisher": "INCITS T10",
+    "identity_revision": "sbc4 working draft r22",
+    "url": "https://www.t10.org/cgi-bin/ac.pl?t=f&f=sbc4r22.pdf",
+    "sections": "block commands, verification",
+    "retrieved_utc": null,
+    "sha256": null,
+    "redistribution": "Local review only; rights not cleared",
+    "status": "T10 guest notification and registration form; no PDF retrieved"
+  }
+]

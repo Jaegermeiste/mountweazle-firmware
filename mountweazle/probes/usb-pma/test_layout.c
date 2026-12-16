@@ -1,0 +1,56 @@
+#include <assert.h>
+#include <stdio.h>
+#include "layout.h"
+
+/* Reserve EP0 as one register with one TX and one equal-sized RX bank. */
+static unsigned layout(unsigned cap, unsigned notification, unsigned cdc_banks,
+                       unsigned msc_banks, unsigned msc_size)
+{
+    struct pma_cursor p = {64, cap, 0};
+    struct pma_slot s;
+    assert(pma_reserve(&p, 0, 1, 64, 2, &s));
+    assert(s.start == 64 && s.rx_count == 0x8400 && p.end == 192);
+    if (notification && !pma_reserve(&p, 1, 0, notification, 1, &s))
+        return 0;
+    if (cdc_banks && (!pma_reserve(&p, 2, 1, 64, cdc_banks, &s)
+                      || !pma_reserve(&p, 3, 0, 64, cdc_banks, &s)))
+        return 0;
+    if (msc_banks && (!pma_reserve(&p, 4, 0, msc_size, msc_banks, &s)
+                      || !pma_reserve(&p, 5, 1, msc_size, msc_banks, &s)))
+        return 0;
+    return p.end;
+}
+
+int main(void)
+{
+    unsigned cap, n;
+    struct pma_cursor p = {64, 128, 0};
+    struct pma_slot s = {0};
+    for (n = 1; n <= 64; n++) {
+        p = (struct pma_cursor){64, 128, 0};
+        assert(pma_reserve(&p, 7, 1, n, 1, &s));
+        assert(s.stride >= n && s.start == 64 && !(s.stride & 1));
+        assert(s.rx_count == (n > 62 ? 0x8400u : ((n+1)/2 << 10)));
+        assert(!pma_reserve(&p, 7, 0, 2, 1, &s));
+    }
+    assert(!pma_reserve(&p, 6, 1, 1, 1, &s) && p.end == 128 && s.start == 64);
+    p = (struct pma_cursor){65, 1280, 0};
+    assert(!pma_reserve(&p, 0, 0, 64, 1, &s));
+    p.end = 62;
+    assert(!pma_reserve(&p, 0, 0, 64, 1, &s));
+    p.end = 64;
+    assert(!pma_reserve(&p, 8, 0, 64, 1, &s));
+    assert(!pma_reserve(&p, 0, 0, 65, 1, &s));
+    assert(!pma_reserve(&p, 0, 0, 0, 1, &s));
+    assert(!pma_reserve(&p, 0, 0, 64, 3, &s));
+    for (cap = 512; cap <= 1280; cap += 256) {
+        assert(layout(cap, 0, 2, 0, 0) == 448);
+        assert(layout(cap, 0, 0, 1, 64) == 320);
+        assert(layout(cap, 16, 1, 1, 64) == 464);
+        assert(layout(cap, 16, 2, 1, 64) == (cap == 512 ? 0u : 592u));
+        assert(layout(cap, 16, 2, 2, 64) == (cap == 512 ? 0u : 720u));
+        assert(layout(cap, 16, 2, 1, 16) == 496);
+        assert(layout(cap, 0, 2, 1, 64) == (cap == 512 ? 0u : 576u));
+    }
+    puts("PASS: capacities, endpoint ownership, bounds, RX encoding, layouts A-G");
+}

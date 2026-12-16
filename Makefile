@@ -60,7 +60,7 @@ dist: FORCE all
 	  cp -a target.dfu $(t)/dfu/$(PROJ)-at32f4-$(VER).dfu; \
 	  $(PYTHON) $(ROOT)/scripts/mk_update.py cat $(t)/$(PROJ)-$(VER).upd \
 	    ../bootloader/target.upd target.upd
-	cp -a COPYING $(t)/
+	cp -a COPYING LICENSE NOTICE $(t)/
 	cp -a README $(t)/
 	cp -a RELEASE_NOTES $(t)/
 	cd out && zip -r $(PROJ)-$(VER).zip $(PROJ)-$(VER)

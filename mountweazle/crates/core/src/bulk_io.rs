@@ -1,0 +1,278 @@
+// SPDX-License-Identifier: MIT
+//! Serialized full-speed BOT packet adapter. Copy PMA in foreground. No
+//! hardware pointers, drive ownership or independent command execution.
+//! USB MSC BOT 1.0 §§3, 5.3, 6. Bus reset drops configuration (USB 2.0 §9.1).
+use crate::{
+    completion::{Slot, Ticket},
+    native_usb::{BOT_IN, BOT_OUT, BULK_PACKET},
+    transport::{Error, Phase, Pipe, Transport},
+};
+pub const PACKET: usize = BULK_PACKET as usize;
+pub type InTicket = Ticket<BOT_IN>;
+pub type OutTicket = Ticket<BOT_OUT>;
+
+const EP0: u8 = 0;
+const ENDPOINT_RECIPIENT: u8 = 0x02;
+const CLEAR_FEATURE: u8 = 1;
+
+/// A logical control completion only. Never grants ownership of PMA.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ClearTicket {
+    id: Ticket<EP0>,
+    pipe: Pipe,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reset {
+    Class,
+    Bus,
+}
+
+#[derive(Default)]
+enum Link {
+    #[default]
+    Unconfigured,
+    Configured,
+    Draining(Reset),
+}
+
+/// Single shared packet because the serialized BOT interface never sends
+/// and receives simultaneously. Keep this object alive through resets.
+#[derive(Default)]
+pub struct BulkIo {
+    link: Link,
+    clear: Slot<EP0>,
+    rx: Slot<BOT_OUT>,
+    tx: Slot<BOT_IN>,
+    packet: Option<Packet>,
+}
+struct Packet {
+    data: [u8; PACKET],
+    len: u8,
+    kind: Kind,
+}
+#[derive(Clone, Copy)]
+enum Kind {
+    Out,
+    Data(InTicket),
+    Status(InTicket),
+}
+
+impl Packet {
+    fn bytes(&self) -> &[u8] {
+        &self.data[..usize::from(self.len)]
+    }
+}
+impl BulkIo {
+    /// After SET_CONFIGURATION and endpoint initialization only.
+    pub fn configure(&mut self) -> bool {
+        if !matches!(self.link, Link::Unconfigured) {
+            return false;
+        }
+        self.link = Link::Configured;
+        true
+    }
+    fn ready(&self) -> bool {
+        matches!(self.link, Link::Configured) && self.packet.is_none()
+    }
+    /// BOT recovery observer, not a general standard-request dispatcher.
+    /// Pass a new SETUP only after superseding any previous EP0 operation.
+    /// USB 2.0 §9.4.1, BOT §5.3.4. A failed match must not advance BOT.
+    pub fn begin_clear(&mut self, t: &Transport, setup: [u8; 8]) -> Result<ClearTicket, Error> {
+        let pipe = match setup {
+            [ENDPOINT_RECIPIENT, CLEAR_FEATURE, 0, 0, BOT_IN, 0, 0, 0] => Pipe::In,
+            [ENDPOINT_RECIPIENT, CLEAR_FEATURE, 0, 0, BOT_OUT, 0, 0, 0] => Pipe::Out,
+            _ => return Err(Error::WrongPhase),
+        };
+        if !self.ready() || t.expected_clear() != Some(pipe) {
+            return Err(Error::WrongPhase);
+        }
+        let id = self.clear.submit().ok_or(Error::WrongPhase)?;
+        Ok(ClearTicket { id, pipe })
+    }
+
+    /// Call when a new SETUP aborts control status. No hardware resources are
+    /// held by this logical observer. Old status interrupts retain their ID.
+    pub fn cancel_clear(&mut self) {
+        self.clear.cancel();
+        self.clear.drain(true);
+    }
+
+    /// Serialized with reset. Confirm the addressed bank stopped at DATA0
+    /// and the matching EP0 status ACK before advancing the recovery order.
+    pub fn finish_clear(
+        &mut self,
+        t: &mut Transport,
+        ticket: ClearTicket,
+        stopped_at_data0: bool,
+        status_acked: bool,
+    ) -> Result<(), Error> {
+        if !self.ready()
+            || t.expected_clear() != Some(ticket.pipe)
+            || !self
+                .clear
+                .complete(ticket.id, stopped_at_data0 && status_acked)
+        {
+            return Err(Error::WrongPhase);
+        }
+        t.clear_halt(ticket.pipe)
+    }
+
+    /// Only the foreground owner may rearm a stopped OUT bank. Recheck
+    /// in the same critical section as the endpoint register update.
+    pub fn may_arm_out(&self, t: &Transport) -> bool {
+        self.ready()
+            && self.rx.available()
+            && (t.phase() == Phase::AwaitCommand || t.remaining(Pipe::Out).is_some_and(|n| n > 0))
+    }
+
+    /// Stage one received packet. Command processing and OUT residue
+    /// accounting remain with the handler after take_out.
+    pub fn queue_out(&mut self, t: &Transport, bytes: &[u8]) -> Result<OutTicket, Error> {
+        if bytes.len() > PACKET {
+            return Err(Error::InvalidCount);
+        }
+        if !self.may_arm_out(t) {
+            return Err(Error::WrongPhase);
+        }
+        if t.remaining(Pipe::Out)
+            .is_some_and(|n| bytes.len() > n as usize)
+        {
+            return Err(Error::InvalidCount);
+        }
+        let ticket = self.rx.submit().ok_or(Error::WrongPhase)?;
+        let mut packet = Packet {
+            data: [0; PACKET],
+            len: bytes.len() as u8,
+            kind: Kind::Out,
+        };
+        packet.data[..bytes.len()].copy_from_slice(bytes);
+        self.packet = Some(packet);
+        Ok(ticket)
+    }
+
+    /// Only after OUT is physically idle. Return a bounded copy.
+    pub fn take_out(
+        &mut self,
+        ticket: OutTicket,
+        idle: bool,
+    ) -> Result<([u8; PACKET], usize), Error> {
+        if !self.rx.complete(ticket, idle) {
+            return Err(Error::WrongPhase);
+        }
+        let packet = self.packet.take().ok_or(Error::WrongPhase)?;
+        Ok((packet.data, usize::from(packet.len)))
+    }
+
+    /// Supply one full packet or the exact remaining data. For a CSW,
+    /// pass an empty slice. The adapter generates the status from transport.
+    pub fn queue_in(&mut self, t: &mut Transport, bytes: &[u8]) -> Result<InTicket, Error> {
+        if !self.ready() || !self.tx.available() {
+            return Err(Error::WrongPhase);
+        }
+        let status = t.phase() == Phase::StatusReady;
+        let mut data = [0; PACKET];
+        let len = if status {
+            if !bytes.is_empty() {
+                return Err(Error::InvalidCount);
+            }
+            let csw = t.take_status()?;
+            data[..csw.len()].copy_from_slice(&csw);
+            csw.len()
+        } else {
+            let remaining = t.remaining(Pipe::In).ok_or(Error::WrongPhase)?;
+            if remaining == 0 || bytes.len() != PACKET.min(remaining as usize) {
+                return Err(Error::InvalidCount);
+            }
+            data[..bytes.len()].copy_from_slice(bytes);
+            bytes.len()
+        };
+        let ticket = self.tx.submit().ok_or(Error::WrongPhase)?;
+        self.packet = Some(Packet {
+            data,
+            len: len as u8,
+            kind: if status {
+                Kind::Status(ticket)
+            } else {
+                Kind::Data(ticket)
+            },
+        });
+        Ok(ticket)
+    }
+
+    /// Copy to PMA without advancing residue or status. Never re-tag a late
+    /// interrupt with the ID of the current packet.
+    pub fn transmit(&self, ticket: InTicket) -> Option<&[u8]> {
+        if !matches!(self.link, Link::Configured) {
+            return None;
+        }
+        let p = self.packet.as_ref()?;
+        match p.kind {
+            Kind::Data(id) | Kind::Status(id) if id == ticket => Some(p.bytes()),
+            _ => None,
+        }
+    }
+    /// Confirm actual ACK. Return data byte count, or None for CSW.
+    pub fn sent(
+        &mut self,
+        t: &mut Transport,
+        ticket: InTicket,
+        acked: bool,
+    ) -> Result<Option<usize>, Error> {
+        if !self.tx.complete(ticket, acked) {
+            return Err(Error::WrongPhase);
+        }
+        let packet = self.packet.take().ok_or(Error::WrongPhase)?;
+        match packet.kind {
+            Kind::Status(_) => {
+                t.status_sent()?;
+                Ok(None)
+            }
+            Kind::Data(_) => {
+                t.progress(Pipe::In, u32::from(packet.len))?;
+                Ok(Some(usize::from(packet.len)))
+            }
+            Kind::Out => Err(Error::WrongPhase),
+        }
+    }
+    /// A bus reset supersedes an outstanding class request.
+    pub fn begin_reset(&mut self, reason: Reset) {
+        if reason == Reset::Class && !matches!(self.link, Link::Configured) {
+            return;
+        }
+        self.cancel_clear();
+        self.link = Link::Draining(reason);
+        self.rx.cancel();
+        self.tx.cancel();
+    }
+    /// Stop new submissions and cancel the command before signaling idle.
+    /// Delay the control ACK until both pipes and storage have drained.
+    pub fn drain(
+        &mut self,
+        t: &mut Transport,
+        rx_idle: bool,
+        tx_idle: bool,
+        storage_idle: bool,
+    ) -> Option<Reset> {
+        let Link::Draining(reason) = self.link else {
+            return None;
+        };
+        if !(rx_idle && tx_idle && storage_idle) {
+            return None;
+        }
+        self.rx.drain(true);
+        self.tx.drain(true);
+        self.packet = None;
+        match reason {
+            Reset::Class => {
+                t.bulk_reset();
+                self.link = Link::Configured;
+            }
+            Reset::Bus => {
+                *t = Transport::default();
+                self.link = Link::Unconfigured;
+            }
+        }
+        Some(reason)
+    }
+}

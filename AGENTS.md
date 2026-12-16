@@ -2,10 +2,11 @@
 
 **Baseline 1.0 approved 2026-12-10.** Independent firmware extension for Greaseweazle V4.1. Windows 11 native floppy storage (A:/B: where available), full upstream legacy functionality with safety policies, diagnostics and preservation. Hybrid C/Rust is decided, not up for silent reconsideration.
 
-## Read first
-- [Start and status](docs/mountweazle/START_HERE.md) then [requirements](docs/mountweazle/REQUIREMENTS.md) and [decisions](docs/mountweazle/DECISIONS.md).
-- [Roadmap](docs/mountweazle/ROADMAP.md), [architecture](docs/mountweazle/ARCHITECTURE.md), [open technical validations](docs/mountweazle/VALIDATION_BACKLOG.md).
-- Read relevant subsystem specification and [engineering standard](docs/mountweazle/engineering/CODING_STANDARD.md) before edits. Use [traceability](docs/mountweazle/TRACEABILITY.csv) to associate work with requirement and test IDs.
+## Mandatory startup
+
+After this file, read and follow [Engineering execution](docs/mountweazle/ENGINEERING_EXECUTION.md). Its startup sequence orders all remaining introductory reading, checkpoint recovery and reconciliation of the checkout and fork. Save meaningful work as it is produced, refresh checkpoints throughout execution and leave a recoverable handoff. Maintain GitHub traceability and preserve the authorization boundaries below.
+
+Use the [pinned reference library](docs/mountweazle/REFERENCES.md#pinned-engineering-library) before relying on external hardware or protocol claims. Verify the applicable artifact digest and record the revision, section and target variant in the evidence. Keep publisher files in the ignored cache.
 
 ## Mandatory operating rules
 1. Inspect actual checked-out source, hardware docs and toolchain; never fabricate symbols, measurements, test runs or API compatibility. Record exact upstream and project commits. Check worktree and existing instructions; do not undo user work.

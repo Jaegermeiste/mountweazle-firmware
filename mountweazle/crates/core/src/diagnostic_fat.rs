@@ -1,0 +1,423 @@
+// SPDX-License-Identifier: MIT
+//! Small RAM-only FAT12 diagnostic partition fixture. Its sector API has no
+//! address path into executable flash, active settings, or the event journal.
+//! Keep the supplied status/active slices immutable throughout a mount.
+pub type Sector = [u8; 512];
+const FIRST_DATA: u32 = 3;
+const FIRST_WRITABLE: usize = 7; // status plus up to four active settings sectors
+const STAGING_LBA: u32 = FIRST_DATA + FIRST_WRITABLE as u32 - 2;
+const STAGING: usize = 8;
+const LAST: usize = FIRST_WRITABLE + STAGING - 1;
+const REPORT_DIR: usize = LAST + 1;
+const REPORT_LBA: u32 = FIRST_DATA + REPORT_DIR as u32 - 2;
+const FIXED_ROOT: usize = 96;
+pub const SECTORS: u32 = REPORT_LBA + 2 + 8; // directory, generation record, eight files
+const REPORT_NAMES: [&[u8; 11]; 8] = [
+    b"README  TXT",
+    b"CONFIG  ERR",
+    b"RESULT  TXT",
+    b"STATS   TXT",
+    b"MEDIA   TXT",
+    b"EVENTS  LOG",
+    b"CRASH   TXT",
+    b"VERSION TXT",
+];
+
+/// Immutable, producer-supplied observations for one mount. Empty files
+/// explicitly carry no observations. Each has a bounded single-sector slot.
+#[derive(Clone, Copy, Default)]
+pub struct Reports<'a> {
+    pub boot_id: u32,
+    pub generation: u32,
+    pub files: [&'a [u8]; 8],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Error {
+    Address,
+    Protected,
+    Corrupt,
+    Missing,
+    Size,
+}
+
+pub struct Volume<'a> {
+    status: &'a [u8],
+    active: &'a [u8],
+    reports: Reports<'a>,
+    memory: &'a mut Workspace,
+}
+
+/// Place in static storage on target; mount initializes the entire volume in place.
+pub struct Workspace {
+    fat: Sector,
+    root: Sector,
+    staging: [Sector; STAGING],
+}
+
+impl Workspace {
+    pub const fn empty() -> Self {
+        Self {
+            fat: [0; 512],
+            root: [0; 512],
+            staging: [[0; 512]; STAGING],
+        }
+    }
+}
+
+fn put16(out: &mut [u8], at: usize, n: u16) {
+    out[at..at + 2].copy_from_slice(&n.to_le_bytes());
+}
+fn word(bytes: &[u8], at: usize) -> u16 {
+    u16::from_le_bytes([bytes[at], bytes[at + 1]])
+}
+
+fn link(table: &Sector, cluster: usize) -> usize {
+    let raw = usize::from(word(table, cluster + cluster / 2));
+    if cluster.is_multiple_of(2) {
+        raw & 0xfff
+    } else {
+        raw >> 4
+    }
+}
+fn set_link(table: &mut Sector, cluster: usize, value: u16) {
+    let offset = cluster + cluster / 2;
+    let old = word(table, offset);
+    put16(
+        table,
+        offset,
+        if cluster.is_multiple_of(2) {
+            old & 0xf000 | value
+        } else {
+            old & 0xf | value << 4
+        },
+    );
+}
+fn entry(dst: &mut [u8], name: &[u8; 11], attr: u8, cluster: u16, len: usize) {
+    dst[..11].copy_from_slice(name);
+    dst[11] = attr;
+    put16(dst, 26, cluster);
+    dst[28..32].copy_from_slice(&(len as u32).to_le_bytes());
+}
+impl<'a> Volume<'a> {
+    pub fn new(
+        status: &'a [u8],
+        active: &'a [u8],
+        memory: &'a mut Workspace,
+    ) -> Result<Self, Error> {
+        Self::with_reports(status, active, Reports::default(), memory)
+    }
+    pub fn with_reports(
+        status: &'a [u8],
+        active: &'a [u8],
+        reports: Reports<'a>,
+        memory: &'a mut Workspace,
+    ) -> Result<Self, Error> {
+        if reports.files.iter().any(|bytes| bytes.len() > 512)
+            || status.len() > 512
+            || active.len() > crate::settings::MAX_PAYLOAD
+        {
+            return Err(Error::Size);
+        }
+        memory.root.fill(0);
+        let mut v = Self {
+            status,
+            reports,
+            active,
+            memory,
+        };
+        entry(
+            &mut v.memory.root,
+            b"STATUS  TXT",
+            1,
+            if status.is_empty() { 0 } else { 2 },
+            status.len(),
+        );
+        entry(
+            &mut v.memory.root[32..],
+            b"ACTIVE  INI",
+            1,
+            if active.is_empty() { 0 } else { 3 },
+            active.len(),
+        );
+        entry(
+            &mut v.memory.root[64..],
+            b"REPORTS    ",
+            0x11,
+            REPORT_DIR as u16,
+            0,
+        );
+        v.regenerate();
+        Ok(v)
+    }
+    pub fn read(&self, lba: u32, out: &mut Sector) -> Result<(), Error> {
+        out.fill(0);
+        match lba {
+            0 => {
+                out[..3].copy_from_slice(&[0xeb, 0x3c, 0x90]);
+                out[3..11].copy_from_slice(b"MWTEST  ");
+                put16(out, 11, 512);
+                out[13] = 1;
+                put16(out, 14, 1);
+                out[16] = 1;
+                put16(out, 17, 16);
+                put16(out, 19, SECTORS as u16);
+                out[21] = 0xf8;
+                put16(out, 22, 1);
+                put16(out, 24, 1);
+                put16(out, 26, 1);
+                out[38] = 0x29;
+                out[43..54].copy_from_slice(b"MOUNTWEAZLE");
+                out[54..62].copy_from_slice(b"FAT12   ");
+                out[510..].copy_from_slice(&[0x55, 0xaa]);
+            }
+            1 => *out = self.memory.fat,
+            2 => *out = self.memory.root,
+            3 => out[..self.status.len()].copy_from_slice(self.status),
+            n if (4..STAGING_LBA).contains(&n) => {
+                let start = (n - 4) as usize * 512;
+                if let Some(bytes) = self.active.get(start..) {
+                    let len = bytes.len().min(512);
+                    out[..len].copy_from_slice(&bytes[..len]);
+                }
+            }
+            n if (STAGING_LBA..REPORT_LBA).contains(&n) => {
+                *out = self.memory.staging[(n - STAGING_LBA) as usize]
+            }
+            REPORT_LBA => {
+                entry(out, b".          ", 0x10, REPORT_DIR as u16, 0);
+                entry(&mut out[32..], b"..         ", 0x10, 0, 0);
+                entry(
+                    &mut out[64..],
+                    b"SNAPSHOTBIN",
+                    1,
+                    (REPORT_DIR + 1) as u16,
+                    12,
+                );
+                for (i, bytes) in self.reports.files.iter().enumerate() {
+                    let cluster = if bytes.is_empty() {
+                        0
+                    } else {
+                        (REPORT_DIR + 2 + i) as u16
+                    };
+                    entry(
+                        &mut out[(3 + i) * 32..],
+                        REPORT_NAMES[i],
+                        1,
+                        cluster,
+                        bytes.len(),
+                    );
+                }
+            }
+            n if n == REPORT_LBA + 1 => {
+                out[..4].copy_from_slice(b"MWS1");
+                out[4..8].copy_from_slice(&self.reports.boot_id.to_le_bytes());
+                out[8..12].copy_from_slice(&self.reports.generation.to_le_bytes());
+            }
+            n if (REPORT_LBA + 2..SECTORS).contains(&n) => {
+                let bytes = self.reports.files[(n - REPORT_LBA - 2) as usize];
+                out[..bytes.len()].copy_from_slice(bytes);
+            }
+            _ => return Err(Error::Address),
+        }
+        Ok(())
+    }
+    /// Acknowledgement here denotes a RAM write only. Production must connect
+    /// durable staging before reporting persisted host writes.
+    pub fn check_write(&self, lba: u32, input: &Sector) -> Result<(), Error> {
+        match lba {
+            1 => {
+                if input[..3] != self.memory.fat[..3]
+                    || (REPORT_DIR..REPORT_DIR + 10)
+                        .any(|c| link(input, c) != link(&self.memory.fat, c))
+                    || (2..FIRST_WRITABLE).any(|c| link(input, c) != link(&self.memory.fat, c))
+                {
+                    return Err(Error::Protected);
+                }
+            }
+            2 => {
+                if input[..FIXED_ROOT] != self.memory.root[..FIXED_ROOT] {
+                    return Err(Error::Protected);
+                }
+            }
+            n if (STAGING_LBA..REPORT_LBA).contains(&n) => {}
+            n if n < SECTORS => return Err(Error::Protected),
+            _ => return Err(Error::Address),
+        }
+        Ok(())
+    }
+
+    pub fn write(&mut self, lba: u32, input: &Sector) -> Result<(), Error> {
+        self.check_write(lba, input)?;
+        match lba {
+            1 => self.memory.fat = *input,
+            2 => self.memory.root = *input,
+            _ => self.memory.staging[(lba - STAGING_LBA) as usize] = *input,
+        }
+        Ok(())
+    }
+
+    /// Freeze the directory by borrowing the entire volume. Validate all
+    /// visible short-file chains before exposing any candidate bytes.
+    pub fn candidate(&self, out: &mut [u8]) -> Result<usize, Error> {
+        self.staged_file(b"CONFIG  INI", out)
+    }
+    /// Access one canonical short name in the same frozen root view.
+    pub fn staged_file(&self, name: &[u8; 11], out: &mut [u8]) -> Result<usize, Error> {
+        let (mut c, size) = self.lookup(name)?.ok_or(Error::Missing)?;
+        let dest = out.get_mut(..size).ok_or(Error::Size)?;
+        for chunk in dest.chunks_mut(512) {
+            chunk.copy_from_slice(&self.memory.staging[c - FIRST_WRITABLE][..chunk.len()]);
+            c = link(&self.memory.fat, c);
+        }
+        Ok(size)
+    }
+
+    pub(crate) fn validate_directory(&self) -> Result<(), Error> {
+        self.lookup(b"CONFIG  INI").map(|_| ())
+    }
+
+    fn lookup(&self, name: &[u8; 11]) -> Result<Option<(usize, usize)>, Error> {
+        let mut claimed = 0u16;
+        let mut found = None;
+        for (slot, e) in self.memory.root[FIXED_ROOT..]
+            .as_chunks::<32>()
+            .0
+            .iter()
+            .enumerate()
+        {
+            if e[0] == 0 {
+                break;
+            }
+            if e[0] == 0xe5 || e[11] == 0x0f {
+                continue;
+            }
+            if e[11] == 8 && word(e, 26) == 0 && e[28..32] == [0; 4] {
+                continue;
+            }
+            let duplicate = self.memory.root[FIXED_ROOT..FIXED_ROOT + 32 * slot]
+                .as_chunks::<32>()
+                .0
+                .iter()
+                .any(|old| {
+                    old[0] != 0xe5 && old[11] != 0x0f && old[..11].eq_ignore_ascii_case(&e[..11])
+                });
+            if duplicate
+                || e[11] & 0xd8 != 0
+                || word(e, 20) != 0
+                || (e[..11].eq_ignore_ascii_case(b"REPORTS    ")
+                    || e[..11].eq_ignore_ascii_case(b"ACTIVE  INI")
+                    || e[..11].eq_ignore_ascii_case(b"STATUS  TXT"))
+            {
+                return Err(Error::Corrupt);
+            }
+            let size = u32::from_le_bytes(e[28..32].try_into().unwrap()) as usize;
+            let mut c = usize::from(word(e, 26));
+            if size > STAGING * 512 || (size == 0 && c != 0) {
+                return Err(Error::Corrupt);
+            }
+            if e[..11].eq_ignore_ascii_case(name) && found.replace((c, size)).is_some() {
+                return Err(Error::Corrupt);
+            }
+            for i in 0..size.div_ceil(512) {
+                if !(FIRST_WRITABLE..=LAST).contains(&c) || claimed & (1 << c) != 0 {
+                    return Err(Error::Corrupt);
+                }
+                claimed |= 1 << c;
+                c = link(&self.memory.fat, c);
+                if i + 1 == size.div_ceil(512) && c < 0xff8 {
+                    return Err(Error::Corrupt);
+                }
+            }
+        }
+        // A frozen snapshot with orphaned allocations is incomplete or damaged.
+        // The caller may take another snapshot after the editor finishes.
+        if (FIRST_WRITABLE..=LAST)
+            .any(|c| claimed & (1 << c) == 0 && link(&self.memory.fat, c) != 0)
+        {
+            return Err(Error::Corrupt);
+        }
+        Ok(found)
+    }
+
+    /// Rebuild from independent snapshots after detected damage. Discards RAM
+    /// staging. A caller must report this loss and invalidate pending imports.
+    pub fn regenerate(&mut self) {
+        self.memory.fat.fill(0);
+        self.memory.root[FIXED_ROOT..].fill(0);
+        self.memory.fat[..3].copy_from_slice(&[0xf8, 0xff, 0xff]);
+        set_link(
+            &mut self.memory.fat,
+            2,
+            if self.status.is_empty() { 0xff7 } else { 0xfff },
+        );
+        let used = self.active.len().div_ceil(512);
+        for n in 0..4 {
+            let next = if n >= used {
+                0xff7
+            } else if n + 1 == used {
+                0xfff
+            } else {
+                4 + n as u16
+            };
+            set_link(&mut self.memory.fat, 3 + n, next);
+        }
+        entry(
+            &mut self.memory.root[FIXED_ROOT..],
+            b"CONFIG  INI",
+            0x20,
+            0,
+            0,
+        );
+        entry(
+            &mut self.memory.root[FIXED_ROOT + 32..],
+            b"COMMAND INI",
+            0x20,
+            0,
+            0,
+        );
+        set_link(&mut self.memory.fat, REPORT_DIR, 0xfff);
+        set_link(&mut self.memory.fat, REPORT_DIR + 1, 0xfff);
+        for (i, file) in self.reports.files.iter().enumerate() {
+            set_link(
+                &mut self.memory.fat,
+                REPORT_DIR + 2 + i,
+                if file.is_empty() { 0xff7 } else { 0xfff },
+            );
+        }
+        self.memory.staging.fill([0; 512]);
+    }
+}
+
+// Only staging metadata and writable clusters enter a durable checkpoint.
+// Canonicalize protected bytes so a different generated snapshot on reboot
+// cannot reactivate stale file entries or change reserved cluster ownership.
+pub(crate) const STAGED_SECTORS: usize = STAGING + 2;
+impl Volume<'_> {
+    pub(crate) fn export_stage(&self, n: usize, out: &mut Sector) {
+        match n {
+            0 => {
+                out.fill(0);
+                for c in FIRST_WRITABLE..=LAST {
+                    set_link(out, c, link(&self.memory.fat, c) as u16);
+                }
+            }
+            1 => {
+                *out = self.memory.root;
+                out[..FIXED_ROOT].fill(0);
+            }
+            _ => *out = self.memory.staging[n - 2],
+        }
+    }
+    pub(crate) fn import_stage(&mut self, n: usize, bytes: &Sector) {
+        match n {
+            0 => {
+                for c in FIRST_WRITABLE..=LAST {
+                    set_link(&mut self.memory.fat, c, link(bytes, c) as u16);
+                }
+            }
+            1 => self.memory.root[FIXED_ROOT..].copy_from_slice(&bytes[FIXED_ROOT..]),
+            _ => self.memory.staging[n - 2] = *bytes,
+        }
+    }
+}
