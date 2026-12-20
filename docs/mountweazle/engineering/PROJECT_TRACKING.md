@@ -95,9 +95,33 @@ Untracked and unstaged changes are outside this check. Omit `--online` for
 a partial local check. A network error leaves wiki verification pending.
 
 The [workflow](../../../.github/workflows/guide-review.yml) checks both
-push branches, PRs and the default branch daily. Differences flag a review,
-including changes to tests or tooling that may have no end-user impact.
-Compare the PR diff and the wiki history since the recorded revision.
+push branches, PRs and the default branch daily. The same rules apply to
+every author. Always review changes to supported behavior, configuration,
+hardware, installation, user tools, release packaging, artwork and guidance.
+An unchanged fingerprint cannot establish that a new dependency behaves
+the same. If it changes what users see or do, update the relevant pages and
+record the impact on the milestone task even if the check passes.
+
+The [checker](check_user_guide.py) uses the Git index and excludes only
+these internal inputs from routine guide review:
+
+- Dependabot configuration, the host quality harness, core integration
+  tests and designated Python test modules. The exact paths are in the
+  checker. New locations default to review.
+- Full 40-character action revisions and numeric version comments in
+  recognized workflow steps. The action identity, inputs, permissions,
+  triggers, commands and artifact paths still count.
+- Versions and SHA-256 hashes on existing exact package pins in the four
+  CI and emulator requirements files. Package identity, other dependency
+  files and unrecognized formats still count.
+
+These exceptions never waive [security and compatibility review](MANAGED_SECURITY.md).
+Check provenance, immutable pins, release notes and relevant CI results.
+A mixed PR still needs guide review for every remaining change. Run
+`python3 -B docs/mountweazle/engineering/test_user_guide.py` when changing
+these boundaries. Keep the daily wiki revision and media comparisons active.
+
+For flagged changes, compare the PR diff and wiki history since the recorded revision.
 After review, copy only the reported values into the corresponding
 `reviewed` entries, update the review note and task link, stage the record
 and rerun. The record excludes itself. Never refresh hashes automatically.
