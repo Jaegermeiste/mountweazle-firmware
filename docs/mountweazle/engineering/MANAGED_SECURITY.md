@@ -48,7 +48,10 @@ it from the default branch. Verify [fork enablement](https://docs.github.com/en/
 in Advanced Security and inspect the first update logs for each directory.
 Review security alerts and security updates separately. Preserve immutable
 action pins and Python hashes. Check changed digests against the publisher,
-run both isolated bootstrap paths and complete guide review on each PR.
+run both isolated bootstrap paths for Python changes and assess user impact
+on every PR. Follow the [guide review boundaries](PROJECT_TRACKING.md#checking-for-drift).
+A version-only change can pass the guide check while security, compatibility
+and release review remain open. Apply the same checks to bots and people.
 
 Keep the staged bootstrap inputs in `requirements-*.txt` files. After
 default-branch integration compare every name and version against the
