@@ -1,0 +1,128 @@
+name: MountWeazle host quality
+on:
+  push:
+    branches: [master, mountweazle-dev]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 4 * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Prepare compilers and analysis tools
+        shell: bash
+        run: |
+          echo "MW_OUT=$RUNNER_TEMP/quality" >> "$GITHUB_ENV"
+          sudo apt-get update
+          sudo apt-get install -y clang clang-tidy clang-format llvm cppcheck valgrind shellcheck
+          gcc --version
+          clang --version
+          valgrind --version
+          cd mountweazle/crates/core
+          rustup show active-toolchain
+          rustup component add llvm-tools-preview
+      - name: Run stable host gates
+        shell: bash
+        run: |
+          mkdir -p "$MW_OUT"
+          exec > >(tee "$MW_OUT/stable.log") 2>&1
+          q=mountweazle/quality
+          shellcheck "$q"/*.sh
+          bash "$q/rust.sh" check
+          for mode in check sanitize coverage fuzz; do
+            bash "$q/host.sh" "$mode"
+          done
+          bash "$q/rust.sh" coverage
+      - name: Extended memory and stress tests
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        shell: bash
+        run: |
+          exec > >(tee "$MW_OUT/extended.log") 2>&1
+          q=mountweazle/quality
+          bash "$q/host.sh" memory
+          bash "$q/host.sh" valgrind
+          bash "$q/rust.sh" valgrind
+          export MW_SEED=$GITHUB_RUN_NUMBER
+          MW_RUNS=1000000 bash "$q/host.sh" fuzz
+          (cd mountweazle/crates/core && MW_CASES=1000000 cargo test --frozen --release --test stress -- --nocapture)
+      - name: Retain logs, coverage and failing inputs
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: host-quality
+          path: |
+            ${{ runner.temp }}/quality/*.log
+            ${{ runner.temp }}/quality/*-report.txt
+            ${{ runner.temp }}/quality/failures/
+            ${{ runner.temp }}/quality/corpus/
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Portable C fixtures with MSVC
+        shell: cmd
+        working-directory: mountweazle/probes
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSROOT=%%i"
+          if not defined VSROOT exit /b 1
+          call "%VSROOT%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          set "CL=/std:c11 /TC /W4 /WX /DNDEBUG /O2"
+          cl usb-pma\test_layout.c || exit /b 1
+          test_layout.exe || exit /b 1
+          cl usb-pma\test_bulk_copy.c usb-pma\bulk_copy.c || exit /b 1
+          test_bulk_copy.exe || exit /b 1
+          cl journal-sram\upper_test.c || exit /b 1
+          upper_test.exe || exit /b 1
+      - name: Rust on Windows
+        working-directory: mountweazle/crates/core
+        env:
+          RUSTFLAGS: -Dwarnings
+        run: cargo test --frozen
+
+  extended:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      RUSTUP_TOOLCHAIN: nightly-2026-12-09
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check interpreter and instrumented Rust
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component miri,rust-src
+          bash mountweazle/quality/rust.sh miri
+          bash mountweazle/quality/rust.sh asan
+      - name: Prove bounded BOT decoder contract
+        shell: bash
+        run: bash mountweazle/quality/prove.sh 2>&1 | tee "$RUNNER_TEMP/proof.log"
+      - name: Stress settings parsing and recovery
+        shell: bash
+        run: |
+          MW_OUT="$RUNNER_TEMP/rust-fuzz" MW_RUNS=1000000 MW_SEED=$GITHUB_RUN_NUMBER bash mountweazle/quality/rust.sh fuzz
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always()
+        with:
+          name: extended-quality
+          path: |
+            ${{ runner.temp }}/proof.log
+            ${{ runner.temp }}/rust-fuzz/settings.log
+            ${{ runner.temp }}/rust-fuzz/settings-corpus/
+            ${{ runner.temp }}/rust-fuzz/failures/

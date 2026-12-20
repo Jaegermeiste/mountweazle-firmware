@@ -3,6 +3,9 @@
 Normative principles: readable, maintainable, defensive and deterministic code; safe Rust for new high-level logic; preserve upstream C conventions in inherited files. Inspired by Clean Code, CERT C, BARR-C, JPL Power of Ten and Design by Contract; no claim of certification or formal MISRA compliance.
 
 ## Readability
+
+Use named compile-time constants for hardware limits, memory regions, endpoint addresses and repeated format sizes. Derive related bounds from the owning definition. Prefer Rust `const` or scoped C constants and macros over mutable globals. Keep independent golden wire bytes and boundary values in tests where deriving them from the implementation would hide a regression.
+
 Use descriptive intention-revealing snake_case, subsystem-prefixed C API names, explicit units (`motor_start_timeout_ms`, `step_interval_us`, `target_cylinder`, `spindle_rpm_x100`, `host_bytes_written`). Short names only in obvious local scope. Avoid Hungarian notation except established upstream style, cryptic flags, magic constants and unexplained abbreviations. Use named constants for protocol/physical values, cite spec or measured reason. Prefer explicit enums/state transitions over mutually inconsistent booleans. Separate command validation, block mapping, codec, flux and logging responsibilities; dependency directions clear. Avoid gratuitous abstraction, duplicate logic, premature optimization and speculative features. DRY/KISS/YAGNI pragmatically. Optimize only with measured CPU, memory or latency evidence; document trade-offs and verify regression.
 
 Soft review triggers for new code (not automatic rejection): about 50 executable lines/function, cyclomatic complexity >10, nesting >3 levels, >5–6 parameters, 100-character line guideline. Justify where complete state machine is clearer than forced fragmentation. Use clang-format/rustfmt on new code only; do not reformat inherited code wholesale.
@@ -26,3 +29,19 @@ No API is considered implemented merely because example exists.
 
 ## AI and human review
 Root AGENTS.md mandatory; inspect upstream before coding, do not invent APIs, avoid unrelated refactor, document assumptions, no hidden TODO pretending feature done, no arbitrary dependency, no unauthorized flash/push/destructive work, no test-bypass safety exceptions. Code review checks traceable requirement, contract, tests, resource impact, unsafe justification, license and upstream diff. Update evidence and ADRs with actual work. Use host-native tests for common Rust, C sanitizers for host-compatible logic, fuzz malformed input. New code must pass automated quality gates; see QUALITY_RELEASE.md.
+
+## Warning and regression review
+
+Follow the [host quality checks](QUALITY_RELEASE.md#host-quality-checks).
+For narrowing conversions, show the range or register contract before
+casting and retain the required volatile access width. Provide prototypes
+for externally linked C helpers. Keep side effects out of removable
+assertions, including test setup. In C host fixtures use an always-active
+check that evaluates its argument once. Test optimized and debug builds.
+
+Reproduce each analyzer finding before changing code. Record the cause,
+bounded exception or fix, rerun the affected tool and retain a regression
+case. Compare apparent runtime leaks with a minimal control built using
+the same compiler. A compiler-wide suppression or disabling a sanitizer
+would conceal future regressions. Keep host-only test instrumentation
+out of firmware and compare linked images when touching target helpers.

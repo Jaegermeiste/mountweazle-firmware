@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+set -euo pipefail
+out=${MW_OUT:-$(mktemp -d)}
+mkdir -p "$out"
+out=$(realpath "$out")
+echo "Quality output $out"
+cd "$(dirname "$0")/../crates/core"
+mode=${1:-check}
+export CARGO_TARGET_DIR="$out/target-$mode" RUSTFLAGS=-Dwarnings
+rustc -Vv
+
+# Compare possible losses against an empty libtest binary built by this
+# compiler. Keep the complete trace and reject other stacks or extra blocks.
+memcheck() {
+    local log="$dir/${1##*/}.log"
+    LC_ALL=C valgrind --error-exitcode=88 --track-origins=yes --leak-check=full \
+        --errors-for-leak-kinds=definite,indirect "$1" --test-threads=1 2>&1 | tee "$log"
+    if grep -q 'possibly lost in loss record' "$log"; then
+        grep 'possibly lost:' "$log" | sed 's/^==[0-9]*== *//' > "$log.loss"
+        grep -A20 'possibly lost in loss record' "$log" | grep -E 'new_current|std::thread::thread::Inner'
+        grep -Eq 'in 1 blocks$' "$log.loss"
+        cmp "$dir/control.log.loss" "$log.loss"
+    fi
+}
+
+case "$mode" in
+    check)
+        cargo metadata --frozen --format-version 1 | python3 -c '
+import json, sys
+packages = json.load(sys.stdin)["packages"]
+if len(packages) != 1 or packages[0]["dependencies"] or packages[0]["license"] != "MIT":
+    sys.exit("Review dependency, advisory and license inventory before adding packages")'
+        cargo fmt -- --check
+        rustfmt --edition 2024 --check --config skip_children=true ../../quality/{bot_proof,settings_fuzz}.rs
+        cargo clippy --frozen --all-targets -- -D warnings
+        cargo test --frozen
+        cargo test --frozen --release
+        cargo build --frozen --release --target thumbv7em-none-eabi
+        rustc --edition=2024 -Dwarnings --test ../../probes/device-recovery/capture.rs -o "$out/capture"
+        "$out/capture";;
+    fuzz)
+        mkdir -p "$out/settings-corpus" "$out/failures"
+        cat > "$out/settings-corpus/valid" <<'INI'
+[system]
+schema_version=1
+[drive_a]
+physical_unit=0
+instance_id=a
+profile=p
+[profile.p]
+head_settle_ms=4
+INI
+        # Instrument both sides of the harness using rustc's LLVM backend.
+        flags=(--edition=2024 -Dwarnings -Cpanic=abort -Copt-level=1 -Cdebug-assertions
+               -Zsanitizer=address -Cpasses=sancov-module
+               -Cllvm-args=-sanitizer-coverage-level=3
+               -Cllvm-args=-sanitizer-coverage-inline-8bit-counters
+               -Cllvm-args=-sanitizer-coverage-pc-table
+               -Cllvm-args=-sanitizer-coverage-trace-compares)
+        rustc "${flags[@]}" --crate-type=rlib --crate-name mountweazle_core src/lib.rs -o "$out/libcore_fuzz.rlib"
+        rustc "${flags[@]}" --crate-type=staticlib ../../quality/settings_fuzz.rs \
+            --extern "mountweazle_core=$out/libcore_fuzz.rlib" -o "$out/settings.a"
+        clang -fsanitize=fuzzer,address "$out/settings.a" -lpthread -ldl -lm -o "$out/settings"
+        "$out/settings" -runs="${MW_RUNS:-100000}" -seed="${MW_SEED:-389}" -max_len=4096 \
+            -artifact_prefix="$out/failures/" "$out/settings-corpus" 2>&1 | tee "$out/settings.log";;
+    miri)
+        cargo miri setup
+        cargo miri test --frozen --lib
+        cargo miri test --frozen --test phase_order;;
+    asan)
+        RUSTFLAGS="-Zsanitizer=address -Dwarnings" cargo test --frozen --target x86_64-unknown-linux-gnu;;
+    valgrind|coverage)
+        dir=$(mktemp -d "$out/$mode.XXXXXX")
+        if [[ $mode == coverage ]]; then
+            profile=()
+            export RUSTFLAGS="-Dwarnings -Cinstrument-coverage -Ccodegen-units=1"
+            export LLVM_PROFILE_FILE="$dir/%m-%p.profraw"
+        else
+            profile=(--release)
+            export RUSTFLAGS="-Dwarnings -Cdebuginfo=2 -Cdwarf-version=4"
+        fi
+        cargo test --frozen "${profile[@]}" --tests --no-run --message-format=json > "$dir/build.jsonl"
+        python3 - "$dir/build.jsonl" > "$dir/binaries" <<'PY'
+import json, sys
+for line in open(sys.argv[1]):
+    event = json.loads(line)
+    if event.get("executable") and event["profile"]["test"]:
+        print(event["executable"])
+PY
+        mapfile -t bins < "$dir/binaries"
+        (( ${#bins[@]} > 0 ))
+        if [[ $mode == valgrind ]]; then
+            echo '#[test] fn empty() {}' | rustc --test -O -Dwarnings - -o "$dir/control"
+            memcheck "$dir/control"
+        fi
+        objects=()
+        for bin in "${bins[@]}"; do
+            if [[ $mode == coverage ]]; then
+                "$bin" --test-threads=1
+                objects+=(-object "$bin")
+            else
+                memcheck "$bin"
+            fi
+        done
+        if [[ $mode == coverage ]]; then
+            llvm=$(rustc --print target-libdir)/../bin
+            "$llvm/llvm-profdata" merge -sparse "$dir"/*.profraw -o "$dir/core.profdata"
+            "$llvm/llvm-cov" report "${objects[@]}" -instr-profile="$dir/core.profdata" \
+                -ignore-filename-regex='(^|/)(tests|rustc|rustlib|\.cargo)/' | tee "$out/core-report.txt"
+        fi;;
+    *) echo "Expected check, coverage, valgrind, fuzz, miri or asan" >&2; exit 2;;
+esac

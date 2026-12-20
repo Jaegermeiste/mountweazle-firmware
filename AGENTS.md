@@ -2,10 +2,11 @@
 
 **Baseline 1.0 approved 2026-12-10.** Independent firmware extension for Greaseweazle V4.1. Windows 11 native floppy storage (A:/B: where available), full upstream legacy functionality with safety policies, diagnostics and preservation. Hybrid C/Rust is decided, not up for silent reconsideration.
 
-## Read first
-- [Start and status](docs/mountweazle/START_HERE.md) then [requirements](docs/mountweazle/REQUIREMENTS.md) and [decisions](docs/mountweazle/DECISIONS.md).
-- [Roadmap](docs/mountweazle/ROADMAP.md), [architecture](docs/mountweazle/ARCHITECTURE.md), [open technical validations](docs/mountweazle/VALIDATION_BACKLOG.md).
-- Read relevant subsystem specification and [engineering standard](docs/mountweazle/engineering/CODING_STANDARD.md) before edits. Use [traceability](docs/mountweazle/TRACEABILITY.csv) to associate work with requirement and test IDs.
+## Mandatory startup
+
+After this file, read and follow [Engineering execution](docs/mountweazle/ENGINEERING_EXECUTION.md). Its startup sequence orders all remaining introductory reading, checkpoint recovery and reconciliation of the checkout and fork. Save meaningful work as it is produced, refresh checkpoints throughout execution and leave a recoverable handoff. Maintain GitHub traceability and preserve the authorization boundaries below.
+
+Use the [pinned reference library](docs/mountweazle/REFERENCES.md#pinned-engineering-library) before relying on external hardware or protocol claims. Verify the applicable artifact digest and record the revision, section and target variant in the evidence. Keep publisher files in the ignored cache.
 
 ## Mandatory operating rules
 1. Inspect actual checked-out source, hardware docs and toolchain; never fabricate symbols, measurements, test runs or API compatibility. Record exact upstream and project commits. Check worktree and existing instructions; do not undo user work.
@@ -15,7 +16,7 @@
 5. Retain upstream C where practical; new higher-level logic in safe `no_std` Rust, host-testable where applicable; narrowly audited C ABI. Keep stock build and upstream diff minimal. No gratuitous global formatting or refactors.
 6. Prefer clear names/units, explicit state machines and contracts. Static memory by default. No unbounded retries/allocations, unchecked external lengths, unsafe blocks without documented invariants, unreviewed dependencies, fabricated placeholders or swallowed errors. Optimize only from measurement.
    Use named compile-time constants for hardware capacities, addresses, protocol values and repeated sizes. Derive related limits from one definition with explicit units. Prefer scoped Rust `const` or C enums/macros over mutable globals. Keep independently specified test vectors literal when sharing constants would hide regressions.
-7. Mandatory tests/lint/format/budgets for new code. Run available appropriate checks; explicitly list not-run tests and blockers. Never mark requirement satisfied merely because implementation exists.
+7. Follow the [host quality gates](docs/mountweazle/engineering/QUALITY_RELEASE.md#host-quality-checks) for new or changed code. Extend CI coverage for new modules. Treat warnings as errors, preserve checks under NDEBUG and document narrow exceptions. Retain failing inputs and add deterministic regressions. Compare resource budgets. Run available appropriate checks; explicitly list not-run tests and blockers. Never mark requirement satisfied merely because implementation exists.
 8. Keep changes scoped and traceable. Record significant deviations as proposed ADRs, not silently changed requirements. Approved requirement changes need owner approval and baseline revision; implementation details may evolve with rationale. Update traceability/status/evidence and documentation with each milestone.
 9. Do not replace upstream README or license. MIT applies to original contributions only; preserve existing notices and inventory third-party licenses. No public USB identifier without authorization.
 10. Finish each work item with summary, changed files, requirement IDs, executed commands/results, measured resource impact (or unavailable), risks, deviations, next gate. Never claim hardware behavior from host simulation alone.
@@ -29,3 +30,12 @@ Start with [setup](docs/mountweazle/DEV_SETUP.md). Exact commands and paths must
 
 ## GitHub traceability
 Follow the [project-management procedure](docs/mountweazle/engineering/PROJECT_TRACKING.md) for requirement, ADR, issue and verification links. Audit the mapping against ratified documentation before live updates. Record evidence separately from implementation status and preserve human-authored project decisions.
+
+## Engineering references
+
+Follow the [source review procedure](docs/mountweazle/ENGINEERING_EXECUTION.md#source-review)
+when selecting command semantics or updating evidence. Check the
+[reference inventory](docs/mountweazle/REFERENCES.md#revision-review)
+at milestone entry and exit and investigate outstanding review alerts.
+Keep the exact command, source revision, applicability and regression
+test linked. Continue supported work when a document is unavailable.

@@ -3,3 +3,6 @@
 *.rej
 /out
 /ext
+
+/docs/mountweazle/.session/
+/docs/mountweazle/.references/

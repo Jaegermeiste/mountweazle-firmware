@@ -15,6 +15,10 @@
 
 A/B here denote GW physical mappings, not proof of Windows letter assignment. Confirm cable twist/jumpers, termination, select/motor wiring, shared signals and board write-enable. V4.1 setup warns against multiple strong 150-ohm terminators on a bus. Do not modify wiring while powered. External ATX supply means removing USB may not reset MCU. Recovery requires actual reset/power procedure per board instructions. No added current/voltage sensing.
 
+## Saved stock evidence
+
+The existing Windows inventory identifies the development unit as V4.1, AT32F403A at 216 MHz, 224 KiB SRAM, 128 KiB buffer, firmware 1.6 and Host Tools 1.23. The saved USB tree records full-speed CDC. A separate design BOM has a conflicting MCU comment and ordering code. Exact flash density and mechanism-specific behavior remain open. See the [variant and resource budget](engineering/M0_RESOURCE_BUDGET.md).
+
 ## Provisional electrical map — confirm with source/manual and logic traces
 PC 34-pin convention: pins 10/16 independent motor controls, 12/14 drive selects, 34 DISK CHANGE (may differ in Shugart configurations), shared INDEX, TRACK0, WP, READ DATA, WRITE DATA, WRITE GATE, direction/step/head select. Cable twist and jumper mode affect mapping. FD-505 multiplexing of status and change latch must be measured, not assumed. Verify actual polarity and pin assignment. Never use arbitrary pin control to bypass safety or board WP. Raw commands may require documented restrictions.
 

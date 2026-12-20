@@ -3,6 +3,88 @@
 ## CI gates
 Pin stable Rust via rust-toolchain.toml and lock Cargo dependencies; pin ARM GCC/binutils, Python dependencies/build tools, CI action versions as appropriate. Separate stock and native build jobs. New code: compile warnings as errors (scope third-party exceptions), clang-format/rustfmt check, clang-tidy/cppcheck as suitable, Clippy, host unit/integration tests, ASan/UBSan for applicable host C, fuzz regression and bounded fuzz runs (nightly only for tooling), cargo-audit/deny or equivalent, license inventory, resource report, documentation link/schema checks. Do not claim tool is configured merely because installed. Hardware-in-loop manual/automated approval-controlled gates for USB/physical changes, with test logs and fixture hashes. No production nightly dependency unless justified.
 
+### Host quality checks
+
+MW-ENG-02/03/04/06/07 and MW-TST-01, ADR-019. Run from the root with a fresh
+scratch directory. Use the crate's pinned stable toolchain with Clippy,
+rustfmt, the Thumb target and llvm-tools-preview. Linux also needs GCC,
+Clang with compiler-rt, matching LLVM tools, clang-format, clang-tidy,
+Cppcheck, ShellCheck, Python 3 and Valgrind with libc debug symbols.
+
+```bash
+set -euo pipefail
+export MW_OUT="$(mktemp -d)"
+q=mountweazle/quality
+shellcheck "$q"/*.sh
+bash "$q/rust.sh" check
+for mode in check sanitize coverage fuzz; do bash "$q/host.sh" "$mode"; done
+bash "$q/rust.sh" coverage
+```
+
+The [host workflow](../../../.github/workflows/quality.yml) runs on pull
+requests, pushes to master and mountweazle-dev, manual dispatch and daily
+at 04:17 UTC on the default branch once published there. The
+[link workflow](../../../.github/workflows/m0-link.yml) also runs the ARM
+matrix and emulator on both push branches. The existing Windows synthetic
+volume exercise keeps its previous PR/manual triggers. Run both workflows
+on the exact release candidate before sign-off. Require successful applicable
+jobs and review their logs, retained inputs, coverage and resource deltas.
+Branch protection is a separate repository setting.
+
+| Gate | Coverage and limits |
+|---|---|
+| C check | Six Linux host fixtures, GCC and Clang with warnings fatal, GCC analyzer, Cppcheck, selected clang-tidy checks. Clang uses NDEBUG. Format new harnesses with clang-format. MSVC C11 /W4 /WX runs layout, bulk and upper ownership on Windows. |
+| Rust check | Frozen debug and release tests, format, Clippy, warnings fatal, capture fixture and Thumb library. Windows runs core tests. Reject any core dependency or changed MIT declaration pending license and advisory review. Add locked audit tooling before admitting third-party crates. |
+| Sanitizers | Clang ASan/UBSan instrument the host C side. Separate Rust ASan instruments core tests. MSan covers layout, bulk, upper and compact memory. The non-PIE absolute linker fixture and mixed Rust FFI require different instrumentation. |
+| Coverage and stress | Retain LLVM line and region reports. C totals include fixtures. Rust totals exclude tests. Review uncovered safety paths and investigate regressions. Exercise corrupt and interrupted settings commits, PMA allocation and settings parsing with reproducible inputs. |
+| Resources | Compare production and debug link sizes, SRAM reservations, guard failures and emulated image hashes. Investigate every unexpected delta before accepting a new baseline. |
+
+### Extended checks
+
+Run for memory, boundary, transport or persistence changes and before release.
+The daily and manual host runs include these steps. Use the test-only nightly
+with rust-src and Miri for the subshell. Kani needs network access for its
+checksum-pinned Linux x86-64 bundle and matching temporary Rust toolchain.
+Use the same scratch directory as above. Choose a nonzero 32-bit seed.
+
+```bash
+export MW_SEED=389 MW_RUNS=1000000
+bash "$q/host.sh" memory
+bash "$q/host.sh" valgrind
+bash "$q/rust.sh" valgrind
+bash "$q/host.sh" fuzz
+(cd mountweazle/crates/core && MW_CASES=1000000 cargo test --frozen --release --test stress -- --nocapture)
+(
+  export RUSTUP_TOOLCHAIN=nightly-2026-12-09
+  bash "$q/rust.sh" miri
+  bash "$q/rust.sh" asan
+  bash "$q/rust.sh" fuzz
+)
+bash "$q/prove.sh"
+```
+
+- Keep checks active under NDEBUG. Use MW_CHECK only in host fixtures.
+  Keep upstream flags separate. Scope exceptions to the exact diagnostic
+  and code with rationale. The ARM ABI helpers deliberately call standard
+  memory primitives and lack Annex K. Three call sites and the two libc
+  comparison fixtures exclude only the corresponding clang-tidy advisory.
+- Memcheck fails C leaks and invalid accesses. Rust also rejects definite
+  and indirect losses. A possible loss must match one allocation in the
+  empty libtest control and the standard thread initialization stack.
+  Inspect the full logs, including reachable allocations.
+- Miri covers core unit tests and phase ordering. The Kani harness checks
+  BOT framing, fields and transfer decoding for symbolic input lengths
+  0–32. Inspect verifier warnings and unwinding assertions. Device behavior
+  and arbitrary command sequences are outside the proof. Add ThreadSanitizer
+  when concurrent host execution models shared state. Today callbacks are
+  simulated in sequence. Verify IRQ and DMA timing separately on hardware.
+- Keep fuzzing synthetic. Both fuzzers use libFuzzer and ASan. The Rust
+  wrapper borrows input only for the callback and sits outside the safe core.
+  On failure retain SHA, versions, seed, corpus, logs and failing input.
+  Replay with the matching binary under MW_OUT (pma-fuzz or settings) and
+  the input file as its sole argument. Minimize, add a deterministic regression,
+  link the issue and rerun before closure. Never upload user data or secrets.
+
 ## Resource budgeting
 M0 establish verified hardware flash capacity, SRAM and linker layout, stack and upstream u_buf size. Budget table must record capacity, reserved bootloader, app image incl Rust/linker overhead, persistent config/staging/journal/crash/wear spare, code/data/bss, stack high-water, DMA alignment/buffer, cache, queues, safety margin, CPU cycles/idle, max cooperative poll latency, host deadline, spin-up spacing, flash erase/program latency, wear projections. Set numerical budgets after measurement; enforce size/map thresholds in CI. Runtime allocation failures explicit, no silent essential feature removal. Optional compile-time modules for future codecs/reconstruction; one canonical V1. If app/update limits prevent core features, escalate with measured alternative layouts/recovery impact before changing bootloader. Do not assume MCU total capacity equals usable application.
 
@@ -17,7 +99,7 @@ The root [LICENSE](../../../LICENSE) applies to original MountWeazle contributio
 | Material | License or notice | Distribution review |
 |---|---|---|
 | Inherited Greaseweazle firmware and upstream documentation | Public-domain dedication in COPYING. Source-specific notices also apply where present. | Preserve COPYING, source notices, upstream authorship and documented provenance. |
-| Inherited DFU converter, `scripts/dfu-convert.py` | File header says GNU LGPL 3.0 and credits Antonio Galea and Keir Fraser. Added upstream in `5d1d1ee`. | Host-side build script. The inherited tree links to the license but has no standalone LGPL or GPL text. Confirm the exact grant and include the applicable texts and notices when distributing the script. Review source and other obligations for the distribution form. |
+| Inherited DFU converter, `scripts/dfu-convert.py` | File header says GNU LGPL 3.0 and credits Antonio Galea and Keir Fraser. Added upstream in `5d1d1ee`. | Host-side build script. The header identifies GNU LGPL 3.0. Preserve it with the [LGPL v3](../upstream/licenses/LGPL-3.0.txt) and [incorporated GPL v3 text](../upstream/licenses/GPL-3.0.txt) in source distributions containing the script. No later-version permission is asserted here. Review source and other obligations for the distribution form. |
 | `crcmod` 1.7 | MIT per installed package metadata and bundled license. | Host-side UPD generation dependency. Preserve its own license and copyright if redistributed. |
 | `intelhex` 2.3.0 | BSD 3-Clause terms in the installed license file, credited to Alexander Belchenko. | Host-side DFU generation dependency. Carry its notice, conditions and disclaimer if redistributed. |
 | Python, GNU Make, Arm GNU GCC/binutils, SRecord and Info-ZIP | Separately installed build tools with their own package terms. | The current firmware ZIP recipe does not ship the tools or Python packages. Inventory their exact package terms and any linked runtime objects for the intended release. |
@@ -26,3 +108,27 @@ The release review must check the actual source and binary contents, including t
 
 ## Version and release
 Follow upstream firmware version, suffix `-mw.N`; prerelease `-dev`, `-alpha.N`, `-beta.N`, `-rc.N` as appropriate. For the validated firmware 1.8 baseline, `1.8-mw.1-rc.1` illustrates the naming scheme. Numeric wire/update version fields must remain compatible with official tools; extended product/version/commit metadata separate. Independent versions for config, drive/media profiles, telemetry/JSON, event binary, command protocol and flash layout; migration safe failure/export. Manifest: product, upstream version/SHA, project SHA, build variant/target, toolchains/lockfiles, schema versions, artifact hashes. Reproducible pinned clean build, SHA-256, optional signed manifest, no mandatory secure boot V1. Publish source, binaries, checksums, release notes, recovery/setup and compatibility matrix (supported/observed/untested/restricted). No unsupported OS/format claims. Verify authorized USB identifiers, licensing, recovery and all V1 gates before public stable release.
+
+### M0 binary package inspection
+
+At development revision b01a27a, both [hosted CI archives](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/49079370769) contained a matching COMMIT, README and inherited COPYING. Both omitted the root LICENSE and NOTICE referenced by README. CI substitutes COMMIT for RELEASE_NOTES when repacking the distribution. The common dist recipe now also copies LICENSE and NOTICE into the package root.
+
+Offline verification for MW-DIST-01 / ADR-020 used an isolated export of b01a27a and the existing build venv. Run `make -j4 dist level=prod` and `make -j4 dist level=debug`, retaining the ZIP immediately after each invocation. Repeat with the updated Makefile. For each level, compare ZIP member names and uncompressed bytes. The only additions were LICENSE and NOTICE, both byte-identical to the project originals. All 12 prior files matched, including all nine HEX, DFU and UPD payloads. Recheck the final hosted package after publication of this recipe. Linked runtime attribution and source-distribution review remain separate release gates.
+
+[Hosted push CI run 49079737760](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/49079737760) passed for 421b933. Both downloaded ZIPs passed member CRC checks. Each held 14 files, including LICENSE, NOTICE, COPYING and README matching the committed bytes and a COMMIT identifying the tested SHA and variant. Comparing the uncompressed members against the preceding hosted run at b01a27a, each gained LICENSE and NOTICE, changed COMMIT and preserved all nine firmware payloads byte for byte. Production ZIP SHA-256 was `14143a5d73d020e31fbda3faa16ae133cb17084bcfb49f7afc3d57893967d5bd`; debug was `e229d8d543e7d6bb21e38fcfd90ccdb361422791c3cd311df54b1a1ccb3c49a4`. This completes hosted binary-package notice verification for these builds.
+
+### Stock link inputs and source archive
+
+M0 investigation #23, MW-DIST-01 / ADR-020, source SHA `421b933e280c9878b731ef5731c52563045790fe`. An isolated export built with Arm GCC 14.2.1 and GNU ld 2.45.50.20251209 produced 13 ELF files: production and debug bootloader and application for AT32F4, STM32F1 and STM32F7, plus debug STM32F1 blinky. Across these configurations, 32 distinct C/assembly translation units resolved to files in the pinned source archive. The partial links combined project object files. The final map LOAD entries identified only local objects and linker-generated stubs; no libc, libgcc, Rust archive or external startup object appeared. All 13 ELFs had empty undefined-symbol listings. The isolated mixed Rust experiment has a separate [linkage record](M0_EXECUTION.md). This local inventory does not measure a hosted runner's toolchain or decide the provenance of individual inline header definitions.
+
+To reproduce, create a fresh export with `git archive 421b933 | tar -x -C "$build_dir"`, activate the project build venv and run `make -C "$build_dir" -j4 dist VERBOSE=1 LDFLAGS-y='-Wl,-Map=target.map,-t,-t'`. Retain the build log. For each target inspect the map LOAD lines alongside its partial-link commands and compilation inputs, and run `arm-none-eabi-nm -u` on the corresponding ELF. Recheck after compiler, link flag, dependency or firmware changes.
+
+The pinned Git source archive contains 146 regular files, including the upstream host converter, the original notices, the project probes and the single-package Rust lockfile. Git showed no paths changed relative to e6396e9 under src, inc, scripts, attic or blinky_test. The converter itself is unchanged since its introduction in 5d1d1ee. Its header credits Antonio Galea and Keir Fraser. Preserve the source notice independently of the root MIT license. The firmware archives inspected above contain neither the converter nor its Python dependencies.
+
+For the proposed source bundle, the accompanying LGPL v3 and GPL v3 texts were copied verbatim from the [FSF LGPL text](https://www.gnu.org/licenses/lgpl-3.0.txt) and [FSF GPL text](https://www.gnu.org/licenses/gpl-3.0.txt). Their respective SHA-256 digests are `e3a994d82e644b03a792a930f574002658412f62407f5fee083f2555c5f23118` and `3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986`. Keep the third-party documents under upstream/licenses. Before release, verify the source artifact actually published for that revision, including these texts, the preserved converter and the root notices. Additional modules, mixed-language release targets and bundled host tools require a fresh inventory.
+
+### Published source archive check
+
+At d00ba44ff7ac3a48bf5fcc8db9f20ea986e9b569 both GitHub-generated archives matched the local Git export for all 148 regular files by repository path, SHA-256 of uncompressed contents and executable flag. This includes COPYING, LICENSE, NOTICE, the unchanged DFU converter and both full GNU license texts. The downloaded [tar.gz](https://codeload.github.com/Jaegermeiste/mountweazle-firmware/tar.gz/d00ba44ff7ac3a48bf5fcc8db9f20ea986e9b569) and [ZIP](https://codeload.github.com/Jaegermeiste/mountweazle-firmware/zip/d00ba44ff7ac3a48bf5fcc8db9f20ea986e9b569) had SHA-256 values fff968eb3386f8f10f7cb545c76bef0905cbe9e21caaf595722aca86406359a1 and 25188b7800ee1c44e2a2fafe5377f2d233a969633a1ef4234a1f5626961954d0 respectively. These identify the retrieved containers; regenerated archives can use different compression.
+
+Run `python3 docs/mountweazle/engineering/verify_source_archive.py REVISION ARCHIVE` from a checkout containing the commit. Use the archive URL for the full SHA. The checker reads regular file members without extracting to the filesystem, compares against Git's export rules and fails on unsupported non-directory member types. Negative ZIP fixtures with NOTICE missing, edited, made executable or accompanied by an extra file were all rejected. Repeat for each intended release revision.
