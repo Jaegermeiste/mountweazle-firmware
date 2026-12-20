@@ -24,9 +24,12 @@ fn panic(_: &core::panic::PanicInfo<'_>) -> ! {
 }
 
 use mountweazle_core::{diagnostic_store::Page, record::PAGE_BYTES};
-type Pools = JournalPools<2, 4, 8, PAGE_BYTES>;
+const CRITICAL_PAGES: usize = 2;
+const ROUTINE_PAGES: usize = 4;
+const QUEUE_DEPTH: usize = 8;
+type Pools = JournalPools<CRITICAL_PAGES, ROUTINE_PAGES, QUEUE_DEPTH, PAGE_BYTES>;
 struct Backend<'a> {
-    pages: &'a [Page; 6],
+    pages: &'a [Page; CRITICAL_PAGES + ROUTINE_PAGES],
     status: Completion,
 }
 impl Flash for Backend<'_> {
@@ -153,6 +156,19 @@ macro_rules! size_symbol {
     };
 }
 size_symbol!(mw_size_pools, Pools);
+// EXP-16 sensitivity only. Only the original queues are reserved in the link.
+size_symbol!(
+    mw_size_one_more,
+    JournalPools<CRITICAL_PAGES, ROUTINE_PAGES, { QUEUE_DEPTH + 1 }, PAGE_BYTES>
+);
+size_symbol!(
+    mw_size_two_more,
+    JournalPools<CRITICAL_PAGES, ROUTINE_PAGES, { QUEUE_DEPTH + 2 }, PAGE_BYTES>
+);
+size_symbol!(
+    mw_size_double_depth,
+    JournalPools<CRITICAL_PAGES, ROUTINE_PAGES, { QUEUE_DEPTH * 2 }, PAGE_BYTES>
+);
 size_symbol!(mw_size_fat, Workspace);
 size_symbol!(mw_size_storage, Storage<'static>);
 size_symbol!(mw_size_upper, (Bank, Page));

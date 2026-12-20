@@ -1,12 +1,12 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-20 · #52 reviewed the host-only valid and rejected VHD fixtures and read-only Windows checks. No supported setup, settings or drive behavior changed. Keep the public guide unchanged pending on-board validation.",
+  "review": "2026-12-20 · #52 reviewed the Windows fixture results, host journal replay and ARM size comparisons. No change to target queue sizes, supported features, settings or user instructions.",
   "reviewed": {
     "artwork": "9cff511c5195b2dc1b2ac4808b24562f3fbedac7dc6d5f64b9c4b35ebe09d124",
-    "engineering": "f61da22ddf22c67f5864772ca02d8a695166c149436d969012a076f5dfb1193a",
+    "engineering": "aba6fc5bd7cdb22cd94f186d5f1b41a39c9df7b9181680a75c90cfb9b534127f",
     "firmware": "2ea3162dd5917a6a40f2b6a412052c467245175822f1d5dd66ef2998e24207bd",
     "project and support": "75a3987be4387af876dca971eb8ce6c53d9c42b4d9bbc47e3d23123524b7bfac",
-    "tools and delivery": "e98f855b957b5387f056f9bf260fdf8f14f46c564f453935e0cf77066d84c303",
+    "tools and delivery": "ff4bb2cf0648b997920bea529234df0359bcc55395c87685e137fa967b8001d2",
     "wiki": "bad6d1cb54ab87137fdfea3f6ec16ee50ce7c0b7"
   },
   "media": {

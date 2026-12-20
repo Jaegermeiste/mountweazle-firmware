@@ -1017,3 +1017,65 @@ were exercised. No target code or resource change. #52 has no new user-facing
 procedure. The expanded hosted read-only VHD matrix awaits publication.
 Windows 11 USB binding, editor caching, live activation and on-board persistence
 remain open. No physical device access or milestone disposition change.
+
+## M1 · Windows validation and journal load · 2026-12-20
+
+Published `9d54c49f7739f91c339ae8d3c3c472a689318d4b` passed all seven hosted
+runs, including [Windows diagnostic volumes and ARM](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50679097121)
+and [extended quality](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50679099245).
+The Windows log confirmed both valid and rejected saves under both GPT
+policies. These were read-only synthetic VHDs. Physical USB binding, Windows
+editor behavior and target persistence remain open. All four CodeQL language
+uploads matched the published SHA.
+
+Local follow-up on that commit for [#27](https://github.com/Jaegermeiste/mountweazle-firmware/issues/27)
+and [#11](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11).
+MW-LOG-02, T-LOG-02, MW-DIAG-05, MW-SEC-01, ADR-015/019, EXP-16.
+The [host replay](../../mountweazle/crates/core/tests/journal_pools.rs)
+uses two critical and four routine pages in RAM. Enqueue one routine BOT
+reset per tick for 128 ticks and one controller fault every 16 ticks starting
+at zero. Add eight more faults on tick 64. Poll once per tick, including
+after arrivals stop. Each operation completes after the stated delay.
+Launches are allowed only at multiples of the window period.
+
+Each cell below shows **critical drops out of 16 / routine drops out of 128**.
+Depth is per queue. The shared queue implementation reserves one slot from
+routine arrivals. The time units are synthetic scheduler ticks.
+
+| Depth | ARM pool bytes | Delay 1, period 1 | Delay 3, period 1 | Delay 3, period 5 |
+|---:|---:|---:|---:|---:|
+| 8 | 4,648 | 1 / 55 | 1 / 86 | 2 / 107 |
+| 9 | 4,696 | 0 / 47 | 0 / 80 | 1 / 104 |
+| 10 | 4,744 | 0 / 40 | 0 / 75 | 0 / 101 |
+| 16 | 5,032 | 0 / 8 | 0 / 53 | 0 / 87 |
+
+Every accepted event matched the committed page in order before rotation.
+A separate host queue checked pending records after each poll. Marker
+readback, generation, all STATS.TXT fields and per-page erase balance passed.
+Maximum admitted fault waits were 9, 19 and 21 ticks respectively. Each run
+launched six critical erases. Routine erases totaled 13, 2 and 0 respectively.
+Lower erase counts coincided with greater losses. These results cannot
+establish endurance or predict field traffic.
+
+Depth 10 is the smallest tested option retaining all synthetic faults at
+96 additional SRAM bytes. Include it in later bench comparisons. Keep depth
+8 in the sizing link until measured arrivals, safe windows, latency and stack
+headroom support a selection. The extra size symbols were absent from the
+linked images. Compact validation links remain 47,396 / 49,004 flash bytes
+with 1,756 / 148 bytes spare and 20,416 / 20,544 lower static SRAM bytes.
+No firmware allocation or retention policy changed.
+
+Run from the repository root with the [bench environment](engineering/M1_BENCH_READINESS.md#reproduce-offline).
+
+```sh
+(cd mountweazle/crates/core && cargo test --frozen --test journal_pools journal_load -- --nocapture)
+PATH="$PWD/.venv/bin:$PATH" "$EMULATOR_PYTHON" -Bu mountweazle/probes/journal-sram/probe_window.py --emulate
+```
+
+Local checks passed 125 Rust tests per debug and release profile plus three
+capture tests, formatting, Clippy, ASan, Valgrind and Thumb emulation.
+Core coverage was 97.41% lines and 95.24% regions. Codex reviewed
+journal-capacity and media-authority. Load generation and independent
+accounting are host-only. No new controller interface or user procedure.
+See ignored `.session/m1-journal-load/` for logs. Hosted checks on this
+follow-up and physical verification remain pending.

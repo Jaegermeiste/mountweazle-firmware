@@ -402,3 +402,167 @@ fn frozen_stats_and_live_cdc_status_do_not_touch_the_controller() {
     assert_eq!(owner.stats(&mut later), earlier);
     assert_eq!((nor.reads.get(), nor.starts.len()), (reads, starts));
 }
+
+// Independent host ledger for EXP-16. Keep each accepted event until the
+// simulated controller completes its marker and the service verifies the page.
+#[derive(Default, Debug)]
+struct Ledger {
+    pending: std::collections::VecDeque<(Event, u64)>,
+    committed: u32,
+    batches: u32,
+    dropped: u32,
+    max_wait: u64,
+    smallest: Option<usize>,
+    largest: usize,
+}
+
+impl Ledger {
+    fn retire(&mut self, page: &[u8], tick: u64) {
+        use mountweazle_core::events::EVENT_BYTES;
+        let stored = record::inspect(page, Store::Events).unwrap().unwrap();
+        self.batches += 1;
+        assert_eq!(stored.generation, self.batches);
+        let (rows, tail) = stored.payload.as_chunks::<EVENT_BYTES>();
+        assert!(tail.is_empty() && !rows.is_empty());
+        self.smallest = Some(self.smallest.unwrap_or(rows.len()).min(rows.len()));
+        self.largest = self.largest.max(rows.len());
+        for row in rows {
+            let (expected, arrival) = self.pending.pop_front().unwrap();
+            assert_eq!(row[..2], (expected.kind as u16).to_le_bytes());
+            assert_eq!(row[2..6], expected.boot_id.to_le_bytes());
+            assert_eq!(row[6..10], expected.sequence.to_le_bytes());
+            assert_eq!(row[10..], expected.uptime_us.to_le_bytes());
+            self.committed += 1;
+            self.max_wait = self.max_wait.max(tick - arrival);
+        }
+    }
+}
+
+fn replay<const DEPTH: usize>(completion_ticks: u64, window_period: u64) -> [Ledger; 2] {
+    const ROUTINE_PAGES: usize = 4;
+    const ARRIVAL_TICKS: u64 = 128;
+    const FAULT_PERIOD: u64 = 16;
+    const BURST_TICK: u64 = ARRIVAL_TICKS / 2;
+    const EXTRA_FAULTS: usize = 8;
+    const DRAIN_BUDGET: u64 = 256;
+    const TIMEOUT_TICKS: u32 = 8;
+    let mut pools =
+        JournalPools::<CRITICAL_PAGES, ROUTINE_PAGES, DEPTH, { record::PAGE_BYTES }>::new(
+            NonZeroU32::new(TIMEOUT_TICKS).unwrap(),
+            0,
+        )
+        .unwrap();
+    let mut nor = Nor::default();
+    let mut scratch = [0; record::PAGE_BYTES];
+    let mut sequence = 0;
+    let mut ready_at = 0;
+    let mut ledgers = [Ledger::default(), Ledger::default()];
+    for tick in 0..ARRIVAL_TICKS + DRAIN_BUDGET {
+        if tick < ARRIVAL_TICKS {
+            let faults = usize::from(tick % FAULT_PERIOD == 0)
+                + if tick == BURST_TICK { EXTRA_FAULTS } else { 0 };
+            for ((kind, count), ledger) in [(Kind::UsbControllerFault, faults), (Kind::BotReset, 1)]
+                .into_iter()
+                .zip(&mut ledgers)
+            {
+                for _ in 0..count {
+                    sequence += 1;
+                    let arrival = event(kind, sequence);
+                    if pools.enqueue(arrival, &FILTER).unwrap() {
+                        ledger.pending.push_back((arrival, tick));
+                    } else {
+                        ledger.dropped += 1;
+                    }
+                }
+            }
+        }
+        let window = tick % window_period == 0;
+        nor.stuck = tick < ready_at;
+        let marker = nor.pending.as_ref().and_then(|(index, operation, _)| {
+            (*operation == Operation::ProgramMarker && !nor.stuck).then_some(*index)
+        });
+        let starts = nor.starts.len();
+        pools.poll(tick, window, &mut nor, &mut scratch).unwrap();
+        assert_eq!(pools.quarantined(), None);
+        if nor.starts.len() != starts {
+            assert!(window);
+            assert_eq!(nor.starts.len(), starts + 1);
+            ready_at = tick + completion_ticks;
+        }
+        if let Some(index) = marker {
+            let ledger = &mut ledgers[usize::from(index >= CRITICAL_PAGES)];
+            ledger.retire(&nor.pages[index], tick);
+        }
+        for (pool, ledger) in [Pool::Critical, Pool::Routine].into_iter().zip(&ledgers) {
+            let service = pools.service(pool);
+            assert_eq!(service.dropped(), ledger.dropped);
+            assert_eq!(service.workload().committed_events, ledger.committed);
+            assert_eq!(service.workload().batches, ledger.batches);
+            for (offset, (pending, _)) in ledger.pending.iter().enumerate() {
+                assert_eq!(service.volatile_event(offset), Some(*pending));
+            }
+            assert!(service.volatile_event(ledger.pending.len()).is_none());
+        }
+        if tick >= ARRIVAL_TICKS && pools.diagnostic_state() == State::Idle {
+            assert!(nor.pending.is_none());
+            assert!(ledgers.iter().all(|ledger| ledger.pending.is_empty()));
+            let mut erases = [0u32; CRITICAL_PAGES + ROUTINE_PAGES];
+            for (index, op) in nor.starts {
+                if op == Operation::Erase {
+                    erases[index] += 1;
+                }
+            }
+            let (critical, routine) = erases.split_at(CRITICAL_PAGES);
+            let mut expected = String::from(
+                "MWST1 hex per boot\r\npool,erase_starts,batches,events,dropped,min_batch,max_batch\r\n",
+            );
+            for ((label, pages), ledger) in [("critical", critical), ("routine", routine)]
+                .into_iter()
+                .zip(&ledgers)
+            {
+                let erases = pages.iter().sum::<u32>();
+                assert!(pages.iter().max().unwrap() - pages.iter().min().unwrap() <= 1);
+                expected.push_str(&format!(
+                    "{label},{erases:08X},{:08X},{:08X},{:08X},{:08X},{:08X}\r\n",
+                    ledger.batches,
+                    ledger.committed,
+                    ledger.dropped,
+                    ledger.smallest.unwrap_or_default(),
+                    ledger.largest,
+                ));
+            }
+            let mut report = [0; size_of::<mountweazle_core::diagnostic_fat::Sector>()];
+            assert_eq!(pools.stats(&mut report), expected.as_bytes());
+            println!(
+                "depth={DEPTH} delay={completion_ticks} period={window_period} drain_tick={tick} erases={erases:?} {ledgers:?}"
+            );
+            return ledgers;
+        }
+    }
+    panic!("journal did not drain after arrivals stopped");
+}
+
+#[test]
+fn journal_load_is_accounted_through_delays_and_closed_windows() {
+    // Measured regression vectors for this synthetic arrival pattern only.
+    // Changes to scheduling or queue policy require reviewing losses and delay.
+    // Each pair counts dropped faults and routine events, in depth order.
+    for (delay, period, fault_wait, losses) in [
+        (1, 1, 9, [(1, 55), (0, 47), (0, 40), (0, 8)]),
+        (3, 1, 19, [(1, 86), (0, 80), (0, 75), (0, 53)]),
+        (3, 5, 21, [(2, 107), (1, 104), (0, 101), (0, 87)]),
+    ] {
+        let trials = [
+            replay::<8>(delay, period),
+            replay::<9>(delay, period),
+            replay::<10>(delay, period),
+            replay::<16>(delay, period),
+        ];
+        for ([faults, routine], expected) in trials.into_iter().zip(losses) {
+            assert_eq!(faults.committed + faults.dropped, 16);
+            assert_eq!(routine.committed + routine.dropped, 128);
+            assert_eq!((faults.dropped, routine.dropped), expected);
+            assert_eq!(faults.max_wait, fault_wait);
+        }
+    }
+}

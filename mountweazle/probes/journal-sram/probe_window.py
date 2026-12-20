@@ -15,6 +15,7 @@ REPO = HERE.parents[2]
 KIB = 1024
 FLASH_BASE = 0x08000000
 FLASH_END = FLASH_BASE + 256 * KIB  # Installed AT32F403ACCT7
+QUEUE_COMPARISONS = ("mw_size_one_more", "mw_size_two_more", "mw_size_double_depth")
 APP_BASE = FLASH_BASE + 16 * KIB
 APP_BYTES = 48 * KIB
 APP_END = APP_BASE + APP_BYTES
@@ -165,6 +166,15 @@ def measure_services(root, app, make, profile, compare, emulate):
     upper = int(re.search(r"^\w+ (\w+) R mw_size_upper$", sizes, re.M)[1], 16)
     if upper != UPPER_STORAGE_BYTES:
         raise ValueError("unexpected upper storage size")
+    pool_bytes = int(re.search(r"^\w+ (\w+) R mw_size_pools$", sizes, re.M)[1], 16)
+    previous = pool_bytes
+    for alternative in QUEUE_COMPARISONS:
+        deeper_bytes = int(re.search(rf"^\w+ (\w+) R {alternative}$", sizes, re.M)[1], 16)
+        if deeper_bytes <= previous:
+            raise ValueError("unexpected queue depth size comparison")
+        print(f"Journal pools {pool_bytes} B, {alternative} {deeper_bytes} B "
+              f"(+{deeper_bytes - pool_bytes} B, comparison only)")
+        previous = deeper_bytes
     accounted = sum(reservations)  # bank and journal page live in upper SRAM
     (app / "services.ld").write_text(replace_once(script, "    _ebss = .;",
         f"    . = ALIGN(8); . += {accounted}; . = ALIGN(8); _ebss = .;"))
@@ -264,6 +274,7 @@ def link_services(app, extra, profile, roots, accounted, upper, opt, level, help
         raise RuntimeError(tuned.stderr + (app / "services.map").read_text()[-200:])
     load_headers(app / "services.elf")
     measured = symbols(app / "services.elf")
+    assert not set(QUEUE_COMPARISONS).intersection(measured)
     assert APP_BASE == measured["vector_table"]
     assert measured["_journal_load"] >= measured["_etext"]
     assert measured["_ldat"] == (measured["_journal_load"] +
