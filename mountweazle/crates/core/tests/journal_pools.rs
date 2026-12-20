@@ -1,87 +1,20 @@
 // SPDX-License-Identifier: MIT
 use mountweazle_core::{
-    events::{Event, Filter, Kind, Severity},
-    flash_service::{Completion, Fault, Flash, Operation, State},
-    journal_pools::{JournalFlash, JournalPools, Pool},
+    events::{Event, Kind},
+    flash_service::{Fault, Operation, State},
+    journal_pools::{JournalPools, Pool},
     persistence::Error,
-    record::{self, Store},
+    record::{self, MARKER_BYTES, PAGE_BYTES, Store},
 };
-use std::{cell::Cell, num::NonZeroU32};
-
-type Pools = JournalPools<2, 4, 8, 2048>;
-const FILTER: Filter = Filter {
-    default: Severity::Warning,
-    usb: None,
-    journal: None,
-};
-struct Nor {
-    pages: Vec<[u8; 2048]>,
-    pending: Option<(usize, Operation, [u8; 2048])>,
-    starts: Vec<(usize, Operation)>,
-    reads: Cell<usize>,
-    stuck: bool,
-}
-impl Default for Nor {
-    fn default() -> Self {
-        Self {
-            pages: vec![[0xff; 2048]; 6],
-            pending: None,
-            starts: vec![],
-            reads: Cell::new(0),
-            stuck: false,
-        }
-    }
-}
-impl JournalFlash for Nor {
-    fn page_count(&self) -> usize {
-        self.pages.len()
-    }
-}
-impl Flash for Nor {
-    fn page(&self, index: usize) -> &[u8] {
-        assert!(self.pending.is_none());
-        self.reads.set(self.reads.get() + 1);
-        &self.pages[index]
-    }
-    fn start(&mut self, index: usize, operation: Operation, prepared: &[u8]) -> Result<(), Fault> {
-        assert!(self.pending.is_none());
-        self.starts.push((index, operation));
-        self.pending = Some((index, operation, prepared.try_into().unwrap()));
-        Ok(())
-    }
-    fn completion(&mut self) -> Completion {
-        if self.stuck {
-            return Completion::Busy;
-        }
-        let (page_index, operation, data) = self.pending.take().unwrap();
-        match operation {
-            Operation::Erase => self.pages[page_index].fill(0xff),
-            Operation::ProgramBody => {
-                for (slot, byte) in self.pages[page_index][..2046].iter_mut().zip(data) {
-                    *slot &= byte;
-                }
-            }
-            Operation::ProgramMarker => self.pages[page_index][2046..].fill(0),
-        }
-        Completion::Done
-    }
-}
-fn event(kind: Kind, sequence: u32) -> Event {
-    Event {
-        kind,
-        sequence,
-        boot_id: 1,
-        uptime_us: sequence.into(),
-    }
-}
-fn pools() -> Pools {
-    Pools::new(NonZeroU32::new(3).unwrap(), 1).unwrap()
-}
+use std::num::NonZeroU32;
+#[path = "support/journal_nor.rs"]
+mod journal_nor;
+use journal_nor::{CRITICAL_PAGES, FILTER, Nor, ROUTINE_PAGES, event, pools};
 
 #[test]
 fn measure_bursts_sparse_flushes_and_preserve_reserved_pages() {
     let (mut owner, mut nor) = (pools(), Nor::default());
-    let mut scratch = [0; 2048];
+    let mut scratch = [0; PAGE_BYTES];
     assert_eq!(
         owner.enqueue(event(Kind::JournalUnavailable, 0), &FILTER),
         None
@@ -153,7 +86,7 @@ fn measure_bursts_sparse_flushes_and_preserve_reserved_pages() {
 #[test]
 fn critical_arrival_cannot_hijack_busy_routine_controller() {
     let (mut owner, mut nor) = (pools(), Nor::default());
-    let mut scratch = [0; 2048];
+    let mut scratch = [0; PAGE_BYTES];
     owner.enqueue(event(Kind::BotReset, 1), &FILTER);
     nor.pages.pop();
     assert_eq!(
@@ -161,7 +94,7 @@ fn critical_arrival_cannot_hijack_busy_routine_controller() {
         Err(Error::Size)
     );
     assert!(nor.starts.is_empty());
-    nor.pages.push([0xff; 2048]);
+    nor.pages.push([0xff; PAGE_BYTES]);
     owner.poll(1, true, &mut nor, &mut scratch).unwrap();
     owner.enqueue(event(Kind::UsbControllerFault, 2), &FILTER);
     nor.stuck = true;
@@ -203,11 +136,11 @@ fn upper_sram_keeps_diagnostic_image_intact_during_journal_commit() {
     let storage = arena.storage().unwrap();
     assert_eq!(arena.remaining(), 56 * 1024);
     assert!(storage.image.iter().flatten().all(|byte| *byte == 0));
-    assert_eq!(storage.journal, &[0; 2048]);
+    assert_eq!(storage.journal, &[0; PAGE_BYTES]);
     let mut workspace = Workspace::empty();
     let mut volume = Volume::new(b"status", b"active", &mut workspace).unwrap();
     volume.write(8, &[0x52; 512]).unwrap();
-    let erased: Bank = [[0xff; 2048]; 3];
+    let erased: Bank = [[0xff; PAGE_BYTES]; 3];
     assert_eq!(
         diagnostic_store::prepare(&volume, [&erased; 2], None, storage.image),
         Ok((0, 1))
@@ -226,7 +159,7 @@ fn upper_sram_keeps_diagnostic_image_intact_during_journal_commit() {
     }
     assert_eq!(owner.service(Pool::Critical).workload().committed_events, 1);
     diagnostic_store::verify(storage.image, &readback, false).unwrap();
-    readback[2][2046..].fill(0);
+    readback[2][PAGE_BYTES - MARKER_BYTES..].fill(0);
     diagnostic_store::verify(storage.image, &readback, true).unwrap();
     assert!(memory[8192..].iter().all(|byte| *byte == 0xa5));
 }
@@ -234,24 +167,21 @@ fn upper_sram_keeps_diagnostic_image_intact_during_journal_commit() {
 // Capacity sensitivity only. No choice of physical addresses or production split.
 const SETTINGS_PAGES: usize = 2;
 const DIAGNOSTIC_PAGES: usize =
-    2 * size_of::<mountweazle_core::diagnostic_store::Bank>() / record::PAGE_BYTES;
-const CRITICAL_PAGES: usize = 2;
+    2 * size_of::<mountweazle_core::diagnostic_store::Bank>() / PAGE_BYTES;
 const RECEIPT_PAGES: usize = 2;
 const NON_ROUTINE: usize = RECEIPT_PAGES + SETTINGS_PAGES + DIAGNOSTIC_PAGES + CRITICAL_PAGES;
 const BATCHES: usize = 128;
 
 fn rotation<const ROUTINE: usize>(available: usize, arrivals: usize) {
     assert_eq!(NON_ROUTINE + ROUTINE, available);
-    let mut owner = JournalPools::<CRITICAL_PAGES, ROUTINE, 8, { record::PAGE_BYTES }>::new(
-        NonZeroU32::new(8).unwrap(),
-        0,
-    )
-    .unwrap();
+    let mut owner =
+        JournalPools::<CRITICAL_PAGES, ROUTINE, 8, PAGE_BYTES>::new(NonZeroU32::new(8).unwrap(), 0)
+            .unwrap();
     let mut nor = Nor {
-        pages: vec![[0xff; record::PAGE_BYTES]; CRITICAL_PAGES + ROUTINE],
+        pages: vec![[0xff; PAGE_BYTES]; CRITICAL_PAGES + ROUTINE],
         ..Nor::default()
     };
-    let mut scratch = [0; record::PAGE_BYTES];
+    let mut scratch = [0; PAGE_BYTES];
     let mut tick = 0;
     for batch in 0..BATCHES {
         if batch == 0 {
@@ -315,9 +245,9 @@ fn cct7_layouts_preserve_critical_events_under_sparse_and_burst_rotation() {
     // The former 48/64 KiB experiments no longer represent legal budgets.
     let timeout = NonZeroU32::new(8).unwrap();
     for bad in [
-        JournalPools::<2, 85, 8, 2048>::new(timeout, 0).err(),
-        JournalPools::<2, 77, 8, 2048>::new(timeout, 0).err(),
-        JournalPools::<2, 44, 8, 2048>::new(timeout, 0).err(),
+        JournalPools::<2, 85, 8, PAGE_BYTES>::new(timeout, 0).err(),
+        JournalPools::<2, 77, 8, PAGE_BYTES>::new(timeout, 0).err(),
+        JournalPools::<2, 44, 8, PAGE_BYTES>::new(timeout, 0).err(),
     ] {
         assert_eq!(bad, Some(Error::Size));
     }
@@ -337,7 +267,7 @@ fn first_rotation_skips_torn_slots_and_never_overwrites_unknown_history() {
             }
         }
         owner.enqueue(event(Kind::BotReset, 1), &FILTER);
-        let result = owner.poll(0, true, &mut nor, &mut [0; 2048]);
+        let result = owner.poll(0, true, &mut nor, &mut [0; PAGE_BYTES]);
         match blank {
             Some(index) => {
                 assert!(result.is_ok());
@@ -356,7 +286,7 @@ fn frozen_stats_and_live_cdc_status_do_not_touch_the_controller() {
     use mountweazle_core::{composite::Composite, diagnostic_fat::Sector};
     let mut owner = pools();
     let mut nor = Nor::default();
-    let mut scratch = [0; record::PAGE_BYTES];
+    let mut scratch = [0; PAGE_BYTES];
     let mut composite = Composite::default();
     assert!(composite.configure(2));
     let port = composite.diagnostics().unwrap();
@@ -439,21 +369,19 @@ impl Ledger {
 }
 
 fn replay<const DEPTH: usize>(completion_ticks: u64, window_period: u64) -> [Ledger; 2] {
-    const ROUTINE_PAGES: usize = 4;
     const ARRIVAL_TICKS: u64 = 128;
     const FAULT_PERIOD: u64 = 16;
     const BURST_TICK: u64 = ARRIVAL_TICKS / 2;
     const EXTRA_FAULTS: usize = 8;
     const DRAIN_BUDGET: u64 = 256;
     const TIMEOUT_TICKS: u32 = 8;
-    let mut pools =
-        JournalPools::<CRITICAL_PAGES, ROUTINE_PAGES, DEPTH, { record::PAGE_BYTES }>::new(
-            NonZeroU32::new(TIMEOUT_TICKS).unwrap(),
-            0,
-        )
-        .unwrap();
+    let mut pools = JournalPools::<CRITICAL_PAGES, ROUTINE_PAGES, DEPTH, PAGE_BYTES>::new(
+        NonZeroU32::new(TIMEOUT_TICKS).unwrap(),
+        0,
+    )
+    .unwrap();
     let mut nor = Nor::default();
-    let mut scratch = [0; record::PAGE_BYTES];
+    let mut scratch = [0; PAGE_BYTES];
     let mut sequence = 0;
     let mut ready_at = 0;
     let mut ledgers = [Ledger::default(), Ledger::default()];

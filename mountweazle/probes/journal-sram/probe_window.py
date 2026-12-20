@@ -423,8 +423,8 @@ if __name__ == "__main__":
     parser.add_argument("--emulate", action="store_true",
                         help="compare sizes and execute the compact Thumb link in Unicorn")
     args = parser.parse_args()
-    if args.emulate and not __debug__:
-        parser.error("emulation requires enabled assertions")
+    if not __debug__:
+        parser.error("link and emulation checks require enabled assertions")
     with tempfile.TemporaryDirectory() as work:
         root = Path(work)
         if args.compare_size:

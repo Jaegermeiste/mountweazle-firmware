@@ -41,6 +41,7 @@ jobs:
           python3 -B test_repeat_identity.py -v
           python3 -B test_stock_backups.py -v
           python3 -B test_persistence_cuts.py -v
+          python3 -B test_probe_assertions.py -v
       - name: Check M1 host transport and ARM library
         working-directory: mountweazle/crates/core
         run: |
@@ -87,12 +88,12 @@ jobs:
       - name: Check synthetic identity classification and reject ambiguous paths
         shell: pwsh
         run: ./mountweazle/probes/windows/inspect_identity.ps1 -SelfTest
-      - name: Check saved and rejected settings under both synthetic GPT policies
+      - name: Check settings, journal reports and staging recovery under both synthetic GPT policies
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           foreach ($policy in @('letterless', 'auto')) {
-            foreach ($scenario in @('valid', 'rejected')) {
+            foreach ($scenario in @('valid', 'rejected', 'broken-chain', 'lost-seal')) {
               $dir = Join-Path $env:RUNNER_TEMP ("mw-diag-" + [guid]::NewGuid())
               $options = @()
               if ($policy -eq 'auto') { $options += '--auto-letter' }

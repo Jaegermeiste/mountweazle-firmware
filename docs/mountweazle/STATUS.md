@@ -1079,3 +1079,63 @@ journal-capacity and media-authority. Load generation and independent
 accounting are host-only. No new controller interface or user procedure.
 See ignored `.session/m1-journal-load/` for logs. Hosted checks on this
 follow-up and physical verification remain pending.
+
+## M1 · Diagnostic recovery and assertion checks · 2026-12-20
+
+Published `a0e8f5d46b2ff8f7ebcbd835b24e41fbe7e73dbe` passed CI, guide review,
+stock and mixed linkage, Linux and Windows host quality, four CodeQL analyses
+and the [manual ARM and Windows run](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50683660509).
+The hosted log showed four valid/rejected GPT cases. Extended quality runs
+50683662802 and 50684386323 were queued at last check. No extended hosted
+result claimed here.
+
+Local work for [#11](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11#issuecomment-7895272507),
+#26–28 and #52 covers MW-DIAG-03/04/05, MW-LOG-02, MW-CFG-01/02,
+MW-TST-01 and MW-SEC-01 under ADR-015/019. The [generator](../../mountweazle/crates/core/examples/diagnostic_partition.rs)
+now exports one simulated boot's critical journal page and both pools'
+statistics. Nine routine resets fill seven usable slots and drop two. A
+subsequent controller fault commits independently. The critical event has
+ID 3, boot 1 and sequence 10. No target allocation or event format changed.
+
+Exercise valid and rejected settings, an unlinked profile cluster under a
+valid seal and an incomplete marker with no fallback bank.
+A saved STATUS draft has no SUBMIT.BIN. Intact mounts preserve the draft.
+No fixture executes commands or returns a result. Both recovery
+cases must rebuild empty CONFIG.INI and COMMAND.INI, remove BENCH.INI,
+distinguish the recovery reason and preserve ACTIVE.INI and both journal
+reports. The fixture checks the cold mount outcome before emitting bytes.
+These recovery strings belong to the fixture only.
+
+Run the [link workflow](../../.github/workflows/m0-link.yml) by dispatch after
+publication for Windows mounts. For offline generation use
+`python3 mountweazle/probes/diagnostic-volume/image.py NEW_DIR --scenario CASE`
+for valid, rejected, broken-chain and lost-seal, each with and without
+`--auto-letter`. Eight VHD payloads matched their raw files and reproduced
+byte-for-byte with the original GUIDs. Independent FAT extraction and the
+[file checker](../../mountweazle/probes/diagnostic-volume/check_files.ps1)
+passed in PowerShell 5.1 and 7.6.11. Negative controls rejected incorrect
+scenarios, stale errors, profiles, changed active data, altered snapshot
+metadata, missing drafts, spurious results, hidden drops and a truncated log. No local disk was mounted.
+
+Stock AT32F4 main.o disassembly showed two stack-check traps in debug and
+none in production. The sentinel initialization remains. Optimized Thumb
+code for a runtime Rust assertion retained the panic branch and omitted
+the debug assertion check. See the [coding standard](engineering/CODING_STANDARD.md#warning-and-regression-review).
+The new Python regression runs the image, link, sizing, emulation and
+erase-envelope probes with `-O` and requires early refusal.
+
+Local [quality checks](engineering/QUALITY_RELEASE.md#host-quality-checks)
+passed 125 Rust tests in each profile plus three capture tests, Clippy,
+formatting, 43 Python tests, actionlint, C memory checks, Valgrind, Rust
+ASan, nine Miri tests, one Kani BOT harness and one million Rust stress
+cases with seed 56. Miri used the isolated 2026-12-09 sysroot after the
+default nightly lacked the component. Core line/region coverage remained
+97.41% / 95.24%. Thumb emulation passed. Compact validation flash stayed
+47,396 / 49,004 bytes, leaving 1,756 / 148. Lower static SRAM remained
+20,416 / 20,544 bytes plus 8,192 upper bytes. These are sizing links.
+
+Codex reviewed journal-capacity and media-authority. Only synthetic
+staging and journal data are used. No device access or release changes.
+Local evidence is in ignored `.session/m1-report-check/`. Hosted checks
+for this follow-up, Windows caching, live USB, actual backup, recovery,
+journal timing, endurance and physical persistence remain open.

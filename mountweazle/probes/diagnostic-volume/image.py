@@ -15,6 +15,8 @@ START = 2048
 
 
 def create(directory, auto_letter, scenario="valid"):
+    if not __debug__:
+        raise RuntimeError("image checks require enabled assertions")
     directory.mkdir(mode=0o700, parents=False, exist_ok=False)
     disk_id, part_id = uuid4(), uuid4()
     raw = subprocess.check_output(
@@ -69,6 +71,6 @@ if __name__ == "__main__":
     parser.add_argument("new_directory", type=Path)
     parser.add_argument("--auto-letter", action="store_true",
                         help="omit GPT bit 63 for a separate opt-in trial")
-    parser.add_argument("--scenario", choices=("valid", "rejected"), default="valid")
+    parser.add_argument("--scenario", choices=("valid", "rejected", "broken-chain", "lost-seal"), default="valid")
     args = parser.parse_args()
     create(args.new_directory, args.auto_letter, args.scenario)

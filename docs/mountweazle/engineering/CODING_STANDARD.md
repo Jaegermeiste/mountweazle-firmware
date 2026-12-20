@@ -58,6 +58,15 @@ for externally linked C helpers. Keep side effects out of removable
 assertions, including test setup. In C host fixtures use an always-active
 check that evaluates its argument once. Test optimized and debug builds.
 
+Keep input validation, error returns and safety interlocks active in every
+build. Reserve upstream C `ASSERT` and Rust `debug_assert!` for supplemental
+diagnostics. Production C skips the expression under `NDEBUG`. Rust
+`assert!` and its equality variants can panic in release too. Use compile-time
+checks for fixed layouts. Review reachable panic paths and their handler
+before target integration. An assertion does not guarantee a journal entry.
+Python verification tools using `assert` must reject disabled assertions
+before doing work, or use explicit errors for the checks.
+
 Reproduce each analyzer finding before changing code. Record the cause,
 bounded exception or fix, rerun the affected tool and retain a regression
 case. Compare apparent runtime leaks with a minimal control built using

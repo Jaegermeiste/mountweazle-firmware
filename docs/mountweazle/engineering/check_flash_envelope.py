@@ -116,9 +116,11 @@ def inspect(path, expected):
 
 
 def boundaries():
+    if not __debug__:
+        raise RuntimeError("erase boundary checks require enabled assertions")
     # Independent page walk matching erase_old_firmware for every packable
     # nonempty longword-aligned application through the stock linker limit.
-    for raw in range(4, 49153, 4):
+    for raw in range(4, RAW_APP_LIMIT + 1, 4):
         length = raw + 8
         pages = range(APP, APP + length, PAGE)
         assert packaged_erase_end(b"GW", length) == pages[-1] + PAGE <= STOCK_ERASE_LIMIT

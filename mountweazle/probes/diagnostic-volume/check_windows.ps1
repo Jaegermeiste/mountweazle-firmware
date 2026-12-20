@@ -2,7 +2,7 @@
 # Read-only Windows virtual-disk fixture. Never selects a disk by number.
 param([Parameter(Mandatory)][string]$Image, [Parameter(Mandatory)][string]$Sha256,
       [Parameter(Mandatory)][ValidateSet("letterless","auto")][string]$Policy,
-      [ValidateSet("valid","rejected")][string]$Scenario = "valid")
+      [ValidateSet("valid","rejected","broken-chain","lost-seal")][string]$Scenario = "valid")
 $ErrorActionPreference = 'Stop'
 $source = Get-Item -LiteralPath $Image
 if ($source.Extension -ne '.vhd' -or $source.Length -ne (4MB + 512) -or
