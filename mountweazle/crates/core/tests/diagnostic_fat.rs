@@ -24,6 +24,8 @@ fn file(d: &mut [u8], name: &[u8; 11], first: u16, size: u32) {
     d[28..32].copy_from_slice(&size.to_le_bytes());
 }
 
+#[path = "support/receipt.rs"]
+mod receipt;
 #[test]
 fn editor_temp_rename_across_sectors_preserves_frozen_active() {
     let active = [0x77; 1800];
@@ -212,34 +214,28 @@ fn all_report_files_are_snapshot_bound_and_sector_protected() {
 
 #[test]
 fn explicit_live_status_submission_rejects_reordered_stale_and_replayed_files() {
-    use mountweazle_core::{
-        record,
-        status_submission::{Error as SubmitError, prepare_receipt, stage_status},
+    use mountweazle_core::status_submission::{
+        Error as SubmitError, prepare_receipt, stage_status,
     };
     let mut workspace = mountweazle_core::diagnostic_fat::Workspace::empty();
     let mut v = Volume::new(b"boot=7", b"stable", &mut workspace).unwrap();
-    let request = b"[command]\noperation=status\n";
-    let mut submission = [0; 24];
-    submission[..4].copy_from_slice(b"MWSU");
-    for (i, n) in [7, 1, 9, request.len() as u32, record::checksum(request)]
-        .into_iter()
-        .enumerate()
-    {
-        submission[4 + 4 * i..8 + 4 * i].copy_from_slice(&n.to_le_bytes());
-    }
+    let request = receipt::REQUEST;
+    let submission = receipt::submit(7, 1, 9, receipt::INITIAL);
+    let blank = [0xff; 64];
+    let [left, right] = receipt::provision::<64>([&blank, &blank], receipt::INITIAL);
     let mut root = read(&v, 2);
     file(&mut root[128..], b"COMMAND INI", 7, request.len() as u32);
-    file(&mut root[160..], b"SUBMIT  BIN", 8, 24);
+    file(&mut root[160..], b"SUBMIT  BIN", 8, submission.len() as u32);
     v.write(2, &root).unwrap();
     let mut fat = read(&v, 1);
     fat12(&mut fat, 7, 0xfff);
     fat12(&mut fat, 8, 0xfff);
     v.write(1, &fat).unwrap();
     let mut page = [0; 512];
-    page[..24].copy_from_slice(&submission);
+    page[..submission.len()].copy_from_slice(&submission);
     v.write(9, &page).unwrap();
     let mut req = [0; 64];
-    let mut trigger = [0; 24];
+    let mut trigger = submission;
     let erased = [0xff; 64];
     let mut receipt = [0; 64];
     let trigger_len = v.staged_file(b"SUBMIT  BIN", &mut trigger).unwrap();
@@ -250,7 +246,7 @@ fn explicit_live_status_submission_rejects_reordered_stale_and_replayed_files() 
             &trigger[..trigger_len],
             7,
             9,
-            [&erased, &erased],
+            [&left, &right],
             &mut receipt
         ),
         Err(SubmitError::Request)
@@ -260,11 +256,16 @@ fn explicit_live_status_submission_rejects_reordered_stale_and_replayed_files() 
     v.write(8, &page).unwrap();
     let n = v.staged_file(b"COMMAND INI", &mut req).unwrap();
     assert_eq!(
-        prepare_receipt(&req[..n], &trigger, 7, 9, [&erased, &erased], &mut receipt),
+        prepare_receipt(&req[..n], &trigger, 7, 9, [&left, &right], &mut receipt),
         Ok(0)
     );
     let mut staged = [0; 64];
-    let plan = stage_status(&v, 7, 9, [&erased, &erased], &mut staged).unwrap();
+    assert!(matches!(
+        stage_status(&v, 7, 9, [&erased, &erased], &mut staged),
+        Err(SubmitError::Unrecoverable)
+    ));
+    assert_eq!(read(&v, 2), root);
+    let plan = stage_status(&v, 7, 9, [&left, &right], &mut staged).unwrap();
     assert_eq!((plan.index, plan.generation), (0, 1));
     assert_eq!(plan.prepared(), receipt);
     for cut in 0..64 {
@@ -280,7 +281,7 @@ fn explicit_live_status_submission_rejects_reordered_stale_and_replayed_files() 
     committed[62..].fill(0);
     plan.verify_after_marker(&committed).unwrap();
     assert!(matches!(
-        stage_status(&v, 7, 9, [&committed, &erased], &mut staged),
+        stage_status(&v, 7, 9, [&committed, &right], &mut staged),
         Err(SubmitError::Replay)
     ));
     assert_eq!(
@@ -289,7 +290,7 @@ fn explicit_live_status_submission_rejects_reordered_stale_and_replayed_files() 
             &trigger,
             7,
             9,
-            [&committed, &erased],
+            [&committed, &right],
             &mut receipt
         ),
         Err(SubmitError::Replay)
@@ -300,14 +301,14 @@ fn explicit_live_status_submission_rejects_reordered_stale_and_replayed_files() 
             &trigger,
             8,
             9,
-            [&committed, &erased],
+            [&committed, &right],
             &mut receipt
         ),
         Err(SubmitError::Context)
     );
     trigger[20] ^= 1;
     assert_eq!(
-        prepare_receipt(&req[..n], &trigger, 7, 9, [&erased, &erased], &mut receipt),
+        prepare_receipt(&req[..n], &trigger, 7, 9, [&left, &right], &mut receipt),
         Err(SubmitError::Integrity)
     );
 }

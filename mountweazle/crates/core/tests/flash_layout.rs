@@ -2,6 +2,8 @@
 use mountweazle_core::flash_layout::{Plan, Region::*};
 use std::collections::BTreeSet;
 
+#[path = "support/receipt.rs"]
+mod receipt;
 #[test]
 fn every_cct7_split_has_disjoint_whole_pages() {
     for critical in 0..=56 {
@@ -117,19 +119,17 @@ fn shorter_rollback_after_maximum_update_preserves_committed_stores() {
         diagnostic_store::verify(&bank, &banks(&flash)[b], true).unwrap();
     }
     use mountweazle_core::status_submission::{Error, prepare_receipt};
-    let request = b"[command]\noperation=status\n";
-    let mut submit = *b"MWSU....................";
+    let request = receipt::REQUEST;
+    let seeded = receipt::provision::<PAGE_BYTES>(
+        [&flash[slot(Receipt, 0)], &flash[slot(Receipt, 1)]],
+        receipt::INITIAL,
+    );
+    for (index, page) in seeded.into_iter().enumerate() {
+        flash[slot(Receipt, index)] = page;
+    }
     let mut scratch = [0; PAGE_BYTES];
     for id in [1, 2] {
-        for (field, value) in submit[4..].as_chunks_mut::<4>().0.iter_mut().zip([
-            1,
-            id,
-            2,
-            request.len() as u32,
-            mountweazle_core::record::checksum(request),
-        ]) {
-            field.copy_from_slice(&value.to_le_bytes());
-        }
+        let submit = receipt::submit(1, id, 2, receipt::INITIAL);
         let dest = prepare_receipt(
             request,
             &submit,
@@ -157,7 +157,7 @@ fn shorter_rollback_after_maximum_update_preserves_committed_stores() {
         flash[start..end].as_flattened_mut()[..transfer].fill(0x33);
         assert_eq!(&flash[first..], snapshot);
         assert!(flash[..start].as_flattened().iter().all(|&b| b == 0x5a));
-        submit[4..8].copy_from_slice(&2u32.to_le_bytes());
+        let submit = receipt::submit(2, 2, 2, receipt::INITIAL);
         assert_eq!(
             prepare_receipt(
                 request,
@@ -195,21 +195,14 @@ fn damaged_receipt_cannot_roll_back_the_accepted_id() {
         status_submission::{Error, prepare_receipt},
     };
     const N: usize = 64;
-    let request = b"[command]\noperation=status\n";
-    let mut submit = *b"MWSU....................";
+    let request = receipt::REQUEST;
+    let submit = receipt::submit(1, 2, 2, receipt::INITIAL);
     let mut pages = [[0xff; N]; 2];
     for (i, page) in pages.iter_mut().enumerate() {
         let id = i as u32 + 1;
-        for (field, value) in submit[4..].as_chunks_mut::<4>().0.iter_mut().zip([
-            1,
-            id,
-            2,
-            request.len() as u32,
-            record::checksum(request),
-        ]) {
-            field.copy_from_slice(&value.to_le_bytes());
-        }
-        record::prepare(page, Store::StatusReceipt, id, &submit).unwrap();
+        let mut payload = receipt::submit(1, id, 2, receipt::INITIAL).to_vec();
+        payload.extend((id - 1).to_le_bytes());
+        record::prepare(page, Store::StatusReceipt, id, &payload).unwrap();
         page[N - MARKER_BYTES..].fill(0);
     }
     let check = |page: &[u8]| {
@@ -222,7 +215,7 @@ fn damaged_receipt_cannot_roll_back_the_accepted_id() {
             assert_eq!(output, [0x55; N]);
         }
     };
-    for cut in 1..N {
+    for cut in 0..N {
         let mut damaged = [0xff; N];
         damaged[..cut].copy_from_slice(&pages[1][..cut]);
         check(&damaged);
@@ -232,7 +225,8 @@ fn damaged_receipt_cannot_roll_back_the_accepted_id() {
         damaged[bit / 8] ^= 1 << (bit % 8);
         check(&damaged);
     }
-    let mut bad = submit;
+    let mut bad = submit.to_vec();
+    bad.extend(1u32.to_le_bytes());
     bad[20] ^= 1;
     let mut damaged = [0; N];
     record::prepare(&mut damaged, Store::StatusReceipt, 2, &bad).unwrap();

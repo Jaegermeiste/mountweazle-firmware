@@ -202,8 +202,20 @@ fn mw_measure_submission(
     boot: u32,
     generation: u32,
     slots: [&[u8]; 2],
+    nonce: [u8; 16],
+    fresh: [u8; 16],
+    response: &[u8],
+    scratch: &mut [u8],
     image: &mut [u8],
 ) {
+    use mountweazle_core::status_submission::Challenge;
+    if let Ok(c) = Challenge::new(slots, nonce) {
+        core::hint::black_box(c.prompt());
+        if let Ok(r) = c.confirm(response, fresh, scratch) {
+            let _ = core::hint::black_box(r.first().verify_before_marker(readback));
+            let _ = core::hint::black_box(r.second(readback, image));
+        }
+    }
     if let Ok(plan) =
         mountweazle_core::status_submission::stage_status(volume, boot, generation, slots, image)
     {

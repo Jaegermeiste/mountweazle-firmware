@@ -523,3 +523,84 @@ verified freshness and reliable detection of history loss. Neither is
 established. Keep the prototype read-only until the policy is settled.
 Do not silently clear receipts or infer that settings recovery authorizes
 command replay. No change to the ratified M5 scope.
+
+### Option A and ARM size review on `fcdc60a`
+
+2026-12-20 UTC. M1 #11, #26, #27. EXP-08, MW-DIAG-01/03/05,
+MW-SEC-01 and early MW-MNT-01/02/03/04 work under ADR-004/011/018.
+The owner selected explicit recovery. This supersedes the pending choice
+above. No M5 command, target flash driver or USB identifier enabled.
+
+**Publication.** Reference review `7d0d89f` and UFI `fcdc60a` reached dev.
+Both [CI runs](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50594876255)
+[passed](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50594870650).
+[Mixed linkage](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50594876147)
+passed with both local baseline Thumb hashes. Subsequent results below are local.
+
+**Receipt experiment.** Only the read-only STATUS fixture can be staged.
+A blank, missing, damaged, mixed, disconnected, older-format or exhausted
+pair reports RecoveryRequired. Keep diagnostic reads and settings available.
+Only issue a challenge while suspended. Serialize the transaction, revoke it
+on reset or state change and accept an exact single-use ASCII response
+for that attempt. Issue a separate fresh 128-bit submission context.
+Write two distinct slot anchors with readback before and after each marker.
+The second plan requires committed first-page readback. Recheck both pages
+before admitting any newly submitted work. Never execute restored files.
+
+SUBMIT.BIN v2 has magic MWS2, little-endian boot, ID, configuration generation
+and length (four u32 fields), 16 context bytes and little-endian CRC32 over
+the header and exact command together. The enclosing receipt adds the prior
+ID, allowing sparse increasing IDs while detecting broken history. Each
+44-byte payload fits the existing two-page allocation. CRC protects against
+accidents. A hostile host or restoration of an entire coherent older pair
+is outside this replay check. No production format or migration approved.
+
+**Local checks.** Stable cargo fmt, strict all-target Clippy, frozen tests
+(115 debug and 115 release), both Thumb library builds, 17 engineering
+Python tests, journal frame checks and probe_window.py --emulate passed.
+Cases include all byte cuts of both 64-byte recovery fixtures, marker
+readback, stale and partial confirmations, complete loss with repeated boot
+and configuration, mixed submissions, exhausted IDs and disconnected pairs.
+No proof of real flash atomicity, host caching, entropy or end-to-end recovery.
+
+| Retained services, bytes | Production | Debug |
+|---|---:|---:|
+| Published compact with PMA | 42,376 | 43,984 |
+| Local compact with PMA | 43,596 | 45,204 |
+| Remaining under 48 KiB | 5,556 | 3,948 |
+| Local standard helpers with PMA | 46,660 | 48,268 |
+| Local z without compact helpers or PMA copies | 47,536 | 49,144 |
+| Lower static SRAM, unchanged | 19,848 | 19,976 |
+| Reserved upper storage, unchanged | 8,192 | 8,192 |
+
+The first noncompact debug z link failed its guard. Sharing record::prepare
+instead of specializing two additional writers reduced compact prod by
+268 bytes and left **8 bytes** in that debug comparison. All 12 tuned links
+passed without changing the guard. Ordinary untuned links still correctly
+fail at 68,480 / 70,088 bytes. Keep the comparison visible when moving to
+the approved 128 KiB envelope. These are sizing probes with retained entry
+points and inlined logic, not release binaries. The compact prod submission
+root frame increased from 168 to 248 bytes including saved registers,
+excluding callees. Full stack and runtime latency remain open. Each profile
+ran 9,636 memory and 218 PMA calls in emulation, separate from host receipt
+tests. No change to DMA, timers, IRQs, PMA layout or stream reservation.
+
+**Size attribution.** Frozen Thumb cargo tree contains only mountweazle-core.
+The published compact production map and nm show floppy_process (3,444 B),
+settings validation (2,560 B), vsnprintf (592 B) and crc16tab (512 B).
+Probe roots such as mw_measure_layout (2,962 B) include retained service
+code. Their size is not automatically removable. No large optional runtime
+library identified. Compact helpers already save 3,064 B in each PMA link.
+Python, Unicorn, reference PDFs and evidence archives stay off target.
+Ignored evidence in `.session/m1-option-a` includes listings, hashes and logs.
+
+**Decision needed.** The tests inject freshness. In the pinned Artery BSP
+ff2e35b, utilities/at32f403a_407_gen_random_number_demo/src/random.c seeds
+rand from UID with optional RTC. Neither guarantees a new attempt after
+complete loss. Recommend testing fresh host OS values via an explicit live
+diagnostic CDC exchange using inbox tools for provisioning and exceptional
+recovery only. Bind to the selected controller, discard queued input on
+disconnect and test stale transcripts. This adds a serial step and relies
+on a trusted live operator. A file-only route avoids that step but requires
+independently qualified device freshness to reject cached confirmations.
+Keep normal submissions file-based. Defer target integration until reviewed.
