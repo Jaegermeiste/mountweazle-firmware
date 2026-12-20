@@ -28,6 +28,12 @@ pub fn backup_id(uid_words: [u32; 3]) -> [u8; 12] {
     digest(DOMAIN, uid_words)
 }
 
+/// Obtain provenance only when the factory words pass the same sentinel
+/// checks as the other identities. A valid digest alone is insufficient.
+pub(crate) fn checked_backup_id(uid_words: [u32; 3]) -> Option<[u8; UID_BYTES]> {
+    checked_id(DOMAIN, uid_words)
+}
+
 /// Role tags are stable across LUN reordering, media changes and erase.
 /// These digests are linkable. They do not authenticate a host or board.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -333,3 +333,112 @@ The retained sizing paths still use 40,724/42,332 B compact flash and
 planner is host-tested and not retained as a hardware backend. Its final
 integration cost and runtime stack high-water remain unknown. PID request
 1457 remains open. No hardware or release qualification changed.
+
+### Offline update and M1 recovery probes on `01d09dc`
+
+2026-12-15. [Hosted run 49720603121](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/49720603121)
+passed on the published 14-file change. Its compact hashes matched the
+prior link. Everything below was tested locally on that base. Scope covers
+EXP-04–08 and EXP-16, ADR-003/004/012/015/018. All acceptance gates stay open.
+
+**Update rehearsal (#45, MW-REL-02, T-REL-02).** The [offline tool and
+procedure](../../mountweazle/tools/updater/README.md) use the separately
+installed Greaseweazle 1.23+dfsg Python command and transfer methods on a
+RAM port. Separate `git archive e6396e9` trees, Arm GNU 14.2.Rel1 and the
+repository Python environment produced clean prod-at32f4 and debug-at32f4
+builds with exit 0 and no compiler or linker warnings. Both application BIN
+and UPD pairs matched the [M0 hashes](engineering/M0_STOCK_SHA256SUMS.txt).
+Using the development label solely as a fixture, compare MWU1 bytes after
+the header to the single-entry stock UPD slice `[8:-4]`. Both matched
+exactly at 16,116 and 17,732 bytes. These builds contain stock code.
+
+Seven Python tests passed. The maximum synthetic image transferred 131,080
+bytes including the footer, erasing up to exclusive 0x08024800. The
+self-test package SHA-256 is
+`20f2c74b6887726cfb59f0972019a55c4a4d3a8b600af7413de9f23dd29238fd`.
+The 82 no-retry cases cover 65 erase boundaries, nine program cuts and
+eight write, response, CRC or readback faults. A separate shorter replacement
+preserved trailing old application data. After four bytes, RAM held a
+programmed SP and erased PC. [Stock loader](../../src/fw_update.c)
+`main` tests only SP for ordinary handoff. A torn image can therefore be
+selected. Successful simulated readback cannot establish physical recovery.
+Require a trusted external manifest, verified target and layout, the
+[backup policy](engineering/FLASH_UPDATE_ENVELOPE.md), forced loader entry
+and actual rollback qualification before any live path. No loader change.
+
+**Host evidence (#24, #25, #29, T-USB-01/02/03/05, T-SCSI-01).** The
+[synthetic transport](../../mountweazle/crates/core/tests/synthetic_scsi.rs)
+now exercises single-LUN UFI MODE SENSE with the pinned USB-IF UFI 1.0
+§§4.4–4.5, tables 12–23. Page 01 has no retries, 05 describes 720 KiB
+or 1.44 MiB, 1B has one LUN with SFLP clear, and 1C uses the fixed timer.
+These are read-only test values. Tests walk every selector, current,
+default and changeable pages, low-byte allocation lengths, unsupported
+saved parameters, reserved fields and a 64+8 byte response. The
+three-LUN transparent fixture remains separate. The [composite
+owner](../../mountweazle/crates/core/src/composite.rs) retains acknowledged
+CDC RECOVER across repeated bus resets until full drain. All 128 idle
+masks with and without acknowledgement passed. Consume the override
+before reconfiguration. Power loss and disconnect timing remain untested.
+
+**Host evidence (#26–28, T-DIAG-01 through T-DIAG-05, T-LOG-01/02,
+T-CFG-01/02, T-SEC-01).** EVENTS.LOG renders whole newest rows of one
+CRC-checked event page with generation, omitted count and hex ID, boot,
+sequence and uptime. It rejects unknown persisted IDs even in omitted
+rows. The RAM fixture read the snapshot through FAT and BOT after reset
+and a failed staging checkpoint. No physical journal backend was used.
+
+The [provisional layout](../../mountweazle/crates/core/src/flash_layout.rs)
+reserves the final two pages for independent STATUS receipts. This
+supersedes the 47-page estimate above. Of 55 pages, settings take two,
+staging six and receipts two, leaving at most 45 for both rings. There
+are 903 legal pairs among 3,249 tested. Additional spares or crash pages
+would lower this ceiling. Two committed receipts survived the simulated
+maximum update and shorter replacements. An invalid nonblank peer blocks
+submission even beside a valid record. Tests in both slot orders cover
+63 partial prefixes, 512 single-bit changes and a resealed bad request
+CRC on a 64-byte fixture. An erased newest receipt is indistinguishable
+from an unused slot. Do not enable side effects until a fresh recovery
+epoch and explicit reset policy can exclude old host files. Never
+automatically clear a damaged receipt. The full erase backup fixture now
+uses the approved store base. Export and same-controller recovery reject
+all-zero and all-one UID reads. Portable import remains separately validated.
+
+**Measured resource delta (#11).** Repeat the frozen Cargo commands above,
+the [journal frame and sizing procedure](engineering/M1_FLASH_HEADROOM.md#journal-pressure-and-stack)
+and the updater guide. Exit 0 for 107 tests per Rust profile, format,
+strict all-target Clippy, both Thumb library builds, 14 engineering Python
+tests, boundary walk, twelve optimized links and both Unicorn 2.1.4 runs.
+Each emulated 9,636 memory and 218 PMA calls. The emulator covers the
+memory helpers. Protocol tests ran on host. Ordinary links at
+64,508/66,116 B were rejected as expected.
+
+| Retained sizing path with PMA copies | Production | Debug |
+|---|---:|---:|
+| Existing memory helpers, flash B | 45,296 | 46,904 |
+| Compact helpers, flash B | 42,232 | 43,840 |
+| Compact margin under 49,152 B | 6,920 | 5,312 |
+| Lower static SRAM B | 19,848 | 19,976 |
+| Upper state B | 8,192 | 8,192 |
+
+Compact flash grew 1,508 B in each profile. Lower static SRAM grew 584 B
+for the complete 72-byte reply and 512-byte report. The journal root
+used 160 B for 4/16/32 routine pages and 152 B for 43, excluding callees.
+The 64 KiB arena, stream reservation, PMA, IRQ, timer and DMA assignments
+are unchanged. No dynamic target allocation added. Full stack, latency,
+wear and real concurrency remain unmeasured. Compact image SHA-256 values
+in production then debug order follow.
+
+```text
+2c351a22d693c9004190257d9701293aac74d202f58add0847a5da94898fec50
+113518183969eed6861ee56151211d73eddb9e4de0d4661e9b2ac1125b28b2af
+```
+
+**Open dependencies.** Obtain the applicable SPC/SBC texts through the
+[T10 guest process](REFERENCES.md), FD-05PU comparison and actual Windows
+command traces before settling additional mode pages or class behavior.
+Keep the native identity unassigned pending authorization. Windows
+editor caching, manual diagnostic access and CDC recovery require a live
+synthetic target. Measure workload and erase latency before fixing ring
+sizes. No previous production settings schema or migration fixture has
+been supplied. Retain rejection of unknown versions. No hardware, media,
+acceptance status or ratified decision changed.

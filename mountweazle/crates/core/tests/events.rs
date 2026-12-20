@@ -93,3 +93,39 @@ fn deferred_batch_retries_until_committed() {
     }
     assert!(queue.pop().is_none());
 }
+
+#[test]
+fn refuse_bad_or_unknown_journal_rows_even_in_omitted_prefix() {
+    use mountweazle_core::{
+        events::{EVENT_BYTES, ReportError, page_report},
+        record::{MARKER_BYTES, Store, prepare},
+    };
+    const N: usize = 256;
+    let mut page = [0; N];
+    let mut output = [0x55; 110];
+    let mut body = [0; EVENT_BYTES * 2];
+    body[EVENT_BYTES] = Kind::BotReset as u8;
+    for (len, expected) in [
+        (0, ReportError::InvalidBatch),
+        (EVENT_BYTES + 1, ReportError::InvalidBatch),
+        (body.len(), ReportError::UnknownEvent),
+    ] {
+        prepare(&mut page, Store::Events, 1, &body[..len]).unwrap();
+        page[N - MARKER_BYTES..].fill(0);
+        assert_eq!(page_report(&page, &mut output), Err(expected));
+        assert_eq!(output, [0x55; 110]);
+    }
+    body[0] = Kind::UsbConfigured as u8;
+    prepare(&mut page, Store::Events, 1, &body).unwrap();
+    page[N - MARKER_BYTES..].fill(0);
+    assert_eq!(
+        page_report(&page, &mut output[..80]),
+        Err(ReportError::Capacity)
+    );
+    page[14] ^= 1;
+    assert_eq!(
+        page_report(&page, &mut output),
+        Err(ReportError::InvalidRecord)
+    );
+    assert_eq!(output, [0x55; 110]);
+}

@@ -207,3 +207,53 @@ fn intervening_cdc_setup_invalidates_halt_clear_status() {
     io.finish_clear(&mut t, current, true, true).unwrap();
     assert_eq!(t.phase(), Phase::ClearOutAfterReset);
 }
+
+#[test]
+fn only_confirmed_recovery_crosses_a_full_drain_once() {
+    use mountweazle_core::{diagnostic_disk::Layout, settings::Diagnostics};
+    for acknowledged in [false, true] {
+        for mask in 0..=127 {
+            let mut c = Composite::default();
+            let mut transport = Transport::default();
+            assert!(c.configure(2));
+            let port = c.diagnostics().unwrap();
+            let input = port.arm_out().unwrap();
+            let packet = b"RECOVER\nSTATUS\n";
+            assert_eq!(
+                port.received(input, packet, State::Idle),
+                Some(packet.len())
+            );
+            let (ticket, reply) = port.send().unwrap();
+            assert!(reply.starts_with(b"diagnostics requested"));
+            if acknowledged {
+                assert!(port.sent(ticket));
+            }
+            assert!(!port.take_recovery_request());
+            c.bus_reset();
+            c.bus_reset();
+            assert!(!c.take_attach_recovery());
+            if mask != 127 {
+                assert_eq!(c.drain(&mut transport, idle(mask)), None);
+                assert!(!c.take_attach_recovery());
+            }
+            assert_eq!(
+                c.drain(&mut transport, idle(127)),
+                Some(Drained::Unconfigured)
+            );
+            if acknowledged {
+                assert!(!c.configure(2));
+            }
+            let recover = c.take_attach_recovery();
+            assert_eq!(recover, acknowledged);
+            assert_eq!(
+                Layout::for_attach([1; 16], [2; 16], Diagnostics::Disabled, true, recover)
+                    .unwrap()
+                    .is_some(),
+                acknowledged
+            );
+            assert!(!c.take_attach_recovery());
+            assert!(c.configure(2));
+            assert!(!c.diagnostics().unwrap().sent(ticket));
+        }
+    }
+}

@@ -53,6 +53,7 @@ pub fn prepare_receipt(
         {
             if r.payload.len() != LEN
                 || &r.payload[..4] != b"MWSU"
+                || r.payload[16..] != submission[16..]
                 || r.payload[8..12] != r.generation.to_le_bytes()
             {
                 return Err(Error::Unrecoverable);
@@ -67,10 +68,11 @@ pub fn prepare_receipt(
                 last = Some(r.generation);
                 target = 1 - i;
             }
+        } else if slot.iter().any(|&b| b != 0xff) {
+            // A damaged newer receipt can hide an already accepted ID.
+            // An older valid peer alone cannot authorize another submission.
+            return Err(Error::Unrecoverable);
         }
-    }
-    if last.is_none() && slots.iter().any(|p| p.iter().any(|&b| b != 0xff)) {
-        return Err(Error::Unrecoverable);
     }
     if id <= last.unwrap_or(0) {
         return Err(Error::Replay);

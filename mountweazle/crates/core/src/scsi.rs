@@ -2,6 +2,8 @@
 //! M1 transparent SCSI planner. All media are synthetic in this milestone.
 use crate::bot::HostTransfer;
 
+/// UFI mode header and all four pages, table 14.
+pub const REPLY_BYTES: usize = 8 + 12 + 32 + 12 + 8;
 pub const BLOCK: usize = 512;
 #[derive(Clone, Copy)]
 pub enum Medium {
@@ -69,6 +71,7 @@ impl Sense {
     pub const PROTECTED: Self = Self { key: 7, asc: 0x27 };
     pub const BAD_OPCODE: Self = Self { key: 5, asc: 0x20 };
     pub const BAD_FIELD: Self = Self { key: 5, asc: 0x24 };
+    pub const NO_SAVED_PARAMETERS: Self = Self { key: 5, asc: 0x39 };
     pub const BAD_ADDRESS: Self = Self { key: 5, asc: 0x21 };
     pub const ABORTED: Self = Self { key: 0xb, asc: 0 };
 }
@@ -99,7 +102,7 @@ pub fn prepare(
     cdb: &[u8],
     sense: Sense,
     medium: Medium,
-    reply: &mut [u8; 36],
+    reply: &mut [u8; REPLY_BYTES],
 ) -> Result<Operation, Sense> {
     let blocks = medium.blocks();
     reply.fill(0);
@@ -159,6 +162,80 @@ pub fn prepare(
     }
 }
 
+/// UFI 1.0 §§4.4–4.5, tables 12–23. The fixed synthetic mechanism has
+/// no adjustable parameters, format progress or system-boot capability.
+fn mode_sense(
+    medium: Medium,
+    selector: u8,
+    allocation: u16,
+    reply: &mut [u8; REPLY_BYTES],
+) -> Result<Operation, Sense> {
+    const ALL: u8 = 0x3f;
+    const RECOVERY: u8 = 0x01;
+    const FLEXIBLE: u8 = 0x05;
+    const CAPABILITIES: u8 = 0x1b;
+    const TIMER: u8 = 0x1c;
+    const PAGES: [(u8, usize); 4] = [
+        (RECOVERY, 12),
+        (FLEXIBLE, 32),
+        (CAPABILITIES, 12),
+        (TIMER, 8),
+    ];
+    const HEADER: usize = 8;
+    const WRITE_PROTECTED: u8 = 0x80;
+    const MASK: u8 = 1;
+    const SAVED: u8 = 3;
+    let control = selector >> 6;
+    let wanted = selector & ALL;
+    if control == SAVED {
+        return Err(Sense::NO_SAVED_PARAMETERS);
+    }
+    let (medium_type, rate, sectors) = match medium {
+        Medium::Synthetic1440 => (0x94, 500u16, 18),
+        Medium::Synthetic720 => (0x1e, 250u16, 9),
+        _ => return Err(Sense::BAD_FIELD),
+    };
+    let mut used = HEADER;
+    for (code, size) in PAGES {
+        if wanted != ALL && wanted != code {
+            continue;
+        }
+        let page = &mut reply[used..used + size];
+        used += size;
+        page[0] = code;
+        page[1] = (size - 2) as u8;
+        if control == MASK {
+            continue;
+        }
+        match code {
+            FLEXIBLE => {
+                const CYLINDERS: u16 = 80;
+                const RPM: u16 = 300;
+                const MOTOR_ON_TENTHS: u8 = 5;
+                const MOTOR_OFF_TENTHS: u8 = 30;
+                page[2..4].copy_from_slice(&rate.to_be_bytes());
+                page[4] = 2;
+                page[5] = sectors;
+                page[6..8].copy_from_slice(&(BLOCK as u16).to_be_bytes());
+                page[8..10].copy_from_slice(&CYLINDERS.to_be_bytes());
+                page[19] = MOTOR_ON_TENTHS;
+                page[20] = MOTOR_OFF_TENTHS;
+                page[28..30].copy_from_slice(&RPM.to_be_bytes());
+            }
+            CAPABILITIES => page[3] = 1, // TLUN, single-LUN UFI fixture
+            TIMER => page[3] = 5,        // fixed inactivity multiplier
+            _ => {}                      // no retries on generated RAM sectors
+        }
+    }
+    if used == HEADER {
+        return Err(Sense::BAD_FIELD);
+    }
+    reply[..2].copy_from_slice(&((used - 2) as u16).to_be_bytes());
+    reply[2] = medium_type;
+    reply[3] = WRITE_PROTECTED;
+    Ok(Operation::Reply(used.min(usize::from(allocation))))
+}
+
 /// Isolated UFI 1.0 identity, sense and read experiment for a single synthetic LUN.
 /// Dispatch by subclass, never by guessing from the CDB length. No formatting,
 /// alternate geometries, or writable media. See §§4.2, 4.9–11 and 4.16.
@@ -166,7 +243,7 @@ pub fn prepare_ufi_read(
     cdb: &[u8],
     sense: Sense,
     medium: Medium,
-    reply: &mut [u8; 36],
+    reply: &mut [u8; REPLY_BYTES],
 ) -> Result<Operation, Sense> {
     reply.fill(0);
     if !medium.floppy() || cdb.len() != 12 {
@@ -183,6 +260,9 @@ pub fn prepare_ufi_read(
             Ok(op)
         }
         [3, 0, 0, 0, _, 0, 0, 0, 0, 0, 0, 0] => prepare(&cdb[..6], sense, medium, reply),
+        [0x5a, 0, selector, 0, 0, 0, 0, hi, lo, 0, 0, 0] => {
+            mode_sense(medium, *selector, u16::from_be_bytes([*hi, *lo]), reply)
+        }
         [0x23, 0, 0, 0, 0, 0, 0, hi, lo, 0, 0, 0] => {
             reply[3] = 8;
             reply[4..8].copy_from_slice(&medium.blocks().to_be_bytes());
@@ -193,7 +273,7 @@ pub fn prepare_ufi_read(
             ))
         }
         [0x25 | 0x28, .., 0, 0] => prepare(&cdb[..10], Sense::default(), medium, reply),
-        [0 | 3 | 0x12 | 0x23 | 0x25 | 0x28, ..] => Err(Sense::BAD_FIELD),
+        [0 | 3 | 0x12 | 0x23 | 0x25 | 0x28 | 0x5a, ..] => Err(Sense::BAD_FIELD),
         _ => Err(Sense::BAD_OPCODE),
     }
 }
@@ -208,7 +288,7 @@ impl UnitSerial {
         crate::backup_identity::lun_id(role, uid).map(Self)
     }
 
-    pub fn inquiry(&self, cdb: &[u8], reply: &mut [u8; 36]) -> Result<Operation, Sense> {
+    pub fn inquiry(&self, cdb: &[u8], reply: &mut [u8; REPLY_BYTES]) -> Result<Operation, Sense> {
         const SUPPORTED: u8 = 0;
         const SERIAL: u8 = 0x80;
         const HEX: &[u8; 16] = b"0123456789abcdef";

@@ -18,7 +18,8 @@ const COPIES: usize = 2;
 const SETTINGS_PAGES: usize = COPIES;
 const BANK_PAGES: usize = size_of::<Bank>() / PAGE_BYTES;
 const STAGING_PAGES: usize = COPIES * BANK_PAGES;
-pub const JOURNAL_LIMIT: usize = STORE_PAGES - SETTINGS_PAGES - STAGING_PAGES;
+const RECEIPT_PAGES: usize = COPIES;
+pub const JOURNAL_LIMIT: usize = STORE_PAGES - SETTINGS_PAGES - STAGING_PAGES - RECEIPT_PAGES;
 pub(crate) const MIN_RING: usize = 2;
 const _: () = assert!(
     STORE_BASE.is_multiple_of(PAGE_BYTES)
@@ -39,6 +40,7 @@ pub enum Region {
     Staging(usize),
     Critical,
     Routine,
+    Receipt,
 }
 
 impl Plan {
@@ -72,6 +74,7 @@ impl Plan {
             Region::Staging(_) => return None,
             Region::Critical => (journal, self.critical),
             Region::Routine => (journal + self.critical, self.routine),
+            Region::Receipt => (STORE_PAGES - RECEIPT_PAGES, RECEIPT_PAGES),
         };
         // Both lengths were bounded at construction. Reject before arithmetic.
         (index < count).then(|| STORE_BASE + (offset + index) * PAGE_BYTES)

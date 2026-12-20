@@ -367,7 +367,7 @@ fn ufi_current_capacity_matches_read_capacity_and_fat12() {
 #[test]
 fn ufi_read_probe_rejects_cross_subclass_and_unsupported_fields() {
     use mountweazle_core::scsi::{Medium, Sense, prepare, prepare_ufi_read};
-    let mut reply = [0; 36];
+    let mut reply = [0; mountweazle_core::scsi::REPLY_BYTES];
     let m = Medium::Synthetic720;
     let valid = [0x23, 0, 0, 0, 0, 0, 0, 0, 12, 0, 0, 0];
     assert!(prepare(&valid, Sense::default(), m, &mut reply).is_err());
@@ -508,7 +508,7 @@ fn logical_identity_uses_role_not_lun_geometry_or_backup_domain() {
         (DriveB, b"fff935019b38535bef3dd467"),
         (Diagnostics, b"f819f06aa3faf9061304b643"),
     ];
-    let mut reply = [0; 36];
+    let mut reply = [0; mountweazle_core::scsi::REPLY_BYTES];
     for order in [[0, 1, 2], [2, 0, 1], [1, 2, 0]] {
         for i in order {
             let (role, golden) = expected[i];
@@ -590,4 +590,158 @@ fn superseded_reset_releases_staged_data_without_a_status_ack() {
     assert_eq!(d.finish_in(old, &mut bytes), Err(Error::WrongPhase));
     assert_eq!(d.finish_in(new, &mut bytes), Ok(8));
     status(&mut d, 0, 0);
+}
+
+#[test]
+fn committed_event_snapshot_survives_bot_reset_and_torn_staging() {
+    use mountweazle_core::{
+        diagnostic_fat::{Reports, Workspace},
+        events::{Event, Kind, Queue, ReportError, page_report},
+        persistence::journal_batch,
+        record::{MARKER_BYTES, PAGE_BYTES},
+    };
+    let mut queue = Queue::<16>::default();
+    for sequence in 1..=16 {
+        assert!(queue.push(Event {
+            kind: Kind::UsbControllerFault,
+            boot_id: 0xabcdef12,
+            sequence,
+            uptime_us: u64::MAX
+        }));
+    }
+    let blank = [0xff; PAGE_BYTES];
+    let mut page = blank;
+    let (write, n) =
+        journal_batch(&[&blank, &blank], &queue, &mut [0; PAGE_BYTES], &mut page).unwrap();
+    assert_eq!(n, 16);
+    let mut stored: [u8; PAGE_BYTES] = write.prepared().try_into().unwrap();
+    let mut out = [0; BLOCK];
+    assert_eq!(
+        page_report(&stored, &mut out),
+        Err(ReportError::InvalidRecord)
+    );
+    write.verify_before_marker(&stored).unwrap();
+    stored[PAGE_BYTES - MARKER_BYTES..].fill(0);
+    write.verify_after_marker(&stored).unwrap();
+    let snapshot = page_report(&stored, &mut out).unwrap();
+    assert!(snapshot.starts_with(
+        b"MWLOG1 gen=00000001 omitted=00000005\r\nid,boot,seq,uptime_us\r\n0003,ABCDEF12,00000006,"
+    ));
+    assert!(snapshot.ends_with(b"0003,ABCDEF12,00000010,FFFFFFFFFFFFFFFF\r\n"));
+    let mut ws = Workspace::empty();
+    let mut reports = Reports {
+        boot_id: 7,
+        generation: 8,
+        ..Default::default()
+    };
+    reports.files[5] = snapshot;
+    let mut d = Device::with_reports(b"status", b"active", reports, &mut ws);
+    d.enable_synthetic_luns();
+    d.identify_synthetic_luns([1, 2, 3]).unwrap();
+    fn lookup(dir: &[u8], name: &[u8; 11]) -> (u32, usize) {
+        let entry = dir
+            .as_chunks::<32>()
+            .0
+            .iter()
+            .find(|e| &e[..11] == name)
+            .unwrap();
+        let cluster = u16::from_le_bytes([entry[26], entry[27]]);
+        (
+            START + 3 + u32::from(cluster) - 2,
+            u32::from_le_bytes(entry[28..].try_into().unwrap()) as usize,
+        )
+    }
+    let (dir, _) = lookup(&read_blocks(&mut d, START + 2, 1), b"REPORTS    ");
+    let (file, len) = lookup(&read_blocks(&mut d, dir, 1), b"EVENTS  LOG");
+    assert_eq!(len, snapshot.len());
+    d.bulk_out(&cbw(&rw(false, file, 1), BLOCK as u32, true))
+        .unwrap();
+    assert_eq!(input(&mut d), snapshot[..PACKET]);
+    d.reset();
+    d.clear_halt(Pipe::In).unwrap();
+    d.clear_halt(Pipe::Out).unwrap();
+    d.cut_next_checkpoint(513);
+    d.bulk_out(&cbw(&rw(true, START + 8, 1), BLOCK as u32, false))
+        .unwrap();
+    for _ in 0..BLOCK / PACKET {
+        d.bulk_out(&[0x57; PACKET]).unwrap();
+    }
+    d.clear_halt(Pipe::Out).unwrap();
+    status(&mut d, BLOCK as u32, 1);
+    sense(&mut d, 3, 0x0c);
+    let data = read_blocks(&mut d, file, 1);
+    assert_eq!(&data[..len], snapshot);
+    assert!(data[len..].iter().all(|&b| b == 0));
+}
+
+#[test]
+fn ufi_mode_pages_match_generated_media_and_cross_packet_boundary() {
+    use mountweazle_core::scsi::{Medium, Operation, REPLY_BYTES, Sense, prepare_ufi_read};
+    for (medium, code, rate, sectors) in [
+        (Medium::Synthetic720, 0x1e, 250u16, 9),
+        (Medium::Synthetic1440, 0x94, 500u16, 18),
+    ] {
+        let mut d = Device::ufi(medium);
+        let mut cmd = [0x5a, 0, 0x3f, 0, 0, 0, 0, 0, 72, 0, 0, 0];
+        d.bulk_out(&cbw(&cmd, 72, true)).unwrap();
+        let mut all = input(&mut d);
+        assert_eq!(all.len(), PACKET);
+        all.extend(input(&mut d));
+        status(&mut d, 0, 0);
+        assert_eq!(all.len(), 72);
+        assert_eq!(all[..8], [0, 70, code, 128, 0, 0, 0, 0]);
+        assert_eq!(all[22..24], rate.to_be_bytes());
+        assert_eq!(all[24..30], [2, sectors, 2, 0, 0, 80]);
+        assert_eq!(all[39..41], [5, 30]);
+        assert_eq!(all[48..50], 300u16.to_be_bytes());
+        assert_eq!(all[52..56], [0x1b, 10, 0, 1]);
+        assert_eq!(all[64..68], [0x1c, 6, 0, 5]);
+        assert_eq!(medium.blocks(), 80 * 2 * u32::from(sectors));
+        let mut reply = [0; REPLY_BYTES];
+        for (code, offset, len) in [(1, 8, 12), (5, 20, 32), (0x1b, 52, 12), (0x1c, 64, 8)] {
+            for pc in [0, 0x40, 0x80] {
+                cmd[2] = pc | code;
+                for alloc in 0..=u8::MAX {
+                    cmd[8] = alloc;
+                    let Ok(Operation::Reply(n)) =
+                        prepare_ufi_read(&cmd, Sense::default(), medium, &mut reply)
+                    else {
+                        panic!()
+                    };
+                    assert_eq!(n, (8 + len).min(usize::from(alloc)));
+                    assert_eq!(reply[1], (6 + len) as u8);
+                    assert_eq!(reply[8..10], [code, (len - 2) as u8]);
+                    if pc == 0x40 {
+                        assert!(reply[10..].iter().all(|&v| v == 0));
+                    } else {
+                        assert_eq!(reply[8..8 + len], all[offset..offset + len]);
+                    }
+                }
+            }
+        }
+        for selector in 0..=u8::MAX {
+            cmd[2] = selector;
+            assert_eq!(
+                prepare_ufi_read(&cmd, Sense::default(), medium, &mut reply).is_ok(),
+                selector < 0xc0 && matches!(selector & 63, 1 | 5 | 0x1b | 0x1c | 0x3f)
+            );
+        }
+        cmd[2] = 0x3f;
+        for index in [1, 3, 4, 5, 6, 9, 10, 11] {
+            for bit in 0..8 {
+                let mut bad = cmd;
+                bad[index] = 1 << bit;
+                assert!(prepare_ufi_read(&bad, Sense::default(), medium, &mut reply).is_err());
+            }
+        }
+        cmd[2] = 0xff;
+        d.bulk_out(&cbw(&cmd, 255, true)).unwrap();
+        d.clear_halt(Pipe::In).unwrap();
+        status(&mut d, 255, 1);
+        d.bulk_out(&cbw(&[3, 0, 0, 0, 18, 0, 0, 0, 0, 0, 0, 0], 18, true))
+            .unwrap();
+        let data = input(&mut d);
+        assert_eq!((data[2], data[12]), (5, 0x39));
+        status(&mut d, 0, 0);
+    }
 }

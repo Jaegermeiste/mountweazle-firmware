@@ -127,7 +127,7 @@ impl DiagnosticPort {
                     journal_status(journal)
                 } else if matches!(command, Some(b"RECOVER" | b"RECOVER\r")) {
                     self.recovery_requested = true;
-                    b"diagnostics requested for next attach\r\n"
+                    RECOVERY_REPLY
                 } else {
                     b"ERROR unknown command\r\n"
                 });
@@ -188,7 +188,10 @@ pub struct DiagnosticIo {
     rx: crate::completion::Slot<CDC_OUT>,
     tx: crate::completion::Slot<CDC_IN>,
     pending: Option<&'static [u8]>,
+    recovery_acked: bool,
 }
+
+const RECOVERY_REPLY: &[u8] = b"diagnostics requested for next attach\r\n";
 
 impl DiagnosticIo {
     pub(crate) const fn serial_state(&self) -> [u8; SERIAL_STATE_BYTES] {
@@ -256,8 +259,12 @@ impl DiagnosticIo {
         if !self.tx.complete(ticket, true) {
             return false;
         }
+        self.recovery_acked |= self.pending == Some(RECOVERY_REPLY);
         self.pending = None;
         true
+    }
+    pub(crate) fn take_acked_reset_request(&mut self) -> bool {
+        core::mem::take(&mut self.recovery_acked)
     }
     pub fn begin_reset(&mut self) {
         self.rx.cancel();
@@ -270,6 +277,7 @@ impl DiagnosticIo {
         self.pending = None;
         self.remainder = None;
         self.port = DiagnosticPort::default();
+        self.recovery_acked = false;
         true
     }
     pub fn take_recovery_request(&mut self) -> bool {
@@ -278,6 +286,7 @@ impl DiagnosticIo {
             && self.port.reply.is_none()
             && self.rx.available()
             && self.port.take_recovery_request()
+            && self.take_acked_reset_request()
     }
 }
 

@@ -9,7 +9,7 @@ fn every_cct7_split_has_disjoint_whole_pages() {
             let result = Plan::checked(7, 256, 2048, 0x0802_4800, critical, routine);
             assert_eq!(
                 result.is_some(),
-                critical >= 2 && routine >= 2 && critical + routine <= 47
+                critical >= 2 && routine >= 2 && critical + routine <= 45
             );
             let Some(plan) = result else { continue };
             let mut pages = BTreeSet::new();
@@ -19,6 +19,7 @@ fn every_cct7_split_has_disjoint_whole_pages() {
                 (Staging(1), 3),
                 (Critical, critical),
                 (Routine, routine),
+                (Receipt, 2),
             ] {
                 for i in 0..n {
                     let addr = plan.page(region, i).unwrap();
@@ -31,8 +32,10 @@ fn every_cct7_split_has_disjoint_whole_pages() {
             }
             assert_eq!(plan.page(Staging(2), 0), None);
             assert_eq!(plan.page(Staging(usize::MAX), 0), None);
-            assert_eq!(pages.len(), 8 + critical + routine);
-            if critical + routine == 47 {
+            assert_eq!(pages.len(), 10 + critical + routine);
+            assert_eq!(plan.page(Receipt, 0), Some(0x0803_f000));
+            assert_eq!(plan.page(Receipt, 1), Some(0x0803_f800));
+            if critical + routine == 45 {
                 assert_eq!(pages.last(), Some(&0x0803_f800));
             }
         }
@@ -72,7 +75,7 @@ fn shorter_rollback_after_maximum_update_preserves_committed_stores() {
     const KIB: usize = 1024;
     const LIMITS: Limits = [Some(2..=8), None];
     const CFG: &[u8] = b"[system]\nschema_version=1\n[drive_a]\nphysical_unit=0\ninstance_id=a\nprofile=p\n[profile.p]\nhead_settle_ms=4\n";
-    let plan = Plan::checked(7, 256, PAGE_BYTES, 0x0802_4800, 2, 45).unwrap();
+    let plan = Plan::checked(7, 256, PAGE_BYTES, 0x0802_4800, 2, 43).unwrap();
     let slot = |region, index| (plan.page(region, index).unwrap() - BASE) / PAGE_BYTES;
     let mut flash: Vec<Page> = vec![[0xff; PAGE_BYTES]; 256 * KIB / PAGE_BYTES];
     let settings_slots = |pages: &[Page]| [pages[slot(Settings, 0)], pages[slot(Settings, 1)]];
@@ -113,6 +116,33 @@ fn shorter_rollback_after_maximum_update_preserves_committed_stores() {
         flash[slot(Staging(b), bank.len() - 1)][PAGE_BYTES - MARKER_BYTES..].fill(0);
         diagnostic_store::verify(&bank, &banks(&flash)[b], true).unwrap();
     }
+    use mountweazle_core::status_submission::{Error, prepare_receipt};
+    let request = b"[command]\noperation=status\n";
+    let mut submit = *b"MWSU....................";
+    let mut scratch = [0; PAGE_BYTES];
+    for id in [1, 2] {
+        for (field, value) in submit[4..].as_chunks_mut::<4>().0.iter_mut().zip([
+            1,
+            id,
+            2,
+            request.len() as u32,
+            mountweazle_core::record::checksum(request),
+        ]) {
+            field.copy_from_slice(&value.to_le_bytes());
+        }
+        let dest = prepare_receipt(
+            request,
+            &submit,
+            1,
+            2,
+            [&flash[slot(Receipt, 0)], &flash[slot(Receipt, 1)]],
+            &mut scratch,
+        )
+        .unwrap();
+        assert_eq!(dest, id as usize - 1);
+        scratch[PAGE_BYTES - MARKER_BYTES..].fill(0);
+        flash[slot(Receipt, dest)] = scratch;
+    }
     let first = slot(Settings, 0);
     let snapshot = flash[first..].to_vec();
     let start = 16 * KIB / PAGE_BYTES;
@@ -127,6 +157,18 @@ fn shorter_rollback_after_maximum_update_preserves_committed_stores() {
         flash[start..end].as_flattened_mut()[..transfer].fill(0x33);
         assert_eq!(&flash[first..], snapshot);
         assert!(flash[..start].as_flattened().iter().all(|&b| b == 0x5a));
+        submit[4..8].copy_from_slice(&2u32.to_le_bytes());
+        assert_eq!(
+            prepare_receipt(
+                request,
+                &submit,
+                2,
+                2,
+                [&flash[slot(Receipt, 0)], &flash[slot(Receipt, 1)]],
+                &mut scratch
+            ),
+            Err(Error::Replay)
+        );
         let pair = settings_slots(&flash);
         let (generation, recovered) = settings::recover(&pair[0], &pair[1], &LIMITS)
             .unwrap()
@@ -144,4 +186,56 @@ fn shorter_rollback_after_maximum_update_preserves_committed_stores() {
         cold.read(8, &mut sector).unwrap();
         assert_eq!(sector, [0x56; 512]);
     }
+}
+
+#[test]
+fn damaged_receipt_cannot_roll_back_the_accepted_id() {
+    use mountweazle_core::{
+        record::{self, MARKER_BYTES, Store},
+        status_submission::{Error, prepare_receipt},
+    };
+    const N: usize = 64;
+    let request = b"[command]\noperation=status\n";
+    let mut submit = *b"MWSU....................";
+    let mut pages = [[0xff; N]; 2];
+    for (i, page) in pages.iter_mut().enumerate() {
+        let id = i as u32 + 1;
+        for (field, value) in submit[4..].as_chunks_mut::<4>().0.iter_mut().zip([
+            1,
+            id,
+            2,
+            request.len() as u32,
+            record::checksum(request),
+        ]) {
+            field.copy_from_slice(&value.to_le_bytes());
+        }
+        record::prepare(page, Store::StatusReceipt, id, &submit).unwrap();
+        page[N - MARKER_BYTES..].fill(0);
+    }
+    let check = |page: &[u8]| {
+        for pair in [[&pages[0][..], page], [page, &pages[0][..]]] {
+            let mut output = [0x55; N];
+            assert_eq!(
+                prepare_receipt(request, &submit, 1, 2, pair, &mut output),
+                Err(Error::Unrecoverable)
+            );
+            assert_eq!(output, [0x55; N]);
+        }
+    };
+    for cut in 1..N {
+        let mut damaged = [0xff; N];
+        damaged[..cut].copy_from_slice(&pages[1][..cut]);
+        check(&damaged);
+    }
+    for bit in 0..N * 8 {
+        let mut damaged = pages[1];
+        damaged[bit / 8] ^= 1 << (bit % 8);
+        check(&damaged);
+    }
+    let mut bad = submit;
+    bad[20] ^= 1;
+    let mut damaged = [0; N];
+    record::prepare(&mut damaged, Store::StatusReceipt, 2, &bad).unwrap();
+    damaged[N - MARKER_BYTES..].fill(0);
+    check(&damaged);
 }

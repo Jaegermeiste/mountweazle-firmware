@@ -70,8 +70,10 @@ fn mw_measure_diagnostics(
     sector: &mut [u8; 512],
     banks: [&Bank; 2],
     generation: Option<u32>,
+    event_page: &Page,
     storage: &mut Storage<'_>,
 ) {
+    let _ = core::hint::black_box(mountweazle_core::events::page_report(event_page, sector));
     let image = &mut *storage.image;
     let _ = core::hint::black_box(v.write(lba, sector));
     let _ = core::hint::black_box(v.read(lba, sector));
@@ -156,6 +158,8 @@ size_symbol!(
         Controller,
         Commit<'static>,
         [mountweazle_core::scsi::UnitSerial; 3],
+        [u8; mountweazle_core::scsi::REPLY_BYTES],
+        mountweazle_core::diagnostic_fat::Sector, // immutable event snapshot
     )
 );
 size_symbol!(mw_size_bot, Transport);
@@ -174,7 +178,7 @@ fn mw_measure_layout(
     address: u32,
     sector: &mut [u8; 512],
     cdb: &[u8],
-    reply: &mut [u8; 36],
+    reply: &mut [u8; mountweazle_core::scsi::REPLY_BYTES],
 ) {
     use mountweazle_core::{
         diagnostic_disk::Layout,
@@ -272,6 +276,7 @@ fn mw_measure_completion(
         core::hint::black_box(owner.drain(t, core::hint::black_box(observation)));
     } else {
         core::hint::black_box(tx.observe(ticket, index, outcome));
+        core::hint::black_box(owner.take_attach_recovery());
         core::hint::black_box(owner.configure(index as u8));
         let Some(io) = owner.bulk() else { return };
         if let Ok(setup) = packet.try_into()

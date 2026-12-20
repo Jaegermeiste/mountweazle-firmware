@@ -140,3 +140,84 @@ pub fn encode_batch<const N: usize>(queue: &Queue<N>, out: &mut [u8]) -> usize {
     }
     count
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReportError {
+    InvalidRecord,
+    InvalidBatch,
+    UnknownEvent,
+    Capacity,
+}
+
+/// Export the newest complete rows of ONE committed page. Header carries
+/// generation and omitted prefix length. Hex is fixed width, most significant
+/// digit first. Never expose a partial row or silently skip an unknown ID.
+pub fn page_report<'a>(page: &[u8], output: &'a mut [u8]) -> Result<&'a [u8], ReportError> {
+    use crate::record::{Store, inspect};
+    let record = inspect(page, Store::Events)
+        .map_err(|_| ReportError::InvalidRecord)?
+        .ok_or(ReportError::InvalidRecord)?;
+    let (events, tail) = record.payload.as_chunks::<EVENT_BYTES>();
+    if events.is_empty() || !tail.is_empty() {
+        return Err(ReportError::InvalidBatch);
+    }
+    const IDS: [Kind; 3] = [
+        Kind::UsbConfigured,
+        Kind::BotReset,
+        Kind::UsbControllerFault,
+    ];
+    for bytes in events {
+        let id = u16::from_le_bytes([bytes[0], bytes[1]]);
+        if !IDS.iter().any(|&k| k as u16 == id) {
+            return Err(ReportError::UnknownEvent);
+        }
+    }
+    const HEADER: &[u8] = b"MWLOG1 gen=00000000 omitted=00000000\r\nid,boot,seq,uptime_us\r\n";
+    const ROW: usize = EVENT_BYTES * 2 + 3 + 2;
+    if output.len() < HEADER.len() + ROW {
+        return Err(ReportError::Capacity);
+    }
+    let omitted = events
+        .len()
+        .saturating_sub((output.len() - HEADER.len()) / ROW);
+    fn hex(out: &mut [u8], little: &[u8]) {
+        const DIGITS: &[u8] = b"0123456789ABCDEF";
+        for (pair, &byte) in out
+            .as_chunks_mut::<2>()
+            .0
+            .iter_mut()
+            .zip(little.iter().rev())
+        {
+            *pair = [DIGITS[(byte >> 4) as usize], DIGITS[(byte & 15) as usize]];
+        }
+    }
+    let header = &mut output[..HEADER.len()];
+    header.copy_from_slice(HEADER);
+    let generation_start = b"MWLOG1 gen=".len();
+    let omitted_start = generation_start + 8 + b" omitted=".len();
+    hex(
+        &mut header[generation_start..generation_start + 8],
+        &record.generation.to_le_bytes(),
+    );
+    hex(
+        &mut header[omitted_start..omitted_start + 8],
+        &(omitted as u32).to_le_bytes(),
+    );
+    let mut used = HEADER.len();
+    for bytes in &events[omitted..] {
+        let row = &mut output[used..used + ROW];
+        let mut cursor = 0;
+        for field in [&bytes[..2], &bytes[2..6], &bytes[6..10], &bytes[10..]] {
+            if cursor != 0 {
+                row[cursor] = b',';
+                cursor += 1;
+            }
+            let end = cursor + field.len() * 2;
+            hex(&mut row[cursor..end], field);
+            cursor = end;
+        }
+        row[cursor..].copy_from_slice(b"\r\n");
+        used += ROW;
+    }
+    Ok(&output[..used])
+}

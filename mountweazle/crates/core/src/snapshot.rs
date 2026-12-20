@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! M1 immutable file assembly and portable settings-only backup.
 use crate::{
-    backup_identity::backup_id,
+    backup_identity::checked_backup_id,
     record,
     settings::{self, Candidate, Limits, MAX_PAYLOAD, MAX_PROFILES},
 };
@@ -125,12 +125,13 @@ pub fn export<'a>(
     let (generation, set) = settings::recover(slots[0], slots[1], limits)
         .map_err(Error::Recovery)?
         .ok_or(Error::NoActiveSet)?;
+    let origin = checked_backup_id(uid_words).ok_or(Error::UnknownSource)?;
     let end = HEADER + set.bytes.len();
     let out = out.get_mut(..end + 4).ok_or(Error::Size)?;
     out[..4].copy_from_slice(b"MWBK");
     out[4..6].copy_from_slice(&2u16.to_le_bytes());
     out[6..8].copy_from_slice(&(set.bytes.len() as u16).to_le_bytes());
-    out[8..20].copy_from_slice(&backup_id(uid_words));
+    out[8..20].copy_from_slice(&origin);
     out[20..24].copy_from_slice(&generation.to_le_bytes());
     out[HEADER..end].copy_from_slice(set.bytes);
     let crc = record::checksum(&out[..end]);
@@ -192,7 +193,7 @@ pub fn import_same_controller<'a>(
     if bytes[4..6] != 2u16.to_le_bytes() {
         return Err(Error::UnknownSource);
     }
-    if imported.origin.controller != backup_id(uid_words) {
+    if imported.origin.controller != checked_backup_id(uid_words).ok_or(Error::UnknownSource)? {
         return Err(Error::DifferentController);
     }
     Ok(imported)

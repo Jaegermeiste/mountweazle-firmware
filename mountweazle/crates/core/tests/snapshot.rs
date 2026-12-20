@@ -261,9 +261,16 @@ fn same_controller_recovery_after_full_user_flash_erase() {
     const FACTORY: [u32; 3] = [0x03020100, 0x07060504, 0x0b0a0908];
     // The factory identity is outside user flash. Only the off-device copy
     // and immutable factory words cross the simulated power cycle.
-    let mut flash = vec![0xa5; 256 * 1024];
-    let base = 0x10800;
-    let page = 2048;
+    use mountweazle_core::{
+        flash_layout::{Plan, Region},
+        record::PAGE_BYTES,
+    };
+    const FLASH_BASE: usize = 0x0800_0000;
+    const DENSITY_KIB: usize = 256;
+    let mut flash = vec![0xa5; DENSITY_KIB * 1024];
+    let plan = Plan::checked(7, DENSITY_KIB, PAGE_BYTES, 0x0802_4800, 2, 4).unwrap();
+    let base = plan.page(Region::Settings, 0).unwrap() - FLASH_BASE;
+    let page = PAGE_BYTES;
     let mut assembly = [0; 512];
     let original = assemble(
         7,
@@ -291,7 +298,7 @@ fn same_controller_recovery_after_full_user_flash_erase() {
     let (active, other) = flash[base..base + 2 * page].split_at_mut(page);
     assert!(settings::recover(active, other, &LIMIT).unwrap().is_none());
     assert!(matches!(
-        import_same_controller(off_device, [0; 3], &LIMIT),
+        import_same_controller(off_device, [1; 3], &LIMIT),
         Err(Error::DifferentController)
     ));
     let restored = import_same_controller(off_device, FACTORY, &LIMIT).unwrap();
@@ -315,4 +322,33 @@ fn same_controller_recovery_after_full_user_flash_erase() {
         import_same_controller(off_device, FACTORY, &LIMIT),
         Err(Error::UnknownSource)
     ));
+}
+
+#[test]
+fn unreadable_factory_identity_never_proves_recovery_origin() {
+    let active = committed(3);
+    let erased = [0xff; 256];
+    let mut buffer = [0x55; 512];
+    for invalid in [[0; 3], [u32::MAX; 3]] {
+        assert_eq!(
+            export([&active, &erased], invalid, &LIMIT, &mut buffer),
+            Err(Error::UnknownSource)
+        );
+        assert_eq!(buffer, [0x55; 512]);
+        // Old exports may contain a digest of a failed UID read. Keep
+        // portable import independent of the same-controller assertion.
+        let mut scratch = [0; 512];
+        let mut old = export([&active, &erased], [1; 3], &LIMIT, &mut scratch)
+            .unwrap()
+            .to_vec();
+        old[8..20].copy_from_slice(&mountweazle_core::backup_identity::backup_id(invalid));
+        let end = old.len() - 4;
+        let crc = mountweazle_core::record::checksum(&old[..end]);
+        old[end..].copy_from_slice(&crc.to_le_bytes());
+        assert!(import(&old, &LIMIT).is_ok());
+        assert!(matches!(
+            import_same_controller(&old, invalid, &LIMIT),
+            Err(Error::UnknownSource)
+        ));
+    }
 }

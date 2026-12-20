@@ -73,13 +73,21 @@ pub struct Composite {
     max_lun: u8,
     bulk: BulkIo,
     port: DiagnosticIo,
+    recovery_due: bool,
 }
 
 impl Composite {
+    /// Consume exactly once after every producer is idle. The owner must
+    /// apply the override to Layout::for_attach before accepting configuration.
+    pub fn take_attach_recovery(&mut self) -> bool {
+        matches!(self.state, State::Offline) && core::mem::take(&mut self.recovery_due)
+    }
+
     /// Once per accepted configuration after bank initialization. Use zero
     /// for diagnostics alone. A topology change needs a full drain first.
     pub fn configure(&mut self, max_lun: u8) -> bool {
         if !matches!(self.state, State::Offline)
+            || self.recovery_due
             || max_lun > crate::bot::MAX_LUN
             || !self.bulk.configure()
         {
@@ -185,6 +193,9 @@ impl Composite {
     /// Stop submissions and cancel the storage owner before reporting idle.
     /// Also used when dropping a configuration. Never reinitialize counters.
     pub fn bus_reset(&mut self) {
+        // Preserve an ACK even when the next SETUP outruns foreground polling.
+        // Pending replies and partial lines are discarded during the drain.
+        self.recovery_due |= self.port.take_acked_reset_request();
         self.new_setup();
         self.bulk.begin_reset(Reset::Bus);
         self.port.begin_reset();

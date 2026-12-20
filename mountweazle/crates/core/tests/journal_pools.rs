@@ -236,7 +236,8 @@ const SETTINGS_PAGES: usize = 2;
 const DIAGNOSTIC_PAGES: usize =
     2 * size_of::<mountweazle_core::diagnostic_store::Bank>() / record::PAGE_BYTES;
 const CRITICAL_PAGES: usize = 2;
-const NON_ROUTINE: usize = SETTINGS_PAGES + DIAGNOSTIC_PAGES + CRITICAL_PAGES;
+const RECEIPT_PAGES: usize = 2;
+const NON_ROUTINE: usize = RECEIPT_PAGES + SETTINGS_PAGES + DIAGNOSTIC_PAGES + CRITICAL_PAGES;
 const BATCHES: usize = 128;
 
 fn rotation<const ROUTINE: usize>(available: usize, arrivals: usize) {
@@ -316,13 +317,13 @@ fn cct7_layouts_preserve_critical_events_under_sparse_and_burst_rotation() {
     for bad in [
         JournalPools::<2, 85, 8, 2048>::new(timeout, 0).err(),
         JournalPools::<2, 77, 8, 2048>::new(timeout, 0).err(),
-        JournalPools::<2, 46, 8, 2048>::new(timeout, 0).err(),
+        JournalPools::<2, 44, 8, 2048>::new(timeout, 0).err(),
     ] {
         assert_eq!(bad, Some(Error::Size));
     }
     for arrivals in [1, 10] {
-        rotation::<4>(14, arrivals);
-        rotation::<45>(55, arrivals);
+        rotation::<4>(16, arrivals);
+        rotation::<43>(55, arrivals);
     }
 }
 

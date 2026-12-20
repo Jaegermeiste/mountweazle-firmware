@@ -80,7 +80,7 @@ pub struct Device<'a> {
     store: Option<Box<StagingStore>>,
     staged: Vec<u8>,
     read_buffer: [u8; 512],
-    reply: [u8; 36],
+    reply: [u8; scsi::REPLY_BYTES],
     operation: Operation,
     offset: usize,
     sense: [Sense; 3],
@@ -99,7 +99,7 @@ impl Default for Device<'_> {
             store: None,
             staged: vec![0; CAPACITY],
             read_buffer: [0; 512],
-            reply: [0; 36],
+            reply: [0; mountweazle_core::scsi::REPLY_BYTES],
             operation: Operation::Ready,
             offset: 0,
             sense: [Sense::default(); 3],
@@ -338,8 +338,17 @@ impl<'a> Endpoints<'a> {
         active: &'static [u8],
         workspace: &'a mut mountweazle_core::diagnostic_fat::Workspace,
     ) -> Self {
+        Self::with_reports(status, active, Default::default(), workspace)
+    }
+    pub fn with_reports(
+        status: &'a [u8],
+        active: &'a [u8],
+        reports: mountweazle_core::diagnostic_fat::Reports<'a>,
+        workspace: &'a mut mountweazle_core::diagnostic_fat::Workspace,
+    ) -> Self {
         let mut ep = Self::default();
-        ep.device.diagnostic = Some(Volume::new(status, active, workspace).unwrap());
+        ep.device.diagnostic =
+            Some(Volume::with_reports(status, active, reports, workspace).unwrap());
         ep.device.layout = Some(Layout::new([1; 16], [2; 16], false).unwrap());
         ep.device.store = Some(Box::new(StagingStore::new()));
         ep.device.staged = vec![0; SECTORS as usize * 512];
