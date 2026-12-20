@@ -361,12 +361,14 @@ fn mw_measure_validation(
     workspace: &mut Workspace,
     storage: &mut Storage<'_>,
     pools: &Pools,
+    reports: &mut mountweazle_core::diagnostic_fat::Reports<'_>,
     stats: &mut mountweazle_core::diagnostic_fat::Sector,
 ) {
     let [files, assembled, _] = &mut *storage.image;
-    let _ = core::hint::black_box(snapshot::from_staging(
+    let validation = core::hint::black_box(snapshot::from_staging(
         banks, generation, stems, limits, workspace, files, assembled,
     ));
+    reports.set_config_result(validation.as_ref());
     core::hint::black_box(pools.stats(stats));
     core::hint::black_box(pools.diagnostic_state());
 }

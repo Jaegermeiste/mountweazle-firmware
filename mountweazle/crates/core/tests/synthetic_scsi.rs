@@ -1137,6 +1137,63 @@ fn lookup(dir: &[u8], name: &[u8; 11]) -> (u32, usize) {
     )
 }
 
+fn check_frozen_config_error(
+    rejected: &Result<
+        mountweazle_core::settings::Candidate<'_>,
+        mountweazle_core::snapshot::StagedError,
+    >,
+    expected: &[u8],
+    corrected: Option<&mountweazle_core::settings::Candidate<'_>>,
+) {
+    use mountweazle_core::diagnostic_fat::{Reports, Workspace};
+    let mut reports = Reports {
+        boot_id: 12,
+        generation: 14,
+        ..Default::default()
+    };
+    reports.set_config_result(rejected.as_ref());
+    let mut workspace = Workspace::empty();
+    let mut mounted = Device::with_reports(b"status", b"prior", reports, &mut workspace);
+    mounted.enable_synthetic_luns();
+    let (directory, _) = lookup(&read_blocks(&mut mounted, START + 2, 1), b"REPORTS    ");
+    let entries = read_blocks(&mut mounted, directory, 1);
+    let (file, length) = lookup(&entries, b"CONFIG  ERR");
+    let (metadata, _) = lookup(&entries, b"SNAPSHOTBIN");
+    assert_eq!(
+        &read_blocks(&mut mounted, metadata, 1)[..12],
+        b"MWS1\x0c\0\0\0\x0e\0\0\0"
+    );
+    assert_eq!(length, expected.len());
+    let mut sector = [0; BLOCK];
+    sector[..length].copy_from_slice(expected);
+    assert_eq!(read_blocks(&mut mounted, file, 1), sector);
+    mounted
+        .bulk_out(&cbw(&rw(true, file, 1), BLOCK as u32, false))
+        .unwrap();
+    for _ in 0..BLOCK / PACKET {
+        mounted.bulk_out(&[0x57; PACKET]).unwrap();
+    }
+    if mounted.device.transport.phase() == Phase::HaltForStatus(Pipe::Out) {
+        mounted.clear_halt(Pipe::Out).unwrap();
+    }
+    status(&mut mounted, BLOCK as u32, 1);
+    sense(&mut mounted, 7, 0x27);
+    mounted.reset();
+    mounted.clear_halt(Pipe::In).unwrap();
+    mounted.clear_halt(Pipe::Out).unwrap();
+    if let Some(candidate) = corrected {
+        reports.generation += 1;
+        reports.set_config_result(Ok(candidate));
+        let mut next_workspace = Workspace::empty();
+        let mut next = Device::with_reports(b"status", b"prior", reports, &mut next_workspace);
+        let new_entries = read_blocks(&mut next, directory, 1);
+        assert_eq!(lookup(&new_entries, b"CONFIG  ERR").1, 0);
+        assert_eq!(read_blocks(&mut next, file, 1), [0; BLOCK]);
+        assert_eq!(&read_blocks(&mut next, START + 4, 1)[..5], b"prior");
+    }
+    assert_eq!(read_blocks(&mut mounted, file, 1), sector);
+}
+
 #[test]
 fn committed_settings_over_bot_interleave_with_cdc_and_frozen_statistics() {
     use mountweazle_core::{
@@ -1275,8 +1332,27 @@ fn committed_settings_over_bot_interleave_with_cdc_and_frozen_statistics() {
                     result,
                     Err(mountweazle_core::snapshot::StagedError::Revision)
                 );
+                check_frozen_config_error(&result, b"Stale or missing save.\r\n", None);
             } else {
-                assert_eq!(result.unwrap().drives()[0].unwrap().head_settle_ms, 4);
+                let candidate = result.unwrap();
+                assert_eq!(candidate.drives()[0].unwrap().head_settle_ms, 4);
+                // Check the very same saved files against a different trusted
+                // mechanism envelope without mutating the accepted snapshot.
+                let mut other = [0; MAX_PAYLOAD];
+                let rejected = from_staging(
+                    device.committed_banks(),
+                    SECTORS as u32,
+                    &["p"],
+                    &[Some(5..=8), None],
+                    &mut scratch,
+                    &mut [0; MAX_PAYLOAD],
+                    &mut other,
+                );
+                check_frozen_config_error(
+                    &rejected,
+                    b"Outside drive limits.\r\n",
+                    Some(&candidate),
+                );
             }
             assert_eq!(&read_blocks(&mut device, START + 4, 1)[..5], b"prior");
             assert_eq!(&read_blocks(&mut device, stats_lba, 1)[..length], stats);

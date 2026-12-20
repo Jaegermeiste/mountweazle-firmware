@@ -904,3 +904,66 @@ exercise the host model. Actual Windows binding, hardware IDs, stable device
 and LUN identity, A:/B: behavior and format support remain unverified.
 [#29](https://github.com/Jaegermeiste/mountweazle-firmware/issues/29) and
 [#11](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11) remain open.
+
+## M1 · Configuration rejection reports and interrupted replacement · 2026-12-20
+
+Local changes on `259f7284523a986eaee78b97453faff3cca90e4d`.
+[#26](https://github.com/Jaegermeiste/mountweazle-firmware/issues/26),
+[#28](https://github.com/Jaegermeiste/mountweazle-firmware/issues/28) and
+[#11](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11).
+MW-DIAG-01/03/05, MW-CFG-01/02, MW-SEC-01 and MW-TST-01.
+ADR-011/012/019. All evidence below is local and synthetic.
+
+The [FAT report producer](../../mountweazle/crates/core/src/diagnostic_fat.rs)
+now accepts the result of validating a committed snapshot. It sets
+`REPORTS/CONFIG.ERR` to a fixed English rejection reason or clears the
+file on validation success. No candidate text enters the report. Empty
+can also mean no observation. It never confirms activation. The existing
+`SNAPSHOT.BIN` identifies the report mount. It does not prove the identity
+of the staged files. Keep the generation check and explicit apply decision.
+
+- [BOT test](../../mountweazle/crates/core/tests/synthetic_scsi.rs) ran all
+  24 sector orders complete and interrupted. Each interrupted save reported
+  a stale or missing revision. Each complete set failed a second check with
+  stricter simulated drive limits. The read-only report rejected writes with
+  DATA PROTECT and survived BOT reset. Revalidation under the original limits
+  cleared the next snapshot, including the old sector contents. The previous
+  view and active settings remained unchanged.
+- [Settings test](../../mountweazle/crates/core/tests/diagnostic_fat.rs)
+  used a separate explicit replacement from a valid two-profile snapshot.
+  The initial schema-only prior fixture correctly failed for a missing drive.
+  With a valid prior profile, both active-slot orders passed all 2,049 byte
+  prefixes per order. All 4,096 incomplete images recovered generation 17.
+  Both complete images recovered the exact candidate at generation 18.
+  Stale replacement and replay were rejected. Export, readback and
+  same-controller import matched. Byte prefixes model interruption logically.
+  Actual flash timing, erase failures and power cuts remain open.
+
+Using the [bench commands](engineering/M1_BENCH_READINESS.md#reproduce-offline)
+and [quality checks](engineering/QUALITY_RELEASE.md#host-quality-checks),
+124 Rust tests passed per debug and release profile plus three capture tests.
+Formatting, Clippy, ASan (installed nightly), Valgrind and coverage passed.
+Core line coverage 97.41%, region coverage 95.24%. The separate Thumb emulator
+exercised 9,636 memory and 218 PMA calls per profile before the extra sizing
+link. It does not execute the new reporting path. Logs are in ignored
+`.session/m1-config-errors/`.
+
+| Compact validation link, bytes | Production | Debug |
+|---|---:|---:|
+| Previous validation and statistics | 46,780 | 48,388 |
+| First reporting trial | 47,536 | 49,144 |
+| Shorter messages and caller-owned reports | 47,396 | 49,004 |
+| Remaining under 49,152 | 1,756 | 148 |
+| Lower static SRAM | 20,416 | 20,544 |
+
+The final probe grew 616 flash bytes per profile with unchanged measured
+static SRAM, upper reservation (8,192 bytes) and PMA budget. It assumes an
+existing report table. The debug margin is narrow. Measure each additional
+root separately and retain the guard. These are sizing links only.
+
+Codex preventive review covered usb-lifetime, usb-packet-capacity,
+journal-capacity and media-authority. Report bytes are immutable, bounded
+and independent of file contents. No new flash operation, drive permission,
+dependency or activation path. The simulated mount lacks Windows cache
+evidence and target integration. #52 has no supported user behavior change.
+No requirement or milestone disposition changed.

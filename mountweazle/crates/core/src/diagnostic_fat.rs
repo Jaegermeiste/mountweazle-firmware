@@ -32,6 +32,45 @@ pub struct Reports<'a> {
     pub files: [&'a [u8]; 8],
 }
 
+impl Reports<'_> {
+    /// Freeze the outcome of a staged settings check for the next mount.
+    /// Keep the previous mount immutable. An empty report makes no claim
+    /// about activation. Never echo host-controlled text or identifiers.
+    pub fn set_config_result(
+        &mut self,
+        result: Result<&crate::settings::Candidate<'_>, &crate::snapshot::StagedError>,
+    ) {
+        use crate::settings::Problem;
+        use crate::snapshot::{Error as Bundle, StagedError};
+        const CONFIG_ERROR_SLOT: usize = 1;
+        self.files[CONFIG_ERROR_SLOT] = match result {
+            Ok(_) => b"",
+            Err(StagedError::Store(_)) => b"Restore failed.\r\n",
+            Err(StagedError::Revision) => b"Stale or missing save.\r\n",
+            Err(StagedError::ProfileName) => b"Invalid profile name.\r\n",
+            Err(StagedError::Directory(Error::Missing)) => b"Missing INI file.\r\n",
+            Err(StagedError::Directory(Error::Size) | StagedError::Bundle(Bundle::Size)) => {
+                b"Settings too large.\r\n"
+            }
+            Err(StagedError::Directory(_)) => b"Invalid FAT data.\r\n",
+            Err(StagedError::Bundle(Bundle::Invalid(reason))) => match reason.problem {
+                Problem::OutsideEnvelope => b"Outside drive limits.\r\n",
+                Problem::MissingProfile => b"Missing profile.\r\n",
+                Problem::UnitConflict => b"Drive unit conflict.\r\n",
+                Problem::InstanceConflict => b"Duplicate drive ID.\r\n",
+                Problem::ProfileLimit => b"Too many profiles.\r\n",
+                Problem::Unsupported => b"Unsupported key/schema.\r\n",
+                Problem::Missing => b"Missing setting.\r\n",
+                Problem::Duplicate => b"Duplicate setting.\r\n",
+                Problem::InvalidValue => b"Invalid value.\r\n",
+                Problem::Syntax => b"Invalid INI syntax.\r\n",
+                Problem::TooLarge => b"Settings too large.\r\n",
+            },
+            Err(StagedError::Bundle(_)) => b"Invalid settings.\r\n",
+        };
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
     Address,

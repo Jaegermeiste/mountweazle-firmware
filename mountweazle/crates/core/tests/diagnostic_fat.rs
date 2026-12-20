@@ -551,4 +551,156 @@ fn committed_directory_is_the_only_source_for_selected_profiles() {
             }
         )))
     ));
+    // Explicitly select the first committed bank pair for this independent
+    // replacement trial. A rejected newer snapshot never requests a fallback.
+    let accepted = snapshot::from_staging(
+        [&first, &EMPTY],
+        1,
+        &names,
+        &limits,
+        &mut scratch,
+        &mut files,
+        &mut assembled,
+    )
+    .unwrap();
+    check_settings_cut_points(&accepted, &limits);
+}
+
+fn check_settings_cut_points(
+    candidate: &mountweazle_core::settings::Candidate<'_>,
+    limits: &mountweazle_core::settings::Limits,
+) {
+    use mountweazle_core::{
+        persistence::{self, replacement},
+        record::{MARKER_BYTES, PAGE_BYTES},
+        settings, snapshot,
+    };
+    const ACTIVE_GENERATION: u32 = 17;
+    const ERASED: [u8; PAGE_BYTES] = [0xff; PAGE_BYTES];
+    const MARKER: usize = PAGE_BYTES - MARKER_BYTES;
+    const FIXTURE_UID: [u32; 3] = [1, 2, 3];
+    let prior = settings::validate(
+        b"[system]\nschema_version=1\n[drive_a]\nphysical_unit=0\ninstance_id=a\nprofile=old\n[profile.old]\nhead_settle_ms=3\n",
+        limits,
+    ).unwrap();
+    let mut active = ERASED;
+    prior.prepare(&mut active, ACTIVE_GENERATION).unwrap();
+    active[MARKER..].fill(0);
+
+    for active_index in 0..2 {
+        let mut slots = [ERASED; 2];
+        slots[active_index] = active;
+        let mut image = ERASED;
+        let inputs = slots.each_ref().map(|slot| slot.as_slice());
+        // The staging generation (1) cannot authorize replacing generation 17.
+        assert!(matches!(
+            replacement(inputs, Some(1), candidate, limits, &mut image),
+            Err(persistence::Error::Stale)
+        ));
+        assert_eq!(image, ERASED);
+        let write = replacement(
+            inputs,
+            Some(ACTIVE_GENERATION),
+            candidate,
+            limits,
+            &mut image,
+        )
+        .unwrap();
+        assert_ne!(write.index, active_index);
+        let mut durable = ERASED;
+        durable.copy_from_slice(write.prepared());
+        write.verify_before_marker(&durable).unwrap();
+        durable[MARKER..].fill(0);
+        // Include odd-byte cuts as a conservative logical model. No physical
+        // program granularity or atomicity is assumed.
+        for prefix in 0..=PAGE_BYTES {
+            slots[write.index][..prefix].copy_from_slice(&durable[..prefix]);
+            let complete = prefix == PAGE_BYTES;
+            assert_eq!(
+                write.verify_after_marker(&slots[write.index]).is_ok(),
+                complete
+            );
+            let (generation, recovered) = settings::recover(&slots[0], &slots[1], limits)
+                .unwrap()
+                .unwrap();
+            if complete {
+                assert_eq!(generation, ACTIVE_GENERATION + 1);
+                assert_eq!(&recovered, candidate);
+            } else {
+                assert_eq!(generation, ACTIVE_GENERATION);
+                assert_eq!(recovered, prior);
+            }
+        }
+        let mut backup = [0; PAGE_BYTES];
+        let current = slots.each_ref().map(|slot| slot.as_slice());
+        let export = snapshot::export(current, FIXTURE_UID, limits, &mut backup).unwrap();
+        let reread = export.to_vec();
+        let origin = snapshot::verify_readback(export, &reread, limits).unwrap();
+        assert_eq!(origin.generation, ACTIVE_GENERATION + 1);
+        let imported = snapshot::import_same_controller(&reread, FIXTURE_UID, limits).unwrap();
+        assert_eq!(&imported.candidate, candidate);
+        assert!(matches!(
+            replacement(
+                current,
+                Some(ACTIVE_GENERATION),
+                candidate,
+                limits,
+                &mut image
+            ),
+            Err(persistence::Error::Stale)
+        ));
+    }
+}
+
+#[test]
+fn rejection_text_is_bounded_printable_and_single_line() {
+    use mountweazle_core::{
+        diagnostic_fat::Reports,
+        diagnostic_store,
+        settings::{Invalid, Problem},
+        snapshot::{Error as Bundle, StagedError},
+    };
+    const CONFIG_ERROR_SLOT: usize = 1;
+    let mut reports = Reports::default();
+    let mut check = |error: StagedError| {
+        reports.set_config_result(Err(&error));
+        let text = reports.files[CONFIG_ERROR_SLOT];
+        assert!(text.len() > 2 && text.len() <= size_of::<Sector>());
+        assert!(text.ends_with(b"\r\n"));
+        assert!(
+            text[..text.len() - 2]
+                .iter()
+                .all(|byte| byte.is_ascii_graphic() || *byte == b' ')
+        );
+    };
+    for problem in [
+        Problem::OutsideEnvelope,
+        Problem::MissingProfile,
+        Problem::UnitConflict,
+        Problem::InstanceConflict,
+        Problem::ProfileLimit,
+        Problem::Unsupported,
+        Problem::Missing,
+        Problem::Duplicate,
+        Problem::InvalidValue,
+        Problem::Syntax,
+        Problem::TooLarge,
+    ] {
+        check(StagedError::Bundle(Bundle::Invalid(Invalid {
+            line: usize::MAX,
+            problem,
+        })));
+    }
+    for error in [
+        StagedError::Directory(Error::Missing),
+        StagedError::Directory(Error::Size),
+        StagedError::Directory(Error::Corrupt),
+        StagedError::Store(diagnostic_store::Error::Unrecoverable),
+        StagedError::Revision,
+        StagedError::ProfileName,
+        StagedError::Bundle(Bundle::Size),
+        StagedError::Bundle(Bundle::File),
+    ] {
+        check(error);
+    }
 }
