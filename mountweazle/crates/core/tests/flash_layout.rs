@@ -17,14 +17,14 @@ fn every_cct7_split_has_disjoint_whole_pages() {
             let mut pages = BTreeSet::new();
             // Exercise each region directly. Materializing a heterogeneous
             // array also copies inactive enum payloads in optimized builds.
-            let mut check_region = |region, n| {
-                for i in 0..n {
+            let mut check_region = |region, page_count| {
+                for i in 0..page_count {
                     let addr = plan.page(region, i).unwrap();
                     assert!((0x0802_4800..=0x0803_f800).contains(&addr));
                     assert_eq!(addr % 2048, 0);
                     assert!(pages.insert(addr));
                 }
-                assert_eq!(plan.page(region, n), None);
+                assert_eq!(plan.page(region, page_count), None);
                 assert_eq!(plan.page(region, usize::MAX), None);
             };
             check_region(Settings, 2);
@@ -59,8 +59,8 @@ fn reject_unknown_geometry_previous_bases_and_overflow() {
     ] {
         assert!(Plan::checked(series, density, page, base, 2, 4).is_none());
     }
-    for (c, r) in [(usize::MAX, 2), (2, usize::MAX)] {
-        assert!(Plan::checked(7, 256, 2048, 0x0802_4800, c, r).is_none());
+    for (critical_pages, routine_pages) in [(usize::MAX, 2), (2, usize::MAX)] {
+        assert!(Plan::checked(7, 256, 2048, 0x0802_4800, critical_pages, routine_pages).is_none());
     }
 }
 
@@ -83,7 +83,7 @@ fn shorter_rollback_after_maximum_update_preserves_committed_stores() {
     let mut flash: Vec<Page> = vec![[0xff; PAGE_BYTES]; 256 * KIB / PAGE_BYTES];
     let settings_slots = |pages: &[Page]| [pages[slot(Settings, 0)], pages[slot(Settings, 1)]];
     let banks = |pages: &[Page]| -> [Bank; 2] {
-        core::array::from_fn(|b| core::array::from_fn(|i| pages[slot(Staging(b), i)]))
+        core::array::from_fn(|byte| core::array::from_fn(|i| pages[slot(Staging(byte), i)]))
     };
     let mut workspace = Workspace::empty();
     let mut volume = Volume::new(b"active", CFG, &mut workspace).unwrap();
@@ -110,14 +110,14 @@ fn shorter_rollback_after_maximum_update_preserves_committed_stores() {
             .unwrap();
         let old = banks(&flash);
         let mut bank = [[0; PAGE_BYTES]; 3];
-        let (b, _) =
+        let (bank_index, _) =
             diagnostic_store::prepare(&volume, [&old[0], &old[1]], previous, &mut bank).unwrap();
         for (i, page) in bank.iter().enumerate() {
-            flash[slot(Staging(b), i)] = *page;
+            flash[slot(Staging(bank_index), i)] = *page;
         }
-        diagnostic_store::verify(&bank, &banks(&flash)[b], false).unwrap();
-        flash[slot(Staging(b), bank.len() - 1)][PAGE_BYTES - MARKER_BYTES..].fill(0);
-        diagnostic_store::verify(&bank, &banks(&flash)[b], true).unwrap();
+        diagnostic_store::verify(&bank, &banks(&flash)[bank_index], false).unwrap();
+        flash[slot(Staging(bank_index), bank.len() - 1)][PAGE_BYTES - MARKER_BYTES..].fill(0);
+        diagnostic_store::verify(&bank, &banks(&flash)[bank_index], true).unwrap();
     }
     use mountweazle_core::status_submission::{Error, prepare_receipt};
     let request = receipt::REQUEST;
@@ -157,7 +157,12 @@ fn shorter_rollback_after_maximum_update_preserves_committed_stores() {
         }
         flash[start..end].as_flattened_mut()[..transfer].fill(0x33);
         assert_eq!(&flash[first..], snapshot);
-        assert!(flash[..start].as_flattened().iter().all(|&b| b == 0x5a));
+        assert!(
+            flash[..start]
+                .as_flattened()
+                .iter()
+                .all(|&byte| byte == 0x5a)
+        );
         let submit = receipt::submit(2, 2, 2, receipt::INITIAL);
         assert_eq!(
             prepare_receipt(
@@ -195,33 +200,33 @@ fn damaged_receipt_cannot_roll_back_the_accepted_id() {
         record::{self, MARKER_BYTES, Store},
         status_submission::{Error, prepare_receipt},
     };
-    const N: usize = 64;
+    const SLOT_BYTES: usize = 64;
     let request = receipt::REQUEST;
     let submit = receipt::submit(1, 2, 2, receipt::INITIAL);
-    let mut pages = [[0xff; N]; 2];
+    let mut pages = [[0xff; SLOT_BYTES]; 2];
     for (i, page) in pages.iter_mut().enumerate() {
         let id = i as u32 + 1;
         let mut payload = receipt::submit(1, id, 2, receipt::INITIAL).to_vec();
         payload.extend((id - 1).to_le_bytes());
         record::prepare(page, Store::StatusReceipt, id, &payload).unwrap();
-        page[N - MARKER_BYTES..].fill(0);
+        page[SLOT_BYTES - MARKER_BYTES..].fill(0);
     }
     let check = |page: &[u8]| {
         for pair in [[&pages[0][..], page], [page, &pages[0][..]]] {
-            let mut output = [0x55; N];
+            let mut output = [0x55; SLOT_BYTES];
             assert_eq!(
                 prepare_receipt(request, &submit, 1, 2, pair, &mut output),
                 Err(Error::Unrecoverable)
             );
-            assert_eq!(output, [0x55; N]);
+            assert_eq!(output, [0x55; SLOT_BYTES]);
         }
     };
-    for cut in 0..N {
-        let mut damaged = [0xff; N];
+    for cut in 0..SLOT_BYTES {
+        let mut damaged = [0xff; SLOT_BYTES];
         damaged[..cut].copy_from_slice(&pages[1][..cut]);
         check(&damaged);
     }
-    for bit in 0..N * 8 {
+    for bit in 0..SLOT_BYTES * 8 {
         let mut damaged = pages[1];
         damaged[bit / 8] ^= 1 << (bit % 8);
         check(&damaged);
@@ -229,9 +234,9 @@ fn damaged_receipt_cannot_roll_back_the_accepted_id() {
     let mut bad = submit.to_vec();
     bad.extend(1u32.to_le_bytes());
     bad[20] ^= 1;
-    let mut damaged = [0; N];
+    let mut damaged = [0; SLOT_BYTES];
     record::prepare(&mut damaged, Store::StatusReceipt, 2, &bad).unwrap();
-    damaged[N - MARKER_BYTES..].fill(0);
+    damaged[SLOT_BYTES - MARKER_BYTES..].fill(0);
     check(&damaged);
 }
 
@@ -270,17 +275,20 @@ fn recovery_cuts_leave_committed_settings_and_critical_fault_readable() {
     assert_eq!((write.index, count), (0, 1));
     store[fault][marker..].fill(0);
     let report = page_report(&store[fault], &mut [0; 512]).unwrap().to_vec();
-    let a = page(Receipt, 0);
-    let b = page(Receipt, 1);
-    let prior = store[..a].to_vec();
+    let first_page = page(Receipt, 0);
+    let second_page = page(Receipt, 1);
+    let prior = store[..first_page].to_vec();
     let pair = receipt::provision::<PAGE_BYTES>([&BLANK, &BLANK], receipt::INITIAL);
-    for (target, prepared) in [a, b].into_iter().zip(pair) {
+    for (target, prepared) in [first_page, second_page].into_iter().zip(pair) {
         for cut in 0..PAGE_BYTES {
             store[target][..cut].copy_from_slice(&prepared[..cut]);
-            assert_eq!(history([&store[a], &store[b]]), History::RecoveryRequired);
+            assert_eq!(
+                history([&store[first_page], &store[second_page]]),
+                History::RecoveryRequired
+            );
         }
         store[target] = prepared;
-        assert_eq!(&store[..a], prior);
+        assert_eq!(&store[..first_page], prior);
         let (generation, recovered) =
             settings::recover(&store[active], &store[page(Settings, 1)], &limits)
                 .unwrap()
@@ -290,7 +298,7 @@ fn recovery_cuts_leave_committed_settings_and_critical_fault_readable() {
         assert_eq!(page_report(&store[fault], &mut [0; 512]).unwrap(), report);
     }
     assert_eq!(
-        history([&store[a], &store[b]]),
+        history([&store[first_page], &store[second_page]]),
         History::Ready {
             context: receipt::INITIAL,
             last: 0,

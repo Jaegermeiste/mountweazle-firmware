@@ -7,9 +7,9 @@ fn interrupted_or_corrupt_new_slot_preserves_previous_payload() {
     const SLOT: usize = 128;
     const MARKER: usize = SLOT - MARKER_BYTES;
     const PAYLOAD: usize = 96;
-    let cases = std::env::var("MW_CASES").map_or(4096, |s| s.parse::<u32>().unwrap());
+    let cases = std::env::var("MW_CASES").map_or(4096, |value| value.parse::<u32>().unwrap());
     assert!(cases > 0);
-    let mut seed = std::env::var("MW_SEED").map_or(389, |s| s.parse::<u32>().unwrap());
+    let mut seed = std::env::var("MW_SEED").map_or(389, |value| value.parse::<u32>().unwrap());
     eprintln!("MW_SEED={seed} MW_CASES={cases}");
     assert_ne!(seed, 0);
     // xorshift32 for deterministic test data only.

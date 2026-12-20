@@ -42,7 +42,7 @@ pub trait Flash {
     fn page(&self, index: usize) -> &[u8];
     /// Submit at most one operation on an idle controller. An error means
     /// nothing remains in flight. The adapter owns any asynchronous buffer.
-    fn start(&mut self, index: usize, op: Operation, prepared: &[u8]) -> Result<(), Fault>;
+    fn start(&mut self, index: usize, operation: Operation, prepared: &[u8]) -> Result<(), Fault>;
 }
 
 /// Per-boot observed counts, saturating. An accepted erase launch counts even
@@ -57,9 +57,9 @@ pub struct Workload {
     pub largest_batch: u16,
 }
 
-pub struct Service<const N: usize, const P: usize> {
-    writer: JournalWriter<N, P>,
-    timeout: core::num::NonZeroU32,
+pub struct Service<const QUEUE_DEPTH: usize, const PAGE_BYTES: usize> {
+    writer: JournalWriter<QUEUE_DEPTH, PAGE_BYTES>,
+    timeout_ticks: core::num::NonZeroU32,
     retry_limit: u8,
     remaining: u8,
     running: Option<(Operation, u64)>,
@@ -67,13 +67,13 @@ pub struct Service<const N: usize, const P: usize> {
     workload: Workload,
 }
 
-impl<const N: usize, const P: usize> Service<N, P> {
+impl<const QUEUE_DEPTH: usize, const PAGE_BYTES: usize> Service<QUEUE_DEPTH, PAGE_BYTES> {
     /// Deadline in ticks of the caller's monotonic clock. The retry budget
     /// spans the entire batch. Target-specific values require measurements.
-    pub fn new(timeout: core::num::NonZeroU32, retry_limit: u8) -> Self {
+    pub fn new(timeout_ticks: core::num::NonZeroU32, retry_limit: u8) -> Self {
         Self {
             writer: JournalWriter::default(),
-            timeout,
+            timeout_ticks,
             retry_limit,
             remaining: retry_limit,
             running: None,
@@ -88,8 +88,8 @@ impl<const N: usize, const P: usize> Service<N, P> {
         self.writer.dropped()
     }
     pub fn state(&self) -> State {
-        if let Some(f) = self.disabled {
-            State::VolatileOnly(f)
+        if let Some(fault) = self.disabled {
+            State::VolatileOnly(fault)
         } else if self.writer.pending().is_some() {
             State::Pending
         } else {
@@ -121,25 +121,28 @@ impl<const N: usize, const P: usize> Service<N, P> {
         self.workload
     }
     fn acknowledge(&mut self, slot: usize, page: &[u8]) -> bool {
-        let Ok(n) = self.writer.acknowledge(slot, page) else {
+        let Ok(event_count) = self.writer.acknowledge(slot, page) else {
             return false;
         };
         // The largest page holds fewer than 114 eighteen-byte events.
-        let size = n as u16;
+        let size = event_count as u16;
         self.workload.batches = self.workload.batches.saturating_add(1);
         self.workload.committed_events = self
             .workload
             .committed_events
             .saturating_add(u32::from(size));
-        self.workload.smallest_batch =
-            Some(self.workload.smallest_batch.map_or(size, |v| v.min(size)));
+        self.workload.smallest_batch = Some(
+            self.workload
+                .smallest_batch
+                .map_or(size, |previous| previous.min(size)),
+        );
         self.workload.largest_batch = self.workload.largest_batch.max(size);
         true
     }
-    fn failed(&mut self, f: Fault) {
+    fn failed(&mut self, fault: Fault) {
         self.running = None;
-        if matches!(f, Fault::BusyTimeout | Fault::Protection) || self.remaining == 0 {
-            self.disabled = Some(f);
+        if matches!(fault, Fault::BusyTimeout | Fault::Protection) || self.remaining == 0 {
+            self.disabled = Some(fault);
         } else {
             self.remaining -= 1;
         }
@@ -149,28 +152,30 @@ impl<const N: usize, const P: usize> Service<N, P> {
     /// One poll issues at most one command. A timeout quarantines the backend:
     /// no further reads or writes, even if the device later becomes idle.
     /// Callers must drain/reset the physical controller before replacing it.
-    pub fn poll(&mut self, now: u64, write_window: bool, flash: &mut impl Flash) -> State {
+    pub fn poll(&mut self, now_ticks: u64, write_window: bool, flash: &mut impl Flash) -> State {
         if self.state() != State::Pending {
             return self.state();
         }
         let plan = self.writer.pending().expect("pending journal");
         let slot = plan.index;
-        if let Some((op, started)) = self.running {
+        if let Some((operation, start_ticks)) = self.running {
             let completion = flash.completion();
             // Completion carries no hardware timestamp. Once the observation
             // deadline expires, even an idle controller cannot prove timeliness.
-            if now.saturating_sub(started) >= u64::from(self.timeout.get()) {
+            if now_ticks.saturating_sub(start_ticks) >= u64::from(self.timeout_ticks.get()) {
                 self.failed(Fault::BusyTimeout);
                 return self.state();
             }
             match completion {
                 Completion::Busy => {}
-                Completion::Failed(f) => self.failed(f),
+                Completion::Failed(fault) => self.failed(fault),
                 Completion::Done => {
                     self.running = None;
                     let page = flash.page(slot);
-                    let valid = match op {
-                        Operation::Erase => page.len() == P && page.iter().all(|b| *b == 0xff),
+                    let valid = match operation {
+                        Operation::Erase => {
+                            page.len() == PAGE_BYTES && page.iter().all(|byte| *byte == 0xff)
+                        }
                         Operation::ProgramBody => plan.verify_before_marker(page).is_ok(),
                         Operation::ProgramMarker => self.acknowledge(slot, page),
                     };
@@ -182,7 +187,7 @@ impl<const N: usize, const P: usize> Service<N, P> {
             return self.state();
         }
         let page = flash.page(slot);
-        if page.len() != P {
+        if page.len() != PAGE_BYTES {
             self.failed(Fault::Readback);
             return self.state();
         }
@@ -191,21 +196,21 @@ impl<const N: usize, const P: usize> Service<N, P> {
                 self.failed(Fault::Readback);
             }
         } else if write_window {
-            let op = if plan.verify_before_marker(page).is_ok() {
+            let operation = if plan.verify_before_marker(page).is_ok() {
                 Operation::ProgramMarker
-            } else if page.iter().all(|b| *b == 0xff) {
+            } else if page.iter().all(|byte| *byte == 0xff) {
                 Operation::ProgramBody
             } else {
                 Operation::Erase
             };
-            match flash.start(slot, op, plan.prepared()) {
+            match flash.start(slot, operation, plan.prepared()) {
                 Ok(()) => {
-                    if op == Operation::Erase {
+                    if operation == Operation::Erase {
                         self.workload.erase_starts = self.workload.erase_starts.saturating_add(1);
                     }
-                    self.running = Some((op, now));
+                    self.running = Some((operation, now_ticks));
                 }
-                Err(f) => self.failed(f),
+                Err(fault) => self.failed(fault),
             }
         }
         self.state()

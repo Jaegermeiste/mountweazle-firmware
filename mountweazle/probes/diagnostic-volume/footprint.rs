@@ -30,15 +30,15 @@ struct Backend<'a> {
     status: Completion,
 }
 impl Flash for Backend<'_> {
-    fn page(&self, i: usize) -> &[u8] {
-        &self.pages[i]
+    fn page(&self, page_index: usize) -> &[u8] {
+        &self.pages[page_index]
     }
     fn completion(&mut self) -> Completion {
         core::mem::replace(&mut self.status, Completion::Busy)
     }
-    fn start(&mut self, i: usize, op: Operation, data: &[u8]) -> Result<(), Fault> {
+    fn start(&mut self, page_index: usize, op: Operation, data: &[u8]) -> Result<(), Fault> {
         // Retain submit arguments without doing I/O or assuming a hardware driver cost.
-        core::hint::black_box((i, op, data));
+        core::hint::black_box((page_index, op, data));
         Ok(())
     }
 }
@@ -50,22 +50,26 @@ impl JournalFlash for Backend<'_> {
 
 #[unsafe(no_mangle)]
 fn mw_measure_journal(
-    p: &mut Pools,
-    e: Event,
-    f: &Filter,
+    pools: &mut Pools,
+    event: Event,
+    filter: &Filter,
     now: u64,
     window: bool,
     pages: &[Page; 6],
     status: Completion,
     storage: &mut Storage<'_>,
 ) {
-    core::hint::black_box(p.enqueue(e, f));
-    let _ =
-        core::hint::black_box(p.poll(now, window, &mut Backend { pages, status }, storage.journal));
+    core::hint::black_box(pools.enqueue(event, filter));
+    let _ = core::hint::black_box(pools.poll(
+        now,
+        window,
+        &mut Backend { pages, status },
+        storage.journal,
+    ));
 }
 #[unsafe(no_mangle)]
 fn mw_measure_diagnostics(
-    v: &mut Volume<'_>,
+    volume: &mut Volume<'_>,
     lba: u32,
     sector: &mut [u8; 512],
     banks: [&Bank; 2],
@@ -75,15 +79,15 @@ fn mw_measure_diagnostics(
 ) {
     let _ = core::hint::black_box(mountweazle_core::events::page_report(event_page, sector));
     let image = &mut *storage.image;
-    let _ = core::hint::black_box(v.write(lba, sector));
-    let _ = core::hint::black_box(v.read(lba, sector));
-    let _ = core::hint::black_box(v.candidate(sector));
-    if let Ok(plan) = diagnostic_store::replacement(v, banks, generation, image) {
+    let _ = core::hint::black_box(volume.write(lba, sector));
+    let _ = core::hint::black_box(volume.read(lba, sector));
+    let _ = core::hint::black_box(volume.candidate(sector));
+    if let Ok(plan) = diagnostic_store::replacement(volume, banks, generation, image) {
         let mut controller = Controller::default();
         let _ = core::hint::black_box(Commit::begin(&mut controller, plan));
     }
     let _ = core::hint::black_box(diagnostic_store::verify(image, banks[0], true));
-    let _ = core::hint::black_box(diagnostic_store::recover_mount(v, banks));
+    let _ = core::hint::black_box(diagnostic_store::recover_mount(volume, banks));
 }
 #[unsafe(no_mangle)]
 fn mw_measure_mount<'a>(
@@ -107,15 +111,15 @@ fn mw_measure_settings(
 }
 #[unsafe(no_mangle)]
 fn mw_measure_transport(
-    t: &mut Transport,
+    transport: &mut Transport,
     owner: &mut Composite,
     wrapper: &[u8],
     setup: [u8; 8],
     data: &[u8],
     intent: HostTransfer,
 ) {
-    let _ = core::hint::black_box(owner.command(t, wrapper));
-    let _ = core::hint::black_box(t.plan(intent));
+    let _ = core::hint::black_box(owner.command(transport, wrapper));
+    let _ = core::hint::black_box(transport.plan(intent));
     if let Reply::ReceiveCoding(ticket) = core::hint::black_box(owner.setup(setup)) {
         core::hint::black_box(owner.coding_out(core::hint::black_box(ticket), data));
     }
@@ -123,19 +127,21 @@ fn mw_measure_transport(
         core::hint::black_box(notification);
         core::hint::black_box(owner.notified(core::hint::black_box(id), true));
     }
-    let Some(p) = owner.diagnostics() else { return };
-    if let Some(id) = p.arm_out() {
-        core::hint::black_box(p.received(
+    let Some(diagnostics) = owner.diagnostics() else {
+        return;
+    };
+    if let Some(id) = diagnostics.arm_out() {
+        core::hint::black_box(diagnostics.received(
             core::hint::black_box(id),
             data,
             mountweazle_core::flash_service::State::Idle,
         ));
     }
-    if let Some((id, reply)) = p.send() {
+    if let Some((id, reply)) = diagnostics.send() {
         core::hint::black_box(reply);
-        core::hint::black_box(p.sent(core::hint::black_box(id)));
+        core::hint::black_box(diagnostics.sent(core::hint::black_box(id)));
     }
-    core::hint::black_box(p.take_recovery_request());
+    core::hint::black_box(diagnostics.take_recovery_request());
 }
 
 // The archive symbol sizes drive linker reservations; zero-filled sizing
@@ -166,7 +172,7 @@ size_symbol!(mw_size_bot, Transport);
 
 #[unsafe(no_mangle)]
 fn mw_measure_layout(
-    v: &Volume<'_>,
+    volume: &Volume<'_>,
     medium: mountweazle_core::scsi::Medium,
     uid: [u32; 3],
     role: mountweazle_core::backup_identity::Role,
@@ -185,7 +191,7 @@ fn mw_measure_layout(
         scsi::{self, Sense},
     };
     if let Ok(Some(layout)) = Layout::for_attach(guid, part, policy, cdc, recovery) {
-        let _ = core::hint::black_box(layout.read(v, address, sector));
+        let _ = core::hint::black_box(layout.read(volume, address, sector));
     }
     core::hint::black_box(mountweazle_core::native_usb::controller_serial(uid));
     if let Some(id) = scsi::UnitSerial::new(role, uid) {
@@ -264,7 +270,7 @@ fn mw_measure_completion(
     reset: bool,
     idle: bool,
     owner: &mut Composite,
-    t: &mut Transport,
+    transport: &mut Transport,
     out: OutTicket,
     input: InTicket,
     packet: &[u8],
@@ -285,24 +291,28 @@ fn mw_measure_completion(
             cdc_out: idle,
             cdc_notify: idle,
         };
-        core::hint::black_box(owner.drain(t, core::hint::black_box(observation)));
+        core::hint::black_box(owner.drain(transport, core::hint::black_box(observation)));
     } else {
         core::hint::black_box(tx.observe(ticket, index, outcome));
         core::hint::black_box(owner.take_attach_recovery());
         core::hint::black_box(owner.configure(index as u8));
         let Some(io) = owner.bulk() else { return };
         if let Ok(setup) = packet.try_into()
-            && let Ok(clear) = io.begin_clear(t, setup)
+            && let Ok(clear) = io.begin_clear(transport, setup)
         {
-            let _ =
-                core::hint::black_box(io.finish_clear(t, core::hint::black_box(clear), idle, idle));
+            let _ = core::hint::black_box(io.finish_clear(
+                transport,
+                core::hint::black_box(clear),
+                idle,
+                idle,
+            ));
         }
-        core::hint::black_box(io.may_arm_out(t));
-        let _ = core::hint::black_box(io.queue_out(t, packet));
+        core::hint::black_box(io.may_arm_out(transport));
+        let _ = core::hint::black_box(io.queue_out(transport, packet));
         let _ = core::hint::black_box(io.take_out(out, idle));
-        let _ = core::hint::black_box(io.queue_in(t, packet));
+        let _ = core::hint::black_box(io.queue_in(transport, packet));
         core::hint::black_box(io.transmit(input));
-        let _ = core::hint::black_box(io.sent(t, input, idle));
+        let _ = core::hint::black_box(io.sent(transport, input, idle));
     }
 }
 

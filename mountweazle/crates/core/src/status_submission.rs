@@ -65,34 +65,34 @@ struct Entry {
     previous: u32,
 }
 fn entry(slot: &[u8], index: usize) -> Option<Entry> {
-    let r = record::inspect(slot, Store::StatusReceipt).ok()??;
-    let p = r.payload;
-    if let Some(rest) = p.strip_prefix(ANCHOR) {
-        if p.len() != RECEIPT_BYTES
-            || p[ANCHOR.len() + 1..EPOCH]
+    let receipt = record::inspect(slot, Store::StatusReceipt).ok()??;
+    let payload = receipt.payload;
+    if let Some(rest) = payload.strip_prefix(ANCHOR) {
+        if payload.len() != RECEIPT_BYTES
+            || payload[ANCHOR.len() + 1..EPOCH]
                 .iter()
-                .chain(&p[CRC..])
-                .any(|b| *b != 0)
+                .chain(&payload[CRC..])
+                .any(|byte| *byte != 0)
         {
             return None;
         }
         let which = rest[0];
-        let epoch = &p[EPOCH..CRC];
+        let epoch = &payload[EPOCH..CRC];
         let context = epoch.try_into().ok()?;
-        return (r.generation == FIRST && usize::from(which) == index && usable(context))
+        return (receipt.generation == FIRST && usize::from(which) == index && usable(context))
             .then_some(Entry {
                 context,
                 id: 0,
                 previous: 0,
             });
     }
-    if p.len() != RECEIPT_BYTES {
+    if payload.len() != RECEIPT_BYTES {
         return None;
     }
-    let context = decode(&p[..SUBMISSION_BYTES]).ok()?;
-    let id = number(p, ID);
-    let previous = number(p, SUBMISSION_BYTES);
-    (r.generation == id && previous < id).then_some(Entry {
+    let context = decode(&payload[..SUBMISSION_BYTES]).ok()?;
+    let id = number(payload, ID);
+    let previous = number(payload, SUBMISSION_BYTES);
+    (receipt.generation == id && previous < id).then_some(Entry {
         context,
         id,
         previous,
@@ -114,24 +114,24 @@ pub fn history(slots: [&[u8]; 2]) -> History {
     if slots[0].len() != slots[1].len() {
         return RecoveryRequired;
     }
-    let (Some(a), Some(b)) = (entry(slots[0], 0), entry(slots[1], 1)) else {
+    let (Some(first), Some(second)) = (entry(slots[0], 0), entry(slots[1], 1)) else {
         return RecoveryRequired;
     };
-    if a.context != b.context || a.id.max(b.id) == u32::MAX {
+    if first.context != second.context || first.id.max(second.id) == u32::MAX {
         return RecoveryRequired;
     }
-    let replace = if a.id == 0 && b.id == 0 {
+    let replace = if first.id == 0 && second.id == 0 {
         0
-    } else if a.id > b.id && a.previous == b.id {
+    } else if first.id > second.id && first.previous == second.id {
         1
-    } else if b.id > a.id && b.previous == a.id {
+    } else if second.id > first.id && second.previous == first.id {
         0
     } else {
         return RecoveryRequired;
     };
     Ready {
-        context: a.context,
-        last: a.id.max(b.id),
+        context: first.context,
+        last: first.id.max(second.id),
         replace,
     }
 }
@@ -185,7 +185,7 @@ impl<'a> Challenge<'a> {
             || self
                 .slots
                 .iter()
-                .any(|s| s.windows(fresh.len()).any(|w| w == fresh))
+                .any(|slot| slot.windows(fresh.len()).any(|window| window == fresh))
         {
             return Err(Error::Context);
         }
@@ -276,15 +276,15 @@ pub fn stage_status<'a>(
 ) -> Result<crate::persistence::Write<'a>, Error> {
     let mut request = [0; PAYLOAD.len()];
     let mut submission = [0; SUBMISSION_BYTES];
-    let n = volume
+    let request_bytes = volume
         .staged_file(b"COMMAND INI", &mut request)
         .map_err(Error::Staging)?;
-    let m = volume
+    let submission_bytes = volume
         .staged_file(b"SUBMIT  BIN", &mut submission)
         .map_err(Error::Staging)?;
     let index = prepare_receipt(
-        &request[..n],
-        &submission[..m],
+        &request[..request_bytes],
+        &submission[..submission_bytes],
         boot,
         active_generation,
         slots,

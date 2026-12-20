@@ -39,6 +39,35 @@ Branch protection is a separate repository setting.
 | Coverage and stress | Retain LLVM line and region reports. C totals include fixtures. Rust totals exclude tests. Review uncovered safety paths and investigate regressions. Exercise corrupt and interrupted settings commits, PMA allocation and settings parsing with reproducible inputs. |
 | Resources | Compare production and debug link sizes, SRAM reservations, guard failures and emulated image hashes. Investigate every unexpected delta before accepting a new baseline. |
 
+The stable Rust check enforces the [naming rules](CODING_STANDARD.md#parameter-and-variable-names).
+Clippy checks short identifiers in the core crate, including tests and
+examples. The host script also checks formatted Rust declarations for
+single-letter const names in the core, probes and quality harnesses.
+Review C and standalone probe parameters manually.
+
+### Nightly delivery
+
+At resumption check the [controller review](CONTROLLER_SECURITY.md) and
+compare the last eligible 04:17 UTC slot with actual scheduled events.
+Check the workflow state and when its schedule reached the default branch.
+
+```bash
+repo=Jaegermeiste/mountweazle-firmware
+gh api "repos/$repo" --jq .default_branch
+gh api "repos/$repo/actions/workflows/quality.yml" --jq .state
+gh run list --repo "$repo" --workflow quality.yml --event schedule --limit 5 \
+  --json createdAt,headBranch,headSha,status,conclusion,url
+```
+
+[GitHub scheduling](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)
+uses the default branch and can be delayed or dropped. Before the first
+eligible slot, record delivery as pending. If a run is missing after allowing
+for delays, check Actions availability, workflow and fork permissions,
+default-branch history and the schedule actor. Record missed runs and
+escalate persistent gaps on the verification issue. Inspect failed steps
+separately. For immediate coverage use an authorized manual dispatch on
+the intended ref and verify its SHA. Only a schedule event proves delivery.
+
 ### Extended checks
 
 Run for memory, boundary, transport or persistence changes and before release.
@@ -108,6 +137,45 @@ The release review must check the actual source and binary contents, including t
 
 ## Version and release
 Follow upstream firmware version, suffix `-mw.N`; prerelease `-dev`, `-alpha.N`, `-beta.N`, `-rc.N` as appropriate. For the validated firmware 1.8 baseline, `1.8-mw.1-rc.1` illustrates the naming scheme. Numeric wire/update version fields must remain compatible with official tools; extended product/version/commit metadata separate. Independent versions for config, drive/media profiles, telemetry/JSON, event binary, command protocol and flash layout; migration safe failure/export. Manifest: product, upstream version/SHA, project SHA, build variant/target, toolchains/lockfiles, schema versions, artifact hashes. Reproducible pinned clean build, SHA-256, optional signed manifest, no mandatory secure boot V1. Publish source, binaries, checksums, release notes, recovery/setup and compatibility matrix (supported/observed/untested/restricted). No unsupported OS/format claims. Verify authorized USB identifiers, licensing, recovery and all V1 gates before public stable release.
+
+### SBOM and provenance roadmap
+
+Track under MW-SEC-01, MW-DIST-01/02/03 and ADR-020 with
+[release engineering](https://github.com/Jaegermeiste/mountweazle-firmware/issues/45)
+and [independent M6 review](https://github.com/Jaegermeiste/mountweazle-firmware/issues/16).
+This is a plan. No release SBOM or attestation is claimed.
+
+1. **M1 inventory.** Start from the dependency inventory above, both Cargo
+   manifests and locks, hashed Python inputs, toolchain pins and CI action
+   revisions. Record upstream and MountWeazle SHAs. Separate components
+   compiled into each image, redistributed host files and build-only inputs.
+   Reconcile vendored C and compiler runtime objects against maps and link
+   logs. A package-manager list alone misses these inputs.
+2. **M2–M5 changes.** For every dependency or packaging change record
+   supplier, name, version or source revision, license and notice location,
+   digest, identifiers where available, relationships and affected outputs.
+   Review advisories, unexpected additions and removed components. Keep
+   unresolved origin or licensing questions open. Repeat per variant.
+3. **Before M6 publication.** Generate a machine-readable software bill of
+   materials (SBOM) per distributable using a pinned SPDX JSON schema and
+   validated generator. Include each image and archive digest, with a separate
+   build-input inventory. Reconcile the unpacked archive, actual linked bytes,
+   attribution, manifest, version and recovery documentation. Resolve the
+   inherited release workflow's upstream naming and permissions before use.
+4. **Candidate provenance.** Record canonical repository, immutable source
+   and upstream revisions, builder and workflow identity, run URL, build
+   commands, pinned inputs, variant, artifact names and SHA-256 subjects.
+   Bind the SBOM digest to the same manifest. Keep private inputs out.
+   Evaluate [SLSA build provenance](https://slsa.dev/spec/v1.2/tracks)
+   without claiming a level. Signing stays optional under MW-DIST-03.
+5. **Independent verification.** Rebuild from a clean export, compare
+   hashes, validate SBOM schema and completeness and check provenance
+   against the expected fork, revision and builder. Demonstrate detection
+   of a changed digest, absent component and wrong revision using synthetic
+   copies. Record differences and hold sign-off pending review. Archive the
+   candidate, manifests, SBOM, provenance and reviewer evidence together.
+   Record missing authentication explicitly. Require separate authorization
+   for any actual publication.
 
 ### M0 binary package inspection
 

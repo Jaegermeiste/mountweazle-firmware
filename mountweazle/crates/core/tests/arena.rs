@@ -24,7 +24,7 @@ fn preserve_static_and_stream_bytes_through_maximum_linker_usage() {
         let whole = arena.reserve(CAPACITY, CAPACITY).unwrap();
         whole.fill(0xa5);
         assert!(arena.reserve(1, 1).is_none());
-        assert!(lower.iter().all(|&b| b == 0x5a));
+        assert!(lower.iter().all(|&byte| byte == 0x5a));
         assert_eq!(whole[CAPACITY - 1], 0xa5);
     }
 }
@@ -120,7 +120,7 @@ fn padding_failure_is_atomic_and_live_slices_are_disjoint() {
     rest.fill(4);
     assert_eq!(arena.remaining(), 0);
     assert_eq!(window[0], 1);
-    assert!(window[1..512].iter().all(|&v| v == 0));
+    assert!(window[1..512].iter().all(|&byte| byte == 0));
     assert_eq!((window[512], window[19 * 512], window[37 * 512]), (2, 3, 4));
     assert_eq!(window[CAPACITY - 1], 4);
 }

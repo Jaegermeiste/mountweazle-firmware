@@ -20,51 +20,64 @@ pub enum Pool {
     Routine,
 }
 
-struct Ring<'a, F> {
-    backend: &'a mut F,
-    first: usize,
-    count: usize,
+struct Ring<'a, Backend> {
+    backend: &'a mut Backend,
+    first_page: usize,
+    page_count: usize,
 }
 
-impl<F: JournalFlash> Flash for Ring<'_, F> {
+impl<Backend: JournalFlash> Flash for Ring<'_, Backend> {
     fn page(&self, index: usize) -> &[u8] {
-        if index >= self.count {
+        if index >= self.page_count {
             return &[];
         }
-        self.backend.page(self.first + index)
+        self.backend.page(self.first_page + index)
     }
-    fn start(&mut self, index: usize, op: Operation, prepared: &[u8]) -> Result<(), Fault> {
-        if index >= self.count {
+    fn start(&mut self, index: usize, operation: Operation, prepared: &[u8]) -> Result<(), Fault> {
+        if index >= self.page_count {
             return Err(Fault::Protection);
         }
-        self.backend.start(self.first + index, op, prepared)
+        self.backend
+            .start(self.first_page + index, operation, prepared)
     }
     fn completion(&mut self) -> Completion {
         self.backend.completion()
     }
 }
 
-/// C and R are experimental page counts. N and P are queue depth and page size.
+/// Critical and routine rings have independent page counts. Each ring has its own
+/// event queue and one page image. The split is experimental.
 /// Only this owner may submit operations on the underlying controller.
-pub struct JournalPools<const C: usize, const R: usize, const N: usize, const P: usize> {
-    critical: Service<N, P>,
-    routine: Service<N, P>,
+pub struct JournalPools<
+    const CRITICAL_PAGES: usize,
+    const ROUTINE_PAGES: usize,
+    const QUEUE_DEPTH: usize,
+    const PAGE_BYTES: usize,
+> {
+    critical: Service<QUEUE_DEPTH, PAGE_BYTES>,
+    routine: Service<QUEUE_DEPTH, PAGE_BYTES>,
     active: Option<Pool>,
     quarantined: Option<Fault>,
 }
 
-impl<const C: usize, const R: usize, const N: usize, const P: usize> JournalPools<C, R, N, P> {
-    pub fn new(timeout: NonZeroU32, retries: u8) -> Result<Self, Error> {
-        if !rings_fit(C, R)
-            || N < 2
-            || !(64..=crate::record::PAGE_BYTES).contains(&P)
-            || !P.is_multiple_of(2)
+impl<
+    const CRITICAL_PAGES: usize,
+    const ROUTINE_PAGES: usize,
+    const QUEUE_DEPTH: usize,
+    const PAGE_BYTES: usize,
+> JournalPools<CRITICAL_PAGES, ROUTINE_PAGES, QUEUE_DEPTH, PAGE_BYTES>
+{
+    pub fn new(timeout_ticks: NonZeroU32, retry_limit: u8) -> Result<Self, Error> {
+        if !rings_fit(CRITICAL_PAGES, ROUTINE_PAGES)
+            || QUEUE_DEPTH < 2
+            || !(64..=crate::record::PAGE_BYTES).contains(&PAGE_BYTES)
+            || !PAGE_BYTES.is_multiple_of(2)
         {
             return Err(Error::Size);
         }
         Ok(Self {
-            critical: Service::new(timeout, retries),
-            routine: Service::new(timeout, retries),
+            critical: Service::new(timeout_ticks, retry_limit),
+            routine: Service::new(timeout_ticks, retry_limit),
             active: None,
             quarantined: None,
         })
@@ -82,7 +95,7 @@ impl<const C: usize, const R: usize, const N: usize, const P: usize> JournalPool
         })
     }
 
-    pub fn service(&self, pool: Pool) -> &Service<N, P> {
+    pub fn service(&self, pool: Pool) -> &Service<QUEUE_DEPTH, PAGE_BYTES> {
         match pool {
             Pool::Critical => &self.critical,
             Pool::Routine => &self.routine,
@@ -98,50 +111,60 @@ impl<const C: usize, const R: usize, const N: usize, const P: usize> JournalPool
     /// both rings until external recovery has established physical idle.
     pub fn poll(
         &mut self,
-        now: u64,
-        window: bool,
+        now_ticks: u64,
+        write_window: bool,
         backend: &mut impl JournalFlash,
         scratch: &mut [u8],
     ) -> Result<Option<(Pool, State)>, Error> {
         if self.quarantined.is_some() {
             return Err(Error::Unavailable);
         }
-        if backend.page_count() != C + R {
+        if backend.page_count() != CRITICAL_PAGES + ROUTINE_PAGES {
             return Err(Error::Size);
         }
         let pool = match self.active {
             Some(pool) => pool,
-            None if window => {
-                let Some(pool) = [Pool::Critical, Pool::Routine].into_iter().find(|&p| {
-                    self.service(p).state() == State::Idle
-                        && self.service(p).volatile_event(0).is_some()
-                }) else {
+            None if write_window => {
+                let Some(pool) =
+                    [Pool::Critical, Pool::Routine]
+                        .into_iter()
+                        .find(|&candidate_pool| {
+                            self.service(candidate_pool).state() == State::Idle
+                                && self.service(candidate_pool).volatile_event(0).is_some()
+                        })
+                else {
                     return Ok(None);
                 };
                 // Keep the idle backend borrowed across one scan. Avoid a
                 // stack table of two machine words per page and share the
                 // same scan for both pools regardless of their lengths.
-                let (service, range) = match pool {
-                    Pool::Critical => (&mut self.critical, 0..C),
-                    Pool::Routine => (&mut self.routine, C..C + R),
+                let (service, page_range) = match pool {
+                    Pool::Critical => (&mut self.critical, 0..CRITICAL_PAGES),
+                    Pool::Routine => (
+                        &mut self.routine,
+                        CRITICAL_PAGES..CRITICAL_PAGES + ROUTINE_PAGES,
+                    ),
                 };
-                service.begin_iter(range.map(|i| backend.page(i)), scratch)?;
+                service.begin_iter(
+                    page_range.map(|page_index| backend.page(page_index)),
+                    scratch,
+                )?;
                 self.active = Some(pool);
                 pool
             }
             None => return Ok(None),
         };
-        let (service, first, count) = match pool {
-            Pool::Critical => (&mut self.critical, 0, C),
-            Pool::Routine => (&mut self.routine, C, R),
+        let (service, first_page, page_count) = match pool {
+            Pool::Critical => (&mut self.critical, 0, CRITICAL_PAGES),
+            Pool::Routine => (&mut self.routine, CRITICAL_PAGES, ROUTINE_PAGES),
         };
         let state = service.poll(
-            now,
-            window,
+            now_ticks,
+            write_window,
             &mut Ring {
                 backend,
-                first,
-                count,
+                first_page,
+                page_count,
             },
         );
         if state != State::Pending {

@@ -71,11 +71,15 @@ pub fn replacement<'a>(
     if expected != current {
         return Err(Error::Stale);
     }
-    if current.is_none() && slots.iter().any(|s| s.iter().any(|b| *b != 0xff)) {
+    if current.is_none()
+        && slots
+            .iter()
+            .any(|slot| slot.iter().any(|byte| *byte != 0xff))
+    {
         return Err(Error::Damaged);
     }
     let first = record::inspect(slots[0], Store::Settings).map_err(Error::Record)?;
-    let index = usize::from(current.is_some() && first.map(|r| r.generation) == current);
+    let index = usize::from(current.is_some() && first.map(|record| record.generation) == current);
     let generation = current
         .unwrap_or(0)
         .checked_add(1)
@@ -93,18 +97,18 @@ pub fn replacement<'a>(
 /// One batch per erase page for the rotation experiment. Provision separate
 /// rings for faults and routine events. The caller dequeues the returned prefix
 /// only after verify_after_marker succeeds. No fixed physical addresses.
-pub fn journal_batch<'a, const N: usize>(
+pub fn journal_batch<'a, const QUEUE_DEPTH: usize>(
     pages: &[&[u8]],
-    queue: &Queue<N>,
+    queue: &Queue<QUEUE_DEPTH>,
     payload: &mut [u8],
     image: &'a mut [u8],
 ) -> Result<(Write<'a>, usize), Error> {
     scan(pages.iter().copied(), queue, payload, image)
 }
 
-fn scan<'a, 'p, const N: usize>(
+fn scan<'a, 'p, const QUEUE_DEPTH: usize>(
     pages: impl ExactSizeIterator<Item = &'p [u8]>,
-    queue: &Queue<N>,
+    queue: &Queue<QUEUE_DEPTH>,
     payload: &mut [u8],
     image: &'a mut [u8],
 ) -> Result<(Write<'a>, usize), Error> {
@@ -138,7 +142,7 @@ fn scan<'a, 'p, const N: usize>(
                 newest = record.generation;
                 next = (index + 1) % count_pages;
             }
-        } else if newest == 0 && erased.is_none() && page.iter().all(|&b| b == 0xff) {
+        } else if newest == 0 && erased.is_none() && page.iter().all(|&byte| byte == 0xff) {
             erased = Some(index);
         }
     }
@@ -184,23 +188,25 @@ struct Pending {
 /// journal ring. Service in one execution context; the adapter owns physical
 /// page operations and must drain its callbacks before replacing this writer.
 /// The queue and in-flight plan are volatile across controller resets.
-pub struct JournalWriter<const N: usize, const PAGE: usize> {
-    queue: Queue<N>,
-    image: [u8; PAGE],
+pub struct JournalWriter<const QUEUE_DEPTH: usize, const PAGE_BYTES: usize> {
+    queue: Queue<QUEUE_DEPTH>,
+    image: [u8; PAGE_BYTES],
     pending: Option<Pending>,
 }
 
-impl<const N: usize, const PAGE: usize> Default for JournalWriter<N, PAGE> {
+impl<const QUEUE_DEPTH: usize, const PAGE_BYTES: usize> Default
+    for JournalWriter<QUEUE_DEPTH, PAGE_BYTES>
+{
     fn default() -> Self {
         Self {
             queue: Queue::default(),
-            image: [0; PAGE],
+            image: [0; PAGE_BYTES],
             pending: None,
         }
     }
 }
 
-impl<const N: usize, const PAGE: usize> JournalWriter<N, PAGE> {
+impl<const QUEUE_DEPTH: usize, const PAGE_BYTES: usize> JournalWriter<QUEUE_DEPTH, PAGE_BYTES> {
     pub fn enqueue(&mut self, event: crate::events::Event) -> bool {
         self.queue.push(event)
     }
@@ -240,10 +246,10 @@ impl<const N: usize, const PAGE: usize> JournalWriter<N, PAGE> {
     /// Retrieve the same immutable image for programming, verification or a
     /// retry. Following an uncertain completion, read the target first.
     pub fn pending(&self) -> Option<Write<'_>> {
-        let p = self.pending?;
+        let pending = self.pending?;
         Some(Write {
-            index: p.index,
-            generation: p.generation,
+            index: pending.index,
+            generation: pending.generation,
             image: &self.image,
         })
     }
@@ -251,23 +257,23 @@ impl<const N: usize, const PAGE: usize> JournalWriter<N, PAGE> {
     /// Check the actual slot and its entire committed image before removing
     /// any records. On error the frozen prefix and all newer arrivals survive.
     pub fn acknowledge(&mut self, index: usize, readback: &[u8]) -> Result<usize, Error> {
-        let p = self.pending.ok_or(Error::Stale)?;
-        if index != p.index {
+        let pending = self.pending.ok_or(Error::Stale)?;
+        if index != pending.index {
             return Err(Error::Stale);
         }
         Write {
-            index: p.index,
-            generation: p.generation,
+            index: pending.index,
+            generation: pending.generation,
             image: &self.image,
         }
         .verify_after_marker(readback)?;
         // Only enqueue is exposed between begin and acknowledge, so the
         // complete frozen prefix is still owned by this writer.
-        for _ in 0..p.count {
+        for _ in 0..pending.count {
             self.queue.pop().expect("frozen journal prefix");
         }
         self.pending = None;
-        Ok(p.count)
+        Ok(pending.count)
     }
 }
 

@@ -4,8 +4,8 @@ mod receipt;
 use mountweazle_core::status_submission::*;
 use receipt::*;
 
-const N: usize = 64;
-const BLANK: [u8; N] = [0xff; N];
+const SLOT_BYTES: usize = 64;
+const BLANK: [u8; SLOT_BYTES] = [0xff; SLOT_BYTES];
 const LOST: [&[u8]; 2] = [&BLANK, &BLANK];
 const NONCE: Context = [0xa3; 16];
 const FRESH: Context = [0x63; 16];
@@ -18,7 +18,7 @@ fn confirmation_is_exact_consumed_and_distinct_from_the_next_context() {
         &line,
         b"RESET STATUS RECEIPTS a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3"
     );
-    let mut image = [0x44; N];
+    let mut image = [0x44; SLOT_BYTES];
     for cut in 0..line.len() {
         assert!(matches!(
             challenge().confirm(&line[..cut], FRESH, &mut image),
@@ -37,17 +37,17 @@ fn confirmation_is_exact_consumed_and_distinct_from_the_next_context() {
     for bad in [[0; 16], [0xff; 16], NONCE] {
         assert!(challenge().confirm(&line, bad, &mut image).is_err());
     }
-    assert_eq!(image, [0x44; N]);
+    assert_eq!(image, [0x44; SLOT_BYTES]);
     let first = challenge().confirm(&line, FRESH, &mut image).unwrap();
     assert!(matches!(
-        first.second(&BLANK, &mut [0; N]),
+        first.second(&BLANK, &mut [0; SLOT_BYTES]),
         Err(Error::Readback)
     ));
 }
 
 #[test]
 fn every_interrupted_recovery_stays_suspended_and_old_files_stay_invalid() {
-    let [left, right] = provision::<N>(LOST, INITIAL);
+    let [left, right] = provision::<SLOT_BYTES>(LOST, INITIAL);
     assert!(Challenge::new([&left, &right], NONCE).is_err());
     let mut old = BLANK;
     let request = submit(7, 2, 9, INITIAL);
@@ -55,26 +55,26 @@ fn every_interrupted_recovery_stays_suspended_and_old_files_stay_invalid() {
         prepare_receipt(REQUEST, &request, 7, 9, [&left, &right], &mut old),
         Ok(0)
     );
-    old[N - 2..].fill(0);
+    old[SLOT_BYTES - 2..].fill(0);
     for lost in [LOST, [&old, &BLANK], [&BLANK, &old], [&old, &old]] {
-        let mut output = [0x55; N];
+        let mut output = [0x55; SLOT_BYTES];
         assert_eq!(
             prepare_receipt(REQUEST, &request, 7, 9, lost, &mut output),
             Err(Error::Unrecoverable)
         );
-        assert_eq!(output, [0x55; N]);
-        let [a, b] = provision::<N>(lost, FRESH);
-        for cut in 0..N {
+        assert_eq!(output, [0x55; SLOT_BYTES]);
+        let [first_page, second_page] = provision::<SLOT_BYTES>(lost, FRESH);
+        for cut in 0..SLOT_BYTES {
             let mut page = BLANK;
-            page[..cut].copy_from_slice(&a[..cut]);
+            page[..cut].copy_from_slice(&first_page[..cut]);
             assert_eq!(history([&page, lost[1]]), History::RecoveryRequired);
-            page[..cut].copy_from_slice(&b[..cut]);
-            assert_eq!(history([&a, &page]), History::RecoveryRequired);
+            page[..cut].copy_from_slice(&second_page[..cut]);
+            assert_eq!(history([&first_page, &page]), History::RecoveryRequired);
         }
-        let partial = Challenge::new([&a, &BLANK], NONCE).unwrap();
+        let partial = Challenge::new([&first_page, &BLANK], NONCE).unwrap();
         let line = partial.prompt();
         assert!(partial.confirm(&line, FRESH, &mut output).is_err());
-        let ready: [&[u8]; 2] = [&a, &b];
+        let ready: [&[u8]; 2] = [&first_page, &second_page];
         assert_eq!(
             history(ready),
             History::Ready {
@@ -108,7 +108,7 @@ fn every_interrupted_recovery_stays_suspended_and_old_files_stay_invalid() {
 
 #[test]
 fn linked_history_accepts_sparse_ids_but_rejects_disconnected_valid_pages() {
-    let mut pages = provision::<N>(LOST, INITIAL);
+    let mut pages = provision::<SLOT_BYTES>(LOST, INITIAL);
     let mut previous = BLANK;
     for id in [1, 9, 71, 99] {
         let mut image = BLANK;
@@ -121,7 +121,7 @@ fn linked_history_accepts_sparse_ids_but_rejects_disconnected_valid_pages() {
             &mut image,
         )
         .unwrap();
-        image[N - 2..].fill(0);
+        image[SLOT_BYTES - 2..].fill(0);
         previous = std::mem::replace(&mut pages[slot], image);
         assert_eq!(
             history([&pages[0], &pages[1]]),
@@ -149,7 +149,7 @@ fn linked_history_accepts_sparse_ids_but_rejects_disconnected_valid_pages() {
 
 #[test]
 fn exhausted_ids_cannot_wrap_or_leave_recovery_locked_out() {
-    let [left, right] = provision::<N>(LOST, INITIAL);
+    let [left, right] = provision::<SLOT_BYTES>(LOST, INITIAL);
     let mut image = BLANK;
     assert_eq!(
         prepare_receipt(
@@ -162,7 +162,7 @@ fn exhausted_ids_cannot_wrap_or_leave_recovery_locked_out() {
         ),
         Ok(0)
     );
-    image[N - 2..].fill(0);
+    image[SLOT_BYTES - 2..].fill(0);
     assert_eq!(history([&image, &right]), History::RecoveryRequired);
     assert!(Challenge::new([&image, &right], NONCE).is_ok());
 }

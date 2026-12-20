@@ -1,27 +1,27 @@
 // SPDX-License-Identifier: MIT
 use mountweazle_core::diagnostic_fat::{Error, SECTORS, Sector, Volume};
 
-fn read(v: &Volume<'_>, lba: u32) -> Sector {
-    let mut b = [0; 512];
-    v.read(lba, &mut b).unwrap();
-    b
+fn read(volume: &Volume<'_>, lba: u32) -> Sector {
+    let mut sector = [0; 512];
+    volume.read(lba, &mut sector).unwrap();
+    sector
 }
-fn fat12(b: &mut Sector, c: usize, n: u16) {
-    let at = c * 3 / 2;
-    if c.is_multiple_of(2) {
-        b[at] = n as u8;
-        b[at + 1] = (b[at + 1] & 0xf0) | ((n >> 8) as u8);
+fn fat12(fat: &mut Sector, cluster: usize, next_cluster: u16) {
+    let at = cluster * 3 / 2;
+    if cluster.is_multiple_of(2) {
+        fat[at] = next_cluster as u8;
+        fat[at + 1] = (fat[at + 1] & 0xf0) | ((next_cluster >> 8) as u8);
     } else {
-        b[at] = (b[at] & 0xf) | ((n << 4) as u8);
-        b[at + 1] = (n >> 4) as u8;
+        fat[at] = (fat[at] & 0xf) | ((next_cluster << 4) as u8);
+        fat[at + 1] = (next_cluster >> 4) as u8;
     }
 }
-fn file(d: &mut [u8], name: &[u8; 11], first: u16, size: u32) {
-    d[..32].fill(0);
-    d[..11].copy_from_slice(name);
-    d[11] = 0x20;
-    d[26..28].copy_from_slice(&first.to_le_bytes());
-    d[28..32].copy_from_slice(&size.to_le_bytes());
+fn file(directory: &mut [u8], name: &[u8; 11], first_cluster: u16, file_bytes: u32) {
+    directory[..32].fill(0);
+    directory[..11].copy_from_slice(name);
+    directory[11] = 0x20;
+    directory[26..28].copy_from_slice(&first_cluster.to_le_bytes());
+    directory[28..32].copy_from_slice(&file_bytes.to_le_bytes());
 }
 
 #[path = "support/receipt.rs"]
@@ -30,56 +30,56 @@ mod receipt;
 fn editor_temp_rename_across_sectors_preserves_frozen_active() {
     let active = [0x77; 1800];
     let mut workspace = mountweazle_core::diagnostic_fat::Workspace::empty();
-    let mut v = Volume::new(b"generation=7", &active, &mut workspace).unwrap();
-    let boot = read(&v, 0);
+    let mut volume = Volume::new(b"generation=7", &active, &mut workspace).unwrap();
+    let boot = read(&volume, 0);
     assert_eq!(u16::from_le_bytes([boot[19], boot[20]]) as u32, SECTORS);
-    let mut root = read(&v, 2);
+    let mut root = read(&volume, 2);
     file(&mut root[160..], b"SAVE    TMP", 7, 520);
-    v.write(2, &root).unwrap();
-    v.write(8, &[0x51; 512]).unwrap();
-    v.write(10, &[0x39; 512]).unwrap();
-    let mut fat = read(&v, 1);
+    volume.write(2, &root).unwrap();
+    volume.write(8, &[0x51; 512]).unwrap();
+    volume.write(10, &[0x39; 512]).unwrap();
+    let mut fat = read(&volume, 1);
     fat12(&mut fat, 7, 9);
     fat12(&mut fat, 9, 0xfff);
-    v.write(1, &fat).unwrap();
+    volume.write(1, &fat).unwrap();
     let mut out = [0; 600];
-    assert_eq!(v.candidate(&mut out), Ok(0));
+    assert_eq!(volume.candidate(&mut out), Ok(0));
     root[96] = 0xe5;
     root[160..171].copy_from_slice(b"CONFIG  INI");
-    v.write(2, &root).unwrap();
-    assert_eq!(v.candidate(&mut out), Ok(520));
+    volume.write(2, &root).unwrap();
+    assert_eq!(volume.candidate(&mut out), Ok(520));
     assert_eq!(out[..512], [0x51; 512]);
     assert_eq!(out[512..520], [0x39; 8]);
-    assert_eq!(read(&v, 4), [0x77; 512]);
-    assert_eq!(&read(&v, 7)[..264], &[0x77; 264]);
+    assert_eq!(read(&volume, 4), [0x77; 512]);
+    assert_eq!(&read(&volume, 7)[..264], &[0x77; 264]);
 }
 #[test]
 fn corruption_and_rebuild_never_modify_independent_stores() {
     let mut workspace = mountweazle_core::diagnostic_fat::Workspace::empty();
-    let mut v = Volume::new(b"fault 3", b"known good", &mut workspace).unwrap();
+    let mut volume = Volume::new(b"fault 3", b"known good", &mut workspace).unwrap();
     for lba in [0, 3, 4, 7, u32::MAX, SECTORS] {
-        assert!(v.write(lba, &[0; 512]).is_err());
+        assert!(volume.write(lba, &[0; 512]).is_err());
     }
-    let mut bad = read(&v, 2);
+    let mut bad = read(&volume, 2);
     bad[26] = 7;
-    assert_eq!(v.write(2, &bad), Err(Error::Protected));
-    let mut root = read(&v, 2);
+    assert_eq!(volume.write(2, &bad), Err(Error::Protected));
+    let mut root = read(&volume, 2);
     file(&mut root[96..], b"CONFIG  INI", 7, 513);
-    v.write(2, &root).unwrap();
+    volume.write(2, &root).unwrap();
     for next in [0, 2, 7, 15, 0xff7, 0xfff] {
-        let mut fat = read(&v, 1);
+        let mut fat = read(&volume, 1);
         fat12(&mut fat, 7, next);
-        v.write(1, &fat).unwrap();
+        volume.write(1, &fat).unwrap();
         let mut out = [0xaa; 1024];
-        assert_eq!(v.candidate(&mut out), Err(Error::Corrupt));
+        assert_eq!(volume.candidate(&mut out), Err(Error::Corrupt));
         assert_eq!(out, [0xaa; 1024]);
     }
-    v.write(8, &[0x42; 512]).unwrap();
-    v.regenerate();
-    assert_eq!(v.candidate(&mut []), Ok(0));
-    assert_eq!(read(&v, 8), [0; 512]);
-    assert_eq!(&read(&v, 3)[..7], b"fault 3");
-    assert_eq!(&read(&v, 4)[..10], b"known good");
+    volume.write(8, &[0x42; 512]).unwrap();
+    volume.regenerate();
+    assert_eq!(volume.candidate(&mut []), Ok(0));
+    assert_eq!(read(&volume, 8), [0; 512]);
+    assert_eq!(&read(&volume, 3)[..7], b"fault 3");
+    assert_eq!(&read(&volume, 4)[..10], b"known good");
 }
 
 #[test]
@@ -94,24 +94,24 @@ fn frozen_fat_config_and_profile_commit_only_valid_complete_snapshot() {
         b"[system]\nschema_version=1\n[drive_a]\nphysical_unit=0\ninstance_id=a\nprofile=p\n";
     let profile = b"head_settle_ms=4\n";
     let mut workspace = mountweazle_core::diagnostic_fat::Workspace::empty();
-    let mut v = Volume::new(b"M1", b"prior active", &mut workspace).unwrap();
-    let mut root = read(&v, 2);
+    let mut volume = Volume::new(b"M1", b"prior active", &mut workspace).unwrap();
+    let mut root = read(&volume, 2);
     file(&mut root[96..], b"CONFIG  INI", 7, config.len() as u32);
     file(&mut root[160..], b"P       INI", 8, profile.len() as u32);
-    let mut fat = read(&v, 1);
+    let mut fat = read(&volume, 1);
     fat12(&mut fat, 7, 0xfff);
     fat12(&mut fat, 8, 0xfff);
-    v.write(1, &fat).unwrap();
-    v.write(2, &root).unwrap();
+    volume.write(1, &fat).unwrap();
+    volume.write(2, &root).unwrap();
     for (lba, data) in [(8, config.as_slice()), (9, profile.as_slice())] {
         let mut sector = [0; 512];
         sector[..data.len()].copy_from_slice(data);
-        v.write(lba, &sector).unwrap();
+        volume.write(lba, &sector).unwrap();
     }
     let (mut cfg, mut prof, mut assembly, mut image) =
         ([0; 512], [0; 512], [0; 2030], [0xff; 2048]);
-    let len = v.candidate(&mut cfg).unwrap();
-    let plen = v.staged_file(b"P       INI", &mut prof).unwrap();
+    let len = volume.candidate(&mut cfg).unwrap();
+    let plen = volume.staged_file(b"P       INI", &mut prof).unwrap();
     let active = [0xff; 2048];
     let set = assemble(
         1,
@@ -145,21 +145,21 @@ fn frozen_fat_config_and_profile_commit_only_valid_complete_snapshot() {
     );
     // A duplicate name, protected-cluster alias, or lost chain blocks every
     // import. The independently committed settings remain recoverable.
-    for (name, c) in [
+    for (name, first_cluster) in [
         (b"config  ini", 8),
         (b"BAD     TMP", 2),
         (b"BAD     TMP", 7),
     ] {
         let mut broken = root;
-        file(&mut broken[192..], name, c, 1);
-        v.write(2, &broken).unwrap();
-        assert_eq!(v.candidate(&mut cfg), Err(Error::Corrupt));
+        file(&mut broken[192..], name, first_cluster, 1);
+        volume.write(2, &broken).unwrap();
+        assert_eq!(volume.candidate(&mut cfg), Err(Error::Corrupt));
     }
     let mut orphan = root;
     orphan[160] = 0xe5;
-    v.write(2, &orphan).unwrap();
-    assert_eq!(v.candidate(&mut cfg), Err(Error::Corrupt));
-    v.regenerate();
+    volume.write(2, &orphan).unwrap();
+    assert_eq!(volume.candidate(&mut cfg), Err(Error::Corrupt));
+    volume.regenerate();
     assert_eq!(
         settings::recover(&active, &committed, &limits)
             .unwrap()
@@ -197,10 +197,10 @@ fn all_report_files_are_snapshot_bound_and_sector_protected() {
     assert_eq!(&entries[64..75], b"SNAPSHOTBIN");
     assert_eq!(&read(&volume, dir + 1)[..12], b"MWS1\x0b\0\0\0\x07\0\0\0");
     for (i, bytes) in expected.iter().enumerate() {
-        let e = &entries[(i + 3) * 32..];
-        assert_eq!(e[11], 1);
+        let entry = &entries[(i + 3) * 32..];
+        assert_eq!(entry[11], 1);
         assert_eq!(
-            u32::from_le_bytes(e[28..32].try_into().unwrap()) as usize,
+            u32::from_le_bytes(entry[28..32].try_into().unwrap()) as usize,
             bytes.len()
         );
         let data = read(&volume, dir + 2 + i as u32);
@@ -218,31 +218,31 @@ fn explicit_live_status_submission_rejects_reordered_stale_and_replayed_files() 
         Error as SubmitError, prepare_receipt, stage_status,
     };
     let mut workspace = mountweazle_core::diagnostic_fat::Workspace::empty();
-    let mut v = Volume::new(b"boot=7", b"stable", &mut workspace).unwrap();
+    let mut volume = Volume::new(b"boot=7", b"stable", &mut workspace).unwrap();
     let request = receipt::REQUEST;
     let submission = receipt::submit(7, 1, 9, receipt::INITIAL);
     let blank = [0xff; 64];
     let [left, right] = receipt::provision::<64>([&blank, &blank], receipt::INITIAL);
-    let mut root = read(&v, 2);
+    let mut root = read(&volume, 2);
     file(&mut root[128..], b"COMMAND INI", 7, request.len() as u32);
     file(&mut root[160..], b"SUBMIT  BIN", 8, submission.len() as u32);
-    v.write(2, &root).unwrap();
-    let mut fat = read(&v, 1);
+    volume.write(2, &root).unwrap();
+    let mut fat = read(&volume, 1);
     fat12(&mut fat, 7, 0xfff);
     fat12(&mut fat, 8, 0xfff);
-    v.write(1, &fat).unwrap();
+    volume.write(1, &fat).unwrap();
     let mut page = [0; 512];
     page[..submission.len()].copy_from_slice(&submission);
-    v.write(9, &page).unwrap();
+    volume.write(9, &page).unwrap();
     let mut req = [0; 64];
     let mut trigger = submission;
     let erased = [0xff; 64];
     let mut receipt = [0; 64];
-    let trigger_len = v.staged_file(b"SUBMIT  BIN", &mut trigger).unwrap();
-    let n = v.staged_file(b"COMMAND INI", &mut req).unwrap();
+    let trigger_len = volume.staged_file(b"SUBMIT  BIN", &mut trigger).unwrap();
+    let request_bytes = volume.staged_file(b"COMMAND INI", &mut req).unwrap();
     assert_eq!(
         prepare_receipt(
-            &req[..n],
+            &req[..request_bytes],
             &trigger[..trigger_len],
             7,
             9,
@@ -253,19 +253,26 @@ fn explicit_live_status_submission_rejects_reordered_stale_and_replayed_files() 
     );
     page.fill(0);
     page[..request.len()].copy_from_slice(request);
-    v.write(8, &page).unwrap();
-    let n = v.staged_file(b"COMMAND INI", &mut req).unwrap();
+    volume.write(8, &page).unwrap();
+    let request_bytes = volume.staged_file(b"COMMAND INI", &mut req).unwrap();
     assert_eq!(
-        prepare_receipt(&req[..n], &trigger, 7, 9, [&left, &right], &mut receipt),
+        prepare_receipt(
+            &req[..request_bytes],
+            &trigger,
+            7,
+            9,
+            [&left, &right],
+            &mut receipt
+        ),
         Ok(0)
     );
     let mut staged = [0; 64];
     assert!(matches!(
-        stage_status(&v, 7, 9, [&erased, &erased], &mut staged),
+        stage_status(&volume, 7, 9, [&erased, &erased], &mut staged),
         Err(SubmitError::Unrecoverable)
     ));
-    assert_eq!(read(&v, 2), root);
-    let plan = stage_status(&v, 7, 9, [&left, &right], &mut staged).unwrap();
+    assert_eq!(read(&volume, 2), root);
+    let plan = stage_status(&volume, 7, 9, [&left, &right], &mut staged).unwrap();
     assert_eq!((plan.index, plan.generation), (0, 1));
     assert_eq!(plan.prepared(), receipt);
     for cut in 0..64 {
@@ -281,12 +288,12 @@ fn explicit_live_status_submission_rejects_reordered_stale_and_replayed_files() 
     committed[62..].fill(0);
     plan.verify_after_marker(&committed).unwrap();
     assert!(matches!(
-        stage_status(&v, 7, 9, [&committed, &right], &mut staged),
+        stage_status(&volume, 7, 9, [&committed, &right], &mut staged),
         Err(SubmitError::Replay)
     ));
     assert_eq!(
         prepare_receipt(
-            &req[..n],
+            &req[..request_bytes],
             &trigger,
             7,
             9,
@@ -297,7 +304,7 @@ fn explicit_live_status_submission_rejects_reordered_stale_and_replayed_files() 
     );
     assert_eq!(
         prepare_receipt(
-            &req[..n],
+            &req[..request_bytes],
             &trigger,
             8,
             9,
@@ -308,7 +315,14 @@ fn explicit_live_status_submission_rejects_reordered_stale_and_replayed_files() 
     );
     trigger[20] ^= 1;
     assert_eq!(
-        prepare_receipt(&req[..n], &trigger, 7, 9, [&left, &right], &mut receipt),
+        prepare_receipt(
+            &req[..request_bytes],
+            &trigger,
+            7,
+            9,
+            [&left, &right],
+            &mut receipt
+        ),
         Err(SubmitError::Integrity)
     );
 }

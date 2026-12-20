@@ -8,36 +8,36 @@ use mountweazle_core::{
 fn every_program_boundary_preserves_previous_checkpoint_until_final_marker() {
     let erased: Bank = [[0xff; 2048]; 3];
     let mut workspace = mountweazle_core::diagnostic_fat::Workspace::empty();
-    let mut v = Volume::new(b"old status", b"old active", &mut workspace).unwrap();
-    let mut a = erased;
+    let mut volume = Volume::new(b"old status", b"old active", &mut workspace).unwrap();
+    let mut prior_bank = erased;
     assert_eq!(
-        diagnostic_store::prepare(&v, [&erased, &erased], None, &mut a),
+        diagnostic_store::prepare(&volume, [&erased, &erased], None, &mut prior_bank),
         Ok((0, 1))
     );
-    a[2][2046..].fill(0);
-    v.write(8, &[0x51; 512]).unwrap();
-    v.write(15, &[0xc3; 512]).unwrap();
+    prior_bank[2][2046..].fill(0);
+    volume.write(8, &[0x51; 512]).unwrap();
+    volume.write(15, &[0xc3; 512]).unwrap();
     let mut image = erased;
     assert_eq!(
-        diagnostic_store::prepare(&v, [&a, &erased], None, &mut image),
+        diagnostic_store::prepare(&volume, [&prior_bank, &erased], None, &mut image),
         Err(Error::Stale)
     );
     assert_eq!(
-        diagnostic_store::prepare(&v, [&a, &erased], Some(1), &mut image),
+        diagnostic_store::prepare(&volume, [&prior_bank, &erased], Some(1), &mut image),
         Ok((1, 2))
     );
-    let mut b = erased;
+    let mut new_bank = erased;
     for i in 0..6144 {
-        b[i / 2048][i % 2048] = if i >= 6142 {
+        new_bank[i / 2048][i % 2048] = if i >= 6142 {
             0
         } else {
             image[i / 2048][i % 2048]
         };
         if i == 6141 {
-            assert_eq!(diagnostic_store::verify(&image, &b, false), Ok(()));
+            assert_eq!(diagnostic_store::verify(&image, &new_bank, false), Ok(()));
         }
         assert_eq!(
-            diagnostic_store::newest([&a, &b]).unwrap(),
+            diagnostic_store::newest([&prior_bank, &new_bank]).unwrap(),
             if i == 6143 {
                 Some((1, 2))
             } else {
@@ -45,10 +45,13 @@ fn every_program_boundary_preserves_previous_checkpoint_until_final_marker() {
             }
         );
     }
-    assert_eq!(diagnostic_store::verify(&image, &b, true), Ok(()));
+    assert_eq!(diagnostic_store::verify(&image, &new_bank, true), Ok(()));
     let mut workspace = mountweazle_core::diagnostic_fat::Workspace::empty();
     let mut cold = Volume::new(b"new status", &[0x75; 1200], &mut workspace).unwrap();
-    assert_eq!(diagnostic_store::restore(&mut cold, [&a, &b]), Ok(Some(2)));
+    assert_eq!(
+        diagnostic_store::restore(&mut cold, [&prior_bank, &new_bank]),
+        Ok(Some(2))
+    );
     let mut sector = [0; 512];
     cold.read(3, &mut sector).unwrap();
     assert_eq!(&sector[..10], b"new status");
@@ -59,34 +62,37 @@ fn every_program_boundary_preserves_previous_checkpoint_until_final_marker() {
         assert_eq!(sector, [val; 512]);
     }
     for page in 0..3 {
-        b[page][712] ^= 1;
+        new_bank[page][712] ^= 1;
         assert_eq!(
-            diagnostic_store::verify(&image, &b, true),
+            diagnostic_store::verify(&image, &new_bank, true),
             Err(Error::Readback)
         );
-        assert_eq!(diagnostic_store::newest([&a, &b]).unwrap(), Some((0, 1)));
-        b[page][712] ^= 1;
+        assert_eq!(
+            diagnostic_store::newest([&prior_bank, &new_bank]).unwrap(),
+            Some((0, 1))
+        );
+        new_bank[page][712] ^= 1;
     }
 }
 #[test]
 fn empty_torn_and_conflicting_first_generation_are_distinct() {
     let erased = [[0xff; 2048]; 3];
     let mut workspace = mountweazle_core::diagnostic_fat::Workspace::empty();
-    let mut v = Volume::new(b"", b"", &mut workspace).unwrap();
+    let mut volume = Volume::new(b"", b"", &mut workspace).unwrap();
     assert_eq!(
-        diagnostic_store::restore(&mut v, [&erased, &erased]),
+        diagnostic_store::restore(&mut volume, [&erased, &erased]),
         Ok(None)
     );
     let mut first = erased;
-    diagnostic_store::prepare(&v, [&erased, &erased], None, &mut first).unwrap();
+    diagnostic_store::prepare(&volume, [&erased, &erased], None, &mut first).unwrap();
     assert_eq!(
-        diagnostic_store::restore(&mut v, [&first, &erased]),
+        diagnostic_store::restore(&mut volume, [&first, &erased]),
         Err(Error::Unrecoverable)
     );
     first[2][2046..].fill(0);
     let mut conflicting = erased;
-    v.write(9, &[0x88; 512]).unwrap();
-    diagnostic_store::prepare(&v, [&erased, &erased], None, &mut conflicting).unwrap();
+    volume.write(9, &[0x88; 512]).unwrap();
+    diagnostic_store::prepare(&volume, [&erased, &erased], None, &mut conflicting).unwrap();
     conflicting[2][2046..].fill(0);
     assert!(diagnostic_store::newest([&first, &conflicting]).is_err());
     assert_eq!(
@@ -99,7 +105,7 @@ fn empty_torn_and_conflicting_first_generation_are_distinct() {
 fn cold_mount_reports_lost_staging_and_keeps_independent_active_state() {
     use diagnostic_store::Mount;
     let mut workspace = mountweazle_core::diagnostic_fat::Workspace::empty();
-    let mut v = Volume::new(
+    let mut volume = Volume::new(
         b"journal still readable",
         b"active settings",
         &mut workspace,
@@ -107,29 +113,29 @@ fn cold_mount_reports_lost_staging_and_keeps_independent_active_state() {
     .unwrap();
     let blank = [[0xff; 2048]; 3];
     assert_eq!(
-        diagnostic_store::recover_mount(&mut v, [&blank, &blank]),
+        diagnostic_store::recover_mount(&mut volume, [&blank, &blank]),
         Ok(Mount::Empty)
     );
     let mut root = [0; 512];
-    v.read(2, &mut root).unwrap();
+    volume.read(2, &mut root).unwrap();
     root[96 + 26] = 2;
     root[96 + 28] = 1; // candidate now claims protected status
-    v.write(2, &root).unwrap();
+    volume.write(2, &root).unwrap();
     let mut damaged = blank;
-    diagnostic_store::prepare(&v, [&blank, &blank], None, &mut damaged).unwrap();
+    diagnostic_store::prepare(&volume, [&blank, &blank], None, &mut damaged).unwrap();
     damaged[2][2046..].fill(0);
     assert_eq!(
-        diagnostic_store::recover_mount(&mut v, [&damaged, &blank]),
+        diagnostic_store::recover_mount(&mut volume, [&damaged, &blank]),
         Ok(Mount::RebuiltDirectory(1))
     );
-    assert_eq!(v.candidate(&mut []), Ok(0));
+    assert_eq!(volume.candidate(&mut []), Ok(0));
     damaged[2][2046] = 0xff;
     assert_eq!(
-        diagnostic_store::recover_mount(&mut v, [&damaged, &blank]),
+        diagnostic_store::recover_mount(&mut volume, [&damaged, &blank]),
         Ok(Mount::RebuiltAfterLoss)
     );
-    v.read(4, &mut root).unwrap();
+    volume.read(4, &mut root).unwrap();
     assert_eq!(&root[..15], b"active settings");
-    v.read(3, &mut root).unwrap();
+    volume.read(3, &mut root).unwrap();
     assert_eq!(&root[..22], b"journal still readable");
 }

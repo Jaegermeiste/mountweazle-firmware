@@ -86,14 +86,14 @@ impl Layout {
                 out[..8].copy_from_slice(b"EFI PART");
                 out[8..12].copy_from_slice(&0x10000u32.to_le_bytes());
                 out[12..16].copy_from_slice(&92u32.to_le_bytes());
-                for (at, v) in [
+                for (at, field_value) in [
                     (24, lba),
                     (32, if lba == 1 { LAST } else { 1 }),
                     (40, 2 + ENTRIES),
                     (48, LAST - ENTRIES - 1),
                     (72, if lba == 1 { 2 } else { LAST - ENTRIES }),
                 ] {
-                    out[at..at + 8].copy_from_slice(&u64::from(v).to_le_bytes());
+                    out[at..at + 8].copy_from_slice(&u64::from(field_value).to_le_bytes());
                 }
                 out[56..72].copy_from_slice(&self.disk);
                 out[80..84].copy_from_slice(&128u32.to_le_bytes());
@@ -102,14 +102,16 @@ impl Layout {
                 let crc = record::checksum(&out[..92]);
                 out[16..20].copy_from_slice(&crc.to_le_bytes());
             }
-            n if n == 2 || n == LAST - ENTRIES => out[..128].copy_from_slice(&self.entry),
-            n if (START..START + SECTORS).contains(&n) => {
-                volume.read(n - START, out)?;
-                if n == START {
+            sector_lba if sector_lba == 2 || sector_lba == LAST - ENTRIES => {
+                out[..128].copy_from_slice(&self.entry)
+            }
+            sector_lba if (START..START + SECTORS).contains(&sector_lba) => {
+                volume.read(sector_lba - START, out)?;
+                if sector_lba == START {
                     out[28..32].copy_from_slice(&START.to_le_bytes());
                 }
             }
-            n if n >= DISK_SECTORS => return Err(Error::Address),
+            sector_lba if sector_lba >= DISK_SECTORS => return Err(Error::Address),
             _ => {}
         }
         Ok(())
@@ -120,7 +122,7 @@ impl Layout {
             return Err(Error::Address);
         }
         lba.checked_sub(START)
-            .filter(|&n| n < SECTORS)
+            .filter(|&sector_lba| sector_lba < SECTORS)
             .ok_or(Error::Protected)
     }
 }

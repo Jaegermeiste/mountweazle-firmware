@@ -31,6 +31,24 @@ import json, sys
 packages = json.load(sys.stdin)["packages"]
 if len(packages) != 1 or packages[0]["dependencies"] or packages[0]["license"] != "MIT":
     sys.exit("Review dependency, advisory and license inventory before adding packages")'
+        # Clippy's min_ident_chars skips const generic parameters. Check
+        # formatted declarations, including parameters on continuation lines.
+        python3 - <<'PY'
+from pathlib import Path
+import re
+
+short_const = re.compile(r"\bconst\s+([A-Za-z])\s*:")
+errors = []
+for root in ("src", "tests", "examples", "../../probes", "../../quality"):
+    for path in sorted(Path(root).rglob("*.rs")):
+        if "target" in path.parts:
+            continue
+        for number, line in enumerate(path.read_text().splitlines(), 1):
+            for name in short_const.findall(re.split(r'["/]', line, maxsplit=1)[0]):
+                errors.append(f"{path}:{number}: give const {name} a role and units")
+if errors:
+    raise SystemExit("\n".join(errors))
+PY
         cargo fmt -- --check
         rustfmt --edition 2024 --check --config skip_children=true ../../quality/{bot_proof,settings_fuzz}.rs
         cargo clippy --frozen --all-targets -- -D warnings

@@ -27,42 +27,50 @@ fn apply(old: u16, endpoint: u8, change: u32) -> u16 {
 fn invalid_wrapper_to_first_new_command() {
     let mut io = BulkIo::default();
     assert!(io.configure());
-    let mut t = Transport::default();
-    let bad = io.queue_out(&t, b"bad").unwrap();
+    let mut transport = Transport::default();
+    let bad = io.queue_out(&transport, b"bad").unwrap();
     let (bytes, len) = io.take_out(bad, true).unwrap();
-    assert!(t.command(&bytes[..len], 0).is_err());
-    assert_eq!(t.phase(), Phase::HaltBoth);
+    assert!(transport.command(&bytes[..len], 0).is_err());
+    assert_eq!(transport.phase(), Phase::HaltBoth);
     let mut tx = apply(0x64, BOT_IN, HALT);
     let mut rx = apply(0x6005, BOT_OUT, HALT);
     io.begin_reset(Reset::Class);
-    assert_eq!(io.drain(&mut t, true, true, false), None);
-    assert_eq!(io.drain(&mut t, true, true, true), Some(Reset::Class));
+    assert_eq!(io.drain(&mut transport, true, true, false), None);
+    assert_eq!(
+        io.drain(&mut transport, true, true, true),
+        Some(Reset::Class)
+    );
     assert_eq!((tx, rx), (0x54, 0x5005));
     let clear_in = [2, 1, 0, 0, BOT_IN, 0, 0, 0];
     let clear_out = [2, 1, 0, 0, BOT_OUT, 0, 0, 0];
-    assert!(io.begin_clear(&t, clear_out).is_err());
-    let stale = io.begin_clear(&t, clear_in).unwrap();
+    assert!(io.begin_clear(&transport, clear_out).is_err());
+    let stale = io.begin_clear(&transport, clear_in).unwrap();
     tx = apply(tx, BOT_IN, CLEAR_DATA0);
     // A second class reset before the first control status ACK.
     io.begin_reset(Reset::Class);
-    io.drain(&mut t, true, true, true).unwrap();
-    let current = io.begin_clear(&t, clear_in).unwrap();
+    io.drain(&mut transport, true, true, true).unwrap();
+    let current = io.begin_clear(&transport, clear_in).unwrap();
     tx = apply(tx, BOT_IN, CLEAR_DATA0);
-    assert!(io.finish_clear(&mut t, stale, tx == 0x24, true).is_err());
-    io.finish_clear(&mut t, current, tx == 0x24, true).unwrap();
-    let out = io.begin_clear(&t, clear_out).unwrap();
+    assert!(
+        io.finish_clear(&mut transport, stale, tx == 0x24, true)
+            .is_err()
+    );
+    io.finish_clear(&mut transport, current, tx == 0x24, true)
+        .unwrap();
+    let out = io.begin_clear(&transport, clear_out).unwrap();
     rx = apply(rx, BOT_OUT, CLEAR_DATA0);
-    assert!(!io.may_arm_out(&t));
-    io.finish_clear(&mut t, out, rx == 0x2005, true).unwrap();
-    assert!(io.may_arm_out(&t));
+    assert!(!io.may_arm_out(&transport));
+    io.finish_clear(&mut transport, out, rx == 0x2005, true)
+        .unwrap();
+    assert!(io.may_arm_out(&transport));
     assert_eq!(apply(rx, BOT_OUT, ARM), 0x3005);
     let mut cbw = [0; 31];
     cbw[..8].copy_from_slice(b"USBCnext");
     cbw[14] = 6; // TEST UNIT READY
-    let new = io.queue_out(&t, &cbw).unwrap();
+    let new = io.queue_out(&transport, &cbw).unwrap();
     assert!(io.take_out(bad, true).is_err());
     let (data, len) = io.take_out(new, true).unwrap();
-    assert!(t.command(&data[..len], 0).is_ok());
+    assert!(transport.command(&data[..len], 0).is_ok());
 }
 
 use mountweazle_core::{
@@ -109,7 +117,12 @@ impl Default for Banks {
 
 impl Banks {
     // The host supplies a completed, stopped RX bank.
-    fn command(&mut self, c: &mut Composite, t: &mut Transport, count: u32) -> bool {
+    fn command(
+        &mut self,
+        composite: &mut Composite,
+        transport: &mut Transport,
+        count: u32,
+    ) -> bool {
         let mut cbw = [0; 31];
         cbw[..8].copy_from_slice(b"USBCread");
         cbw[8] = 8;
@@ -122,32 +135,34 @@ impl Banks {
         }
         self.words[RX_ADDR + 1] = count;
         let mut bytes = [0; PACKET];
-        let mut n = 0;
+        let mut received_bytes = 0;
         // SAFETY: full simulated PMA, disjoint packet and count, synchronous C call.
         if !unsafe {
             mw_bulk_read_out(
                 self.words.as_ptr(),
                 bytes.as_mut_ptr(),
                 PACKET as u32,
-                &mut n,
+                &mut received_bytes,
             )
         } {
             return false;
         }
-        let io = c.bulk().unwrap();
-        let ticket = io.queue_out(t, &bytes[..n as usize]).unwrap();
+        let io = composite.bulk().unwrap();
+        let ticket = io
+            .queue_out(transport, &bytes[..received_bytes as usize])
+            .unwrap();
         let (packet, len) = io.take_out(ticket, true).unwrap();
-        let cmd = c.command(t, &packet[..len]).unwrap();
+        let cmd = composite.command(transport, &packet[..len]).unwrap();
         assert_eq!(cmd.transfer, HostTransfer::In(8));
-        t.plan(HostTransfer::In(8)).unwrap();
+        transport.plan(HostTransfer::In(8)).unwrap();
         true
     }
 
-    fn stage(&mut self, c: &mut Composite, id: InTicket) -> bool {
+    fn stage(&mut self, composite: &mut Composite, id: InTicket) -> bool {
         if self.pending.is_some() || self.tx & !TX_DTOG != TX_NAK {
             return false;
         }
-        let Some(bytes) = c.bulk().and_then(|io| io.transmit(id)) else {
+        let Some(bytes) = composite.bulk().and_then(|io| io.transmit(id)) else {
             return false;
         };
         // SAFETY: full simulated PMA and bounded, live slice. No retained pointers.
@@ -160,12 +175,14 @@ impl Banks {
         true
     }
 
-    fn ack(&mut self, c: &mut Composite, t: &mut Transport, id: InTicket) -> bool {
+    fn ack(&mut self, composite: &mut Composite, transport: &mut Transport, id: InTicket) -> bool {
         if self.pending != Some(id) || self.tx & !TX_DTOG != (TX_NAK | TX_CTR) {
             return false;
         }
-        let Some(io) = c.bulk() else { return false };
-        if io.sent(t, id, true).is_err() {
+        let Some(io) = composite.bulk() else {
+            return false;
+        };
+        if io.sent(transport, id, true).is_err() {
             return false;
         }
         self.tx &= !TX_CTR;
@@ -173,17 +190,26 @@ impl Banks {
         true
     }
 
-    fn queue_read(&mut self, c: &mut Composite, t: &mut Transport, status: bool) -> InTicket {
-        assert!(self.command(c, t, CBW_COUNT));
-        let data = c.bulk().unwrap().queue_in(t, &CAPACITY).unwrap();
+    fn queue_read(
+        &mut self,
+        composite: &mut Composite,
+        transport: &mut Transport,
+        status: bool,
+    ) -> InTicket {
+        assert!(self.command(composite, transport, CBW_COUNT));
+        let data = composite
+            .bulk()
+            .unwrap()
+            .queue_in(transport, &CAPACITY)
+            .unwrap();
         if !status {
             return data;
         }
-        assert!(self.stage(c, data));
+        assert!(self.stage(composite, data));
         self.host_ack();
-        assert!(self.ack(c, t, data));
-        t.finish(true).unwrap();
-        c.bulk().unwrap().queue_in(t, &[]).unwrap()
+        assert!(self.ack(composite, transport, data));
+        transport.finish(true).unwrap();
+        composite.bulk().unwrap().queue_in(transport, &[]).unwrap()
     }
 
     fn host_ack(&mut self) {
@@ -203,54 +229,62 @@ const CBW_COUNT: u32 = RX_CAPACITY | 31;
 
 #[test]
 fn bank_faults_and_ack_order() {
-    let mut c = Composite::default();
-    let mut t = Transport::default();
-    let mut b = Banks::default();
-    assert!(c.configure(0));
+    let mut composite = Composite::default();
+    let mut transport = Transport::default();
+    let mut banks = Banks::default();
+    assert!(composite.configure(0));
     for bad in [31, RX_CAPACITY | 65, 0xffff] {
-        assert!(!b.command(&mut c, &mut t, bad));
-        assert_eq!(t.phase(), Phase::AwaitCommand);
+        assert!(!banks.command(&mut composite, &mut transport, bad));
+        assert_eq!(transport.phase(), Phase::AwaitCommand);
     }
-    assert!(b.command(&mut c, &mut t, CBW_COUNT));
-    let id = c.bulk().unwrap().queue_in(&mut t, &CAPACITY).unwrap();
-    b.words[TX_ADDR] = RX_BANK as u32;
-    let before = b.words;
-    assert!(!b.stage(&mut c, id));
-    assert_eq!(b.words, before);
-    b.words[TX_ADDR] = TX_BANK as u32;
-    assert!(b.stage(&mut c, id));
-    assert_eq!(b.payload(), CAPACITY);
-    assert!(!b.stage(&mut c, id));
-    assert!(!b.ack(&mut c, &mut t, id));
-    assert!(t.finish(true).is_err());
-    b.host_ack();
-    assert!(b.ack(&mut c, &mut t, id));
-    t.finish(true).unwrap();
-    let status = c.bulk().unwrap().queue_in(&mut t, &[]).unwrap();
-    assert!(b.stage(&mut c, status));
-    assert_eq!(b.payload(), b"USBSread\0\0\0\0\0");
-    b.host_ack();
-    assert!(!b.ack(&mut c, &mut t, id));
-    assert!(!c.bulk().unwrap().may_arm_out(&t));
-    assert!(b.ack(&mut c, &mut t, status));
-    assert!(c.bulk().unwrap().may_arm_out(&t));
+    assert!(banks.command(&mut composite, &mut transport, CBW_COUNT));
+    let id = composite
+        .bulk()
+        .unwrap()
+        .queue_in(&mut transport, &CAPACITY)
+        .unwrap();
+    banks.words[TX_ADDR] = RX_BANK as u32;
+    let before = banks.words;
+    assert!(!banks.stage(&mut composite, id));
+    assert_eq!(banks.words, before);
+    banks.words[TX_ADDR] = TX_BANK as u32;
+    assert!(banks.stage(&mut composite, id));
+    assert_eq!(banks.payload(), CAPACITY);
+    assert!(!banks.stage(&mut composite, id));
+    assert!(!banks.ack(&mut composite, &mut transport, id));
+    assert!(transport.finish(true).is_err());
+    banks.host_ack();
+    assert!(banks.ack(&mut composite, &mut transport, id));
+    transport.finish(true).unwrap();
+    let status = composite
+        .bulk()
+        .unwrap()
+        .queue_in(&mut transport, &[])
+        .unwrap();
+    assert!(banks.stage(&mut composite, status));
+    assert_eq!(banks.payload(), b"USBSread\0\0\0\0\0");
+    banks.host_ack();
+    assert!(!banks.ack(&mut composite, &mut transport, id));
+    assert!(!composite.bulk().unwrap().may_arm_out(&transport));
+    assert!(banks.ack(&mut composite, &mut transport, status));
+    assert!(composite.bulk().unwrap().may_arm_out(&transport));
 }
 
 #[test]
 fn bus_reset_between_stage_and_callback() {
     for status in [false, true] {
         for ctr_pending in [false, true] {
-            let mut c = Composite::default();
-            let mut t = Transport::default();
-            let mut b = Banks::default();
-            assert!(c.configure(0));
-            let stale = b.queue_read(&mut c, &mut t, status);
-            assert!(b.stage(&mut c, stale));
+            let mut composite = Composite::default();
+            let mut transport = Transport::default();
+            let mut banks = Banks::default();
+            assert!(composite.configure(0));
+            let stale = banks.queue_read(&mut composite, &mut transport, status);
+            assert!(banks.stage(&mut composite, stale));
             if ctr_pending {
-                b.host_ack();
+                banks.host_ack();
             }
-            c.bus_reset();
-            assert!(!b.ack(&mut c, &mut t, stale));
+            composite.bus_reset();
+            assert!(!banks.ack(&mut composite, &mut transport, stale));
             let mut idle = Idle {
                 ep0: true,
                 bulk_in: false,
@@ -260,19 +294,22 @@ fn bus_reset_between_stage_and_callback() {
                 cdc_out: true,
                 cdc_notify: true,
             };
-            assert_eq!(c.drain(&mut t, idle), None);
+            assert_eq!(composite.drain(&mut transport, idle), None);
             // Simulate cancellation and clearing the hardware event before reuse.
-            b = Banks::default();
+            banks = Banks::default();
             idle.bulk_in = true;
-            assert_eq!(c.drain(&mut t, idle), Some(Drained::Unconfigured));
-            assert!(c.configure(0));
-            let current = b.queue_read(&mut c, &mut t, status);
-            assert!(!b.stage(&mut c, stale));
-            assert!(b.stage(&mut c, current));
-            b.host_ack();
-            assert!(!b.ack(&mut c, &mut t, stale));
-            assert!(b.ack(&mut c, &mut t, current));
-            assert_eq!(c.bulk().unwrap().may_arm_out(&t), status);
+            assert_eq!(
+                composite.drain(&mut transport, idle),
+                Some(Drained::Unconfigured)
+            );
+            assert!(composite.configure(0));
+            let current = banks.queue_read(&mut composite, &mut transport, status);
+            assert!(!banks.stage(&mut composite, stale));
+            assert!(banks.stage(&mut composite, current));
+            banks.host_ack();
+            assert!(!banks.ack(&mut composite, &mut transport, stale));
+            assert!(banks.ack(&mut composite, &mut transport, current));
+            assert_eq!(composite.bulk().unwrap().may_arm_out(&transport), status);
         }
     }
 }

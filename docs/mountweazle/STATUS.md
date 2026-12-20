@@ -792,3 +792,62 @@ runner's tag environment variable. ShellCheck, actionlint, fresh firmware
 and emulator venv installations and isolated production/debug distribution
 builds passed. Hosted confirmation of those changes is pending. No release
 was invoked. M1 remains open.
+
+### M1 parameter naming review on `17c2e4c` · 2026-12-20
+
+MW-ENG-02/04/07, MW-TST-01, ADR-019. Local working tree.
+The journal scheduler, flash service, writer and queue now distinguish
+page counts, event capacity and page bytes at their declarations. The
+[review rules](engineering/CODING_STANDARD.md#parameter-and-variable-names)
+and [host checks](engineering/QUALITY_RELEASE.md#host-quality-checks)
+cover future changes. In isolated negative tests Clippy rejected a
+single-letter argument. The supplemental check flagged all four const
+parameters on each original JournalPools declaration.
+
+Rust debug, release and ASan passed 120 tests each. The capture fixture
+passed three tests, Miri passed nine and the engineering and offline
+updater suites passed 21 and seven respectively. Strict C builds,
+ASan/UBSan, C and Rust Memcheck and one million inputs per PMA and
+settings fuzzer passed. All 14 ARM link measurements and both emulated
+image hashes matched the published baseline. No physical or hosted
+qualification is implied.
+
+## M1 · Controller Security Assurance · 2026-12-20
+
+[Review procedure](engineering/CONTROLLER_SECURITY.md) and
+[M1 verification checklist](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11#issuecomment-7890131082)
+track MW-SEC-01 under ADR-018/019. T-SEC-01 remains open.
+
+[PR 50](https://github.com/Jaegermeiste/mountweazle-firmware/pull/50)
+introduced the active quality workflow on master at 15:50 UTC after the
+daily slot. Zero scheduled events were expected at review time. The first
+eligible slot is 2026-12-21 04:17 UTC. Confirm delivery using the
+[nightly check](engineering/QUALITY_RELEASE.md#nightly-delivery).
+[Manual run 50648937524](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50648937524)
+passed Linux, Windows and extended jobs on master
+`db90ab438b9ab1e1651607f48a48322b60f5d697`. This covers host checks only.
+
+## M1 · SSDF and private intake · 2026-12-20
+
+At 9c7657b the [Level 1 review](engineering/SECURITY_BASELINE.md) recorded
+7 observed, 7 partial, 3 unknown, 1 gap and 6 deferred controls.
+GitHub confirmed private reporting enabled on the fork. No report was
+submitted. Verify [policy](../../SECURITY.md) visibility after default-branch
+publication. See [implementation](https://github.com/Jaegermeiste/mountweazle-firmware/issues/24#issuecomment-7890458773)
+and [review](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11#issuecomment-7890459494).
+
+The [lessons register](engineering/security-lessons.csv) starts with
+three partial analogies and one planned media check. Host checks at the
+same source revision passed using the following commands in a fresh
+temporary directory assigned to `out` (absolute path).
+
+```bash
+cc -std=c11 -Wall -Wextra -Werror mountweazle/probes/usb-pma/test_layout.c -o "$out/pma"
+"$out/pma"
+(cd mountweazle/crates/core && cargo +stable test --frozen --target-dir "$out/target" --test bulk_io --test journal_pools)
+```
+
+PMA layouts A–G and 11 Rust tests passed. Installed stable matched the
+1.100.1 pin. Hardware behavior and T-SEC-01 remain open. [SBOM planning](https://github.com/Jaegermeiste/mountweazle-firmware/issues/45#issuecomment-7890460305)
+and [independent release review](https://github.com/Jaegermeiste/mountweazle-firmware/issues/16#issuecomment-7890460875)
+remain pending.

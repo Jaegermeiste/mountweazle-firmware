@@ -132,11 +132,11 @@ mod tests {
                 bytes[12] = flags;
                 let expected = match (flags, length) {
                     (0 | 0x80, 0) => Ok(HostTransfer::None),
-                    (0, n) => Ok(HostTransfer::Out(n)),
-                    (0x80, n) => Ok(HostTransfer::In(n)),
+                    (0, transfer_bytes) => Ok(HostTransfer::Out(transfer_bytes)),
+                    (0x80, transfer_bytes) => Ok(HostTransfer::In(transfer_bytes)),
                     _ => Err(DecodeError::ReservedFlags),
                 };
-                assert_eq!(decode(&bytes, 0).map(|c| c.transfer), expected);
+                assert_eq!(decode(&bytes, 0).map(|command| command.transfer), expected);
             }
         }
     }

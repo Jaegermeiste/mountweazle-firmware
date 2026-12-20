@@ -161,15 +161,15 @@ mod tests {
             mw_ep0_setup(&mut ep, 0x0680, 0x0200, 0, requested);
             let mut offset = 0;
             while ep.phase == DESCRIPTOR_IN {
-                let n = mw_ep0_tx_len(&ep) as u8;
-                assert!(n > 0 && n <= MPS);
-                for i in 0..n {
+                let packet_bytes = mw_ep0_tx_len(&ep) as u8;
+                assert!(packet_bytes > 0 && packet_bytes <= MPS);
+                for i in 0..packet_bytes {
                     let byte = mw_ep0_tx_byte(&ep, i);
                     assert_eq!(byte, DIAGNOSTIC_CONFIG[offset + usize::from(i)].into());
                     assert_eq!(byte, mw_ep0_tx_byte(&ep, i));
                 }
-                assert_eq!(mw_ep0_tx_byte(&ep, n), -1);
-                offset += usize::from(n);
+                assert_eq!(mw_ep0_tx_byte(&ep, packet_bytes), -1);
+                offset += usize::from(packet_bytes);
                 assert_eq!(mw_ep0_in_complete(&mut ep), -1);
             }
             assert_eq!(offset, usize::from(requested).min(DIAGNOSTIC_CONFIG.len()));
@@ -214,9 +214,9 @@ fn cached_serial_prefixes_survive_reset_and_cancel_on_setup() {
     for length in 1..=255 {
         mw_ep0_reset(&mut ep);
         mw_ep0_setup(&mut ep, GET_DESCRIPTOR, SERIAL, EN_US, length);
-        let n = length.min(50) as u8;
-        assert_eq!(mw_ep0_tx_len(&ep), i16::from(n));
-        for i in 0..n {
+        let response_bytes = length.min(50) as u8;
+        assert_eq!(mw_ep0_tx_len(&ep), i16::from(response_bytes));
+        for i in 0..response_bytes {
             let byte = match i {
                 0 => 50,
                 1 => 3,
@@ -225,7 +225,7 @@ fn cached_serial_prefixes_survive_reset_and_cancel_on_setup() {
             };
             assert_eq!(mw_ep0_tx_byte(&ep, i), i16::from(byte));
         }
-        assert_eq!(mw_ep0_tx_byte(&ep, n), -1);
+        assert_eq!(mw_ep0_tx_byte(&ep, response_bytes), -1);
         mw_ep0_setup(&mut ep, GET_DESCRIPTOR, STRING_ZERO, 0, 4);
         for (i, byte) in [4, 3, 9, 4].into_iter().enumerate() {
             assert_eq!(mw_ep0_tx_byte(&ep, i as u8), byte);

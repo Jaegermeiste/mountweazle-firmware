@@ -120,8 +120,8 @@ impl DiagnosticPort {
         if endpoint != CDC_OUT || packet.len() > usize::from(BULK_PACKET) || self.reply.is_some() {
             return 0;
         }
-        for (index, &b) in packet.iter().enumerate() {
-            if b == b'\n' {
+        for (index, &byte) in packet.iter().enumerate() {
+            if byte == b'\n' {
                 let command = self.status_line.get(..self.used);
                 self.reply = Some(if matches!(command, Some(b"STATUS" | b"STATUS\r")) {
                     journal_status(journal)
@@ -135,7 +135,7 @@ impl DiagnosticPort {
                 return index + 1;
             }
             if let Some(slot) = self.status_line.get_mut(self.used) {
-                *slot = b;
+                *slot = byte;
             }
             self.used = (self.used + 1).min(self.status_line.len() + 1);
         }
@@ -298,9 +298,9 @@ pub fn controller_serial(uid: [u32; 3]) -> Option<[u8; SERIAL_CHARS]> {
     const HEX: &[u8; 16] = b"0123456789ABCDEF";
     let digest = crate::backup_identity::native_id(uid)?;
     let mut serial = [0; SERIAL_CHARS];
-    for (pair, b) in serial.as_chunks_mut::<2>().0.iter_mut().zip(digest) {
-        pair[0] = HEX[usize::from(b >> 4)];
-        pair[1] = HEX[usize::from(b & 0xf)];
+    for (pair, byte) in serial.as_chunks_mut::<2>().0.iter_mut().zip(digest) {
+        pair[0] = HEX[usize::from(byte >> 4)];
+        pair[1] = HEX[usize::from(byte & 0xf)];
     }
     Some(serial)
 }

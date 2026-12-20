@@ -20,15 +20,25 @@ fn sealed(text: &str, generation: u32) -> [u8; SIZE] {
 fn resolves_all_dependencies_before_exposing_an_active_view() {
     let text = format!("; snapshot\n{}{}", ONE, TWO).replace('\n', "\r\n");
     let set = validate(text.as_bytes(), &LIMITS).unwrap();
-    let [Some(a), Some(b)] = set.drives() else {
+    let [Some(drive_a), Some(drive_b)] = set.drives() else {
         panic!("two configured units")
     };
     assert_eq!(
-        (a.unit, a.instance, a.profile, a.head_settle_ms),
+        (
+            drive_a.unit,
+            drive_a.instance,
+            drive_a.profile,
+            drive_a.head_settle_ms
+        ),
         (0, "test-a", "bench", 12)
     );
     assert_eq!(
-        (b.unit, b.instance, b.profile, b.head_settle_ms),
+        (
+            drive_b.unit,
+            drive_b.instance,
+            drive_b.profile,
+            drive_b.head_settle_ms
+        ),
         (1, "test-b", "bench", 16)
     );
 }
@@ -105,8 +115,8 @@ fn rejects_out_of_bounds_and_unavailable_units() {
         Problem::OutsideEnvelope
     );
     let mut text = ONE.to_owned();
-    for n in 0..8 {
-        text.push_str(&format!("[profile.p{n}]\nhead_settle_ms=12\n"));
+    for profile_index in 0..8 {
+        text.push_str(&format!("[profile.p{profile_index}]\nhead_settle_ms=12\n"));
     }
     assert_eq!(
         validate(text.as_bytes(), &LIMITS).unwrap_err().problem,

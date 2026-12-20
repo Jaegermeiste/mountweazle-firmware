@@ -78,13 +78,17 @@ impl BulkIo {
     /// BOT recovery observer, not a general standard-request dispatcher.
     /// Pass a new SETUP only after superseding any previous EP0 operation.
     /// USB 2.0 §9.4.1, BOT §5.3.4. A failed match must not advance BOT.
-    pub fn begin_clear(&mut self, t: &Transport, setup: [u8; 8]) -> Result<ClearTicket, Error> {
+    pub fn begin_clear(
+        &mut self,
+        transport: &Transport,
+        setup: [u8; 8],
+    ) -> Result<ClearTicket, Error> {
         let pipe = match setup {
             [ENDPOINT_RECIPIENT, CLEAR_FEATURE, 0, 0, BOT_IN, 0, 0, 0] => Pipe::In,
             [ENDPOINT_RECIPIENT, CLEAR_FEATURE, 0, 0, BOT_OUT, 0, 0, 0] => Pipe::Out,
             _ => return Err(Error::WrongPhase),
         };
-        if !self.ready() || t.expected_clear() != Some(pipe) {
+        if !self.ready() || transport.expected_clear() != Some(pipe) {
             return Err(Error::WrongPhase);
         }
         let id = self.clear.submit().ok_or(Error::WrongPhase)?;
@@ -102,41 +106,45 @@ impl BulkIo {
     /// and the matching EP0 status ACK before advancing the recovery order.
     pub fn finish_clear(
         &mut self,
-        t: &mut Transport,
+        transport: &mut Transport,
         ticket: ClearTicket,
         stopped_at_data0: bool,
         status_acked: bool,
     ) -> Result<(), Error> {
         if !self.ready()
-            || t.expected_clear() != Some(ticket.pipe)
+            || transport.expected_clear() != Some(ticket.pipe)
             || !self
                 .clear
                 .complete(ticket.id, stopped_at_data0 && status_acked)
         {
             return Err(Error::WrongPhase);
         }
-        t.clear_halt(ticket.pipe)
+        transport.clear_halt(ticket.pipe)
     }
 
     /// Only the foreground owner may rearm a stopped OUT bank. Recheck
     /// in the same critical section as the endpoint register update.
-    pub fn may_arm_out(&self, t: &Transport) -> bool {
+    pub fn may_arm_out(&self, transport: &Transport) -> bool {
         self.ready()
             && self.rx.available()
-            && (t.phase() == Phase::AwaitCommand || t.remaining(Pipe::Out).is_some_and(|n| n > 0))
+            && (transport.phase() == Phase::AwaitCommand
+                || transport
+                    .remaining(Pipe::Out)
+                    .is_some_and(|remaining_bytes| remaining_bytes > 0))
     }
 
     /// Stage one received packet. Command processing and OUT residue
     /// accounting remain with the handler after take_out.
-    pub fn queue_out(&mut self, t: &Transport, bytes: &[u8]) -> Result<OutTicket, Error> {
+    pub fn queue_out(&mut self, transport: &Transport, bytes: &[u8]) -> Result<OutTicket, Error> {
         if bytes.len() > PACKET {
             return Err(Error::InvalidCount);
         }
-        if !self.may_arm_out(t) {
+        if !self.may_arm_out(transport) {
             return Err(Error::WrongPhase);
         }
-        if t.remaining(Pipe::Out)
-            .is_some_and(|n| bytes.len() > n as usize)
+        if transport
+            .remaining(Pipe::Out)
+            .is_some_and(|remaining_bytes| bytes.len() > remaining_bytes as usize)
         {
             return Err(Error::InvalidCount);
         }
@@ -166,21 +174,21 @@ impl BulkIo {
 
     /// Supply one full packet or the exact remaining data. For a CSW,
     /// pass an empty slice. The adapter generates the status from transport.
-    pub fn queue_in(&mut self, t: &mut Transport, bytes: &[u8]) -> Result<InTicket, Error> {
+    pub fn queue_in(&mut self, transport: &mut Transport, bytes: &[u8]) -> Result<InTicket, Error> {
         if !self.ready() || !self.tx.available() {
             return Err(Error::WrongPhase);
         }
-        let status = t.phase() == Phase::StatusReady;
+        let status = transport.phase() == Phase::StatusReady;
         let mut data = [0; PACKET];
         let len = if status {
             if !bytes.is_empty() {
                 return Err(Error::InvalidCount);
             }
-            let csw = t.take_status()?;
+            let csw = transport.take_status()?;
             data[..csw.len()].copy_from_slice(&csw);
             csw.len()
         } else {
-            let remaining = t.remaining(Pipe::In).ok_or(Error::WrongPhase)?;
+            let remaining = transport.remaining(Pipe::In).ok_or(Error::WrongPhase)?;
             if remaining == 0 || bytes.len() != PACKET.min(remaining as usize) {
                 return Err(Error::InvalidCount);
             }
@@ -206,16 +214,16 @@ impl BulkIo {
         if !matches!(self.link, Link::Configured) {
             return None;
         }
-        let p = self.packet.as_ref()?;
-        match p.kind {
-            Kind::Data(id) | Kind::Status(id) if id == ticket => Some(p.bytes()),
+        let packet = self.packet.as_ref()?;
+        match packet.kind {
+            Kind::Data(id) | Kind::Status(id) if id == ticket => Some(packet.bytes()),
             _ => None,
         }
     }
     /// Confirm actual ACK. Return data byte count, or None for CSW.
     pub fn sent(
         &mut self,
-        t: &mut Transport,
+        transport: &mut Transport,
         ticket: InTicket,
         acked: bool,
     ) -> Result<Option<usize>, Error> {
@@ -225,11 +233,11 @@ impl BulkIo {
         let packet = self.packet.take().ok_or(Error::WrongPhase)?;
         match packet.kind {
             Kind::Status(_) => {
-                t.status_sent()?;
+                transport.status_sent()?;
                 Ok(None)
             }
             Kind::Data(_) => {
-                t.progress(Pipe::In, u32::from(packet.len))?;
+                transport.progress(Pipe::In, u32::from(packet.len))?;
                 Ok(Some(usize::from(packet.len)))
             }
             Kind::Out => Err(Error::WrongPhase),
@@ -249,7 +257,7 @@ impl BulkIo {
     /// Delay the control ACK until both pipes and storage have drained.
     pub fn drain(
         &mut self,
-        t: &mut Transport,
+        transport: &mut Transport,
         rx_idle: bool,
         tx_idle: bool,
         storage_idle: bool,
@@ -265,11 +273,11 @@ impl BulkIo {
         self.packet = None;
         match reason {
             Reset::Class => {
-                t.bulk_reset();
+                transport.bulk_reset();
                 self.link = Link::Configured;
             }
             Reset::Bus => {
-                *t = Transport::default();
+                *transport = Transport::default();
                 self.link = Link::Unconfigured;
             }
         }

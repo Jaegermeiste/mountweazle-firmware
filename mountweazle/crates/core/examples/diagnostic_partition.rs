@@ -14,8 +14,9 @@ fn wire_guid(arg: Option<String>) -> Result<[u8; 16], String> {
     if !arg.is_ascii() || arg.len() != 32 {
         return Err("expected 16 hex bytes".into());
     }
-    for (i, b) in bytes.iter_mut().enumerate() {
-        *b = u8::from_str_radix(&arg[i * 2..i * 2 + 2], 16).map_err(|e| e.to_string())?;
+    for (i, byte) in bytes.iter_mut().enumerate() {
+        *byte =
+            u8::from_str_radix(&arg[i * 2..i * 2 + 2], 16).map_err(|error| error.to_string())?;
     }
     Ok(bytes)
 }

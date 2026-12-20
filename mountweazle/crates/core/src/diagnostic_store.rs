@@ -20,8 +20,8 @@ fn generation(bank: &Bank) -> Result<Option<u32>, record::Error> {
     if seal.payload.len() != PREFIX + TAIL {
         return Ok(None);
     }
-    for (i, p) in bank[..2].iter().enumerate() {
-        if seal.payload[4 * i..4 * i + 4] != record::checksum(p).to_le_bytes() {
+    for (i, page) in bank[..2].iter().enumerate() {
+        if seal.payload[4 * i..4 * i + 4] != record::checksum(page).to_le_bytes() {
             return Ok(None);
         }
     }
@@ -30,12 +30,18 @@ fn generation(bank: &Bank) -> Result<Option<u32>, record::Error> {
 
 pub fn newest(banks: [&Bank; 2]) -> Result<Option<(usize, u32)>, record::Error> {
     Ok(match (generation(banks[0])?, generation(banks[1])?) {
-        (Some(a), Some(b)) if a == b && banks[0] != banks[1] => {
+        (Some(first_generation), Some(second_generation))
+            if first_generation == second_generation && banks[0] != banks[1] =>
+        {
             return Err(record::Error::Conflict);
         }
-        (Some(a), Some(b)) if b > a => Some((1, b)),
-        (Some(a), _) => Some((0, a)),
-        (_, Some(b)) => Some((1, b)),
+        (Some(first_generation), Some(second_generation))
+            if second_generation > first_generation =>
+        {
+            Some((1, second_generation))
+        }
+        (Some(first_generation), _) => Some((0, first_generation)),
+        (_, Some(second_generation)) => Some((1, second_generation)),
         _ => None,
     })
 }
@@ -57,22 +63,26 @@ pub fn prepare(
     image: &mut Bank,
 ) -> Result<(usize, u32), Error> {
     let current = newest(banks).map_err(Error::Record)?;
-    if current.map(|(_, g)| g) != expected {
+    if current.map(|(_, generation)| generation) != expected {
         return Err(Error::Stale);
     }
-    if current.is_none() && banks.iter().any(|b| b.iter().flatten().any(|&v| v != 0xff)) {
+    if current.is_none()
+        && banks
+            .iter()
+            .any(|bank| bank.iter().flatten().any(|&byte| byte != 0xff))
+    {
         return Err(Error::Unrecoverable);
     }
     let next = expected
         .unwrap_or(0)
         .checked_add(1)
         .ok_or(Error::Exhausted)?;
-    for (n, sector) in image[..2]
+    for (sector_index, sector) in image[..2]
         .iter_mut()
-        .flat_map(|p| p.as_chunks_mut::<512>().0)
+        .flat_map(|page| page.as_chunks_mut::<512>().0)
         .enumerate()
     {
-        volume.export_stage(n, sector);
+        volume.export_stage(sector_index, sector);
     }
     let (data, seal) = image.split_at_mut(2);
     record::prepare_with(
@@ -81,8 +91,8 @@ pub fn prepare(
         next,
         PREFIX + TAIL,
         |payload| {
-            for (i, p) in data.iter().enumerate() {
-                payload[4 * i..4 * i + 4].copy_from_slice(&record::checksum(p).to_le_bytes());
+            for (i, page) in data.iter().enumerate() {
+                payload[4 * i..4 * i + 4].copy_from_slice(&record::checksum(page).to_le_bytes());
             }
             for (i, slot) in payload[PREFIX..]
                 .as_chunks_mut::<512>()
@@ -110,25 +120,28 @@ pub fn verify(image: &Bank, readback: &Bank, committed: bool) -> Result<(), Erro
     Ok(())
 }
 pub fn restore(volume: &mut Volume<'_>, banks: [&Bank; 2]) -> Result<Option<u32>, Error> {
-    let Some((i, g)) = newest(banks).map_err(Error::Record)? else {
-        return if banks.iter().all(|b| b.iter().flatten().all(|&v| v == 0xff)) {
+    let Some((bank_index, generation)) = newest(banks).map_err(Error::Record)? else {
+        return if banks
+            .iter()
+            .all(|bank| bank.iter().flatten().all(|&byte| byte == 0xff))
+        {
             Ok(None)
         } else {
             Err(Error::Unrecoverable)
         };
     };
-    let bank = banks[i];
+    let bank = banks[bank_index];
     let seal = record::inspect(&bank[2], Store::DiagnosticStaging)
         .map_err(Error::Record)?
         .ok_or(Error::Unrecoverable)?;
     let sectors = bank[..2]
         .iter()
-        .flat_map(|p| p.as_chunks::<512>().0)
+        .flat_map(|page| page.as_chunks::<512>().0)
         .chain(seal.payload[PREFIX..].as_chunks::<512>().0);
-    for (n, sector) in sectors.enumerate() {
-        volume.import_stage(n, sector);
+    for (sector_index, sector) in sectors.enumerate() {
+        volume.import_stage(sector_index, sector);
     }
-    Ok(Some(g))
+    Ok(Some(generation))
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -146,10 +159,12 @@ pub enum Mount {
 /// A future schema or conflicting committed generation requires review.
 pub fn recover_mount(volume: &mut Volume<'_>, banks: [&Bank; 2]) -> Result<Mount, Error> {
     match restore(volume, banks) {
-        Ok(Some(g)) if volume.validate_directory().is_ok() => Ok(Mount::Restored(g)),
-        Ok(Some(g)) => {
+        Ok(Some(generation)) if volume.validate_directory().is_ok() => {
+            Ok(Mount::Restored(generation))
+        }
+        Ok(Some(generation)) => {
             volume.regenerate();
-            Ok(Mount::RebuiltDirectory(g))
+            Ok(Mount::RebuiltDirectory(generation))
         }
         Ok(None) => {
             volume.regenerate();
@@ -159,7 +174,7 @@ pub fn recover_mount(volume: &mut Volume<'_>, banks: [&Bank; 2]) -> Result<Mount
             volume.regenerate();
             Ok(Mount::RebuiltAfterLoss)
         }
-        Err(e) => Err(e),
+        Err(error) => Err(error),
     }
 }
 

@@ -96,7 +96,7 @@ pub(crate) fn identifier(value: &str) -> Result<&str, Problem> {
     if value.is_empty()
         || !value
             .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
     {
         return Err(Problem::InvalidValue);
     }
@@ -126,16 +126,19 @@ impl<'a> Parser<'a> {
             "system" => Ok(Section::System),
             "diagnostics" => Ok(Section::Diagnostics),
             "drive_a" | "drive_b" => {
-                let i = usize::from(name == "drive_b");
-                self.drives[i].line = line;
-                Ok(Section::Drive(i))
+                let drive_index = usize::from(name == "drive_b");
+                self.drives[drive_index].line = line;
+                Ok(Section::Drive(drive_index))
             }
             "drive_a.overrides" | "drive_b.overrides" => {
                 Ok(Section::Override(usize::from(name == "drive_b.overrides")))
             }
             _ => {
                 let id = identifier(name.strip_prefix("profile.").ok_or(Problem::Unsupported)?)?;
-                if self.profiles[..self.count].iter().any(|p| p.name == id) {
+                if self.profiles[..self.count]
+                    .iter()
+                    .any(|profile| profile.name == id)
+                {
                     return Err(Problem::Duplicate);
                 }
                 let profile = self
@@ -162,40 +165,44 @@ impl<'a> Parser<'a> {
             }
             (Section::System, "schema_version") if value == "1" => assign(&mut self.version, ()),
             (Section::System, "schema_version") => Err(Problem::Unsupported),
-            (Section::Drive(i), "physical_unit") => assign(
-                &mut self.drives[i].unit,
+            (Section::Drive(drive_index), "physical_unit") => assign(
+                &mut self.drives[drive_index].unit,
                 value.parse().map_err(|_| Problem::InvalidValue)?,
             ),
-            (Section::Drive(i), "profile") => {
-                assign(&mut self.drives[i].profile, identifier(value)?)
+            (Section::Drive(drive_index), "profile") => {
+                assign(&mut self.drives[drive_index].profile, identifier(value)?)
             }
-            (Section::Drive(i), "instance_id") => {
-                assign(&mut self.drives[i].instance, identifier(value)?)
+            (Section::Drive(drive_index), "instance_id") => {
+                assign(&mut self.drives[drive_index].instance, identifier(value)?)
             }
-            (Section::Override(i), "head_settle_ms") => assign(&mut self.drives[i].settle, ms()?),
-            (Section::Profile(i), "head_settle_ms") => assign(&mut self.profiles[i].settle, ms()?),
+            (Section::Override(drive_index), "head_settle_ms") => {
+                assign(&mut self.drives[drive_index].settle, ms()?)
+            }
+            (Section::Profile(profile_index), "head_settle_ms") => {
+                assign(&mut self.profiles[profile_index].settle, ms()?)
+            }
             _ => Err(Problem::Unsupported),
         }
     }
-    fn resolve(&self, b: Binding<'a>, limits: &Limits) -> Result<Drive<'a>, Problem> {
-        let unit = b.unit.ok_or(Problem::Missing)?;
+    fn resolve(&self, binding: Binding<'a>, limits: &Limits) -> Result<Drive<'a>, Problem> {
+        let unit = binding.unit.ok_or(Problem::Missing)?;
         let range = limits
             .get(unit)
             .and_then(Option::as_ref)
             .ok_or(Problem::OutsideEnvelope)?;
-        let name = b.profile.ok_or(Problem::Missing)?;
+        let name = binding.profile.ok_or(Problem::Missing)?;
         let profile = self.profiles[..self.count]
             .iter()
-            .find(|p| p.name == name)
+            .find(|profile| profile.name == name)
             .ok_or(Problem::MissingProfile)?;
         let base = profile.settle.ok_or(Problem::Missing)?;
-        let effective = b.settle.unwrap_or(base);
+        let effective = binding.settle.unwrap_or(base);
         if !range.contains(&base) || !range.contains(&effective) {
             return Err(Problem::OutsideEnvelope);
         }
         Ok(Drive {
             unit,
-            instance: b.instance.ok_or(Problem::Missing)?,
+            instance: binding.instance.ok_or(Problem::Missing)?,
             profile: name,
             head_settle_ms: effective,
         })
@@ -227,7 +234,7 @@ pub fn validate<'a>(bytes: &'a [u8], limits: &Limits) -> Result<Candidate<'a>, I
         if raw.starts_with('[') {
             let name = raw
                 .strip_prefix('[')
-                .and_then(|s| s.strip_suffix(']'))
+                .and_then(|section| section.strip_suffix(']'))
                 .ok_or_else(|| error(Problem::Syntax))?;
             section = Some(parser.section(name, line).map_err(error)?);
         } else {
@@ -241,37 +248,38 @@ pub fn validate<'a>(bytes: &'a [u8], limits: &Limits) -> Result<Candidate<'a>, I
                 .map_err(error)?;
         }
     }
-    if parser.version.is_none() || parser.drives.iter().all(|b| b.line == 0) {
+    if parser.version.is_none() || parser.drives.iter().all(|binding| binding.line == 0) {
         return Err(Invalid {
             line: 0,
             problem: Problem::Missing,
         });
     }
-    for p in &parser.profiles[..parser.count] {
-        if p.settle.is_none() {
+    for profile in &parser.profiles[..parser.count] {
+        if profile.settle.is_none() {
             return Err(Invalid {
-                line: p.line,
+                line: profile.line,
                 problem: Problem::Missing,
             });
         }
     }
     let mut drives = [None; 2];
-    for (i, b) in parser.drives.into_iter().enumerate() {
-        if b.line != 0 || b.settle.is_some() {
-            drives[i] = Some(parser.resolve(b, limits).map_err(|problem| Invalid {
-                line: b.line,
-                problem,
-            })?);
+    for (drive_index, binding) in parser.drives.into_iter().enumerate() {
+        if binding.line != 0 || binding.settle.is_some() {
+            drives[drive_index] =
+                Some(parser.resolve(binding, limits).map_err(|problem| Invalid {
+                    line: binding.line,
+                    problem,
+                })?);
         }
     }
-    if let [Some(a), Some(b)] = drives {
-        if a.unit == b.unit {
+    if let [Some(drive_a), Some(drive_b)] = drives {
+        if drive_a.unit == drive_b.unit {
             return Err(Invalid {
                 line: parser.drives[1].line,
                 problem: Problem::UnitConflict,
             });
         }
-        if a.instance == b.instance {
+        if drive_a.instance == drive_b.instance {
             return Err(Invalid {
                 line: parser.drives[1].line,
                 problem: Problem::InstanceConflict,
