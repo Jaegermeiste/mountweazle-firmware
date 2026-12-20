@@ -7,8 +7,11 @@ Greaseweazle, designed to provide native operating system access to
 physical floppy disk drives while preserving upstream raw-flux
 functionality.
 
-The project initially targets Windows 11 and Greaseweazle V4.1
-hardware, with the objective of providing traditional floppy disk
+MountWeazle requires Greaseweazle V4.1. It has not been designed
+for or validated on older hardware revisions. V4.1 qualification
+is in progress.
+
+The project targets Windows 11 with the goal of traditional floppy disk
 access through standard USB storage protocols and existing operating
 system drivers.
 

@@ -39,3 +39,67 @@ If the authenticated API cannot persist grouping and sorting on the personal pro
 Done means the work item is complete. Passed means the identified verification actually passed. Neither Project automation nor a parent-issue progress percentage determines requirement satisfaction.
 
 Record intended GitHub mutations and observed outcomes using the [session checkpoint procedure](SESSION_RECOVERY.md). On resumption, reconcile stable identifiers and existing human edits before retrying.
+
+## Continuous user guide review
+
+Maintain the [public guide](https://github.com/Jaegermeiste/mountweazle-firmware/wiki)
+alongside each change. The repository holds requirements, design and test
+evidence. The wiki explains what a person can actually do. If code and
+approved behavior disagree, flag it in the engineering issue, explain the
+observed limitation and keep unverified instructions out of the guide.
+
+| Milestone task | Reader's question |
+|---|---|
+| [M0 #59](https://github.com/Jaegermeiste/mountweazle-firmware/issues/59) | What can I do today and what should I leave alone? |
+| [M1 #52](https://github.com/Jaegermeiste/mountweazle-firmware/issues/52) | Where are my settings and diagnostics? |
+| [M2 #53](https://github.com/Jaegermeiste/mountweazle-firmware/issues/53) | How do I choose drives and understand startup? |
+| [M3 #54](https://github.com/Jaegermeiste/mountweazle-firmware/issues/54) | How do I read and change disks safely? |
+| [M4 #55](https://github.com/Jaegermeiste/mountweazle-firmware/issues/55) | What happens when I save, protect or format a disk? |
+| [M5 #56](https://github.com/Jaegermeiste/mountweazle-firmware/issues/56) | How do I switch modes or cancel an operation? |
+| [M6 #57](https://github.com/Jaegermeiste/mountweazle-firmware/issues/57) | How do I install, update and recover a supported version? |
+| [F1 #58](https://github.com/Jaegermeiste/mountweazle-firmware/issues/58) | Which additional systems and formats actually work? |
+
+1. For each new milestone, including future ones, find or create one
+   documentation sub-issue under its parent with marker
+   `<!-- mw-guide:M1 -->` (replace M1 with the milestone ID). Link the
+   milestone, Project, release scope, verification issue and relevant IDs.
+   Keep this work separate from normative requirement coverage.
+2. During design identify the reader's goal and assumptions. At implementation
+   compare actual defaults, error messages and tests with the engineering
+   reference. Update affected pages with the change, or record why the
+   reader's experience is unchanged. Distinguish deployed versions from
+   development behavior. Never publish release instructions ahead of support.
+3. Use short steps, familiar words and one worked example. For each setting
+   show where to find it, default, units, allowed values, interactions,
+   effect, activation, confirmation, undo and recovery. Put warnings before
+   risky steps. Explain delays, invisible devices, unexpected prompts and
+   safe stopping points. Use synthetic examples without private user data.
+4. Review the staged change and run the check below. Inspect wiki edits in
+   the separate wiki checkout. Store guide originals in [the media library](../../../mountweazle/wiki/README.md)
+   and preserve shared brand artwork and notices in the kit. The online check
+   compares every published image and notice with its staged Git blob. Verify published links, sidebar navigation and graphics.
+   Obtain authorization before publishing. Record the matched source revision,
+   wiki revision, pages, walkthrough results or no-impact rationale and
+   outstanding gaps on the milestone task.
+5. At the milestone gate repeat the walkthrough from Home as a first-time
+   reader against the candidate. Reconcile any outstanding drift and link
+   the task to the exit review. A documentation check never qualifies hardware.
+
+### Checking for drift
+
+From the root run
+`python3 -B docs/mountweazle/engineering/check_user_guide.py --online`.
+It compares **staged and committed files** and the public wiki HEAD with
+[the last reviewed inputs](wiki-review.json). Stage intended files first.
+Untracked and unstaged changes are outside this check. Omit `--online` for
+a partial local check. A network error leaves wiki verification pending.
+
+The [workflow](../../../.github/workflows/guide-review.yml) checks both
+push branches, PRs and the default branch daily. Differences flag a review,
+including changes to tests or tooling that may have no end-user impact.
+Compare the PR diff and the wiki history since the recorded revision.
+After review, copy only the reported values into the corresponding
+`reviewed` entries, update the review note and task link, stage the record
+and rerun. The record excludes itself. Never refresh hashes automatically.
+A wiki-only change needs a follow-up review commit in the main repository.
+This check detects changed inputs, not incorrect prose.

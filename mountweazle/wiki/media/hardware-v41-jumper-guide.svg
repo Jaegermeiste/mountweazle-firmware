@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="453" viewBox="0 0 900 453" role="img" aria-labelledby="title desc">
+  <title id="title">Greaseweazle V4.1 connector and jumper guide</title>
+  <desc id="desc">Viewed from above with USB-C at the bottom. Pin 1 is at the far left of the ribbon header. The mini Molex is at the top right. USB 5V ENABLE is on the right just below it. WRITE-ENABLE is a separate jumper near the middle.</desc>
+  <rect width="900" height="453" rx="16" fill="#f7f5ef"/>
+  <g fill="#23383d" font-family="Segoe UI, DejaVu Sans, sans-serif" font-size="20">
+    <g font-weight="bold" text-anchor="middle">
+      <text x="326" y="37">34-pin ribbon socket</text>
+      <text x="597" y="37">Mini Molex</text>
+      <text x="595" y="430">USB-C</text>
+    </g>
+    <path d="M326 48v36M597 48v36" fill="none" stroke="#23383d" stroke-width="3"/>
+    <rect x="163" y="85" width="525" height="302" rx="14" fill="#126453"/>
+    <g stroke="#d7b473" stroke-width="6" fill="#f7f5ef">
+      <circle cx="185" cy="108" r="10"/><circle cx="666" cy="108" r="10"/>
+      <circle cx="185" cy="364" r="10"/><circle cx="666" cy="328" r="10"/>
+    </g>
+    <path d="M257 137v66h51m24-65v37l42 42v44m60-128v32l-36 36v67m-21 58v40h140m-104-68h39v49h78" stroke="#45947e" stroke-width="4" fill="none"/>
+    <rect x="227" y="77" width="320" height="60" fill="#17272b" rx="4"/>
+    <path d="M239 96h295m-295 23h295" stroke="#c8bfa1" stroke-width="7" stroke-dasharray="6 12"/>
+    <path d="M374 77h26v14h-26z" fill="#f7f5ef"/>
+    <path d="M229 164l11-18 11 18z" fill="white"/>
+    <rect x="564" y="77" width="66" height="68" rx="4" fill="#fff8e7"/>
+    <path d="M576 81v45m14-45v45m14-45v45m14-45v45" stroke="#c0bda8" stroke-width="6"/>
+    <text x="597" y="167" font-size="15" fill="#fff" text-anchor="middle">+5V GND NC</text>
+    <text x="187" y="226" font-size="16" fill="#fff">Greaseweazle V4.1</text>
+    <g fill="#23383d">
+      <rect x="287" y="250" width="38" height="26"/><rect x="350" y="241" width="38" height="26"/>
+      <rect x="320" y="297" width="52" height="51" stroke="#e1ded0" stroke-dasharray="3 4" stroke-width="7"/>
+      <rect x="454" y="227" width="42" height="112" rx="3"/>
+      <rect x="609" y="191" width="22" height="43" rx="2"/>
+    </g>
+    <path d="M465 234v102m20-102v102" stroke="#ddd2b4" stroke-width="7" stroke-dasharray="6 12"/>
+    <rect x="455" y="282" width="20" height="35" rx="3" fill="#ffbf52"/>
+    <rect x="595" y="181" width="50" height="63" rx="9" fill="none" stroke="#ffbf52" stroke-width="4"/>
+    <circle cx="620" cy="201" r="5" fill="#eee0bf"/><circle cx="620" cy="223" r="5" fill="#eee0bf"/>
+    <rect x="568" y="359" width="54" height="36" rx="5" fill="#acc1c5"/>
+    <rect x="573" y="379" width="44" height="11" rx="5" fill="#23383d"/>
+    <path d="M98 155h64" stroke="#23383d" stroke-width="3"/>
+    <path d="M162 155h58l-9-7m9 7-9 7" stroke="#fff" stroke-width="3" fill="none"/>
+    <text x="25" y="161" font-weight="bold">Pin 1</text>
+    <text x="25" y="191" font-size="17">Striped edge</text>
+    <path d="M647 212h42" stroke="#ffbf52" stroke-width="4"/>
+    <path d="M688 212h30" stroke="#914510" stroke-width="4"/>
+    <g fill="#914510" font-weight="bold">
+      <text x="730" y="204">USB 5V</text>
+      <text x="730" y="230">ENABLE</text>
+    </g>
+    <g font-size="17">
+      <text x="713" y="269">Jumper removed</text>
+      <text x="713" y="293">for external</text>
+      <text x="713" y="317">board power</text>
+      <text x="25" y="430">V4.1 · Top view</text>
+    </g>
+    <path d="M465 395V315m-8 9 8-9 8 9" stroke="#fff" stroke-width="7" fill="none" stroke-linejoin="round"/>
+    <path d="M465 395V315m-8 9 8-9 8 9" stroke="#23383d" stroke-width="3" fill="none" stroke-linejoin="round"/>
+    <rect x="291" y="395" width="221" height="47" rx="8" fill="#23383d"/>
+    <text x="401" y="426" font-weight="bold" font-size="21" fill="#fff" text-anchor="middle">WRITE-ENABLE</text>
+  </g>
+</svg>

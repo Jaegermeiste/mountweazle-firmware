@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 480" role="img"><title>MountWeazle — MountWeazle-Icon-Color</title><rect width="480" height="480" fill="#f7f5ef"/><g transform="translate(-4.920000000000016 28.64) scale(1.04)"><g stroke="#23383d" stroke-width="7" stroke-linejoin="round" stroke-linecap="round">
+<!-- lower full-height 5.25 inch drive -->
+<path d="M46 242 93 211 H378 L425 242 V358 H46Z" fill="#a9a99d"/>
+<rect x="46" y="242" width="379" height="116" rx="7" fill="#e8dfcb"/>
+<!-- Full-width disk slot with central finger recess -->
+<path d="M79 278 H188 V265 H283 V278 H392 V299 H283 V325 H188 V299 H79 Z" fill="#b6ae9b" stroke="#23383d" stroke-width="4"/>
+<path d="M79 287 H392" stroke="#23383d" stroke-width="12" stroke-linecap="butt"/>
+<!-- Quarter-turn latch at 75 percent of slot width; projecting rounded paddle -->
+<circle cx="314" cy="286" r="20" fill="#23383d" stroke="none"/>
+<path d="M306 265 Q314 259 322 265 Q329 269 329 280 L325 326 Q314 334 303 326 L299 280 Q299 269 306 265Z" fill="#e8dfcb" stroke="#23383d" stroke-width="5"/>
+<path d="M309 276 L306 318" stroke="#23383d" stroke-width="3"/>
+<rect x="85" y="259" width="23" height="8" rx="2" fill="#d18029" stroke="none"/>
+<!-- upper 3.5 inch drive -->
+<path d="M118 151 153 129 H319 L354 151 V239 H118Z" fill="#a9a99d"/>
+<rect x="118" y="151" width="236" height="88" rx="6" fill="#e8dfcb"/>
+<rect x="135" y="169" width="202" height="15" rx="3" fill="#23383d" stroke="none"/>
+<rect x="296" y="199" width="39" height="20" rx="3" fill="#a9a99d" stroke-width="3"/>
+<circle cx="145" cy="210" r="5" fill="#d18029" stroke="none"/>
+</g>
+<!-- Snow-capped mountain silhouette -->
+<g stroke="#23383d" stroke-width="6" stroke-linejoin="round" stroke-linecap="round">
+<path d="M126 125 L236 38 L346 125 Z" fill="#62777b"/>
+<path d="M190 74 L236 38 L282 74 L261 69 L248 83 L233 71 L217 84 L207 70 Z" fill="#ffffff"/>
+</g></g></svg>

@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="490" viewBox="0 0 960 490" role="img" aria-labelledby="title desc">
+  <title id="title">MountWeazle recommended wiring for Greaseweazle V4.1</title>
+  <desc id="desc">USB-C data connects the PC and board. A 34-pin ribbon connects the board and drives. With USB 5V ENABLE removed, one external supply powers the board through mini Molex and each drive directly.</desc>
+  <rect width="960" height="490" rx="18" fill="#f7f5ef"/>
+  <g font-family="Segoe UI, DejaVu Sans, sans-serif" fill="#23383d" font-size="20">
+    <g font-weight="bold" text-anchor="middle" font-size="23">
+      <text x="103" y="49">Computer</text>
+      <text x="464" y="49">Greaseweazle V4.1</text>
+      <text x="830" y="49">Floppy drives</text>
+    </g>
+    <g fill="#23383d">
+      <rect x="30" y="100" width="146" height="94" rx="8"/>
+      <path d="M87 185h32v22h27v7H60v-7h27z"/>
+      <rect x="38" y="108" width="130" height="77" rx="2" fill="#c6e4e1"/>
+      <path d="M61 167l27-34 12 14 14-21 32 41z" fill="#08766e"/>
+      <path d="M103 142l11-16 12 16-12-5z" fill="#fff"/>
+    </g>
+    <g stroke="#08766e" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M190 150h155m-144-11-11 11 11 11m133-22 11 11-11 11"/>
+      <path d="M582 150h130m-119-11-11 11 11 11m108-22 11 11-11 11"/>
+    </g>
+    <g text-anchor="middle" font-weight="bold" fill="#00685f">
+      <text x="268" y="126">USB-C</text><text x="268" y="186">Data cable</text>
+      <text x="647" y="126">34-pin</text><text x="647" y="186">Ribbon</text>
+    </g>
+    <g transform="translate(358 84)">
+      <rect width="212" height="136" rx="10" fill="#126453"/>
+      <g fill="#f7f5ef" stroke="#d4b16c" stroke-width="4">
+        <circle cx="16" cy="16" r="5"/><circle cx="196" cy="16" r="5"/>
+        <circle cx="16" cy="120" r="5"/><circle cx="196" cy="120" r="5"/>
+      </g>
+      <rect x="35" y="-4" width="105" height="24" rx="2" fill="#1a272a"/>
+      <rect x="149" y="-4" width="32" height="26" rx="2" fill="#fcf9ed"/>
+      <path d="M158 0v17m7-17v17m7-17v17" stroke="#b0b5ae" stroke-width="3"/>
+      <path d="M46 20v42h19m47-42v19l24 24h16m-36 21h42v37" fill="none" stroke="#42927f" stroke-width="3"/>
+      <rect x="69" y="47" width="51" height="51" rx="3" fill="#23383d" stroke="#c8dad3" stroke-width="5" stroke-dasharray="2 4"/>
+      <rect x="151" y="116" width="31" height="23" rx="3" fill="#a9b6bb"/>
+      <text x="92" y="122" font-size="15" fill="#fff" text-anchor="middle">V4.1</text>
+    </g>
+    <g transform="translate(725 76)">
+      <rect width="209" height="77" rx="7" fill="#23383d"/>
+      <rect x="7" y="7" width="195" height="63" rx="3" fill="#ecdfc9"/>
+      <rect x="22" y="23" width="164" height="10" rx="3"/>
+      <rect x="23" y="49" width="18" height="7" rx="2" fill="#d37620"/>
+      <rect x="157" y="43" width="28" height="16" rx="3"/>
+      <rect y="90" width="209" height="77" rx="7" fill="none" stroke="#68787a" stroke-width="3" stroke-dasharray="8 5"/>
+      <rect x="22" y="107" width="164" height="8" rx="3" fill="#68787a"/>
+      <text x="104" y="147" text-anchor="middle" font-size="18">Optional second</text>
+    </g>
+    <g fill="#914510" font-size="19" font-weight="bold" text-anchor="middle">
+      <text x="464" y="281">Mini Molex · 5 V</text>
+      <text x="823" y="281">Each drive’s power</text>
+    </g>
+    <g stroke="#ae5012" fill="none" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M302 363H823V301m-10 11 10-11 10 11M464 363v-62m-10 11 10-11 10 11"/>
+      <circle cx="464" cy="363" r="5" fill="#ae5012"/>
+    </g>
+    <rect x="30" y="324" width="273" height="78" rx="10" fill="#914510"/>
+    <g fill="white" text-anchor="middle">
+      <text x="166" y="357" font-weight="bold">Shared external</text>
+      <text x="166" y="383">power supply</text>
+    </g>
+    <text x="646" y="396" font-size="18" text-anchor="middle">Use the power each drive requires.</text>
+    <rect x="30" y="425" width="904" height="48" rx="9" fill="#23383d"/>
+    <text x="482" y="457" font-size="21" font-weight="bold" text-anchor="middle" fill="#fff">With power off, remove USB 5V ENABLE before connecting power.</text>
+  </g>
+</svg>

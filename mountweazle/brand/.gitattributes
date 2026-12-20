@@ -1,0 +1,4 @@
+# Preserve exported artwork and third-party license bytes on every checkout.
+*.svg -text whitespace=cr-at-eol
+Barlow-OFL.txt -text -whitespace
+README.txt -text whitespace=cr-at-eol

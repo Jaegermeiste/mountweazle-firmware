@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="510" viewBox="0 0 600 510" role="img" aria-labelledby="title description">
+  <title id="title">Initialize Disk. Click Cancel to leave the disk alone.</title>
+  <desc id="description">Disk 2 is checked and GPT is selected in this example. An arrow points to Cancel, to the right of OK.</desc>
+  <rect width="600" height="510" rx="14" fill="#f7f5ef"/>
+  <g font-family="Segoe UI, DejaVu Sans, sans-serif" font-size="17" fill="#192d32">
+    <rect x="21" y="23" width="564" height="410" rx="8" fill="#23383d" opacity=".12"/>
+    <rect x="18" y="18" width="564" height="410" rx="8" fill="#fff" stroke="#819195"/>
+    <text x="34" y="47">Initialize Disk</text>
+    <path d="M547 33l13 13m0-13l-13 13" stroke="#223339" stroke-width="1.6"/>
+    <path d="M19 61h562v359q0 7-7 7H26q-7 0-7-7z" fill="#eff1f3"/>
+    <text x="36" y="88">You must initialize a disk before Logical Disk Manager</text>
+    <text x="36" y="110">can access it.</text>
+    <text x="36" y="141">Select disks:</text>
+    <rect x="36" y="151" width="528" height="70" fill="#fff" stroke="#819195"/>
+    <rect x="43" y="160" width="17" height="17" rx="2" fill="#0067ba"/>
+    <path d="M46 168l4 4 7-8" stroke="#fff" stroke-width="2" fill="none"/>
+    <rect x="66" y="157" width="492" height="23" fill="none" stroke="#576168" stroke-dasharray="2 2"/>
+    <text x="70" y="175">Disk 2</text>
+    <text x="36" y="248">Use the following partition style for the selected disks:</text>
+    <circle cx="50" cy="271" r="9" stroke="#73797e" fill="#fff"/>
+    <circle cx="50" cy="300" r="9" stroke="#0067ba" fill="#fff"/>
+    <circle cx="50" cy="300" r="5" fill="#0067ba"/>
+    <text x="68" y="277">MBR (Master Boot Record)</text>
+    <text x="68" y="306">GPT (GUID Partition Table)</text>
+    <g font-size="16">
+      <text x="36" y="340">Note: The GPT partition style is not recognized by all previous</text>
+      <text x="36" y="361">versions of Windows.</text>
+    </g>
+    <rect x="323" y="378" width="111" height="34" rx="3" fill="#fff" stroke="#0078d4" stroke-width="2"/>
+    <rect x="451" y="378" width="111" height="34" rx="3" fill="#fff" stroke="#8e989c"/>
+    <g text-anchor="middle" font-size="18">
+      <text x="378" y="401">OK</text>
+      <text x="506" y="401">Cancel</text>
+    </g>
+    <g fill="none" stroke="#00685f" stroke-width="4" stroke-linejoin="round" stroke-linecap="round">
+      <rect x="445" y="372" width="123" height="46" rx="7"/>
+      <path d="M430 466h63q14 0 14-14v-20m-11 11 11-11 11 11"/>
+    </g>
+    <text x="34" y="474" font-weight="bold" font-size="22" fill="#00685f">Leave the disk alone. Cancel.</text>
+  </g>
+</svg>

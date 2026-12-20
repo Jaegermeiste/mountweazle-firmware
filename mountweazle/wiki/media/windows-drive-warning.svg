@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="240" viewBox="0 0 600 240" role="img" aria-labelledby="title description">
+  <title id="title">AutoPlay warning. Dismiss the notification.</title>
+  <desc id="description">Windows reports a problem with USB Drive H. The highlighted X in the top right dismisses the message.</desc>
+  <rect width="600" height="240" rx="14" fill="#f7f5ef"/>
+  <g font-family="Segoe UI, DejaVu Sans, sans-serif">
+    <text x="32" y="43" font-size="22" font-weight="bold" fill="#00685f">Dismiss the alert with the X.</text>
+    <path d="M404 35h129q12 0 12 12v17m-10-10 10 10 10-10" fill="none" stroke="#00685f" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="18" y="72" width="564" height="150" rx="12" fill="#292d32"/>
+    <rect x="39" y="91" width="22" height="16" rx="3" fill="#b8dfff"/>
+    <path d="M43 102h14" stroke="#174266" stroke-width="2"/>
+    <text x="74" y="105" font-size="17" fill="#f4f5f6">AutoPlay</text>
+    <g fill="none" stroke-linecap="round">
+      <rect x="525" y="80" width="40" height="38" rx="7" stroke="#75edcf" stroke-width="3"/>
+      <path d="M538 92l14 14m0-14-14 14" stroke="#fff" stroke-width="2"/>
+    </g>
+    <text x="39" y="149" font-size="21" font-weight="bold" fill="#fff">USB Drive (H:)</text>
+    <g font-size="19" fill="#e3e7eb">
+      <text x="39" y="178">There’s a problem with this drive.</text>
+      <text x="39" y="203">Scan the drive now and fix it.</text>
+    </g>
+  </g>
+</svg>

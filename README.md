@@ -1,3 +1,5 @@
+![MountWeazle](mountweazle/brand/MountWeazle-Horizontal-Color.svg)
+
 # MountWeazle
 
 **Native floppy disk access. Modern firmware. Legacy preservation.**
@@ -8,7 +10,9 @@ Its primary objective is to restore the conventional floppy disk experience on m
 
 ## Project Status
 
-**Early development — M0: Foundation**
+**Early development — M1: Transport and early observability**
+
+[Start here if you have a Greaseweazle](https://github.com/Jaegermeiste/mountweazle-firmware/wiki) · [Browse the brand kit](mountweazle/brand/MountWeazle-Brand-Kit-Preview.svg)
 
 MountWeazle is currently under active development. The upstream Greaseweazle firmware 1.8 baseline has passed stock AT32F4 build and artifact validation.
 
@@ -87,7 +91,9 @@ MountWeazle prioritizes:
 
 ## Hardware Compatibility
 
-The initial development platform is Greaseweazle V4.1, targeting AT32F4-based firmware and conventional Shugart-compatible floppy drive mechanisms.
+**MountWeazle requires Greaseweazle V4.1.** MountWeazle has not been designed for or validated on any older hardware revision. Qualification on V4.1 is in progress.
+
+See [Hardware setup](https://github.com/Jaegermeiste/mountweazle-firmware/wiki/Hardware-setup) for board identification, external power and ribbon cable connections to conventional Shugart-compatible drives.
 
 Specific hardware and media compatibility claims will be documented as they are experimentally verified.
 
