@@ -37,6 +37,8 @@ state. For unrelated changes record why the boundary is unchanged.
 
 ## Recurring review
 
+Use the [CodeQL and Dependabot procedure](MANAGED_SECURITY.md) for each gate below. Check both advisory and malware status, verify uploaded language coverage and preserve private review records.
+
 At each engineering resumption check the last eligible nightly result and
 open security follow-ups. Review dependency changes when introduced and
 triage available Dependabot alerts at least weekly during active development.

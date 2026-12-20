@@ -110,7 +110,7 @@ class Offline(unittest.TestCase):
 
     def test_cli_roundtrip_and_no_clobber(self):
         with tempfile.TemporaryDirectory() as work, contextlib.redirect_stdout(io.StringIO()) as out, \
-                contextlib.redirect_stderr(io.StringIO()):
+                contextlib.redirect_stderr(io.StringIO()) as errors:
             raw, pkg = Path(work)/"image.bin", Path(work)/"offline.mwu"
             raw.write_bytes(fixture())
             args = ["pack", str(raw), str(pkg), "--version", "1.8-mw.1-dev"]
@@ -120,7 +120,14 @@ class Offline(unittest.TestCase):
             self.assertEqual(pkg.read_bytes(), self.blob)
             for action in ["inspect", "simulate"]:
                 for sha, code in [(self.trusted, 0), ("0"*64, 1)]:
+                    out.seek(0)
+                    out.truncate()
                     self.assertEqual(mw.main([action, str(pkg), "--sha256", sha]), code)
+                    if code:
+                        self.assertEqual(out.getvalue(), "")
+                        self.assertNotIn(sha, errors.getvalue())
+                    else:
+                        self.assertEqual(json.loads(out.getvalue())["sha256"], digest(pkg.read_bytes()))
 
 
 if __name__ == "__main__":

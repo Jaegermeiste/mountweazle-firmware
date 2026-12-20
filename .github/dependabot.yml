@@ -1,0 +1,25 @@
+# Version proposals go through development. Security updates follow GitHub's
+# default-branch policy. Review every action SHA and Python artifact hash.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: "/"
+    target-branch: mountweazle-dev
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: pip
+    directories:
+      - "/.github/ci"
+      - "/mountweazle/probes/journal-sram"
+    target-branch: mountweazle-dev
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: cargo
+    directories:
+      - "/mountweazle/crates/core"
+      - "/mountweazle/probes/m0-link"
+    target-branch: mountweazle-dev
+    schedule:
+      interval: weekly
