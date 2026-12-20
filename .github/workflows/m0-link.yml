@@ -22,8 +22,7 @@ jobs:
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y srecord clang-format clang-tidy clang cppcheck shellcheck
-          python3 -m venv "$RUNNER_TEMP/m0-venv"
-          "$RUNNER_TEMP/m0-venv/bin/pip" install crcmod==1.7 intelhex==2.3.0
+          bash .github/ci/python.sh "$RUNNER_TEMP/m0-venv" firmware
           cd "$RUNNER_TEMP"
           arm="arm-gnu-toolchain-14.2.rel1-x86_64-arm-none-eabi"
           curl -fsSLO "https://developer.arm.com/-/media/Files/downloads/gnu/14.2.rel1/binrel/$arm.tar.xz"
@@ -60,10 +59,7 @@ jobs:
           set -euo pipefail
           probe=mountweazle/probes/journal-sram
           emu="$RUNNER_TEMP/m1-emulator"
-          python3 -m venv "$emu"
-          "$emu/bin/python" -m pip --isolated install --index-url https://pypi.org/simple \
-            --only-binary=:all: --require-hashes -r "$probe/requirements-emulator.txt"
-          "$emu/bin/python" -m pip check
+          bash .github/ci/python.sh "$emu" emulator
           "$emu/bin/python" -Bu "$probe/probe_window.py" --emulate 2>&1 | tee "$RUNNER_TEMP/m1-thumb.log"
       - name: Retain build evidence
         if: always()

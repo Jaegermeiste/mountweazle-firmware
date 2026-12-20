@@ -762,3 +762,33 @@ Local working tree only. MW-ENG-02/03/04/06/07, MW-TST-01 and ADR-019.
   retained 8 B spare. No target budget increased.
 - Hosted Linux and Windows gates await publication. No physical testing,
   timing qualification, release acceptance or M1 closure.
+
+### M1 hosted quality and build dependency review · 2026-12-20
+
+MW-ENG-04, MW-SEC-01, MW-TST-01, ADR-019 · [Verification #11](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11).
+
+The 27-file publication `83b0854` surfaced two MSVC C4389 warnings in the
+USB bulk fixture. Commit `4f00684` made both endpoint masks unsigned and
+retained /W4 /WX. All seven push, PR and dispatch runs passed at that SHA.
+The [manual run](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50644581123)
+passed Windows (three C fixtures and 120 Rust tests), Linux and extended
+checks. Both quality ZIPs matched the API SHA-256 digests and passed CRC
+checks. The [ARM run](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50644581550)
+matched 14 local measurements and both emulated image hashes.
+
+The OSV version query covered both local Python environments and three
+resolved Actions. Pip 25.1.1 in the ignored emulator environment accounted
+for twelve advisory records mapping to six unique CVEs (2025-8869,
+2026-1703, 2026-3219, 2026-6357, 2026-8643 and 2026-13346). Updating
+only that installer to 26.3.1 left zero matches among 26 distinct
+package/version pairs. Pip check and offline emulation passed. Both Cargo
+lockfiles contain only first-party packages. Dependabot alerts were disabled.
+This snapshot excludes OS packages, compiler internals, bundled dependencies
+inside actions and physical behavior. It establishes no security acceptance.
+
+Separate local hardening pins actions and Python inputs, disables checkout
+credential persistence, limits ordinary CI to read access and uses the
+runner's tag environment variable. ShellCheck, actionlint, fresh firmware
+and emulator venv installations and isolated production/debug distribution
+builds passed. Hosted confirmation of those changes is pending. No release
+was invoked. M1 remains open.

@@ -2,26 +2,33 @@ name: CI
 
 on: [push, pull_request]
 
+permissions:
+  contents: read
+
 jobs:
 
   build-ubuntu:
     runs-on: ubuntu-22.04
     steps:
 
-    - uses: actions/checkout@v6
+    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      with:
+        persist-credentials: false
 
     - name: Set environment variables
       id: vars
       run: |
-        echo "sha_short=$(git rev-parse --short HEAD)" >> $GITHUB_OUTPUT
+        echo "sha_short=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
 
     - name: Dependency packages (apt)
       run: |
         sudo apt update
-        sudo apt -y install git gcc-arm-none-eabi python3-pip srecord zip
+        sudo apt -y install git gcc-arm-none-eabi python3-venv srecord zip
 
     - name: Dependency packages (pip)
-      run: python3 -m pip install --user crcmod intelhex
+      run: |
+        bash .github/ci/python.sh "$RUNNER_TEMP/build-env" firmware
+        echo "$RUNNER_TEMP/build-env/bin" >> "$GITHUB_PATH"
 
     - name: Build dist
       run: |
@@ -50,7 +57,7 @@ jobs:
         mv $P-$V.zip _cidist/
 
     - name: Upload artifacts
-      uses: actions/upload-artifact@v6
+      uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
       with:
         name: greaseweazle-firmware.ci.${{ steps.vars.outputs.sha_short }}
         path: _cidist
