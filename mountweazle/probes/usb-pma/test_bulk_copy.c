@@ -20,12 +20,12 @@ static void test_plan(void)
                 unsigned plan = mw_bulk_plan((uint16_t)old, ep, (enum mw_bulk_change)action);
                 unsigned expected = action == MW_ARM ? status : action == MW_HALT ? stall : nak;
                 unsigned after;
-                if (fixed != (ep & 15) || ((old & status) != nak &&
+                if (fixed != (ep & 15u) || ((old & status) != nak &&
                     ((old & status) != stall || action == MW_ARM))) {
                     MW_CHECK(!plan);
                     continue;
                 }
-                MW_CHECK((plan & 0x8f8f) == (0x8080 | (ep & 15)));
+                MW_CHECK((plan & 0x8f8f) == (0x8080 | (ep & 15u)));
                 after = old ^ (plan & 0x7070);
                 MW_CHECK((after & status) == expected);
                 MW_CHECK((after & toggle) == (action == MW_CLEAR_DATA0 ? 0 : (old & toggle)));
