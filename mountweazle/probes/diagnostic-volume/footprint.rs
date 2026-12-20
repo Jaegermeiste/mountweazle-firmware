@@ -16,6 +16,7 @@ use mountweazle_core::{
     transport::Transport,
 };
 
+#[cfg(not(crash_probe))]
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo<'_>) -> ! {
     loop {
@@ -390,3 +391,47 @@ fn mw_measure_validation(
 }
 #[cfg(device_recovery)]
 size_symbol!(mw_size_stats, mountweazle_core::diagnostic_fat::Sector);
+
+#[cfg(crash_probe)]
+mod crash;
+
+// Additional sizing and emulation image only. The stock startup never calls
+// these roots. No peripheral, flash, drive or normal journal access.
+#[cfg(crash_probe)]
+mod fatal {
+    use super::crash::{CrashLog, REPORT_BYTES};
+    use crate::controller_assert;
+
+    static LOG: CrashLog = CrashLog::empty();
+
+    #[panic_handler]
+    fn panic(info: &core::panic::PanicInfo<'_>) -> ! {
+        LOG.panic(info);
+        mw_crash_stop()
+    }
+
+    // SAFETY: unique emulator stop symbol. No return or unwinding.
+    #[inline(never)]
+    #[unsafe(no_mangle)]
+    fn mw_crash_stop() -> ! {
+        loop {
+            core::hint::spin_loop();
+        }
+    }
+
+    // SAFETY: emulator-only symbol with three integer arguments. Never export
+    // deliberate failure injection to a deployable image or host command.
+    #[unsafe(no_mangle)]
+    extern "C" fn mw_measure_crash(boot: u32, seconds: u32, scenario: u32) {
+        LOG.sample(boot, seconds);
+        controller_assert!(LOG, mw_measure_crash, scenario != 1);
+        assert!(scenario != 2);
+    }
+
+    // SAFETY: unique emulator root. Caller owns one aligned, writable output
+    // array exclusively until return. No pointer is retained.
+    #[unsafe(no_mangle)]
+    extern "C" fn mw_crash_report(output: &mut [u8; REPORT_BYTES]) -> usize {
+        LOG.report(output).len()
+    }
+}

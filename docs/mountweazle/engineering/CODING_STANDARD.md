@@ -64,6 +64,19 @@ diagnostics. Production C skips the expression under `NDEBUG`. Rust
 `assert!` and its equality variants can panic in release too. Use compile-time
 checks for fixed layouts. Review reachable panic paths and their handler
 before target integration. An assertion does not guarantee a journal entry.
+
+For recoverable conditions return an explicit error, contain the affected
+operation and submit a bounded event from normal context. Reserve panic
+for broken invariants. In a final no_std image use one terminal panic
+handler. Never unwind across C, resume the interrupted operation or call
+the normal logger, filesystem or flash driver on the panic stack. Prioritize
+the independent safe-output path. Capture the first failure best-effort,
+including boot and last known uptime, source basename, line and column.
+Use an explicit function label where useful. Exclude payloads, operand
+values, build paths and secrets. Review storage, recursion, stack margin,
+reset and power-loss behavior before deployment. The [M1 crash probe](../../../mountweazle/probes/diagnostic-volume/crash.rs)
+demonstrates volatile capture only.
+
 Python verification tools using `assert` must reject disabled assertions
 before doing work, or use explicit errors for the checks.
 

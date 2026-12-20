@@ -85,7 +85,8 @@ INI
     miri)
         cargo miri setup
         cargo miri test --frozen --lib
-        cargo miri test --frozen --test phase_order;;
+        cargo miri test --frozen --test phase_order
+        cargo miri test --frozen --test crash_log;;
     asan)
         RUSTFLAGS="-Zsanitizer=address -Dwarnings" cargo test --frozen --target x86_64-unknown-linux-gnu;;
     valgrind|coverage)

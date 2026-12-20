@@ -72,6 +72,18 @@ escalate persistent gaps on the verification issue. Inspect failed steps
 separately. For immediate coverage use an authorized manual dispatch on
 the intended ref and verify its SHA. Only a schedule event proves delivery.
 
+For delayed workflows, compare the run's creation time with each job's
+creation, start and completion times. Check the exact SHA and any pending
+approvals. When there are zero jobs, preserve the run ID and monitor it
+before dispatching again. An extra dispatch may simply duplicate the work.
+A job timeout cannot shorten the interval before GitHub creates that job.
+
+```bash
+gh api "repos/$repo/actions/runs/$run" --jq '[.head_sha,.event,.created_at,.status,.conclusion]'
+gh api "repos/$repo/actions/runs/$run/jobs" --paginate --jq '.jobs[]|[.name,.created_at,.started_at,.completed_at,.conclusion]'
+gh api "repos/$repo/actions/runs/$run/pending_deployments" --jq 'length'
+```
+
 ### Extended checks
 
 Run for memory, boundary, transport or persistence changes and before release.
@@ -90,6 +102,9 @@ bash "$q/host.sh" fuzz
 (
   export RUSTUP_TOOLCHAIN=nightly-2026-12-09
   bash "$q/rust.sh" miri
+  # Additional local Linux check with cached standard library sources and dependencies.
+  (cd mountweazle/crates/core && RUSTFLAGS="-Zsanitizer=thread -Dwarnings" \
+    cargo test --frozen -Zbuild-std --target x86_64-unknown-linux-gnu --test crash_log)
   bash "$q/rust.sh" asan
   bash "$q/rust.sh" fuzz
 )
@@ -105,12 +120,13 @@ bash "$q/prove.sh"
   and indirect losses. A possible loss must match one allocation in the
   empty libtest control and the standard thread initialization stack.
   Inspect the full logs, including reachable allocations.
-- Miri covers core unit tests and phase ordering. The Kani harness checks
+- Miri covers core unit tests, phase ordering and first-fault capture.
+  The Kani harness checks
   BOT framing, fields and transfer decoding for symbolic input lengths
   0–32. Inspect verifier warnings and unwinding assertions. Device behavior
-  and arbitrary command sequences are outside the proof. Add ThreadSanitizer
-  when concurrent host execution models shared state. Today callbacks are
-  simulated in sequence. Verify IRQ and DMA timing separately on hardware.
+  and arbitrary command sequences are outside the proof. Use ThreadSanitizer
+  for concurrent first-fault writers. Transport callbacks still run in
+  sequence in the host model. Verify IRQ and DMA timing separately on hardware.
 - Keep fuzzing synthetic. Both fuzzers use libFuzzer and ASan. The Rust
   wrapper borrows input only for the callback and sits outside the safe core.
   On failure retain SHA, versions, seed, corpus, logs and failing input.

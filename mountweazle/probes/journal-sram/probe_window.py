@@ -19,6 +19,7 @@ QUEUE_COMPARISONS = ("mw_size_one_more", "mw_size_two_more", "mw_size_double_dep
 APP_BASE = FLASH_BASE + 16 * KIB
 APP_BYTES = 48 * KIB
 APP_END = APP_BASE + APP_BYTES
+GROWTH_BYTES = 128 * KIB  # Approved envelope, isolated comparison only
 SRAM_BASE = 0x20000000
 STATIC_BYTES = 32 * KIB
 STATIC_END = SRAM_BASE + STATIC_BYTES
@@ -240,6 +241,20 @@ def measure_services(root, app, make, profile, compare, emulate):
         link_services(app, extra, profile, roots + ("device_recovery", "validation"),
                       accounted, upper, opt, "s", helpers)
 
+        if emulate:
+            # All stock checks above keep the original 48 KiB guard. Measure
+            # the added panic paths only in a separate growth-envelope link.
+            from emulate_services import verify_crash
+            print("Additional panic recorder link (not a stock upgrade)")
+            layout = replace_once(initial_layout, f"LENGTH = {APP_BYTES // KIB}K",
+                                  f"LENGTH = {GROWTH_BYTES // KIB}K")
+            (app / "services.ld").write_text(layout)
+            extra[-1] += " -Wl,-u,mw_measure_crash,-u,mw_crash_report"
+            link_services(app, extra, profile, roots + ("device_recovery", "validation", "crash"),
+                          accounted, upper, opt, "s", helpers)
+            verify_crash(app, symbols(app / "services.elf"), APP_BASE, GROWTH_BYTES,
+                         SRAM_BASE, STATIC_BYTES, footprint)
+
 
 def link_services(app, extra, profile, roots, accounted, upper, opt, level, helpers):
     crate = REPO / "mountweazle/crates/core"
@@ -247,6 +262,11 @@ def link_services(app, extra, profile, roots, accounted, upper, opt, level, help
     archive = app / "footprint.a"
     device = "device_recovery" in roots
     options = ["--cfg", "device_recovery"] if device else []
+    capacity = APP_BYTES
+    if "crash" in roots:
+        options.extend(["--cfg", "crash_probe", "--remap-path-prefix", f"{REPO}=."])
+        capacity = GROWTH_BYTES
+    limit = APP_BASE + capacity
     run("rustc", *options, "--edition=2024", "--target", "thumbv7em-none-eabi", "--crate-type=staticlib",
         f"-Copt-level={level}", "-Clto=fat", "-Ccodegen-units=1", "-Cpanic=abort", footprint,
         "--extern", f"mountweazle_core={opt}/thumbv7em-none-eabi/release/libmountweazle_core.rlib",
@@ -288,19 +308,19 @@ def link_services(app, extra, profile, roots, accounted, upper, opt, level, help
     assert measured["u_buf"] == measured["_ebss"]
     assert measured["u_buf"] + STREAM_BYTES <= UPPER_BASE
     end = measured["_ldat"] + measured["_edat"] - measured["_sdat"]
-    assert APP_BASE < end <= APP_END
+    assert APP_BASE < end <= limit
     if helpers:
         listing = run("arm-none-eabi-nm", "-C", app / "services.elf")
         if "compiler_builtins::mem::" in listing:
             raise ValueError("duplicate Rust memory helper retained")
         for name in ("memset", "memcpy", "memmove", "memclr"):
             address = measured["__aeabi_" + name]
-            assert APP_BASE <= address < APP_END
+            assert APP_BASE <= address < limit
             assert all(measured["__aeabi_" + name + suffix] == address
                        for suffix in ("4", "8"))
-    print(f"{profile} retained services: flash {end-APP_BASE} / {APP_BYTES}; "
+    print(f"{profile} retained services: flash {end-APP_BASE} / {capacity}; "
           f"SRAM {measured['u_buf']-SRAM_BASE} / {STATIC_BYTES}; "
-          f"lower state {accounted}; upper storage {upper}; flash headroom {APP_END-end}")
+          f"lower state {accounted}; upper storage {upper}; flash headroom {limit-end}")
 
 
 def build(root, profile, compare, emulate):

@@ -134,3 +134,56 @@ def check_banks(cpu, call, ram):
             assert old ^ (plan & 0x7070) == expected
         for old in (stall1, valid0, nak0 | 0x80, nak0 | 0x8000, nak0 | 0x100):
             assert not call("mw_bulk_plan", old, ep, arm_bank)
+
+
+def verify_crash(app, linked, base, capacity, ram, ram_bytes, source):
+    """Run optimized Rust panics. No reset, flash persistence or device I/O."""
+    binary = app / "crash.bin"
+    run("arm-none-eabi-objcopy", "-O", "binary", app / "services.elf", binary)
+    image = binary.read_bytes()
+    assert len(image) <= capacity
+    stop = linked["mw_crash_stop"]
+    output = linked["u_buf"]  # idle in this isolated emulator
+    stack = ram + ram_bytes
+    report_limit = 192  # Independent bound for the Rust output array.
+    assert output + report_limit < stack
+    lines = source.read_text().splitlines()
+    for scenario, kind, marker, suffix in (
+        (1, "assert", "controller_assert!(LOG,", " in mw_measure_crash"),
+        (2, "panic", "assert!(scenario", ""),
+    ):
+        cpu = uc.Uc(uc.UC_ARCH_ARM, uc.UC_MODE_THUMB | uc.UC_MODE_MCLASS)
+        cpu.ctl_set_cpu_model(arm.UC_CPU_ARM_CORTEX_M4)
+        cpu.mem_map(base, capacity, uc.UC_PROT_READ | uc.UC_PROT_EXEC)
+        cpu.mem_write(base, image)
+        cpu.mem_map(ram, ram_bytes, uc.UC_PROT_READ | uc.UC_PROT_WRITE)
+        # BSS starts zeroed. Copy initialized statics as startup would.
+        cpu.mem_write(linked["_sdat"], image[linked["_ldat"] - base:])
+
+        def execute(name, until, *args):
+            cpu.reg_write(arm.UC_ARM_REG_SP, stack)
+            cpu.reg_write(arm.UC_ARM_REG_LR, base | 1)
+            for register, value in zip(ARGS, args):
+                cpu.reg_write(register, value)
+            cpu.emu_start(linked[name] | 1, until, count=MAX_STEPS)
+            assert cpu.reg_read(arm.UC_ARM_REG_PC) == until, name
+            return cpu.reg_read(ARGS[0])
+
+        canary = b"after report"
+        cpu.mem_write(output + report_limit, canary)
+        execute("mw_measure_crash", base, 7, 41, 0)
+        assert execute("mw_crash_report", base, output) == 0
+        execute("mw_measure_crash", stop, 7, 42, scenario)
+        length = execute("mw_crash_report", base, output)
+        assert 0 < length <= report_limit
+        record = bytes(cpu.mem_read(output, length)).decode("ascii")
+        line, = (number for number, text in enumerate(lines, 1) if marker in text)
+        prefix = f"CRITICAL Rust {kind} boot=7 last_uptime_s=42\r\nfootprint.rs:{line}:"
+        assert record.startswith(prefix) and record.endswith(suffix + "\r\n"), record
+        assert int(record[len(prefix):-(len(suffix) + 2)]) > 0
+        # Re-enter the handler in the emulator only. The first record wins.
+        execute("mw_measure_crash", stop, 7, 43, 3 - scenario)
+        assert execute("mw_crash_report", base, output) == length
+        assert cpu.mem_read(output, length) == record.encode()
+        assert cpu.mem_read(output + report_limit, len(canary)) == canary
+        print("Verified terminal Thumb log", repr(record))

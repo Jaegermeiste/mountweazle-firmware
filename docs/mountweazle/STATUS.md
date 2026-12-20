@@ -1139,3 +1139,73 @@ staging and journal data are used. No device access or release changes.
 Local evidence is in ignored `.session/m1-report-check/`. Hosted checks
 for this follow-up, Windows caching, live USB, actual backup, recovery,
 journal timing, endurance and physical persistence remain open.
+
+## M1 · Hosted timing and fatal Rust diagnostics · 2026-12-20
+
+Published `d4c32f0dff419e73171da12ab436954de9a0bcfb` passed all seven
+runs. [Windows and ARM](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50689352346)
+confirmed all eight synthetic mounts. Four CodeQL uploads matched the SHA.
+These checks cover the diagnostic recovery commit. The panic prototype
+below still awaits publication and hosted verification.
+
+Manual host quality results from the Actions run and jobs APIs, UTC.
+
+| Run | Created | Jobs created | First start | Conclusion |
+|---|---|---|---|---|
+| [Earlier](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50679099245) | 20:58:46 | 20:58:47 | 20:58:49 | Passed |
+| [Delayed](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50683662802) | 21:41:21 | 22:16:02 | 22:16:04 | Passed |
+| [Retry](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50684386323) | 21:48:06 | 22:22:38 | 22:22:40 | Passed |
+| [Current](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50689355036) | 22:35:16 | 22:35:17 | 22:35:19 | Passed |
+
+The two delays preceded creation of all three jobs. Neither showed pending
+deployment approvals. No concurrency group in quality.yml. The API cannot
+establish GitHub's internal cause. The retry duplicated work. Retain the
+schedule and job timeouts. See [queue triage](engineering/QUALITY_RELEASE.md#nightly-delivery).
+
+### First fatal record
+
+Local [#27 evidence](https://github.com/Jaegermeiste/mountweazle-firmware/issues/27#issuecomment-7896030266)
+also covers #26 and #11. MW-DIAG-05, MW-LOG-02, MW-SEC-01, MW-TST-01,
+ADR-015/019. MW-LOG-03/04 and MW-REL-01 remain later gates.
+The [opt-in probe](../../mountweazle/probes/diagnostic-volume/crash.rs)
+claims a single volatile slot before writing. A release/acquire ready flag
+keeps partial messages invisible. Interrupted capture can lose the message.
+The panic path accepts no host fields, does no allocation or flash I/O and
+never tries to recover the interrupted operation. It omits panic arguments,
+directory prefixes and operand values. Long labels are clipped and marked.
+Use the exact source revision with the basename and coordinates. The
+named assertion supplies its function label explicitly.
+
+The emulator exercised a successful predicate, a named assertion, an ordinary
+assertion and a second failure against an occupied slot. Boot 7 and 42 seconds
+were synthetic inputs. Time means last published uptime, with unknown fields
+shown as `?`. The test stops at the terminal loop. An emulator-only readback
+retrieves the log after stopping. A separate host test presents a captured
+record through a protected CRASH.TXT snapshot. A halted controller cannot
+serve that file. No reset survival, live clock or hardware safety claim.
+
+| AT32F4 sizing link | Flash prod / debug | Lower static SRAM prod / debug |
+|---|---:|---:|
+| Stock envelope validation | 47,396 / 49,004 | 20,416 / 20,544 |
+| 128 KiB comparison with panic probe | 52,860 / 54,468 | 20,624 / 20,752 |
+
+Both retain 8,192 upper bytes. The increment includes panic locations,
+deliberate test entry points and the reader. A first shared-core trial
+disturbed the tight debug size comparison and tripped the stock guard.
+Keeping the module in the separate probe restored the original links.
+Only the disposable comparison uses 128 KiB. No deployment or updater change.
+
+Run the [host gates](engineering/QUALITY_RELEASE.md#extended-checks) and
+`probe_window.py --emulate` as above. Local formatting, Clippy, ShellCheck,
+131 Rust tests in each profile, three capture tests, Valgrind, ASan,
+15 Miri tests, six crash tests with ThreadSanitizer and both optimized Thumb
+variants passed. Core coverage remained 97.41% lines and 95.24% regions.
+The coverage filter excludes the test harness. See ignored
+`.session/m1-crash/` for logs and the candidate patch.
+Codex reviewed journal-capacity and media-authority. No dependency change.
+
+Before deployment, verify independent safe outputs, stack and flash-busy
+behavior. Keep the deliberate failures out of firmware. Review a retained
+RAM region with validity and integrity checks, then test watchdog and reset
+retention. Only after validation should normal startup archive a recovered
+record once to the critical journal. Cold power loss can still erase RAM.
