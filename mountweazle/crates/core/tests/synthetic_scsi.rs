@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! Wire-level integration checks using only one synthetic volatile scratch LUN.
+//! Wire-level integration checks for synthetic storage and diagnostic LUNs.
 #[path = "support/ram.rs"]
 mod ram;
 
@@ -584,27 +584,84 @@ fn logical_identity_uses_role_not_lun_geometry_or_backup_domain() {
 }
 
 #[test]
-fn transparent_vpd_distinguishes_three_roles_across_cold_attach() {
-    for _ in 0..2 {
-        let mut ws = mountweazle_core::diagnostic_fat::Workspace::empty();
-        let mut device = Device::diagnostic(b"status", b"active", &mut ws);
-        device.enable_synthetic_luns();
-        device
-            .identify_synthetic_luns([0x03020100, 0x07060504, 0x0b0a0908])
-            .unwrap();
-        for (lun, expected) in [
-            (2, b"fff935019b38535bef3dd467"),
-            (0, b"f819f06aa3faf9061304b643"),
-            (1, b"9cf9b56f52882fd0019f0143"),
-        ] {
-            let mut wrapper = cbw(&[0x12, 1, 0x80, 0, 28, 0], 28, true);
-            wrapper[13] = lun;
-            device.bulk_out(&wrapper).unwrap();
-            let data = input(&mut device);
-            assert_eq!(&data[4..], expected);
-            status(&mut device, 0, 0);
+fn transparent_roles_keep_serial_and_geometry_across_lun_orders() {
+    use mountweazle_core::backup_identity::Role::*;
+    const FIXTURE_UID: [u32; 3] = [0x03020100, 0x07060504, 0x0b0a0908];
+    const LUN_OFFSET: usize = 13;
+    let mut layouts = 0;
+    for (index, order) in [
+        [Diagnostics, DriveA, DriveB],
+        [Diagnostics, DriveB, DriveA],
+        [DriveA, Diagnostics, DriveB],
+        [DriveA, DriveB, Diagnostics],
+        [DriveB, Diagnostics, DriveA],
+        [DriveB, DriveA, Diagnostics],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for count in 1..=order.len() {
+            // Adjacent permutations have the same single-role prefix.
+            if count == 1 && index % 2 != 0 {
+                continue;
+            }
+            layouts += 1;
+            for _ in 0..2 {
+                let mut workspace = mountweazle_core::diagnostic_fat::Workspace::empty();
+                let mut device = Device::diagnostic(b"status", b"active", &mut workspace);
+                let roles = &order[..count];
+                device.configure_roles(roles);
+                device.identify_synthetic_luns(FIXTURE_UID).unwrap();
+                assert_eq!(
+                    device.control([0xa1, 0xfe, 0, 0, 2, 0, 1, 0]),
+                    Reply::MaxLun((count - 1) as u8)
+                );
+                for (lun, role) in roles.iter().enumerate().rev() {
+                    let (serial, blocks) = match role {
+                        Diagnostics => (b"f819f06aa3faf9061304b643", DISK_SECTORS),
+                        DriveA => (b"9cf9b56f52882fd0019f0143", 2880),
+                        DriveB => (b"fff935019b38535bef3dd467", 1440),
+                    };
+                    let mut inquiry = cbw(&[0x12, 1, 0x80, 0, 28, 0], 28, true);
+                    inquiry[LUN_OFFSET] = lun as u8;
+                    device.bulk_out(&inquiry).unwrap();
+                    assert_eq!(&input(&mut device)[4..], serial);
+                    status(&mut device, 0, 0);
+                    let mut capacity = cbw(&[0x25, 0, 0, 0, 0, 0, 0, 0, 0, 0], 8, true);
+                    capacity[LUN_OFFSET] = lun as u8;
+                    device.bulk_out(&capacity).unwrap();
+                    let mut expected = (blocks - 1).to_be_bytes().to_vec();
+                    expected.extend((BLOCK as u32).to_be_bytes());
+                    assert_eq!(input(&mut device), expected);
+                    status(&mut device, 0, 0);
+
+                    if *role != Diagnostics {
+                        let mut write = cbw(&rw(true, 0, 1), BLOCK as u32, false);
+                        write[LUN_OFFSET] = lun as u8;
+                        device.bulk_out(&write).unwrap();
+                        device.clear_halt(Pipe::Out).unwrap();
+                        status(&mut device, BLOCK as u32, 1);
+                    }
+                }
+                // Read sense in the opposite order. Neither the diagnostic
+                // slot nor another drive may consume a pending protection error.
+                for (lun, role) in roles.iter().enumerate() {
+                    let mut request = cbw(&[3, 0, 0, 0, 18, 0], 18, true);
+                    request[LUN_OFFSET] = lun as u8;
+                    device.bulk_out(&request).unwrap();
+                    let response = input(&mut device);
+                    let expected = if *role == Diagnostics {
+                        (0, 0)
+                    } else {
+                        (7, 0x27)
+                    };
+                    assert_eq!((response[2], response[12]), expected);
+                    status(&mut device, 0, 0);
+                }
+            }
         }
     }
+    assert_eq!(layouts, 15);
 }
 
 #[test]

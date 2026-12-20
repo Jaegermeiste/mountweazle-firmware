@@ -10,7 +10,7 @@
 | Power | GW and FD-505 supplied by PC ATX PSU; GW USB power disabled |
 | Host | Windows 11 USB connection |
 | Evidence | User reports successful stock GW CLI flux reads on both mechanisms; write/format not verified |
-| Reference | TEAC FD-05PU USB 3.5-inch drive P/N 19308262-62; capture before repurposing |
+| Historical reference | TEAC FD-05PU USB 3.5-inch drive P/N 19308262-62, unavailable and retired from current testing |
 | Other available | Generic USB-floppy adapter, 26-pin↔34-pin adapter |
 
 A/B here denote GW physical mappings, not proof of Windows letter assignment. Confirm cable twist/jumpers, termination, select/motor wiring, shared signals and board write-enable. V4.1 setup warns against multiple strong 150-ohm terminators on a bus. Do not modify wiring while powered. External ATX supply means removing USB may not reset MCU. Recovery requires actual reset/power procedure per board instructions. No added current/voltage sensing.

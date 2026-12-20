@@ -84,6 +84,7 @@ pub struct Device<'a> {
     operation: Operation,
     offset: usize,
     sense: [Sense; 3],
+    wire_to_slot: [usize; 3],
     selected: usize,
     serials: Option<[scsi::UnitSerial; 3]>,
     ufi: Option<Medium>,
@@ -103,6 +104,7 @@ impl Default for Device<'_> {
             operation: Operation::Ready,
             offset: 0,
             sense: [Sense::default(); 3],
+            wire_to_slot: [0, 1, 2],
             selected: 0,
             serials: None,
             ufi: None,
@@ -132,7 +134,7 @@ impl Device<'_> {
         match self.transport.phase() {
             Phase::AwaitCommand => {
                 let cmd = owner.command(&mut self.transport, packet)?;
-                self.selected = usize::from(cmd.lun);
+                self.selected = self.wire_to_slot[usize::from(cmd.lun)];
                 let planned = if let Some(medium) = self.ufi {
                     scsi::prepare_ufi_read(
                         cmd.cdb,
@@ -372,6 +374,16 @@ impl<'a> Endpoints<'a> {
         Some(())
     }
     pub fn enable_synthetic_luns(&mut self) {
+        use mountweazle_core::backup_identity::Role::*;
+        self.configure_roles(&[Diagnostics, DriveA, DriveB]);
+    }
+
+    /// Wire LUNs are contiguous. Keep sense, serial and geometry indexed
+    /// together in fixed backing slots when the enumeration order changes.
+    pub fn configure_roles(&mut self, roles: &[mountweazle_core::backup_identity::Role]) {
+        use mountweazle_core::backup_identity::Role::*;
+        assert!(self.device.diagnostic.is_some());
+        assert!((1..=self.device.wire_to_slot.len()).contains(&roles.len()));
         // Only a fresh fixture can change topology. Simulate deconfiguration.
         assert_eq!(self.device.transport.phase(), Phase::AwaitCommand);
         assert!(self.queued_in.is_none() && self.queued_out.is_none());
@@ -389,7 +401,15 @@ impl<'a> Endpoints<'a> {
             self.io.drain(&mut self.device.transport, idle),
             Some(Drained::Unconfigured)
         );
-        assert!(self.io.configure(2));
+        for (lun, role) in roles.iter().enumerate() {
+            assert!(!roles[..lun].contains(role));
+            self.device.wire_to_slot[lun] = match role {
+                Diagnostics => 0,
+                DriveA => 1,
+                DriveB => 2,
+            };
+        }
+        assert!(self.io.configure((roles.len() - 1) as u8));
     }
     pub fn cut_next_checkpoint(&mut self, after_bytes: usize) {
         self.device.store.as_mut().unwrap().cut = Some(after_bytes);

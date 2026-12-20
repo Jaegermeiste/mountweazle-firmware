@@ -882,3 +882,15 @@ pending. Compact validation links leave 2,372 / 764 flash bytes. The private
 capture and stock backup checks passed synthetic fixtures only. Keep native
 USB unassigned pending [PID review](https://github.com/pidcodes/pidcodes.github.com/pull/1457).
 No change to physical validation, user support or milestone acceptance.
+
+## M1 · Direct identity observations · 2026-12-20
+
+Published `d213412` passed all five push workflows, plus [Windows diagnostic
+volume and ARM](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50673105426)
+and [extended quality](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50673102880).
+All four managed CodeQL language uploads were confirmed for this revision.
+
+[Local follow-up for #29](engineering/M1_DIRECT_IDENTITY.md) replaces the
+active FD-05PU dependency with direct observations. All 15 simulated layouts
+passed twice. Actual Windows 11 classification, letter and format evidence
+remain open. Keep native USB unassigned. No guide instructions changed.

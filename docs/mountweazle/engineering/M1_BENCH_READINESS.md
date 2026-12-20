@@ -15,7 +15,7 @@ This is a test record and proposed sequence. No change to acceptance criteria or
 | #26 MW-DIAG-01–05 | Read a frozen STATS.TXT while live queue drops change. The prior active view stays unchanged. | Target snapshot refresh, Windows caching, hidden/letterless access and live commands. |
 | #27 MW-LOG-01/02 | Critical and routine per-boot counters in one sector. Nine test arrivals, seven admitted, two dropped. Pending until marker readback. Quarantine takes precedence over idle. CDC status requires no flash reads. | Capture workload and latency, then size pools. Physical erase, faults, endurance and power loss remain open. |
 | #28 MW-CFG-01/02 | All 24 orderings of FAT, root, CONFIG and profile sectors, each complete and one byte short of final persistence. Only complete requested revisions yield the candidate. Separate two-profile, stale, alias, limit and torn-state checks. | Real save boundaries, activation and recovery on target. No historical production schema available to test migration. |
-| #29 MW-USB-02 | Offline comparison of schema-1 Windows observations, including UTF-16, missing bindings, conflicting tokens, malformed captures and redaction. | Same-build TEAC FD-05PU reference and approved native Windows captures per LUN, binding, letters and reconnect. |
+| #29 MW-USB-02 | Offline comparison of schema-1 Windows observations, including UTF-16, missing bindings, conflicting tokens, malformed captures and redaction. | [Same-build Windows pairs](M1_DIRECT_IDENTITY.md), binding, letters and reconnect. Reference drive deferred. |
 | #52 guide | Reviewed [wiki](https://github.com/Jaegermeiste/mountweazle-firmware/wiki) at `bad6d1cb54ab87137fdfea3f6ec16ee50ce7c0b7`. No supported user settings or new board operation introduced. | Before publication show where to find diagnostics, how to distinguish saved from active values, read failures, undo and restore. Walk through on Windows. |
 
 The caller freezes one committed staging generation and supplies the required profile list.
@@ -80,7 +80,7 @@ For existing private files only, outside source control, use the following
 commands from the same shell. Never upload full captures, dumps or device IDs.
 
 ```sh
-python3 -B "$engineering/compare_identity.py" "$TEAC_JSON" "$CANDIDATE_JSON"
+python3 -B "$engineering/compare_identity.py" "$REFERENCE_JSON" "$CANDIDATE_JSON"
 .venv/bin/python -B "$engineering/check_stock_backups.py" "$RECOVERY_ZIP" "$FIRST_BIN" "$SECOND_BIN"
 ```
 
@@ -124,7 +124,7 @@ Any mismatch requires investigation, never an automatic rewrite.
    timing first. Exclude flash and option programming, bootloader paths and
    drive control. Keep native USB disconnected until identity authorization
    and review. Then test RAM-backed diagnostics before synthetic floppy LUNs.
-   The TEAC no-media observation is independent of SWD and PID approval.
+   Proceed without the retired reference drive.
 5. **Flash only when required.** After recovery, verified backups, stable power
    and a reviewed application-only forward and rollback pair, seek a specific
    controlled stock update and rollback grant. Verify identity, full transcript,
