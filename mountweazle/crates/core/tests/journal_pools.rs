@@ -350,3 +350,55 @@ fn first_rotation_skips_torn_slots_and_never_overwrites_unknown_history() {
         }
     }
 }
+
+#[test]
+fn frozen_stats_and_live_cdc_status_do_not_touch_the_controller() {
+    use mountweazle_core::{composite::Composite, diagnostic_fat::Sector};
+    let mut owner = pools();
+    let mut nor = Nor::default();
+    let mut scratch = [0; record::PAGE_BYTES];
+    let mut composite = Composite::default();
+    assert!(composite.configure(2));
+    let port = composite.diagnostics().unwrap();
+    let mut status = |state| {
+        let ticket = port.arm_out().unwrap();
+        let command = b"STATUS\r\n";
+        assert_eq!(port.received(ticket, command, state), Some(command.len()));
+        let (ticket, reply) = port.send().unwrap();
+        assert!(port.sent(ticket));
+        reply
+    };
+    assert_eq!(status(owner.diagnostic_state()), b"journal idle\r\n");
+    for sequence in 0..9 {
+        owner.enqueue(event(Kind::BotReset, sequence), &FILTER);
+    }
+    assert_eq!(status(owner.diagnostic_state()), b"journal pending\r\n");
+    // Body launch/readback, then marker launch/readback. A start is not an ACK.
+    for (tick, state) in [State::Pending, State::Pending, State::Pending, State::Idle]
+        .into_iter()
+        .enumerate()
+    {
+        owner
+            .poll(tick as u64, true, &mut nor, &mut scratch)
+            .unwrap();
+        assert_eq!(owner.diagnostic_state(), state);
+    }
+    let mut buffer = [0; size_of::<Sector>()];
+    let earlier = owner.stats(&mut buffer);
+    assert!(
+        earlier.ends_with(b"routine,00000000,00000001,00000007,00000002,00000007,00000007\r\n")
+    );
+    owner.enqueue(event(Kind::UsbControllerFault, 10), &FILTER);
+    owner.poll(10, true, &mut nor, &mut scratch).unwrap();
+    nor.stuck = true;
+    let reads = nor.reads.get();
+    let starts = nor.starts.len();
+    owner.poll(13, true, &mut nor, &mut scratch).unwrap();
+    assert_eq!(
+        status(owner.diagnostic_state()),
+        b"journal volatile: busy timeout\r\n"
+    );
+    let mut later = [0; size_of::<Sector>()];
+    assert_eq!(owner.stats(&mut later), earlier);
+    assert_eq!((nor.reads.get(), nor.starts.len()), (reads, starts));
+}

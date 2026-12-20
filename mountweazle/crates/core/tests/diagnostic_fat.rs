@@ -454,3 +454,101 @@ mod device_attempts {
         ));
     }
 }
+
+#[test]
+fn committed_directory_is_the_only_source_for_selected_profiles() {
+    use mountweazle_core::{
+        diagnostic_fat::Workspace,
+        diagnostic_store::{self, Bank},
+        record::{MARKER_BYTES, MAX_PAYLOAD, PAGE_BYTES},
+        settings::{self, Problem},
+        snapshot::{self, StagedError},
+    };
+    const EMPTY: Bank = [[0xff; PAGE_BYTES]; 3];
+    const CONFIG: &[u8] = b"[system]\nschema_version=1\n[drive_a]\nphysical_unit=0\ninstance_id=a\nprofile=left\n[drive_b]\nphysical_unit=1\ninstance_id=b\nprofile=right\n";
+    const LEFT: &[u8] = b"head_settle_ms=4\n";
+    const RIGHT: &[u8] = b"head_settle_ms=6\n";
+    let limits = [Some(2..=5), Some(4..=8)];
+    let mut live = Workspace::empty();
+    let mut volume = Volume::new(b"", b"", &mut live).unwrap();
+    let mut root = read(&volume, 2);
+    let mut fat = read(&volume, 1);
+    for (offset, name, cluster, data) in [
+        (96, b"CONFIG  INI", 7u16, CONFIG),
+        (160, b"LEFT    INI", 8, LEFT),
+        (192, b"RIGHT   INI", 9, RIGHT),
+    ] {
+        file(&mut root[offset..], name, cluster, data.len() as u32);
+        fat12(&mut fat, usize::from(cluster), 0xfff);
+        let mut sector = [0; size_of::<Sector>()];
+        sector[..data.len()].copy_from_slice(data);
+        volume.write(u32::from(cluster) + 1, &sector).unwrap();
+    }
+    volume.write(1, &fat).unwrap();
+    volume.write(2, &root).unwrap();
+    let mut first = EMPTY;
+    diagnostic_store::prepare(&volume, [&EMPTY; 2], None, &mut first).unwrap();
+    first.as_flattened_mut()[size_of::<Bank>() - MARKER_BYTES..].fill(0);
+    let mut scratch = Workspace::empty();
+    let mut files = [0; MAX_PAYLOAD];
+    let mut assembled = [0; MAX_PAYLOAD];
+    let names = ["left", "right"];
+    let mut check = |second: &Bank, expected, stems: &[&str]| {
+        snapshot::from_staging(
+            [&first, second],
+            expected,
+            stems,
+            &limits,
+            &mut scratch,
+            &mut files,
+            &mut assembled,
+        )
+        .map(|candidate| {
+            candidate
+                .drives()
+                .map(|drive| drive.unwrap().head_settle_ms)
+        })
+    };
+    assert_eq!(check(&EMPTY, 1, &names), Ok([4, 6]));
+    for bad in ["COMMAND", "ACTIVE", "config", "too_long_name", "../a", ""] {
+        assert_eq!(check(&EMPTY, 1, &[bad]), Err(StagedError::ProfileName));
+    }
+    assert_eq!(
+        check(&EMPTY, 1, &["left", "missing"]),
+        Err(StagedError::Directory(Error::Missing))
+    );
+    assert_eq!(
+        check(&EMPTY, 1, &["left", "LEFT"]),
+        Err(StagedError::Bundle(snapshot::Error::File))
+    );
+    assert!(matches!(
+        check(&EMPTY, 1, &["left"]),
+        Err(StagedError::Bundle(snapshot::Error::Invalid(
+            settings::Invalid {
+                problem: Problem::MissingProfile,
+                ..
+            }
+        )))
+    ));
+    let mut changed = read(&volume, 10);
+    changed[RIGHT.len() - 2] = b'9';
+    volume.write(10, &changed).unwrap();
+    let mut second = EMPTY;
+    diagnostic_store::prepare(&volume, [&first, &EMPTY], Some(1), &mut second).unwrap();
+    for bytes in 0..MARKER_BYTES {
+        second.as_flattened_mut()[size_of::<Bank>() - MARKER_BYTES..][..bytes].fill(0);
+        assert_eq!(check(&second, 1, &names), Ok([4, 6]));
+        assert_eq!(check(&second, 2, &names), Err(StagedError::Revision));
+    }
+    second.as_flattened_mut()[size_of::<Bank>() - MARKER_BYTES..].fill(0);
+    assert_eq!(check(&second, 1, &names), Err(StagedError::Revision));
+    assert!(matches!(
+        check(&second, 2, &names),
+        Err(StagedError::Bundle(snapshot::Error::Invalid(
+            settings::Invalid {
+                problem: Problem::OutsideEnvelope,
+                ..
+            }
+        )))
+    ));
+}

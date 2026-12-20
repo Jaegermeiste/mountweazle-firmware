@@ -182,17 +182,6 @@ pub fn page_report<'a>(page: &[u8], output: &'a mut [u8]) -> Result<&'a [u8], Re
     let omitted = events
         .len()
         .saturating_sub((output.len() - HEADER.len()) / ROW);
-    fn hex(out: &mut [u8], little: &[u8]) {
-        const DIGITS: &[u8] = b"0123456789ABCDEF";
-        for (pair, &byte) in out
-            .as_chunks_mut::<2>()
-            .0
-            .iter_mut()
-            .zip(little.iter().rev())
-        {
-            *pair = [DIGITS[(byte >> 4) as usize], DIGITS[(byte & 15) as usize]];
-        }
-    }
     let header = &mut output[..HEADER.len()];
     header.copy_from_slice(HEADER);
     let generation_start = b"MWLOG1 gen=".len();
@@ -222,4 +211,16 @@ pub fn page_report<'a>(page: &[u8], output: &'a mut [u8]) -> Result<&'a [u8], Re
         used += ROW;
     }
     Ok(&output[..used])
+}
+
+pub(crate) fn hex(out: &mut [u8], little: &[u8]) {
+    const DIGITS: &[u8] = b"0123456789ABCDEF";
+    for (pair, &byte) in out
+        .as_chunks_mut::<2>()
+        .0
+        .iter_mut()
+        .zip(little.iter().rev())
+    {
+        *pair = [DIGITS[(byte >> 4) as usize], DIGITS[(byte & 15) as usize]];
+    }
 }

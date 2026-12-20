@@ -348,3 +348,27 @@ size_symbol!(
     mw_size_attempt,
     mountweazle_core::device_recovery::Attempt<'static>
 );
+
+/// Separate integration sizing root. Reuse the two data pages of the idle
+/// bank scratch while the live filesystem and persistence queues are drained.
+#[cfg(device_recovery)]
+#[unsafe(no_mangle)]
+fn mw_measure_validation(
+    banks: [&Bank; 2],
+    generation: u32,
+    stems: &[&str],
+    limits: &settings::Limits,
+    workspace: &mut Workspace,
+    storage: &mut Storage<'_>,
+    pools: &Pools,
+    stats: &mut mountweazle_core::diagnostic_fat::Sector,
+) {
+    let [files, assembled, _] = &mut *storage.image;
+    let _ = core::hint::black_box(snapshot::from_staging(
+        banks, generation, stems, limits, workspace, files, assembled,
+    ));
+    core::hint::black_box(pools.stats(stats));
+    core::hint::black_box(pools.diagnostic_state());
+}
+#[cfg(device_recovery)]
+size_symbol!(mw_size_stats, mountweazle_core::diagnostic_fat::Sector);

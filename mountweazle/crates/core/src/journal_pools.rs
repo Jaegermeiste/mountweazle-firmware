@@ -106,6 +106,56 @@ impl<
         self.quarantined
     }
 
+    /// Sample both rings for the native CDC STATUS command without polling
+    /// flash. A pending queue can exist even before a safe write window.
+    pub fn diagnostic_state(&self) -> State {
+        if let Some(fault) = self.quarantined {
+            return State::VolatileOnly(fault);
+        }
+        let mut result = State::Idle;
+        for service in [&self.critical, &self.routine] {
+            match service.state() {
+                fault @ State::VolatileOnly(_) => return fault,
+                State::Idle if service.volatile_event(0).is_none() => {}
+                _ => result = State::Pending,
+            }
+        }
+        result
+    }
+
+    /// A single immutable STATS.TXT snapshot. Counts are per boot and saturate.
+    /// No flash reads or event production, even while the controller is busy.
+    pub fn stats<'a>(&self, output: &'a mut crate::diagnostic_fat::Sector) -> &'a [u8] {
+        const HEADER: &[u8] = b"MWST1 hex per boot\r\npool,erase_starts,batches,events,dropped,min_batch,max_batch\r\n";
+        const WIDTH: usize = 2 * size_of::<u32>();
+        let mut used = HEADER.len();
+        output[..used].copy_from_slice(HEADER);
+        for (name, service) in [
+            (b"critical".as_slice(), &self.critical),
+            (b"routine", &self.routine),
+        ] {
+            output[used..used + name.len()].copy_from_slice(name);
+            used += name.len();
+            let counts = service.workload();
+            for value in [
+                counts.erase_starts,
+                counts.batches,
+                counts.committed_events,
+                service.dropped(),
+                u32::from(counts.smallest_batch.unwrap_or_default()),
+                u32::from(counts.largest_batch),
+            ] {
+                output[used] = b',';
+                used += 1;
+                crate::events::hex(&mut output[used..used + WIDTH], &value.to_le_bytes());
+                used += WIDTH;
+            }
+            output[used..used + 2].copy_from_slice(b"\r\n");
+            used += 2;
+        }
+        &output[..used]
+    }
+
     /// One batch retains its owner through readback. A new batch may start
     /// only with a safe window. A shared protection/timeout fault quarantines
     /// both rings until external recovery has established physical idle.

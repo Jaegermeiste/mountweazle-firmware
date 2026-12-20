@@ -112,6 +112,7 @@ def inspect(path, expected):
                     print(name, kind.decode(), f"{major}.{minor}", length, hex(end))
 
         check_full_images(archive, payloads, expected == RECOVERY)
+        return payloads
 
 
 def boundaries():

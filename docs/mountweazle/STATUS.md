@@ -872,3 +872,13 @@ inputs. Review pip, packaging, setuptools, wheel, crcmod and intelhex
 separately until inventory coverage is demonstrated. Reconcile against
 `.github/ci/*.txt` and the emulator requirements on each change.
 This engineering-only update has no user-facing behavior change.
+
+## M1 · Diagnostic saves and bench readiness · 2026-12-20
+
+Development base `67436f6`, [M1 verification #11](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11).
+[Evidence, reproduction and hardware gates](engineering/M1_BENCH_READINESS.md)
+cover #24–29 and #52. All 48 simulated save cases passed with CDC traffic
+pending. Compact validation links leave 2,372 / 764 flash bytes. The private
+capture and stock backup checks passed synthetic fixtures only. Keep native
+USB unassigned pending [PID review](https://github.com/pidcodes/pidcodes.github.com/pull/1457).
+No change to physical validation, user support or milestone acceptance.

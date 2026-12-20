@@ -218,9 +218,17 @@ def measure_services(root, app, make, profile, compare, emulate):
         # Keep the comparison matrix and emulation images unchanged. Add a
         # separate compact link for the file recovery adapter and its state.
         print("Additional compact PMA link with device recovery")
+        initial_layout = (app / "services.ld").read_text()
         extra[-1] += " -Wl,-u,mw_measure_device_recovery"
         link_services(app, extra, profile, roots + ("device_recovery",), accounted,
                       upper, opt, "s", helpers)
+
+
+        print("Additional compact PMA link with committed validation and statistics")
+        (app / "services.ld").write_text(initial_layout)
+        extra[-1] += " -Wl,-u,mw_measure_validation"
+        link_services(app, extra, profile, roots + ("device_recovery", "validation"),
+                      accounted, upper, opt, "s", helpers)
 
 
 def link_services(app, extra, profile, roots, accounted, upper, opt, level, helpers):
@@ -236,9 +244,14 @@ def link_services(app, extra, profile, roots, accounted, upper, opt, level, help
     if device:
         sizes = run("arm-none-eabi-nm", "-S", "--defined-only", archive)
         attempt = int(re.search(r"^\w+ (\w+) R mw_size_attempt$", sizes, re.M)[1], 16)
+        prior = accounted
+        if "validation" in roots:
+            stats = int(re.search(r"^\w+ (\w+) R mw_size_stats$", sizes, re.M)[1], 16)
+            accounted += stats
+            print(f"Frozen stats {stats} B, reuses idle bank scratch for validation")
         accounted += attempt
         script = app / "services.ld"
-        script.write_text(replace_once(script.read_text(), f". += {accounted-attempt};",
+        script.write_text(replace_once(script.read_text(), f". += {prior};",
                                        f". += {accounted};"))
         print(f"Attempt {attempt} B, requires exclusive reuse of idle FAT workspace")
     # The archives are external to the stock Make dependency graph.

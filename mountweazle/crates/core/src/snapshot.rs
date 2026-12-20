@@ -198,3 +198,78 @@ pub fn import_same_controller<'a>(
     }
     Ok(imported)
 }
+
+/// M1 short-name adapter for a selected set of files on a committed FAT
+/// checkpoint. The caller owns the selection and supplies the exact spelling
+/// used in CONFIG.INI. No long-name alias inference or automatic activation.
+#[derive(Debug, PartialEq, Eq)]
+pub enum StagedError {
+    Store(crate::diagnostic_store::Error),
+    Directory(crate::diagnostic_fat::Error),
+    Revision,
+    ProfileName,
+    Bundle(Error),
+}
+
+/// Use only distinct idle buffers. A successful candidate borrows only
+/// `assembled`. Require a separate explicit decision and active-generation
+/// check before replacement. A numbered bank alone does not prove intent.
+pub fn from_staging<'a>(
+    banks: [&crate::diagnostic_store::Bank; 2],
+    expected: u32,
+    profile_stems: &[&str],
+    limits: &Limits,
+    workspace: &mut crate::diagnostic_fat::Workspace,
+    files: &mut [u8],
+    assembled: &'a mut [u8],
+) -> Result<Candidate<'a>, StagedError> {
+    use crate::{diagnostic_fat::Volume, diagnostic_store};
+    const STEM_BYTES: usize = 8;
+    if profile_stems.len() > MAX_PROFILES {
+        return Err(StagedError::Bundle(Error::Size));
+    }
+    let mut volume = Volume::new(b"", b"", workspace).map_err(StagedError::Directory)?;
+    let generation = diagnostic_store::restore(&mut volume, banks).map_err(StagedError::Store)?;
+    if generation != Some(expected) {
+        return Err(StagedError::Revision);
+    }
+    let revision = u64::from(expected);
+    let capacity = files.len().min(MAX_PAYLOAD);
+    let files = &mut files[..capacity];
+    let size = volume.candidate(files).map_err(StagedError::Directory)?;
+    let (bytes, mut remaining) = files.split_at_mut(size);
+    let config = File { revision, bytes };
+    let mut profiles = [ProfileFile {
+        name: "",
+        file: config,
+    }; MAX_PROFILES];
+    for (entry, &name) in profiles.iter_mut().zip(profile_stems) {
+        if name.len() > STEM_BYTES
+            || settings::identifier(name).is_err()
+            || ["ACTIVE", "CONFIG", "COMMAND"]
+                .iter()
+                .any(|reserved| reserved.eq_ignore_ascii_case(name))
+        {
+            return Err(StagedError::ProfileName);
+        }
+        let mut short = *b"        INI";
+        short[..name.len()].copy_from_slice(name.as_bytes());
+        let length = volume
+            .staged_file(&short, remaining)
+            .map_err(StagedError::Directory)?;
+        let (bytes, rest) = remaining.split_at_mut(length);
+        *entry = ProfileFile {
+            name,
+            file: File { revision, bytes },
+        };
+        remaining = rest;
+    }
+    assemble(
+        revision,
+        config,
+        &profiles[..profile_stems.len()],
+        assembled,
+        limits,
+    )
+    .map_err(StagedError::Bundle)
+}

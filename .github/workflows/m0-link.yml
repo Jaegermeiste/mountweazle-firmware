@@ -37,6 +37,8 @@ jobs:
           set -euo pipefail
           python3 -B -c 'from check_flash_envelope import boundaries; boundaries()'
           python3 -B test_recovery_policy.py -v
+          python3 -B test_compare_identity.py -v
+          python3 -B test_stock_backups.py -v
           python3 -B test_persistence_cuts.py -v
       - name: Check M1 host transport and ARM library
         working-directory: mountweazle/crates/core

@@ -675,19 +675,6 @@ fn committed_event_snapshot_survives_bot_reset_and_torn_staging() {
     let mut device = Device::with_reports(b"status", b"active", reports, &mut ws);
     device.enable_synthetic_luns();
     device.identify_synthetic_luns([1, 2, 3]).unwrap();
-    fn lookup(dir: &[u8], name: &[u8; 11]) -> (u32, usize) {
-        let entry = dir
-            .as_chunks::<32>()
-            .0
-            .iter()
-            .find(|entry| &entry[..11] == name)
-            .unwrap();
-        let cluster = u16::from_le_bytes([entry[26], entry[27]]);
-        (
-            START + 3 + u32::from(cluster) - 2,
-            u32::from_le_bytes(entry[28..].try_into().unwrap()) as usize,
-        )
-    }
     let (dir, _) = lookup(&read_blocks(&mut device, START + 2, 1), b"REPORTS    ");
     let (file, len) = lookup(&read_blocks(&mut device, dir, 1), b"EVENTS  LOG");
     assert_eq!(len, snapshot.len());
@@ -1077,4 +1064,167 @@ fn device_confirmation_over_bot_checks_all_fat_orders_and_interrupted_saves() {
             );
         }
     }
+}
+
+fn lookup(dir: &[u8], name: &[u8; 11]) -> (u32, usize) {
+    let entry = dir
+        .as_chunks::<32>()
+        .0
+        .iter()
+        .find(|entry| &entry[..11] == name)
+        .unwrap();
+    let cluster = u16::from_le_bytes([entry[26], entry[27]]);
+    (
+        START + 3 + u32::from(cluster) - 2,
+        u32::from_le_bytes(entry[28..].try_into().unwrap()) as usize,
+    )
+}
+
+#[test]
+fn committed_settings_over_bot_interleave_with_cdc_and_frozen_statistics() {
+    use mountweazle_core::{
+        diagnostic_fat::{Reports, Workspace},
+        diagnostic_store::Bank,
+        events::{Event, Filter, Kind, Severity},
+        journal_pools::JournalPools,
+        record::{MAX_PAYLOAD, PAGE_BYTES},
+        snapshot::from_staging,
+    };
+    use std::num::NonZeroU32;
+
+    const CONFIG: &[u8] =
+        b"[system]\nschema_version=1\n[drive_a]\nphysical_unit=0\ninstance_id=a\nprofile=p\n";
+    const PROFILE: &[u8] = b"head_settle_ms=4\n";
+    const ROOT: u32 = 2;
+    const FAT: u32 = 1;
+    const CONFIG_CLUSTER: u16 = 7;
+    const PROFILE_CLUSTER: u16 = 8;
+    const STATS_SLOT: usize = 3;
+    const SECTORS: usize = 4;
+    let mut orders = 0;
+    for order in (0..SECTORS.pow(SECTORS as u32)).map(|mut code| {
+        core::array::from_fn::<_, SECTORS, _>(|_| {
+            let digit = code % SECTORS;
+            code /= SECTORS;
+            digit
+        })
+    }) {
+        if order
+            .iter()
+            .enumerate()
+            .any(|(pos, item)| order[..pos].contains(item))
+        {
+            continue;
+        }
+        orders += 1;
+        for interrupted in [false, true] {
+            let mut pools = JournalPools::<2, 4, 2, PAGE_BYTES>::new(NonZeroU32::MIN, 0).unwrap();
+            let mut frozen = [0; BLOCK];
+            let stats = pools.stats(&mut frozen);
+            let mut reports = Reports::default();
+            reports.files[STATS_SLOT] = stats;
+            let mut workspace = Workspace::empty();
+            let mut device = Device::with_reports(b"status", b"prior", reports, &mut workspace);
+            device.enable_synthetic_luns();
+            device.identify_synthetic_luns([1, 2, 3]).unwrap();
+            let mut fat = read_blocks(&mut device, START + FAT, 1);
+            // Adjacent odd/even FAT12 entries 7 and 8, both end-of-chain.
+            fat[10] |= 0xf0;
+            fat[11..13].fill(0xff);
+            fat[13] |= 0x0f;
+            let mut root = read_blocks(&mut device, START + ROOT, 1);
+            let (dir, _) = lookup(&root, b"REPORTS    ");
+            let (stats_lba, length) = lookup(&read_blocks(&mut device, dir, 1), b"STATS   TXT");
+            let mut writes = vec![];
+            for (offset, name, cluster, data) in [
+                (96, b"CONFIG  INI", CONFIG_CLUSTER, CONFIG),
+                (160, b"P       INI", PROFILE_CLUSTER, PROFILE),
+            ] {
+                let entry = &mut root[offset..offset + 32];
+                entry.fill(0);
+                entry[..11].copy_from_slice(name);
+                entry[11] = 0x20;
+                entry[26..28].copy_from_slice(&cluster.to_le_bytes());
+                entry[28..].copy_from_slice(&(data.len() as u32).to_le_bytes());
+                let mut sector = vec![0; BLOCK];
+                sector[..data.len()].copy_from_slice(data);
+                writes.push((u32::from(cluster) + 1, sector));
+            }
+            writes.extend([(ROOT, root), (FAT, fat)]);
+            let filter = Filter {
+                default: Severity::Info,
+                usb: None,
+                journal: None,
+            };
+            for (step, index) in order.into_iter().enumerate() {
+                let (lba, data) = &writes[index];
+                let fail = interrupted && step + 1 == SECTORS;
+                if fail {
+                    device.cut_next_checkpoint(size_of::<Bank>() - 1);
+                }
+                device
+                    .bulk_out(&cbw(&rw(true, START + lba, 1), BLOCK as u32, false))
+                    .unwrap();
+                let port = device.io.diagnostics().unwrap();
+                let ticket = port.arm_out().unwrap();
+                let line = b"STATUS\n";
+                assert_eq!(
+                    port.received(ticket, line, pools.diagnostic_state()),
+                    Some(line.len())
+                );
+                let (pending, reply) = port.send().unwrap();
+                assert_eq!(
+                    reply,
+                    if step == 0 {
+                        b"journal idle\r\n".as_slice()
+                    } else {
+                        b"journal pending\r\n"
+                    }
+                );
+                for packet in data.chunks(PACKET) {
+                    device.bulk_out(packet).unwrap();
+                }
+                if fail {
+                    device.clear_halt(Pipe::Out).unwrap();
+                    status(&mut device, BLOCK as u32, 1);
+                    sense(&mut device, 3, 0x0c);
+                } else {
+                    status(&mut device, 0, 0);
+                }
+                assert!(device.io.diagnostics().unwrap().sent(pending));
+                let _ = pools.enqueue(
+                    Event {
+                        kind: Kind::UsbConfigured,
+                        boot_id: 1,
+                        sequence: step as u32,
+                        uptime_us: step as u64,
+                    },
+                    &filter,
+                );
+            }
+            let mut scratch = Workspace::empty();
+            let mut assembled = [0; MAX_PAYLOAD];
+            let result = from_staging(
+                device.committed_banks(),
+                SECTORS as u32,
+                &["p"],
+                &[Some(2..=8), None],
+                &mut scratch,
+                &mut [0; MAX_PAYLOAD],
+                &mut assembled,
+            );
+            if interrupted {
+                assert_eq!(
+                    result,
+                    Err(mountweazle_core::snapshot::StagedError::Revision)
+                );
+            } else {
+                assert_eq!(result.unwrap().drives()[0].unwrap().head_settle_ms, 4);
+            }
+            assert_eq!(&read_blocks(&mut device, START + 4, 1)[..5], b"prior");
+            assert_eq!(&read_blocks(&mut device, stats_lba, 1)[..length], stats);
+            assert_ne!(pools.stats(&mut [0; BLOCK]), stats);
+        }
+    }
+    assert_eq!(orders, 24);
 }
