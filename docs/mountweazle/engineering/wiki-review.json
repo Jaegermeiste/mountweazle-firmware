@@ -1,8 +1,8 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-20 · #52 reviewed CI pin and internal test exclusions. Firmware fingerprint changed only because host tests left its scope. No change to firmware, user behavior, wiki pages or media.",
+  "review": "2026-12-20 · #52 reviewed CI pin and internal test exclusions. Firmware fingerprint changed only because host tests left its scope. Added GitHub social preview artwork. No change to firmware, user behavior, wiki pages or published media.",
   "reviewed": {
-    "artwork": "e62abbbc88e3463922bccd2da273a07e6b34192941831bffee7467b0a65565a2",
+    "artwork": "9cff511c5195b2dc1b2ac4808b24562f3fbedac7dc6d5f64b9c4b35ebe09d124",
     "engineering": "59620b620955fff6a35ee8169040cbb3f405ae60fe6f38ecba91b17604d4178e",
     "firmware": "eec6a021cc0b22f3c6ade1efd3d58125b0e7ed17f79b69e6d7f0db3368da45d6",
     "project and support": "75a3987be4387af876dca971eb8ce6c53d9c42b4d9bbc47e3d23123524b7bfac",

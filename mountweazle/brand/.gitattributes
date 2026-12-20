@@ -2,3 +2,5 @@
 *.svg -text whitespace=cr-at-eol
 Barlow-OFL.txt -text -whitespace
 README.txt -text whitespace=cr-at-eol
+# Keep the original trailing blank line in this supplied export.
+MountWeazle-GitHub-White-on-Black.svg whitespace=cr-at-eol,-blank-at-eof
