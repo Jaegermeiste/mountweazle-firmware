@@ -54,8 +54,13 @@ impl<'a> Attempt<'a> {
         }
         let baseline = match diagnostic_store::newest(banks).map_err(|_| Error::Staging)? {
             Some((_, u32::MAX)) => return Err(Error::Staging),
-            Some((_, g)) => g,
-            None if banks.iter().all(|b| b.iter().flatten().all(|&v| v == 0xff)) => 0,
+            Some((_, generation)) => generation,
+            None if banks
+                .iter()
+                .all(|bank| bank.iter().flatten().all(|&byte| byte == 0xff)) =>
+            {
+                0
+            }
             None => return Err(Error::Staging),
         };
         let [nonce, context] = source.take_pair().ok_or(Error::Source)?;
@@ -64,7 +69,7 @@ impl<'a> Attempt<'a> {
             || context == [0xff; size_of::<Context>()]
             || slots.iter().any(|slot| {
                 slot.windows(context.len())
-                    .any(|v| v == nonce || v == context)
+                    .any(|window| window == nonce || window == context)
             })
         {
             return Err(Error::Source);
@@ -90,19 +95,19 @@ impl<'a> Attempt<'a> {
         scratch: &mut Workspace,
         image: &'b mut [u8],
     ) -> Result<Recovery<'b>, Error> {
-        let mut v = Volume::new(b"", b"", scratch).map_err(|_| Error::Staging)?;
-        let generation = diagnostic_store::restore(&mut v, banks)
+        let mut volume = Volume::new(b"", b"", scratch).map_err(|_| Error::Staging)?;
+        let generation = diagnostic_store::restore(&mut volume, banks)
             .map_err(|_| Error::Staging)?
             .ok_or(Error::Stale)?;
         if generation <= self.baseline {
             return Err(Error::Stale);
         }
         let mut line = [0; RESPONSE_BYTES];
-        let n = v
+        let line_bytes = volume
             .staged_file(RESPONSE_FILE, &mut line)
             .map_err(|_| Error::Staging)?;
         self.challenge
-            .confirm(&line[..n], self.context, image)
+            .confirm(&line[..line_bytes], self.context, image)
             .map_err(|_| Error::Confirmation)
     }
 }

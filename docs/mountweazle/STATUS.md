@@ -792,3 +792,22 @@ runner's tag environment variable. ShellCheck, actionlint, fresh firmware
 and emulator venv installations and isolated production/debug distribution
 builds passed. Hosted confirmation of those changes is pending. No release
 was invoked. M1 remains open.
+
+### M1 parameter naming review on `17c2e4c` · 2026-12-20
+
+MW-ENG-02/04/07, MW-TST-01, ADR-019. Local working tree.
+The journal scheduler, flash service, writer and queue now distinguish
+page counts, event capacity and page bytes at their declarations. The
+[review rules](engineering/CODING_STANDARD.md#parameter-and-variable-names)
+and [host checks](engineering/QUALITY_RELEASE.md#host-quality-checks)
+cover future changes. In isolated negative tests Clippy rejected a
+single-letter argument. The supplemental check flagged all four const
+parameters on each original JournalPools declaration.
+
+Rust debug, release and ASan passed 120 tests each. The capture fixture
+passed three tests, Miri passed nine and the engineering and offline
+updater suites passed 21 and seven respectively. Strict C builds,
+ASan/UBSan, C and Rust Memcheck and one million inputs per PMA and
+settings fuzzer passed. All 14 ARM link measurements and both emulated
+image hashes matched the published baseline. No physical or hosted
+qualification is implied.

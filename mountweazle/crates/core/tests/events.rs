@@ -30,21 +30,21 @@ fn thresholds_overrides_and_essential_routing() {
 }
 #[test]
 fn wrap_priority_backpressure_and_saturating_loss() {
-    let mut q = Queue::<3>::default();
+    let mut queue = Queue::<3>::default();
     for seq in 0..2 {
-        assert!(q.push(sample(Kind::BotReset, seq)));
+        assert!(queue.push(sample(Kind::BotReset, seq)));
     }
-    assert!(!q.push(sample(Kind::BotReset, 2)));
-    assert!(q.push(sample(Kind::UsbControllerFault, 3)));
-    assert!(!q.push(sample(Kind::UsbControllerFault, 4)));
-    assert_eq!(q.peek(2).unwrap().sequence, 3);
-    assert_eq!(q.pop().unwrap().sequence, 0);
-    assert_eq!(q.pop().unwrap().sequence, 1);
-    assert!(q.push(sample(Kind::BotReset, 5)));
-    assert_eq!(q.pop().unwrap().sequence, 3);
-    assert_eq!(q.pop().unwrap().sequence, 5);
-    assert_eq!(q.pop(), None);
-    assert_eq!(q.dropped, 2);
+    assert!(!queue.push(sample(Kind::BotReset, 2)));
+    assert!(queue.push(sample(Kind::UsbControllerFault, 3)));
+    assert!(!queue.push(sample(Kind::UsbControllerFault, 4)));
+    assert_eq!(queue.peek(2).unwrap().sequence, 3);
+    assert_eq!(queue.pop().unwrap().sequence, 0);
+    assert_eq!(queue.pop().unwrap().sequence, 1);
+    assert!(queue.push(sample(Kind::BotReset, 5)));
+    assert_eq!(queue.pop().unwrap().sequence, 3);
+    assert_eq!(queue.pop().unwrap().sequence, 5);
+    assert_eq!(queue.pop(), None);
+    assert_eq!(queue.dropped, 2);
     let mut empty = Queue::<0>::default();
     empty.dropped = u32::MAX;
     assert!(!empty.push(sample(Kind::UsbControllerFault, 0)));
@@ -100,8 +100,8 @@ fn refuse_bad_or_unknown_journal_rows_even_in_omitted_prefix() {
         events::{EVENT_BYTES, ReportError, page_report},
         record::{MARKER_BYTES, Store, prepare},
     };
-    const N: usize = 256;
-    let mut page = [0; N];
+    const PAGE_BYTES: usize = 256;
+    let mut page = [0; PAGE_BYTES];
     let mut output = [0x55; 110];
     let mut body = [0; EVENT_BYTES * 2];
     body[EVENT_BYTES] = Kind::BotReset as u8;
@@ -111,13 +111,13 @@ fn refuse_bad_or_unknown_journal_rows_even_in_omitted_prefix() {
         (body.len(), ReportError::UnknownEvent),
     ] {
         prepare(&mut page, Store::Events, 1, &body[..len]).unwrap();
-        page[N - MARKER_BYTES..].fill(0);
+        page[PAGE_BYTES - MARKER_BYTES..].fill(0);
         assert_eq!(page_report(&page, &mut output), Err(expected));
         assert_eq!(output, [0x55; 110]);
     }
     body[0] = Kind::UsbConfigured as u8;
     prepare(&mut page, Store::Events, 1, &body).unwrap();
-    page[N - MARKER_BYTES..].fill(0);
+    page[PAGE_BYTES - MARKER_BYTES..].fill(0);
     assert_eq!(
         page_report(&page, &mut output[..80]),
         Err(ReportError::Capacity)

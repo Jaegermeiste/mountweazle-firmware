@@ -65,8 +65,8 @@ impl Workspace {
     }
 }
 
-fn put16(out: &mut [u8], at: usize, n: u16) {
-    out[at..at + 2].copy_from_slice(&n.to_le_bytes());
+fn put16(bytes: &mut [u8], offset: usize, value: u16) {
+    bytes[offset..offset + 2].copy_from_slice(&value.to_le_bytes());
 }
 fn word(bytes: &[u8], at: usize) -> u16 {
     u16::from_le_bytes([bytes[at], bytes[at + 1]])
@@ -120,35 +120,35 @@ impl<'a> Volume<'a> {
             return Err(Error::Size);
         }
         memory.root.fill(0);
-        let mut v = Self {
+        let mut volume = Self {
             status,
             reports,
             active,
             memory,
         };
         entry(
-            &mut v.memory.root,
+            &mut volume.memory.root,
             b"STATUS  TXT",
             1,
             if status.is_empty() { 0 } else { 2 },
             status.len(),
         );
         entry(
-            &mut v.memory.root[32..],
+            &mut volume.memory.root[32..],
             b"ACTIVE  INI",
             1,
             if active.is_empty() { 0 } else { 3 },
             active.len(),
         );
         entry(
-            &mut v.memory.root[64..],
+            &mut volume.memory.root[64..],
             b"REPORTS    ",
             0x11,
             REPORT_DIR as u16,
             0,
         );
-        v.regenerate();
-        Ok(v)
+        volume.regenerate();
+        Ok(volume)
     }
     pub fn read(&self, lba: u32, out: &mut Sector) -> Result<(), Error> {
         out.fill(0);
@@ -174,15 +174,15 @@ impl<'a> Volume<'a> {
             1 => *out = self.memory.fat,
             2 => *out = self.memory.root,
             3 => out[..self.status.len()].copy_from_slice(self.status),
-            n if (4..STAGING_LBA).contains(&n) => {
-                let start = (n - 4) as usize * 512;
+            sector_lba if (4..STAGING_LBA).contains(&sector_lba) => {
+                let start = (sector_lba - 4) as usize * 512;
                 if let Some(bytes) = self.active.get(start..) {
                     let len = bytes.len().min(512);
                     out[..len].copy_from_slice(&bytes[..len]);
                 }
             }
-            n if (STAGING_LBA..REPORT_LBA).contains(&n) => {
-                *out = self.memory.staging[(n - STAGING_LBA) as usize]
+            sector_lba if (STAGING_LBA..REPORT_LBA).contains(&sector_lba) => {
+                *out = self.memory.staging[(sector_lba - STAGING_LBA) as usize]
             }
             REPORT_LBA => {
                 entry(out, b".          ", 0x10, REPORT_DIR as u16, 0);
@@ -209,13 +209,13 @@ impl<'a> Volume<'a> {
                     );
                 }
             }
-            n if n == REPORT_LBA + 1 => {
+            sector_lba if sector_lba == REPORT_LBA + 1 => {
                 out[..4].copy_from_slice(b"MWS1");
                 out[4..8].copy_from_slice(&self.reports.boot_id.to_le_bytes());
                 out[8..12].copy_from_slice(&self.reports.generation.to_le_bytes());
             }
-            n if (REPORT_LBA + 2..SECTORS).contains(&n) => {
-                let bytes = self.reports.files[(n - REPORT_LBA - 2) as usize];
+            sector_lba if (REPORT_LBA + 2..SECTORS).contains(&sector_lba) => {
+                let bytes = self.reports.files[(sector_lba - REPORT_LBA - 2) as usize];
                 out[..bytes.len()].copy_from_slice(bytes);
             }
             _ => return Err(Error::Address),
@@ -229,8 +229,9 @@ impl<'a> Volume<'a> {
             1 => {
                 if input[..3] != self.memory.fat[..3]
                     || (REPORT_DIR..REPORT_DIR + 10)
-                        .any(|c| link(input, c) != link(&self.memory.fat, c))
-                    || (2..FIRST_WRITABLE).any(|c| link(input, c) != link(&self.memory.fat, c))
+                        .any(|cluster| link(input, cluster) != link(&self.memory.fat, cluster))
+                    || (2..FIRST_WRITABLE)
+                        .any(|cluster| link(input, cluster) != link(&self.memory.fat, cluster))
                 {
                     return Err(Error::Protected);
                 }
@@ -240,8 +241,8 @@ impl<'a> Volume<'a> {
                     return Err(Error::Protected);
                 }
             }
-            n if (STAGING_LBA..REPORT_LBA).contains(&n) => {}
-            n if n < SECTORS => return Err(Error::Protected),
+            sector_lba if (STAGING_LBA..REPORT_LBA).contains(&sector_lba) => {}
+            sector_lba if sector_lba < SECTORS => return Err(Error::Protected),
             _ => return Err(Error::Address),
         }
         Ok(())
@@ -264,11 +265,11 @@ impl<'a> Volume<'a> {
     }
     /// Access one canonical short name in the same frozen root view.
     pub fn staged_file(&self, name: &[u8; 11], out: &mut [u8]) -> Result<usize, Error> {
-        let (mut c, size) = self.lookup(name)?.ok_or(Error::Missing)?;
+        let (mut cluster, size) = self.lookup(name)?.ok_or(Error::Missing)?;
         let dest = out.get_mut(..size).ok_or(Error::Size)?;
         for chunk in dest.chunks_mut(512) {
-            chunk.copy_from_slice(&self.memory.staging[c - FIRST_WRITABLE][..chunk.len()]);
-            c = link(&self.memory.fat, c);
+            chunk.copy_from_slice(&self.memory.staging[cluster - FIRST_WRITABLE][..chunk.len()]);
+            cluster = link(&self.memory.fat, cluster);
         }
         Ok(size)
     }
@@ -280,19 +281,19 @@ impl<'a> Volume<'a> {
     fn lookup(&self, name: &[u8; 11]) -> Result<Option<(usize, usize)>, Error> {
         let mut claimed = 0u16;
         let mut found = None;
-        for (slot, e) in self.memory.root[FIXED_ROOT..]
+        for (slot, entry) in self.memory.root[FIXED_ROOT..]
             .as_chunks::<32>()
             .0
             .iter()
             .enumerate()
         {
-            if e[0] == 0 {
+            if entry[0] == 0 {
                 break;
             }
-            if e[0] == 0xe5 || e[11] == 0x0f {
+            if entry[0] == 0xe5 || entry[11] == 0x0f {
                 continue;
             }
-            if e[11] == 8 && word(e, 26) == 0 && e[28..32] == [0; 4] {
+            if entry[11] == 8 && word(entry, 26) == 0 && entry[28..32] == [0; 4] {
                 continue;
             }
             let duplicate = self.memory.root[FIXED_ROOT..FIXED_ROOT + 32 * slot]
@@ -300,32 +301,34 @@ impl<'a> Volume<'a> {
                 .0
                 .iter()
                 .any(|old| {
-                    old[0] != 0xe5 && old[11] != 0x0f && old[..11].eq_ignore_ascii_case(&e[..11])
+                    old[0] != 0xe5
+                        && old[11] != 0x0f
+                        && old[..11].eq_ignore_ascii_case(&entry[..11])
                 });
             if duplicate
-                || e[11] & 0xd8 != 0
-                || word(e, 20) != 0
-                || (e[..11].eq_ignore_ascii_case(b"REPORTS    ")
-                    || e[..11].eq_ignore_ascii_case(b"ACTIVE  INI")
-                    || e[..11].eq_ignore_ascii_case(b"STATUS  TXT"))
+                || entry[11] & 0xd8 != 0
+                || word(entry, 20) != 0
+                || (entry[..11].eq_ignore_ascii_case(b"REPORTS    ")
+                    || entry[..11].eq_ignore_ascii_case(b"ACTIVE  INI")
+                    || entry[..11].eq_ignore_ascii_case(b"STATUS  TXT"))
             {
                 return Err(Error::Corrupt);
             }
-            let size = u32::from_le_bytes(e[28..32].try_into().unwrap()) as usize;
-            let mut c = usize::from(word(e, 26));
-            if size > STAGING * 512 || (size == 0 && c != 0) {
+            let size = u32::from_le_bytes(entry[28..32].try_into().unwrap()) as usize;
+            let mut cluster = usize::from(word(entry, 26));
+            if size > STAGING * 512 || (size == 0 && cluster != 0) {
                 return Err(Error::Corrupt);
             }
-            if e[..11].eq_ignore_ascii_case(name) && found.replace((c, size)).is_some() {
+            if entry[..11].eq_ignore_ascii_case(name) && found.replace((cluster, size)).is_some() {
                 return Err(Error::Corrupt);
             }
             for i in 0..size.div_ceil(512) {
-                if !(FIRST_WRITABLE..=LAST).contains(&c) || claimed & (1 << c) != 0 {
+                if !(FIRST_WRITABLE..=LAST).contains(&cluster) || claimed & (1 << cluster) != 0 {
                     return Err(Error::Corrupt);
                 }
-                claimed |= 1 << c;
-                c = link(&self.memory.fat, c);
-                if i + 1 == size.div_ceil(512) && c < 0xff8 {
+                claimed |= 1 << cluster;
+                cluster = link(&self.memory.fat, cluster);
+                if i + 1 == size.div_ceil(512) && cluster < 0xff8 {
                     return Err(Error::Corrupt);
                 }
             }
@@ -333,7 +336,7 @@ impl<'a> Volume<'a> {
         // A frozen snapshot with orphaned allocations is incomplete or damaged.
         // The caller may take another snapshot after the editor finishes.
         if (FIRST_WRITABLE..=LAST)
-            .any(|c| claimed & (1 << c) == 0 && link(&self.memory.fat, c) != 0)
+            .any(|cluster| claimed & (1 << cluster) == 0 && link(&self.memory.fat, cluster) != 0)
         {
             return Err(Error::Corrupt);
         }
@@ -352,15 +355,15 @@ impl<'a> Volume<'a> {
             if self.status.is_empty() { 0xff7 } else { 0xfff },
         );
         let used = self.active.len().div_ceil(512);
-        for n in 0..4 {
-            let next = if n >= used {
+        for cluster_index in 0..4 {
+            let next = if cluster_index >= used {
                 0xff7
-            } else if n + 1 == used {
+            } else if cluster_index + 1 == used {
                 0xfff
             } else {
-                4 + n as u16
+                4 + cluster_index as u16
             };
-            set_link(&mut self.memory.fat, 3 + n, next);
+            set_link(&mut self.memory.fat, 3 + cluster_index, next);
         }
         entry(
             &mut self.memory.root[FIXED_ROOT..],
@@ -394,30 +397,30 @@ impl<'a> Volume<'a> {
 // cannot reactivate stale file entries or change reserved cluster ownership.
 pub(crate) const STAGED_SECTORS: usize = STAGING + 2;
 impl Volume<'_> {
-    pub(crate) fn export_stage(&self, n: usize, out: &mut Sector) {
-        match n {
+    pub(crate) fn export_stage(&self, sector_index: usize, out: &mut Sector) {
+        match sector_index {
             0 => {
                 out.fill(0);
-                for c in FIRST_WRITABLE..=LAST {
-                    set_link(out, c, link(&self.memory.fat, c) as u16);
+                for cluster in FIRST_WRITABLE..=LAST {
+                    set_link(out, cluster, link(&self.memory.fat, cluster) as u16);
                 }
             }
             1 => {
                 *out = self.memory.root;
                 out[..FIXED_ROOT].fill(0);
             }
-            _ => *out = self.memory.staging[n - 2],
+            _ => *out = self.memory.staging[sector_index - 2],
         }
     }
-    pub(crate) fn import_stage(&mut self, n: usize, bytes: &Sector) {
-        match n {
+    pub(crate) fn import_stage(&mut self, sector_index: usize, bytes: &Sector) {
+        match sector_index {
             0 => {
-                for c in FIRST_WRITABLE..=LAST {
-                    set_link(&mut self.memory.fat, c, link(bytes, c) as u16);
+                for cluster in FIRST_WRITABLE..=LAST {
+                    set_link(&mut self.memory.fat, cluster, link(bytes, cluster) as u16);
                 }
             }
             1 => self.memory.root[FIXED_ROOT..].copy_from_slice(&bytes[FIXED_ROOT..]),
-            _ => self.memory.staging[n - 2] = *bytes,
+            _ => self.memory.staging[sector_index - 2] = *bytes,
         }
     }
 }

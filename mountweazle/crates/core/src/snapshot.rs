@@ -62,7 +62,7 @@ pub fn assemble<'a>(
     let text = core::str::from_utf8(config.bytes).map_err(|_| Error::File)?;
     if text
         .lines()
-        .any(|s| s.trim_start().starts_with("[profile."))
+        .any(|line| line.trim_start().starts_with("[profile."))
     {
         return Err(Error::File);
     }
@@ -85,7 +85,7 @@ pub fn assemble<'a>(
             return Err(Error::File);
         }
         let body = core::str::from_utf8(profile.file.bytes).map_err(|_| Error::File)?;
-        if body.lines().any(|s| s.trim_start().starts_with('[')) {
+        if body.lines().any(|line| line.trim_start().starts_with('[')) {
             return Err(Error::File);
         }
         for bytes in [

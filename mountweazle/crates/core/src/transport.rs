@@ -55,8 +55,8 @@ pub struct Transport {
 fn intent(transfer: &HostTransfer) -> (Option<Pipe>, u32) {
     match transfer {
         HostTransfer::None | HostTransfer::In(0) | HostTransfer::Out(0) => (None, 0),
-        HostTransfer::In(n) => (Some(Pipe::In), *n),
-        HostTransfer::Out(n) => (Some(Pipe::Out), *n),
+        HostTransfer::In(transfer_bytes) => (Some(Pipe::In), *transfer_bytes),
+        HostTransfer::Out(transfer_bytes) => (Some(Pipe::Out), *transfer_bytes),
     }
 }
 

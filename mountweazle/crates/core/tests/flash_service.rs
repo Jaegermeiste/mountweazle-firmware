@@ -37,8 +37,8 @@ impl Flash for Nor {
     fn start(&mut self, index: usize, op: Operation, image: &[u8]) -> Result<(), Fault> {
         assert!(self.active.is_none());
         self.starts.push(op);
-        if let Some(f) = self.launch_failure.take() {
-            return Err(f);
+        if let Some(fault) = self.launch_failure.take() {
+            return Err(fault);
         }
         self.active = Some((index, op, image.try_into().unwrap()));
         Ok(())
@@ -50,7 +50,7 @@ impl Flash for Nor {
         };
         let (index, op, image) = self.active.take().unwrap();
         match outcome {
-            Err(f) => Completion::Failed(f),
+            Err(fault) => Completion::Failed(fault),
             Ok(apply) => {
                 if apply {
                     match op {
@@ -66,11 +66,11 @@ impl Flash for Nor {
         }
     }
 }
-fn event(n: u32) -> Event {
+fn event(sequence: u32) -> Event {
     Event {
         kind: Kind::BotReset,
         boot_id: 1,
-        sequence: n,
+        sequence,
         uptime_us: 0,
     }
 }
@@ -78,77 +78,83 @@ fn setup(retries: u8) -> (Service<4, 64>, Nor) {
     let mut service = Service::new(NonZeroU32::new(3).unwrap(), retries);
     let mut nor = Nor::new();
     // Valid older pages force slot zero to be erased for generation three.
-    for (i, p) in nor.pages.iter_mut().enumerate() {
-        record::prepare(p, Store::Events, i as u32 + 1, &[0; 18]).unwrap();
-        p[62..].fill(0);
+    for (i, page) in nor.pages.iter_mut().enumerate() {
+        record::prepare(page, Store::Events, i as u32 + 1, &[0; 18]).unwrap();
+        page[62..].fill(0);
     }
     service.enqueue(event(7));
     service
-        .begin(&nor.pages.each_ref().map(|p| p.as_slice()), &mut [0; 64])
+        .begin(
+            &nor.pages.each_ref().map(|page| page.as_slice()),
+            &mut [0; 64],
+        )
         .unwrap();
     (service, nor)
 }
 #[test]
 fn stuck_busy_quarantines_without_read_or_retry_even_after_late_completion() {
-    let (mut s, mut f) = setup(2);
-    assert_eq!(s.poll(10, false, &mut f), State::Pending);
-    assert!(f.starts.is_empty());
-    s.poll(11, true, &mut f);
-    let reads = f.reads.get();
-    for t in [11, 12, 13] {
-        assert_eq!(s.poll(t, true, &mut f), State::Pending);
+    let (mut service, mut flash) = setup(2);
+    assert_eq!(service.poll(10, false, &mut flash), State::Pending);
+    assert!(flash.starts.is_empty());
+    service.poll(11, true, &mut flash);
+    let reads = flash.reads.get();
+    for now in [11, 12, 13] {
+        assert_eq!(service.poll(now, true, &mut flash), State::Pending);
     }
     assert_eq!(
-        s.poll(14, true, &mut f),
+        service.poll(14, true, &mut flash),
         State::VolatileOnly(Fault::BusyTimeout)
     );
-    assert!(s.enqueue(event(8)));
-    f.result = Some(Ok(true));
-    let polls = f.polls;
+    assert!(service.enqueue(event(8)));
+    flash.result = Some(Ok(true));
+    let polls = flash.polls;
     assert_eq!(
-        s.poll(99, true, &mut f),
+        service.poll(99, true, &mut flash),
         State::VolatileOnly(Fault::BusyTimeout)
     );
-    assert_eq!((f.reads.get(), f.polls), (reads, polls));
-    assert_eq!(f.starts, [Operation::Erase]);
-    assert_eq!(s.volatile_event(0), Some(event(7)));
-    assert_eq!(s.volatile_event(1), Some(event(8)));
+    assert_eq!((flash.reads.get(), flash.polls), (reads, polls));
+    assert_eq!(flash.starts, [Operation::Erase]);
+    assert_eq!(service.volatile_event(0), Some(event(7)));
+    assert_eq!(service.volatile_event(1), Some(event(8)));
 }
 #[test]
 fn errors_share_one_budget_and_protection_disables_immediately() {
-    let (mut s, mut f) = setup(1);
-    s.poll(0, true, &mut f);
-    f.result = Some(Err(Fault::Erase));
-    s.poll(1, true, &mut f);
-    s.poll(2, true, &mut f);
-    f.result = Some(Ok(true));
-    s.poll(3, false, &mut f);
-    s.poll(4, true, &mut f);
-    f.result = Some(Err(Fault::Program));
-    assert_eq!(s.poll(5, true, &mut f), State::VolatileOnly(Fault::Program));
+    let (mut service, mut flash) = setup(1);
+    service.poll(0, true, &mut flash);
+    flash.result = Some(Err(Fault::Erase));
+    service.poll(1, true, &mut flash);
+    service.poll(2, true, &mut flash);
+    flash.result = Some(Ok(true));
+    service.poll(3, false, &mut flash);
+    service.poll(4, true, &mut flash);
+    flash.result = Some(Err(Fault::Program));
     assert_eq!(
-        f.starts,
+        service.poll(5, true, &mut flash),
+        State::VolatileOnly(Fault::Program)
+    );
+    assert_eq!(
+        flash.starts,
         [Operation::Erase, Operation::Erase, Operation::ProgramBody]
     );
-    assert_eq!(s.volatile_event(0), Some(event(7)));
-    let (mut s, mut f) = setup(8);
-    f.launch_failure = Some(Fault::Protection);
+    assert_eq!(service.volatile_event(0), Some(event(7)));
+    let (mut service, mut flash) = setup(8);
+    flash.launch_failure = Some(Fault::Protection);
     assert_eq!(
-        s.poll(10, true, &mut f),
+        service.poll(10, true, &mut flash),
         State::VolatileOnly(Fault::Protection)
     );
-    assert!(s.begin(&[], &mut []).is_err());
-    assert_eq!(f.starts.len(), 1);
+    assert!(service.begin(&[], &mut []).is_err());
+    assert_eq!(flash.starts.len(), 1);
 }
 #[test]
 fn verify_each_stage_gate_retries_and_preserve_later_arrivals() {
-    let (mut s, mut f) = setup(1);
-    s.poll(0, true, &mut f);
-    f.result = Some(Ok(false));
-    assert_eq!(s.poll(1, true, &mut f), State::Pending);
-    assert_eq!(s.poll(2, false, &mut f), State::Pending);
-    assert_eq!(f.starts.len(), 1);
-    assert!(s.enqueue(event(8)));
+    let (mut service, mut flash) = setup(1);
+    service.poll(0, true, &mut flash);
+    flash.result = Some(Ok(false));
+    assert_eq!(service.poll(1, true, &mut flash), State::Pending);
+    assert_eq!(service.poll(2, false, &mut flash), State::Pending);
+    assert_eq!(flash.starts.len(), 1);
+    assert!(service.enqueue(event(8)));
     for (i, op) in [
         Operation::Erase,
         Operation::ProgramBody,
@@ -157,15 +163,15 @@ fn verify_each_stage_gate_retries_and_preserve_later_arrivals() {
     .into_iter()
     .enumerate()
     {
-        s.poll(3 + i as u64 * 2, true, &mut f);
-        assert_eq!(f.starts.last(), Some(&op));
-        f.result = Some(Ok(true));
-        s.poll(4 + i as u64 * 2, false, &mut f);
+        service.poll(3 + i as u64 * 2, true, &mut flash);
+        assert_eq!(flash.starts.last(), Some(&op));
+        flash.result = Some(Ok(true));
+        service.poll(4 + i as u64 * 2, false, &mut flash);
     }
-    assert_eq!(s.state(), State::Idle);
-    assert_eq!(s.volatile_event(0), Some(event(8)));
+    assert_eq!(service.state(), State::Idle);
+    assert_eq!(service.volatile_event(0), Some(event(8)));
     assert_eq!(
-        record::inspect(&f.pages[0], Store::Events)
+        record::inspect(&flash.pages[0], Store::Events)
             .unwrap()
             .unwrap()
             .generation,
@@ -176,9 +182,9 @@ fn verify_each_stage_gate_retries_and_preserve_later_arrivals() {
 #[test]
 fn native_status_remains_available_when_flash_never_goes_idle() {
     use mountweazle_core::native_usb::DiagnosticPort;
-    let (mut s, mut f) = setup(2);
-    s.poll(0, true, &mut f);
-    let state = s.poll(3, true, &mut f);
+    let (mut service, mut flash) = setup(2);
+    service.poll(0, true, &mut flash);
+    let state = service.poll(3, true, &mut flash);
     let mut port = DiagnosticPort::default();
     assert_eq!(port.receive(0x05, b"STATUS\n", state), 0);
     assert_eq!(port.receive(0x02, b"STA", state), 3);
@@ -200,31 +206,34 @@ fn native_status_remains_available_when_flash_never_goes_idle() {
         port.take_reply(0x83),
         Some(b"journal volatile: busy timeout\r\n".as_slice())
     );
-    assert_eq!(f.polls, 1);
+    assert_eq!(flash.polls, 1);
 }
 
 #[test]
 fn marker_failure_and_false_success_never_retire_unconfirmed_events() {
     for outcome in [Err(Fault::Program), Ok(false)] {
-        let (mut s, mut f) = setup(0);
-        for t in [0, 2] {
-            s.poll(t, true, &mut f);
-            f.result = Some(Ok(true));
-            s.poll(t + 1, true, &mut f);
+        let (mut service, mut flash) = setup(0);
+        for now in [0, 2] {
+            service.poll(now, true, &mut flash);
+            flash.result = Some(Ok(true));
+            service.poll(now + 1, true, &mut flash);
         }
-        s.poll(4, true, &mut f);
-        assert_eq!(f.starts.last(), Some(&Operation::ProgramMarker));
-        f.result = Some(outcome);
+        service.poll(4, true, &mut flash);
+        assert_eq!(flash.starts.last(), Some(&Operation::ProgramMarker));
+        flash.result = Some(outcome);
         let expected = outcome.err().unwrap_or(Fault::Readback);
-        assert_eq!(s.poll(5, true, &mut f), State::VolatileOnly(expected));
-        assert_eq!(s.volatile_event(0), Some(event(7)));
+        assert_eq!(
+            service.poll(5, true, &mut flash),
+            State::VolatileOnly(expected)
+        );
+        assert_eq!(service.volatile_event(0), Some(event(7)));
         assert!(
-            record::inspect(&f.pages[0], Store::Events)
+            record::inspect(&flash.pages[0], Store::Events)
                 .unwrap()
                 .is_none()
         );
         assert_eq!(
-            record::inspect(&f.pages[1], Store::Events)
+            record::inspect(&flash.pages[1], Store::Events)
                 .unwrap()
                 .unwrap()
                 .generation,
@@ -252,27 +261,27 @@ fn completion_first_seen_at_or_after_deadline_never_retires_a_batch() {
 
 #[test]
 fn late_physical_marker_preserves_volatile_batch_until_cold_recovery() {
-    let (mut s, mut f) = setup(1);
+    let (mut service, mut flash) = setup(1);
     for (start, operation) in [(0, Operation::Erase), (2, Operation::ProgramBody)] {
-        s.poll(start, true, &mut f);
-        assert_eq!(f.starts.last(), Some(&operation));
-        f.result = Some(Ok(true));
-        assert_eq!(s.poll(start + 1, true, &mut f), State::Pending);
+        service.poll(start, true, &mut flash);
+        assert_eq!(flash.starts.last(), Some(&operation));
+        flash.result = Some(Ok(true));
+        assert_eq!(service.poll(start + 1, true, &mut flash), State::Pending);
     }
-    s.poll(4, true, &mut f);
-    assert_eq!(f.starts.last(), Some(&Operation::ProgramMarker));
-    let reads = f.reads.get();
-    f.result = Some(Ok(true));
+    service.poll(4, true, &mut flash);
+    assert_eq!(flash.starts.last(), Some(&Operation::ProgramMarker));
+    let reads = flash.reads.get();
+    flash.result = Some(Ok(true));
     assert_eq!(
-        s.poll(7, true, &mut f),
+        service.poll(7, true, &mut flash),
         State::VolatileOnly(Fault::BusyTimeout)
     );
-    assert_eq!(reads, f.reads.get());
-    assert_eq!(s.volatile_event(0), Some(event(7)));
+    assert_eq!(reads, flash.reads.get());
+    assert_eq!(service.volatile_event(0), Some(event(7)));
     // A subsequent cold recovery may discover the valid record, even though
     // the expired operation was never acknowledged to the running service.
     assert_eq!(
-        record::inspect(&f.pages[0], Store::Events)
+        record::inspect(&flash.pages[0], Store::Events)
             .unwrap()
             .unwrap()
             .generation,

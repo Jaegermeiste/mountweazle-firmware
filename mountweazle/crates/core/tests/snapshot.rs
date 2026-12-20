@@ -33,7 +33,7 @@ fn committed(generation: u32) -> [u8; 256] {
 #[test]
 fn isolated_files_and_directory_revisions() {
     let mut scratch = [0; 256];
-    let p = profile(b"head_settle_ms=12");
+    let profile_file = profile(b"head_settle_ms=12");
     assert_eq!(
         assemble(7, file(CFG), &[], &mut scratch, &LIMIT).unwrap_err(),
         Error::Invalid(settings::Invalid {
@@ -42,7 +42,10 @@ fn isolated_files_and_directory_revisions() {
         })
     );
     for item in [
-        ProfileFile { name: "../p", ..p },
+        ProfileFile {
+            name: "../p",
+            ..profile_file
+        },
         profile(b"[drive_b]\nphysical_unit=1"),
         profile(b"[profile.p]\nhead_settle_ms=12"),
     ] {
@@ -52,7 +55,7 @@ fn isolated_files_and_directory_revisions() {
         );
     }
     assert_eq!(
-        assemble(8, file(CFG), &[p], &mut scratch, &LIMIT).unwrap_err(),
+        assemble(8, file(CFG), &[profile_file], &mut scratch, &LIMIT).unwrap_err(),
         Error::Revision
     );
     assert_eq!(
@@ -62,9 +65,9 @@ fn isolated_files_and_directory_revisions() {
             &[ProfileFile {
                 file: File {
                     revision: 8,
-                    ..p.file
+                    ..profile_file.file
                 },
-                ..p
+                ..profile_file
             }],
             &mut scratch,
             &LIMIT
@@ -73,10 +76,19 @@ fn isolated_files_and_directory_revisions() {
         Error::Revision
     );
     assert_eq!(
-        assemble(7, file(CFG), &[p], &mut scratch[..20], &LIMIT).unwrap_err(),
+        assemble(7, file(CFG), &[profile_file], &mut scratch[..20], &LIMIT).unwrap_err(),
         Error::Size
     );
-    assert!(assemble(7, file(CFG), &[p, p], &mut scratch, &LIMIT).is_err());
+    assert!(
+        assemble(
+            7,
+            file(CFG),
+            &[profile_file, profile_file],
+            &mut scratch,
+            &LIMIT
+        )
+        .is_err()
+    );
     assert_eq!(
         assemble(7, file(b"[profile.p]"), &[], &mut scratch, &LIMIT).unwrap_err(),
         Error::File
@@ -84,15 +96,15 @@ fn isolated_files_and_directory_revisions() {
 }
 #[test]
 fn backup_round_trip_file_readback_and_portable_destination_generation() {
-    let a = committed(42);
+    let previous_slot = committed(42);
     let empty = [0xff; 256];
     let mut scratch = [0; 512];
-    let image = export([&a, &empty], [7; 3], &LIMIT, &mut scratch).unwrap();
+    let image = export([&previous_slot, &empty], [7; 3], &LIMIT, &mut scratch).unwrap();
     let path = std::env::temp_dir().join(format!("mw-backup-{}", std::process::id()));
-    let mut f = std::fs::File::create_new(&path).unwrap();
-    std::io::Write::write_all(&mut f, image).unwrap();
-    f.sync_all().unwrap();
-    drop(f);
+    let mut backup_file = std::fs::File::create_new(&path).unwrap();
+    std::io::Write::write_all(&mut backup_file, image).unwrap();
+    backup_file.sync_all().unwrap();
+    drop(backup_file);
     let copy = std::fs::read(&path).unwrap();
     std::fs::remove_file(path).unwrap();
     let origin = verify_readback(image, &copy, &LIMIT).unwrap();
@@ -111,7 +123,13 @@ fn backup_round_trip_file_readback_and_portable_destination_generation() {
     assert_eq!(destination_generation, 3);
     assert_eq!(set.drives(), imported.candidate.drives());
     let mut buffer = [0; 512];
-    let fresh = export([&committed(43), &a], [7; 3], &LIMIT, &mut buffer).unwrap();
+    let fresh = export(
+        [&committed(43), &previous_slot],
+        [7; 3],
+        &LIMIT,
+        &mut buffer,
+    )
+    .unwrap();
     assert_eq!(verify_readback(fresh, &copy, &LIMIT), Err(Error::Readback));
     assert!(matches!(
         import(&copy, &[Some(13..=20), None]),
@@ -159,13 +177,16 @@ fn previous_settings_slot_is_exportable_and_origin_is_independent_of_settings() 
     let erased = [0xff; 256];
     let mut out_a = [0; 256];
     let mut out_b = [0; 256];
-    let a = export([&slot, &erased], [1; 3], &LIMIT, &mut out_a).unwrap();
-    let b = export([&slot, &erased], [2; 3], &LIMIT, &mut out_b).unwrap();
+    let first_backup = export([&slot, &erased], [1; 3], &LIMIT, &mut out_a).unwrap();
+    let second_backup = export([&slot, &erased], [2; 3], &LIMIT, &mut out_b).unwrap();
     assert_eq!(
-        import(a, &LIMIT).unwrap().candidate.drives(),
-        import(b, &LIMIT).unwrap().candidate.drives()
+        import(first_backup, &LIMIT).unwrap().candidate.drives(),
+        import(second_backup, &LIMIT).unwrap().candidate.drives()
     );
-    assert_eq!(verify_readback(b, a, &LIMIT), Err(Error::Readback));
+    assert_eq!(
+        verify_readback(second_backup, first_backup, &LIMIT),
+        Err(Error::Readback)
+    );
     assert!(matches!(import(&slot, &LIMIT), Err(Error::Format)));
     assert!(matches!(
         import(&[1, 4, 7, 0, 0, 0, 2, 1], &LIMIT),
@@ -180,20 +201,37 @@ fn separate_profile_replacement_is_visible_as_one_directory_revision() {
         b"\n[drive_b]\nphysical_unit=1\ninstance_id=second\nprofile=q",
     ]
     .concat();
-    let p = profile(b"head_settle_ms=12");
-    let q = ProfileFile {
+    let primary_profile = profile(b"head_settle_ms=12");
+    let secondary_profile = ProfileFile {
         name: "q",
         file: file(b"head_settle_ms=16"),
     };
     let mut scratch = [0; 512];
     let limits = [Some(8..=20), Some(12..=20)];
-    let set = assemble(7, file(&cfg), &[q, p], &mut scratch, &limits).unwrap();
+    let set = assemble(
+        7,
+        file(&cfg),
+        &[secondary_profile, primary_profile],
+        &mut scratch,
+        &limits,
+    )
+    .unwrap();
     let bindings = set.drives();
     assert_eq!(bindings[0].unwrap().head_settle_ms, 12);
     assert_eq!(bindings[1].unwrap().head_settle_ms, 16);
-    let alias = ProfileFile { name: "P", ..q };
+    let alias = ProfileFile {
+        name: "P",
+        ..secondary_profile
+    };
     assert_eq!(
-        assemble(7, file(&cfg), &[p, alias], &mut scratch, &limits).unwrap_err(),
+        assemble(
+            7,
+            file(&cfg),
+            &[primary_profile, alias],
+            &mut scratch,
+            &limits
+        )
+        .unwrap_err(),
         Error::File
     );
     let new = ProfileFile {
@@ -201,10 +239,17 @@ fn separate_profile_replacement_is_visible_as_one_directory_revision() {
             revision: 8,
             bytes: b"head_settle_ms=18",
         },
-        ..q
+        ..secondary_profile
     };
     assert_eq!(
-        assemble(7, file(&cfg), &[p, new], &mut scratch, &limits).unwrap_err(),
+        assemble(
+            7,
+            file(&cfg),
+            &[primary_profile, new],
+            &mut scratch,
+            &limits
+        )
+        .unwrap_err(),
         Error::Revision
     );
     let config = File {
@@ -214,9 +259,9 @@ fn separate_profile_replacement_is_visible_as_one_directory_revision() {
     let unchanged = ProfileFile {
         file: File {
             revision: 8,
-            ..p.file
+            ..primary_profile.file
         },
-        ..p
+        ..primary_profile
     };
     let set = assemble(8, config, &[unchanged, new], &mut scratch, &limits).unwrap();
     assert_eq!(set.drives()[1].unwrap().head_settle_ms, 18);
@@ -294,7 +339,7 @@ fn same_controller_recovery_after_full_user_flash_erase() {
         copy
     };
     flash.fill(0xff);
-    assert!(flash.iter().all(|b| *b == 0xff));
+    assert!(flash.iter().all(|byte| *byte == 0xff));
     let (active, other) = flash[base..base + 2 * page].split_at_mut(page);
     assert!(settings::recover(active, other, &LIMIT).unwrap().is_none());
     assert!(matches!(

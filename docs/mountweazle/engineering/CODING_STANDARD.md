@@ -10,6 +10,25 @@ Use descriptive intention-revealing snake_case, subsystem-prefixed C API names, 
 
 Soft review triggers for new code (not automatic rejection): about 50 executable lines/function, cyclomatic complexity >10, nesting >3 levels, >5–6 parameters, 100-character line guideline. Justify where complete state machine is clearer than forced fragmentation. Use clang-format/rustfmt on new code only; do not reformat inherited code wholesale.
 
+## Parameter and variable names
+
+Describe the value's purpose at the point of use. Include units when a
+number could mean bytes, pages, events or ticks. Apply this to function
+arguments, const generics, closures, destructured values, tests and probes.
+For example, the journal's `CRITICAL_PAGES` and `ROUTINE_PAGES` size the two
+rings. `QUEUE_DEPTH` counts event slots per queue and `PAGE_BYTES` sizes
+one page image. Use matching terms in the caller, writer and service.
+
+Keep `i` and `j` for obvious short index loops. Conventional lifetimes and
+generic type parameters are fine where the role is genuinely generic.
+Prefer a specific name such as `Backend` when the type has a subsystem role.
+Retain established protocol acronyms and standard algorithm notation
+where they aid comparison with the specification. Document any lint
+exception at the narrowest applicable scope. Preserve external ABI names.
+
+Review meaning even when a name passes the automated checks. In particular,
+check that distinct quantities in the same scope have distinct names.
+
 ## Comments and contracts
 Self-documenting code plus useful comments: explain WHY, hardware quirks, timing sources, protocol section, concurrency/ownership, invariant, compatibility workaround, nonobvious design and deliberate deviation. Do not repeat syntax or let comments drift. Public C Doxygen and Rustdoc describe purpose, units, input/output, errors, side effects, pre/postconditions, lifetime/ownership, blocking, ISR safety, failure/partial effects and relevant specs. Document unsafe invariants at each Rust unsafe block (`SAFETY:`) and review all FFI/pointer code. Example:
 ```c

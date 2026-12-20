@@ -45,14 +45,14 @@ impl StagingStore {
         ) else {
             return false;
         };
-        let (i, g) = (plan.index, plan.generation);
+        let (bank_index, generation) = (plan.index, plan.generation);
         let Ok((mut tx, body)) = Commit::begin(&mut self.controller, plan) else {
             return false;
         };
         const END: usize = size_of::<Bank>();
         const MARKER: usize = END - mountweazle_core::record::MARKER_BYTES;
         let limit = self.cut.take().unwrap_or(END).min(END);
-        let dest = &mut self.banks[i];
+        let dest = &mut self.banks[bank_index];
         dest.fill([0xff; mountweazle_core::record::PAGE_BYTES]);
         for offset in 0..limit.min(MARKER) {
             dest.as_flattened_mut()[offset] = tx.plan().prepared()[offset];
@@ -62,14 +62,14 @@ impl StagingStore {
         } else {
             Ok(dest.as_flattened())
         };
-        let Progress::ProgramMarker(marker) = tx.observe(body, i, Some(result)) else {
+        let Progress::ProgramMarker(marker) = tx.observe(body, bank_index, Some(result)) else {
             return false;
         };
         dest.as_flattened_mut()[MARKER..limit].fill(0);
-        if tx.observe(marker, i, Some(Ok(dest.as_flattened()))) != Progress::Verified {
+        if tx.observe(marker, bank_index, Some(Ok(dest.as_flattened()))) != Progress::Verified {
             return false;
         }
-        self.generation = Some(g);
+        self.generation = Some(generation);
         true
     }
 }
@@ -230,8 +230,10 @@ impl Device<'_> {
                 {
                     // Fail the SCSI command and rebuild from the surviving bank.
                     volume.regenerate();
-                    if let Ok(g) = diagnostic_store::restore(volume, store.banks.each_ref()) {
-                        store.generation = g;
+                    if let Ok(generation) =
+                        diagnostic_store::restore(volume, store.banks.each_ref())
+                    {
+                        store.generation = generation;
                     }
                     self.sense[self.selected] = Sense::WRITE_ERROR;
                     self.transport.finish(false)?;
@@ -255,7 +257,9 @@ impl Device<'_> {
             return Err(Error::WrongPhase);
         }
         let data = match self.operation {
-            Operation::Reply(n) | Operation::Sense(n) => &self.reply[..n],
+            Operation::Reply(byte_count) | Operation::Sense(byte_count) => {
+                &self.reply[..byte_count]
+            }
             Operation::Read { start, bytes } => {
                 let absolute = start + self.offset;
                 let medium = self.selected_medium();
@@ -285,7 +289,11 @@ impl Device<'_> {
     fn complete_in(&mut self, size: usize) -> Result<(), Error> {
         self.offset += size;
         let total = match self.operation {
-            Operation::Reply(n) | Operation::Sense(n) | Operation::Read { bytes: n, .. } => n,
+            Operation::Reply(byte_count)
+            | Operation::Sense(byte_count)
+            | Operation::Read {
+                bytes: byte_count, ..
+            } => byte_count,
             _ => return Err(Error::WrongPhase),
         };
         if self.offset == total {
@@ -439,13 +447,13 @@ impl<'a> Endpoints<'a> {
         self.finish_out(self.queued_out.ok_or(Error::WrongPhase)?)
     }
     pub fn finish_out(&mut self, ticket: Ticket<BOT_OUT>) -> Result<(), Error> {
-        let (data, n) = self
+        let (data, byte_count) = self
             .io
             .bulk()
             .ok_or(Error::WrongPhase)?
             .take_out(ticket, true)?;
         self.queued_out = None;
-        self.device.bulk_out(&self.io, &data[..n])
+        self.device.bulk_out(&self.io, &data[..byte_count])
     }
     pub fn queue_in(&mut self) -> Result<Ticket<BOT_IN>, Error> {
         if self.queued_in.is_some() {
@@ -480,8 +488,8 @@ impl<'a> Endpoints<'a> {
             .ok_or(Error::WrongPhase)?
             .transmit(ticket)
             .ok_or(Error::WrongPhase)?;
-        let n = data.len();
-        bytes[..n].copy_from_slice(data);
+        let byte_count = data.len();
+        bytes[..byte_count].copy_from_slice(data);
         let completed = self.io.bulk().ok_or(Error::WrongPhase)?.sent(
             &mut self.device.transport,
             ticket,
@@ -491,7 +499,7 @@ impl<'a> Endpoints<'a> {
         if let Some(size) = completed {
             self.device.complete_in(size)?;
         }
-        Ok(n)
+        Ok(byte_count)
     }
     pub fn reset(&mut self) {
         self.begin_reset();

@@ -101,13 +101,13 @@ impl Composite {
     /// Use the same inclusive LUN limit for GET MAX LUN and CBW decoding.
     pub fn command<'a>(
         &self,
-        t: &mut Transport,
+        transport: &mut Transport,
         wrapper: &'a [u8],
     ) -> Result<crate::bot::Command<'a>, crate::transport::Error> {
         if !matches!(self.state, State::Active) {
             return Err(crate::transport::Error::WrongPhase);
         }
-        t.command(wrapper, self.max_lun)
+        transport.command(wrapper, self.max_lun)
     }
 
     /// For serialized data and clear completions. Configuration, class and
@@ -173,7 +173,7 @@ impl Composite {
                 self.state = State::ClassDrain { status_due: true };
                 Reply::CancelStorage
             }
-            Action::ReplyMaxLun(n) => Reply::MaxLun(n),
+            Action::ReplyMaxLun(max_lun) => Reply::MaxLun(max_lun),
             _ => Reply::Stall,
         }
     }

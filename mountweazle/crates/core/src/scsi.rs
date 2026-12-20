@@ -88,9 +88,12 @@ impl Operation {
     pub fn transfer(&self) -> HostTransfer {
         match *self {
             Self::Ready => HostTransfer::None,
-            Self::Reply(n) | Self::Sense(n) | Self::Read { bytes: n, .. } => {
-                HostTransfer::In(n as u32)
-            }
+            Self::Reply(transfer_bytes)
+            | Self::Sense(transfer_bytes)
+            | Self::Read {
+                bytes: transfer_bytes,
+                ..
+            } => HostTransfer::In(transfer_bytes as u32),
             Self::Write { bytes, .. } => HostTransfer::Out(bytes as u32),
         }
     }
@@ -159,9 +162,20 @@ pub fn prepare(
             reply[4..8].copy_from_slice(&(BLOCK as u32).to_be_bytes());
             Ok(Operation::Reply(8))
         }
-        [op @ (0x28 | 0x2a), 0, a, b, c, d, 0, hi, lo, 0] => {
-            let lba = u32::from_be_bytes([*a, *b, *c, *d]);
-            let count = u32::from(u16::from_be_bytes([*hi, *lo]));
+        [
+            op @ (0x28 | 0x2a),
+            0,
+            lba_msb,
+            lba_mid_high,
+            lba_mid_low,
+            lba_lsb,
+            0,
+            count_msb,
+            count_lsb,
+            0,
+        ] => {
+            let lba = u32::from_be_bytes([*lba_msb, *lba_mid_high, *lba_mid_low, *lba_lsb]);
+            let count = u32::from(u16::from_be_bytes([*count_msb, *count_lsb]));
             block_operation(medium, lba, count, *op == 0x2a)
         }
         [0 | 0x12 | 3 | 0x25 | 0x28 | 0x2a, ..] => Err(Sense::BAD_FIELD),
@@ -262,17 +276,30 @@ pub fn prepare_ufi_read(
     // A valid zero-block write has no data phase. Every nonempty write
     // fails before data acceptance on these write-protected fixtures.
     match cdb {
-        [op @ (READ_12 | WRITE_12), 0, a, b, c, d, e, f, g, h, 0, 0] => block_operation(
+        [
+            op @ (READ_12 | WRITE_12),
+            0,
+            lba_msb,
+            lba_mid_high,
+            lba_mid_low,
+            lba_lsb,
+            count_msb,
+            count_mid_high,
+            count_mid_low,
+            count_lsb,
+            0,
+            0,
+        ] => block_operation(
             medium,
-            u32::from_be_bytes([*a, *b, *c, *d]),
-            u32::from_be_bytes([*e, *f, *g, *h]),
+            u32::from_be_bytes([*lba_msb, *lba_mid_high, *lba_mid_low, *lba_lsb]),
+            u32::from_be_bytes([*count_msb, *count_mid_high, *count_mid_low, *count_lsb]),
             *op == WRITE_12,
         ),
         [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] => Ok(Operation::Ready),
-        [0x12, 0, 0, 0, n, 0, 0, 0, 0, 0, 0, 0] => {
+        [0x12, 0, 0, 0, allocation_bytes, 0, 0, 0, 0, 0, 0, 0] => {
             // UFI has its own version and response format, even when
             // sharing the fixture's vendor and product text.
-            let op = prepare(&[0x12, 0, 0, 0, *n, 0], sense, medium, reply)?;
+            let op = prepare(&[0x12, 0, 0, 0, *allocation_bytes, 0], sense, medium, reply)?;
             reply[2..4].copy_from_slice(&[0, 1]);
             reply[32..36].copy_from_slice(b"0.01");
             Ok(op)

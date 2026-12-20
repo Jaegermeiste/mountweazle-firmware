@@ -79,29 +79,31 @@ impl Filter {
 /// Cooperative single-owner queue. The final free slot is reserved for a
 /// critical fault. A full queue preserves pending evidence and counts loss.
 /// Callers may peek, commit a batch, then pop only confirmed records.
-pub struct Queue<const N: usize> {
-    slots: [Option<Event>; N],
+pub struct Queue<const QUEUE_DEPTH: usize> {
+    slots: [Option<Event>; QUEUE_DEPTH],
     head: usize,
     count: usize,
     pub dropped: u32,
 }
-impl<const N: usize> Default for Queue<N> {
+impl<const QUEUE_DEPTH: usize> Default for Queue<QUEUE_DEPTH> {
     fn default() -> Self {
         Self {
-            slots: [None; N],
+            slots: [None; QUEUE_DEPTH],
             head: 0,
             count: 0,
             dropped: 0,
         }
     }
 }
-impl<const N: usize> Queue<N> {
+impl<const QUEUE_DEPTH: usize> Queue<QUEUE_DEPTH> {
     pub fn push(&mut self, event: Event) -> bool {
-        if self.count == N || (event.kind.severity() < Severity::Critical && self.count == N - 1) {
+        if self.count == QUEUE_DEPTH
+            || (event.kind.severity() < Severity::Critical && self.count == QUEUE_DEPTH - 1)
+        {
             self.dropped = self.dropped.saturating_add(1);
             return false;
         }
-        self.slots[(self.head + self.count) % N] = Some(event);
+        self.slots[(self.head + self.count) % QUEUE_DEPTH] = Some(event);
         self.count += 1;
         true
     }
@@ -109,12 +111,12 @@ impl<const N: usize> Queue<N> {
         if offset >= self.count {
             return None;
         }
-        self.slots[(self.head + offset) % N]
+        self.slots[(self.head + offset) % QUEUE_DEPTH]
     }
     pub fn pop(&mut self) -> Option<Event> {
         let event = self.peek(0)?;
         self.slots[self.head] = None;
-        self.head = (self.head + 1) % N;
+        self.head = (self.head + 1) % QUEUE_DEPTH;
         self.count -= 1;
         Some(event)
     }
@@ -126,7 +128,7 @@ pub const EVENT_BYTES: usize = 18;
 /// each event is 18 little-endian bytes (ID, boot ID, sequence, uptime).
 /// This is a snapshot. Keep the peeked prefix in the queue until the driver
 /// confirms durable commit. Return the number of complete records encoded.
-pub fn encode_batch<const N: usize>(queue: &Queue<N>, out: &mut [u8]) -> usize {
+pub fn encode_batch<const QUEUE_DEPTH: usize>(queue: &Queue<QUEUE_DEPTH>, out: &mut [u8]) -> usize {
     let mut count = 0;
     for (offset, bytes) in out.as_chunks_mut::<EVENT_BYTES>().0.iter_mut().enumerate() {
         let Some(event) = queue.peek(offset) else {
@@ -168,7 +170,7 @@ pub fn page_report<'a>(page: &[u8], output: &'a mut [u8]) -> Result<&'a [u8], Re
     ];
     for bytes in events {
         let id = u16::from_le_bytes([bytes[0], bytes[1]]);
-        if !IDS.iter().any(|&k| k as u16 == id) {
+        if !IDS.iter().any(|&kind| kind as u16 == id) {
             return Err(ReportError::UnknownEvent);
         }
     }

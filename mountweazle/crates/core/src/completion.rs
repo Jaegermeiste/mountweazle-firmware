@@ -14,12 +14,12 @@ pub struct Slot<const SOURCE: u8> {
     retiring: bool,
 }
 
-impl<const S: u8> Slot<S> {
+impl<const SOURCE: u8> Slot<SOURCE> {
     pub fn available(&self) -> bool {
         !self.active && self.serial != u32::MAX
     }
 
-    pub fn submit(&mut self) -> Option<Ticket<S>> {
+    pub fn submit(&mut self) -> Option<Ticket<SOURCE>> {
         if !self.available() {
             return None;
         }
@@ -29,7 +29,7 @@ impl<const S: u8> Slot<S> {
     }
 
     /// Only a terminal observation after physical idle may consume the slot.
-    pub fn complete(&mut self, ticket: Ticket<S>, idle: bool) -> bool {
+    pub fn complete(&mut self, ticket: Ticket<SOURCE>, idle: bool) -> bool {
         if !idle || !self.active || self.retiring || self.serial != ticket.0.get() {
             return false;
         }

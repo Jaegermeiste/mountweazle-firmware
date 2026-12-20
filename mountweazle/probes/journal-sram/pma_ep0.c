@@ -9,22 +9,22 @@ enum {
     CONTROL = 0x0200, NAK = 2, VALID = 3, STALL = 1
 };
 
-WINDOW bool mw_ep0_poll_registers(const struct ep0_registers *r, struct journal_clock *clock,
+WINDOW bool mw_ep0_poll_registers(const struct ep0_registers *registers, struct journal_clock *clock,
                                   struct ep0_control *control, uint32_t ticks, bool busy)
 {
     // USBD uses 32-bit bus accesses with a 16-bit register payload.
-    uint16_t istr = (uint16_t)*r->istr;
-    uint16_t old = (uint16_t)*r->endpoint;
+    uint16_t istr = (uint16_t)*registers->istr;
+    uint16_t old = (uint16_t)*registers->endpoint;
     bool reset = !!(istr & RESET);
     struct ep0_event event = { .bus_reset = reset };
     struct ep0_reply reply;
-    volatile uint32_t *pma = r->pma;
+    volatile uint32_t *pma = registers->pma;
     uint16_t ack = 0;
     unsigned int tx = NAK, rx = VALID;
     uint16_t toggle;
     if (reset) {
-        *r->istr = (uint16_t)~RESET; // write zero only to the reset latch
-        *r->table = 0;
+        *registers->istr = (uint16_t)~RESET; // write zero only to the reset latch
+        *registers->table = 0;
         pma[0] = TX_BANK;
         pma[2] = RX_BANK;
         ack = CTR_RX | CTR_TX;
@@ -52,7 +52,7 @@ WINDOW bool mw_ep0_poll_registers(const struct ep0_registers *r, struct journal_
     if (!reset && !ack)
         return busy; // leave a previously armed packet alone
     if (reply.address >= 0)
-        *r->address = 0x80 | (uint16_t)reply.address;
+        *registers->address = 0x80 | (uint16_t)reply.address;
     pma[1] = 0;
     if (reset || (ack & CTR_RX))
         pma[3] = RX_CAPACITY;
@@ -75,6 +75,6 @@ WINDOW bool mw_ep0_poll_registers(const struct ep0_registers *r, struct journal_
         toggle &= (uint16_t)~0x3000u; // leave concurrently received OUT status untouched
     if (reset)
         toggle |= old & 0x4040;
-    *r->endpoint = CONTROL | toggle | ((CTR_RX | CTR_TX) & ~ack);
+    *registers->endpoint = CONTROL | toggle | ((CTR_RX | CTR_TX) & ~ack);
     return busy;
 }

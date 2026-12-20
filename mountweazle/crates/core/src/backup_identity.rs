@@ -81,14 +81,20 @@ fn digest(domain: &'static [u8], uid_words: [u32; 3]) -> [u8; UID_BYTES] {
     block[56..].copy_from_slice(&((message_len * 8) as u64).to_be_bytes());
     let mut schedule =
         core::array::from_fn::<_, 16, _>(|i| u32::from_be_bytes(block.as_chunks::<4>().0[i]));
+    // Use the SHA-256 working variable names for direct comparison with FIPS 180-4.
+    #[expect(clippy::min_ident_chars)]
     let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = INITIAL;
-    for (i, k) in ROUND.iter().enumerate() {
+    for (i, round_constant) in ROUND.iter().enumerate() {
         let slot = i % 16;
         if i >= 16 {
-            let x = schedule[(i - 15) % 16];
-            let y = schedule[(i - 2) % 16];
-            let s0 = x.rotate_right(7) ^ x.rotate_right(18) ^ (x >> 3);
-            let s1 = y.rotate_right(17) ^ y.rotate_right(19) ^ (y >> 10);
+            let word_minus_15 = schedule[(i - 15) % 16];
+            let word_minus_2 = schedule[(i - 2) % 16];
+            let s0 = word_minus_15.rotate_right(7)
+                ^ word_minus_15.rotate_right(18)
+                ^ (word_minus_15 >> 3);
+            let s1 = word_minus_2.rotate_right(17)
+                ^ word_minus_2.rotate_right(19)
+                ^ (word_minus_2 >> 10);
             schedule[slot] = schedule[slot]
                 .wrapping_add(s0)
                 .wrapping_add(schedule[(i - 7) % 16])
@@ -99,7 +105,7 @@ fn digest(domain: &'static [u8], uid_words: [u32; 3]) -> [u8; UID_BYTES] {
         let t1 = h
             .wrapping_add(e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25))
             .wrapping_add(choose)
-            .wrapping_add(*k)
+            .wrapping_add(*round_constant)
             .wrapping_add(schedule[slot]);
         let t2 =
             (a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22)).wrapping_add(majority);

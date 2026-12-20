@@ -141,15 +141,15 @@ class MemoryPort:
                 self.memory[APP] ^= 1
         return len(data)
 
-    def read(self, n):
-        if self.phase == "command ack" and n == 2:
+    def read(self, byte_count):
+        if self.phase == "command ack" and byte_count == 2:
             self.phase = "body"
             if self.fault == "wrong_echo":
                 return b"\x02\x00"
             if self.fault == "lost_command_ack":
                 return b""
             return bytes([1, int(self.fault == "reject")])
-        require(self.phase == "final ack" and n == 1, "unexpected response")
+        require(self.phase == "final ack" and byte_count == 1, "unexpected response")
         self.phase = "finished"
         if self.fault == "timeout":
             raise TimeoutError("simulated lost ACK")

@@ -39,6 +39,12 @@ Branch protection is a separate repository setting.
 | Coverage and stress | Retain LLVM line and region reports. C totals include fixtures. Rust totals exclude tests. Review uncovered safety paths and investigate regressions. Exercise corrupt and interrupted settings commits, PMA allocation and settings parsing with reproducible inputs. |
 | Resources | Compare production and debug link sizes, SRAM reservations, guard failures and emulated image hashes. Investigate every unexpected delta before accepting a new baseline. |
 
+The stable Rust check enforces the [naming rules](CODING_STANDARD.md#parameter-and-variable-names).
+Clippy checks short identifiers in the core crate, including tests and
+examples. The host script also checks formatted Rust declarations for
+single-letter const names in the core, probes and quality harnesses.
+Review C and standalone probe parameters manually.
+
 ### Extended checks
 
 Run for memory, boundary, transport or persistence changes and before release.

@@ -13,27 +13,27 @@ struct pma_slot {
 
 /* One endpoint register per direction, except EP0 handled as a pair.
  * A failed reservation leaves the cursor and output unchanged. */
-static inline int pma_reserve(struct pma_cursor *p, unsigned ep,
-                              unsigned rx, unsigned mps, unsigned banks,
+static inline int pma_reserve(struct pma_cursor *cursor, unsigned endpoint,
+                              unsigned receive, unsigned max_packet_bytes, unsigned banks,
                               struct pma_slot *slot)
 {
     unsigned stride, count = 0;
-    if (ep >= 8 || (p->end & 1) || p->end < 64 || p->end > p->capacity
-        || (p->endpoints & (1u << ep)) || !mps || mps > 64
+    if (endpoint >= 8 || (cursor->end & 1) || cursor->end < 64 || cursor->end > cursor->capacity
+        || (cursor->endpoints & (1u << endpoint)) || !max_packet_bytes || max_packet_bytes > 64
         || (banks != 1 && banks != 2))
         return 0;
-    stride = (mps + 1) & ~1u;
-    if (rx && mps > 62) {
-        stride = (mps + 31) & ~31u;
+    stride = (max_packet_bytes + 1) & ~1u;
+    if (receive && max_packet_bytes > 62) {
+        stride = (max_packet_bytes + 31) & ~31u;
         count = 0x8000 | ((stride / 32 - 1) << 10);
-    } else if (rx) {
+    } else if (receive) {
         count = (stride / 2) << 10;
     }
-    if (stride * banks > p->capacity - p->end)
+    if (stride * banks > cursor->capacity - cursor->end)
         return 0;
-    *slot = (struct pma_slot){p->end, stride, count};
-    p->end += stride * banks;
-    p->endpoints |= 1u << ep;
+    *slot = (struct pma_slot){cursor->end, stride, count};
+    cursor->end += stride * banks;
+    cursor->endpoints |= 1u << endpoint;
     return 1;
 }
 #endif

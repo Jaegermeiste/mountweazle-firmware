@@ -43,25 +43,25 @@ impl Flash for Nor {
         self.reads.set(self.reads.get() + 1);
         &self.pages[index]
     }
-    fn start(&mut self, index: usize, op: Operation, prepared: &[u8]) -> Result<(), Fault> {
+    fn start(&mut self, index: usize, operation: Operation, prepared: &[u8]) -> Result<(), Fault> {
         assert!(self.pending.is_none());
-        self.starts.push((index, op));
-        self.pending = Some((index, op, prepared.try_into().unwrap()));
+        self.starts.push((index, operation));
+        self.pending = Some((index, operation, prepared.try_into().unwrap()));
         Ok(())
     }
     fn completion(&mut self) -> Completion {
         if self.stuck {
             return Completion::Busy;
         }
-        let (i, op, data) = self.pending.take().unwrap();
-        match op {
-            Operation::Erase => self.pages[i].fill(0xff),
+        let (page_index, operation, data) = self.pending.take().unwrap();
+        match operation {
+            Operation::Erase => self.pages[page_index].fill(0xff),
             Operation::ProgramBody => {
-                for (slot, b) in self.pages[i][..2046].iter_mut().zip(data) {
-                    *slot &= b;
+                for (slot, byte) in self.pages[page_index][..2046].iter_mut().zip(data) {
+                    *slot &= byte;
                 }
             }
-            Operation::ProgramMarker => self.pages[i][2046..].fill(0),
+            Operation::ProgramMarker => self.pages[page_index][2046..].fill(0),
         }
         Completion::Done
     }
@@ -113,14 +113,14 @@ fn measure_bursts_sparse_flushes_and_preserve_reserved_pages() {
             first = false;
         }
     }
-    let w = owner.service(Pool::Routine).workload();
+    let workload = owner.service(Pool::Routine).workload();
     assert_eq!(
         (
-            w.batches,
-            w.committed_events,
-            w.erase_starts,
-            w.smallest_batch,
-            w.largest_batch
+            workload.batches,
+            workload.committed_events,
+            workload.erase_starts,
+            workload.smallest_batch,
+            workload.largest_batch
         ),
         (32, 128, 28, Some(1), 7)
     );
@@ -135,7 +135,7 @@ fn measure_bursts_sparse_flushes_and_preserve_reserved_pages() {
         .unwrap()
         .unwrap();
     assert_eq!((fault.generation, fault.payload.len()), (1, 18));
-    assert!(nor.pages[1].iter().all(|&b| b == 255));
+    assert!(nor.pages[1].iter().all(|&byte| byte == 255));
     let mut erases = [0; 6];
     for (i, op) in nor.starts {
         if op == Operation::Erase {
@@ -143,10 +143,10 @@ fn measure_bursts_sparse_flushes_and_preserve_reserved_pages() {
         }
     }
     assert_eq!(erases, [0, 0, 7, 7, 7, 7]);
-    for (i, p) in nor.pages[2..].iter().enumerate() {
-        let r = record::inspect(p, Store::Events).unwrap().unwrap();
-        assert_eq!(r.generation, i as u32 + 29);
-        assert_eq!(r.payload.len(), if i % 2 == 0 { 18 } else { 7 * 18 });
+    for (i, page) in nor.pages[2..].iter().enumerate() {
+        let record = record::inspect(page, Store::Events).unwrap().unwrap();
+        assert_eq!(record.generation, i as u32 + 29);
+        assert_eq!(record.payload.len(), if i % 2 == 0 { 18 } else { 7 * 18 });
     }
 }
 
@@ -202,7 +202,7 @@ fn upper_sram_keeps_diagnostic_image_intact_during_journal_commit() {
     let mut arena = Arena::new(layout, BASE, &mut memory).unwrap();
     let storage = arena.storage().unwrap();
     assert_eq!(arena.remaining(), 56 * 1024);
-    assert!(storage.image.iter().flatten().all(|b| *b == 0));
+    assert!(storage.image.iter().flatten().all(|byte| *byte == 0));
     assert_eq!(storage.journal, &[0; 2048]);
     let mut workspace = Workspace::empty();
     let mut volume = Volume::new(b"status", b"active", &mut workspace).unwrap();
@@ -296,7 +296,7 @@ fn rotation<const ROUTINE: usize>(available: usize, arrivals: usize) {
         .unwrap();
     assert_eq!(fault.generation, 1);
     assert_eq!(&fault.payload[..2], &3u16.to_le_bytes());
-    assert!(nor.pages[1].iter().all(|&b| b == 0xff));
+    assert!(nor.pages[1].iter().all(|&byte| byte == 0xff));
     let mut retained = vec![];
     for page in &nor.pages[CRITICAL_PAGES..] {
         let entry = record::inspect(page, Store::Events).unwrap().unwrap();

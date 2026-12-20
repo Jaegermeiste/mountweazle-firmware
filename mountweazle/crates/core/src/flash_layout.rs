@@ -86,5 +86,5 @@ pub(crate) fn rings_fit(critical: usize, routine: usize) -> bool {
         && routine >= MIN_RING
         && critical
             .checked_add(routine)
-            .is_some_and(|n| n <= JOURNAL_LIMIT)
+            .is_some_and(|total_pages| total_pages <= JOURNAL_LIMIT)
 }

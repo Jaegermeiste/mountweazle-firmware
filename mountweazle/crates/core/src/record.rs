@@ -38,8 +38,8 @@ pub fn checksum(bytes: &[u8]) -> u32 {
     !crc32_update(u32::MAX, bytes)
 }
 pub(crate) fn crc32_update(mut crc: u32, bytes: &[u8]) -> u32 {
-    for &b in bytes {
-        crc ^= u32::from(b);
+    for &byte in bytes {
+        crc ^= u32::from(byte);
         for _ in 0..8 {
             crc = (crc >> 1) ^ (0xedb88320 & 0u32.wrapping_sub(crc & 1));
         }
@@ -124,11 +124,17 @@ pub fn inspect(slot: &[u8], store: Store) -> Result<Option<Committed<'_>>, Error
 
 /// Caller supplies two independent, identically sized erase domains. Duplicate
 /// generation with different contents is ambiguous and requires recovery.
-pub fn latest_settings<'a>(a: &'a [u8], b: &'a [u8]) -> Result<Option<Committed<'a>>, Error> {
-    if a.len() != b.len() {
+pub fn latest_settings<'a>(
+    first_slot: &'a [u8],
+    second_slot: &'a [u8],
+) -> Result<Option<Committed<'a>>, Error> {
+    if first_slot.len() != second_slot.len() {
         return Err(Error::Size);
     }
-    match (inspect(a, Store::Settings)?, inspect(b, Store::Settings)?) {
+    match (
+        inspect(first_slot, Store::Settings)?,
+        inspect(second_slot, Store::Settings)?,
+    ) {
         (Some(left), Some(right)) => match left.generation.cmp(&right.generation) {
             core::cmp::Ordering::Equal if left.payload != right.payload => Err(Error::Conflict),
             core::cmp::Ordering::Less => Ok(Some(right)),
