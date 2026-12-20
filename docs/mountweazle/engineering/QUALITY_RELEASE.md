@@ -138,6 +138,45 @@ The release review must check the actual source and binary contents, including t
 ## Version and release
 Follow upstream firmware version, suffix `-mw.N`; prerelease `-dev`, `-alpha.N`, `-beta.N`, `-rc.N` as appropriate. For the validated firmware 1.8 baseline, `1.8-mw.1-rc.1` illustrates the naming scheme. Numeric wire/update version fields must remain compatible with official tools; extended product/version/commit metadata separate. Independent versions for config, drive/media profiles, telemetry/JSON, event binary, command protocol and flash layout; migration safe failure/export. Manifest: product, upstream version/SHA, project SHA, build variant/target, toolchains/lockfiles, schema versions, artifact hashes. Reproducible pinned clean build, SHA-256, optional signed manifest, no mandatory secure boot V1. Publish source, binaries, checksums, release notes, recovery/setup and compatibility matrix (supported/observed/untested/restricted). No unsupported OS/format claims. Verify authorized USB identifiers, licensing, recovery and all V1 gates before public stable release.
 
+### SBOM and provenance roadmap
+
+Track under MW-SEC-01, MW-DIST-01/02/03 and ADR-020 with
+[release engineering](https://github.com/Jaegermeiste/mountweazle-firmware/issues/45)
+and [independent M6 review](https://github.com/Jaegermeiste/mountweazle-firmware/issues/16).
+This is a plan. No release SBOM or attestation is claimed.
+
+1. **M1 inventory.** Start from the dependency inventory above, both Cargo
+   manifests and locks, hashed Python inputs, toolchain pins and CI action
+   revisions. Record upstream and MountWeazle SHAs. Separate components
+   compiled into each image, redistributed host files and build-only inputs.
+   Reconcile vendored C and compiler runtime objects against maps and link
+   logs. A package-manager list alone misses these inputs.
+2. **M2–M5 changes.** For every dependency or packaging change record
+   supplier, name, version or source revision, license and notice location,
+   digest, identifiers where available, relationships and affected outputs.
+   Review advisories, unexpected additions and removed components. Keep
+   unresolved origin or licensing questions open. Repeat per variant.
+3. **Before M6 publication.** Generate a machine-readable software bill of
+   materials (SBOM) per distributable using a pinned SPDX JSON schema and
+   validated generator. Include each image and archive digest, with a separate
+   build-input inventory. Reconcile the unpacked archive, actual linked bytes,
+   attribution, manifest, version and recovery documentation. Resolve the
+   inherited release workflow's upstream naming and permissions before use.
+4. **Candidate provenance.** Record canonical repository, immutable source
+   and upstream revisions, builder and workflow identity, run URL, build
+   commands, pinned inputs, variant, artifact names and SHA-256 subjects.
+   Bind the SBOM digest to the same manifest. Keep private inputs out.
+   Evaluate [SLSA build provenance](https://slsa.dev/spec/v1.2/tracks)
+   without claiming a level. Signing stays optional under MW-DIST-03.
+5. **Independent verification.** Rebuild from a clean export, compare
+   hashes, validate SBOM schema and completeness and check provenance
+   against the expected fork, revision and builder. Demonstrate detection
+   of a changed digest, absent component and wrong revision using synthetic
+   copies. Record differences and hold sign-off pending review. Archive the
+   candidate, manifests, SBOM, provenance and reviewer evidence together.
+   Record missing authentication explicitly. Require separate authorization
+   for any actual publication.
+
 ### M0 binary package inspection
 
 At development revision b01a27a, both [hosted CI archives](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/49079370769) contained a matching COMMIT, README and inherited COPYING. Both omitted the root LICENSE and NOTICE referenced by README. CI substitutes COMMIT for RELEASE_NOTES when repacking the distribution. The common dist recipe now also copies LICENSE and NOTICE into the package root.

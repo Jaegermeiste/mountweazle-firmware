@@ -826,3 +826,28 @@ eligible slot is 2026-12-21 04:17 UTC. Confirm delivery using the
 [Manual run 50648937524](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50648937524)
 passed Linux, Windows and extended jobs on master
 `db90ab438b9ab1e1651607f48a48322b60f5d697`. This covers host checks only.
+
+## M1 · SSDF and private intake · 2026-12-20
+
+At 9c7657b the [Level 1 review](engineering/SECURITY_BASELINE.md) recorded
+7 observed, 7 partial, 3 unknown, 1 gap and 6 deferred controls.
+GitHub confirmed private reporting enabled on the fork. No report was
+submitted. Verify [policy](../../SECURITY.md) visibility after default-branch
+publication. See [implementation](https://github.com/Jaegermeiste/mountweazle-firmware/issues/24#issuecomment-7890458773)
+and [review](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11#issuecomment-7890459494).
+
+The [lessons register](engineering/security-lessons.csv) starts with
+three partial analogies and one planned media check. Host checks at the
+same source revision passed using the following commands in a fresh
+temporary directory assigned to `out` (absolute path).
+
+```bash
+cc -std=c11 -Wall -Wextra -Werror mountweazle/probes/usb-pma/test_layout.c -o "$out/pma"
+"$out/pma"
+(cd mountweazle/crates/core && cargo +stable test --frozen --target-dir "$out/target" --test bulk_io --test journal_pools)
+```
+
+PMA layouts A–G and 11 Rust tests passed. Installed stable matched the
+1.100.1 pin. Hardware behavior and T-SEC-01 remain open. [SBOM planning](https://github.com/Jaegermeiste/mountweazle-firmware/issues/45#issuecomment-7890460305)
+and [independent release review](https://github.com/Jaegermeiste/mountweazle-firmware/issues/16#issuecomment-7890460875)
+remain pending.

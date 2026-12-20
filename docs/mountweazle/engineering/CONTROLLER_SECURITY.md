@@ -60,6 +60,44 @@ extend coverage as modules arrive. They do not move the M1 requirement.
 Reapply the review when deferred formats or platforms enter active scope.
 Physical evidence always requires separate authorization.
 
+## Preventive review and private reports
+
+Use the [SSDF procedure and Level 1 assessment](SECURITY_BASELINE.md).
+For each changed boundary and during the weekly review, consult published
+advisories, upstream notices and [CWE](https://cwe.mitre.org/) categories.
+Read [security-lessons.csv](security-lessons.csv) before design review.
+Group by mechanism and affected boundary. Record the applicable key or
+reason for exclusion in the PR and identify the reviewer at the gate.
+
+Maintain one row per stable lesson key. Use an ISO date, public source URL,
+reviewer-selected CWE, relation, boundary, existing requirement, acceptance
+test and issue number, observable defensive property, revision, fixture or
+design reference, disposition and remaining action. Keep history in Git.
+A CWE is a design category here, not necessarily the publisher's mapping.
+Use these relations and dispositions consistently.
+
+- **analogy** transfers a prevention rule across products without claiming
+  the affected component is present. **direct** requires component, version,
+  build configuration and affected use evidence in a reviewed record.
+  Keep uncertain matches private until resolved. Record only public facts.
+- **planned** identifies future work. **partial** cites relevant evidence
+  with limits. **covered** needs a linked result at the stated revision
+  demonstrating the property. **inapplicable** needs a reason and a trigger
+  for reconsideration. A fixture name alone cannot establish coverage.
+- At each milestone review stale evidence, new boundaries and deferred rows.
+  Link regression results and re-open changed assumptions. Distinguish
+  prevention evidence from T-SEC-01 acceptance. Never auto-close requirements.
+
+Follow the [private reporting policy](../../../SECURITY.md). The maintainer
+checks notifications and private intake during active reviews, acknowledges
+reports privately, assigns a handler, prioritizes possible media damage and
+records affected versions, mitigations, verification and disclosure decisions
+in restricted records. Coordinate external communication with authorization.
+Record consent for credit. After coordinated disclosure, retain only sanitized
+public lessons and approved references here. Exclude report contents from
+public issues, routine checkpoints, CI logs and fixtures. Close privately
+with rationale after review, including for duplicates and out-of-scope cases.
+
 ## Evidence and disposition
 
 Record revision, issue, requirement/test, input class, expected limits and
@@ -70,3 +108,9 @@ T-SEC-01 requires malformed-input fuzz evidence with no crashes, uncontrolled
 movement or unauthorized writes. A clean build or a passing subset cannot
 establish that result. Stop sign-off on an affected path after a failure,
 track remediation and repeat the affected checks before reassessment.
+
+After register changes run
+`python3 -B -m unittest discover -s docs/mountweazle/engineering -p test_security_lessons.py`
+from the repository root. Use a repository-relative fixture or evidence
+document and a mapped issue. Verify source applicability, referenced
+revision and claimed outcomes by review in addition to the offline checks.
