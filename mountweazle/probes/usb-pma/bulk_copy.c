@@ -39,13 +39,14 @@ bool mw_bulk_read_out(const volatile uint32_t *pma, uint8_t *data,
     uint16_t count;
     if (!pma || !length || (uint16_t)pma[OUT_ADDR] != OUT_BANK)
         return false;
-    count = pma[OUT_COUNT];
+    // The PMA exposes one logical halfword per 32-bit bus access.
+    count = (uint16_t)pma[OUT_COUNT];
     bytes = count & RX_LENGTH_MASK;
     if ((count & ~RX_LENGTH_MASK) != RX_SIZE_BITS || bytes > PACKET_BYTES
         || bytes > capacity || (bytes && !data))
         return false;
     for (i = 0; i < bytes; i += LOGICAL_BYTES_PER_WORD) {
-        uint16_t pair = pma[(OUT_BANK + i) / LOGICAL_BYTES_PER_WORD];
+        uint16_t pair = (uint16_t)pma[(OUT_BANK + i) / LOGICAL_BYTES_PER_WORD];
         data[i] = (uint8_t)pair;
         if (i + 1 < bytes)
             data[i + 1] = (uint8_t)(pair >> 8);
@@ -92,5 +93,6 @@ uint16_t mw_bulk_plan(uint16_t snapshot, uint8_t endpoint, enum mw_bulk_change c
     default:
         return 0;
     }
-    return CTR_FLAGS | (snapshot & ADDRESS) | (((current ^ target) | toggle) << shift);
+    // Three toggle bits at shift 4 or 12 fit in the endpoint register.
+    return (uint16_t)(CTR_FLAGS | (snapshot & ADDRESS) | (((current ^ target) | toggle) << shift));
 }

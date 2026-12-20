@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-#include <assert.h>
+#include "../../quality/check.h"
 #include <string.h>
 #include "bulk_copy.h"
 
@@ -9,7 +9,7 @@ static void test_plan(void)
 {
     unsigned old, direction, action;
     for (direction = 0; direction < 2; direction++) {
-        unsigned ep = direction ? 0x05 : 0x84;
+        uint8_t ep = direction ? 0x05 : 0x84;
         unsigned status = direction ? 0x3000 : 0x0030;
         unsigned toggle = direction ? 0x4000 : 0x0040;
         unsigned stall = direction ? 0x1000 : 0x0010;
@@ -17,24 +17,24 @@ static void test_plan(void)
         for (old = 0; old <= UINT16_MAX; old++) {
             unsigned fixed = old & ~(status | 0x4040u);
             for (action = MW_HALT; action <= MW_ARM; action++) {
-                unsigned plan = mw_bulk_plan(old, ep, action);
+                unsigned plan = mw_bulk_plan((uint16_t)old, ep, (enum mw_bulk_change)action);
                 unsigned expected = action == MW_ARM ? status : action == MW_HALT ? stall : nak;
                 unsigned after;
                 if (fixed != (ep & 15) || ((old & status) != nak &&
                     ((old & status) != stall || action == MW_ARM))) {
-                    assert(!plan);
+                    MW_CHECK(!plan);
                     continue;
                 }
-                assert((plan & 0x8f8f) == (0x8080 | (ep & 15)));
+                MW_CHECK((plan & 0x8f8f) == (0x8080 | (ep & 15)));
                 after = old ^ (plan & 0x7070);
-                assert((after & status) == expected);
-                assert((after & toggle) == (action == MW_CLEAR_DATA0 ? 0 : (old & toggle)));
-                assert(((after ^ old) & ~(status | toggle)) == 0);
+                MW_CHECK((after & status) == expected);
+                MW_CHECK((after & toggle) == (action == MW_CLEAR_DATA0 ? 0 : (old & toggle)));
+                MW_CHECK(((after ^ old) & ~(status | toggle)) == 0);
             }
         }
     }
-    assert(!mw_bulk_plan(0x24, 4, MW_ARM));
-    assert(!mw_bulk_plan(0x24, 0x84, 0));
+    MW_CHECK(!mw_bulk_plan(0x24, 4, MW_ARM));
+    MW_CHECK(!mw_bulk_plan(0x24, 0x84, 0));
 }
 
 int main(void)
@@ -51,32 +51,32 @@ int main(void)
         pma[22] = 400;
         pma[23] = 0x8400 | n;
         for (i = 0; i < 32; i++)
-            pma[200+i] = 0xfeed0000u | packet[2*i] | (packet[2*i+1] << 8);
+            pma[200+i] = 0xfeed0000u | packet[2*i] | ((uint32_t)packet[2*i+1] << 8);
         memcpy(expected, pma, sizeof pma);
         expected[17] = n;
         for (i = 0; i < n; i++) {
             if (!(i & 1))
                 expected[168+i/2] = packet[i];
             else
-                expected[168+i/2] |= packet[i] << 8;
+                expected[168+i/2] |= (uint32_t)packet[i] << 8;
         }
-        assert(mw_bulk_stage_in(pma, packet, n));
-        assert(!memcmp(expected, pma, sizeof pma));
+        MW_CHECK(mw_bulk_stage_in(pma, packet, n));
+        MW_CHECK(!memcmp(expected, pma, sizeof pma));
         memset(output, 0x99, sizeof output);
         memset(reference, 0x99, sizeof reference);
         length = 999;
         if (n) {
-            assert(!mw_bulk_read_out(pma, output+1, n-1, &length));
-            assert(length == 999 && !memcmp(reference, output, sizeof output));
+            MW_CHECK(!mw_bulk_read_out(pma, output+1, n-1, &length));
+            MW_CHECK(length == 999 && !memcmp(reference, output, sizeof output));
         }
-        assert(mw_bulk_read_out(pma, output+1, n, &length));
+        MW_CHECK(mw_bulk_read_out(pma, output+1, n, &length));
         memcpy(reference+1, packet, n);
-        assert(length == n && !memcmp(reference, output, sizeof output));
-        assert(!memcmp(expected, pma, sizeof pma));
+        MW_CHECK(length == n && !memcmp(reference, output, sizeof output));
+        MW_CHECK(!memcmp(expected, pma, sizeof pma));
     }
-    assert(!mw_bulk_stage_in(pma, packet, 65));
-    assert(!mw_bulk_stage_in(pma, 0, 1));
-    assert(!memcmp(expected, pma, sizeof pma));
+    MW_CHECK(!mw_bulk_stage_in(pma, packet, 65));
+    MW_CHECK(!mw_bulk_stage_in(pma, 0, 1));
+    MW_CHECK(!memcmp(expected, pma, sizeof pma));
     length = 999;
     memset(output, 0x77, sizeof output);
     memset(reference, 0x77, sizeof reference);
@@ -84,16 +84,16 @@ int main(void)
         if (i >= 0x8400 && i <= 0x8440)
             continue;
         pma[23] = i;
-        assert(!mw_bulk_read_out(pma, output, sizeof output, &length));
-        assert(length == 999 && !memcmp(reference, output, sizeof output));
+        MW_CHECK(!mw_bulk_read_out(pma, output, sizeof output, &length));
+        MW_CHECK(length == 999 && !memcmp(reference, output, sizeof output));
     }
     pma[23] = 0x8401;
     pma[16] = 400;
     pma[22] = 336;
     memcpy(expected, pma, sizeof pma);
-    assert(!mw_bulk_stage_in(pma, packet, 1));
-    assert(!mw_bulk_read_out(pma, output, sizeof output, &length));
-    assert(length == 999 && !memcmp(reference, output, sizeof output));
-    assert(!memcmp(expected, pma, sizeof pma));
+    MW_CHECK(!mw_bulk_stage_in(pma, packet, 1));
+    MW_CHECK(!mw_bulk_read_out(pma, output, sizeof output, &length));
+    MW_CHECK(length == 999 && !memcmp(reference, output, sizeof output));
+    MW_CHECK(!memcmp(expected, pma, sizeof pma));
     return 0;
 }

@@ -731,3 +731,34 @@ No earlier production configuration schema is available for migration tests.
 #29 needs the TEAC comparison and authorized native Windows binding.
 [PID request 1457](https://github.com/pidcodes/pidcodes.github.com/pull/1457)
 was open at review. Keep the native identity unassigned. No M1 gate closed.
+
+### M1 host quality on development base `92519b0` · 2026-12-20
+
+[Verification #11](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11)
+and [repeatable commands](engineering/QUALITY_RELEASE.md#host-quality-checks).
+Local working tree only. MW-ENG-02/03/04/06/07, MW-TST-01 and ADR-019.
+
+- Six fixtures passed strict GCC and Clang, static analysis with documented
+  memory primitive exceptions, ASan/UBSan and Memcheck. Four passed MSan.
+  The NDEBUG negative control aborted on the intended failing expression.
+- Rust 1.100.1 passed format, Clippy, Thumb build, 120 tests per host
+  profile and three standalone capture tests. Rust ASan passed 120 tests.
+  Miri passed five unit and four phase tests. LLVM line coverage was
+  2,735/2,809 in core and 619/624 across C fixtures and exercised code.
+- Optimized Memcheck reported 3,612 conditional uses of uninitialized
+  values in the flash split fixture. Passing each region directly eliminated
+  the report across the same 3,249 layouts. All 20 binaries passed. Each
+  had the same possible 64-byte thread allocation as an empty Rust test.
+- Seed 389 passed one million cases each for settings interruption and
+  corruption, PMA fuzzing and settings parsing/recovery fuzzing. Kani
+  0.68.0 reported 0 of 323 checks failed for the bounded BOT harness.
+  Kani emitted its injected register_tool feature warning and flagged
+  caller_location and a foreign function as unsupported. The proof
+  completed with no reachable unsupported operation reported.
+- Arm GCC 14.2.1 reproduced all 14 link measurements and both compact
+  emulated image hashes from the base. Each passed 9,636 memory and 218
+  PMA calls. Recovery links used 44,632/46,240 B flash, 19,904/20,032 B
+  lower SRAM and 8,192 B upper storage. The tightest debug comparison
+  retained 8 B spare. No target budget increased.
+- Hosted Linux and Windows gates await publication. No physical testing,
+  timing qualification, release acceptance or M1 closure.

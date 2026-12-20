@@ -39,6 +39,10 @@ static int upper_claim(struct upper_gate *gate, unsigned int series, unsigned in
 enum upper_event { UPPER_NOTIFY, UPPER_CANCEL, UPPER_POLL };
 enum upper_result { UPPER_WAIT, UPPER_COMPLETE, UPPER_DISCARD };
 
+enum upper_result mw_upper_event(unsigned int ticket, enum upper_event event, int drained);
+unsigned int mw_upper_begin(void);
+unsigned int mw_upper_probe(void);
+
 static enum upper_result upper_event_step(struct upper_gate *gate, unsigned int ticket,
                                           enum upper_event event, int idle, int drained)
 {

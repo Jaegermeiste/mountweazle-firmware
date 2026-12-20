@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-#include <assert.h>
+#include "../../quality/check.h"
 /* Independent register values for the host model. */
 #define AT32F403A 0x07
 #define DMA_CR_EN 1
@@ -13,30 +13,30 @@ int main(void)
     unsigned int i;
     for (i = 0; i < 16; i++) {
         unsigned int clocks = i & 3, channels = (i >> 2) & 1;
-        int idle = i >> 3;
+        int idle = (i >> 3) != 0;
         int expected = idle && clocks == 1 && !channels;
-        assert(upper_claim(&gate, AT32F403A, MW_EXTENDED_SRAM_KIB, MW_STATIC_LIMIT,
+        MW_CHECK(upper_claim(&gate, AT32F403A, MW_EXTENDED_SRAM_KIB, MW_STATIC_LIMIT,
                            MW_STATIC_LIMIT, MW_STREAM_BYTES, clocks, channels,
                            idle) == expected);
-        assert(gate.held == (unsigned int)expected);
+        MW_CHECK(gate.held == (unsigned int)expected);
         if (expected) {
-            assert(!upper_claim(&gate, AT32F403A, MW_EXTENDED_SRAM_KIB, MW_STATIC_LIMIT,
+            MW_CHECK(!upper_claim(&gate, AT32F403A, MW_EXTENDED_SRAM_KIB, MW_STATIC_LIMIT,
                                 MW_STATIC_LIMIT, MW_STREAM_BYTES, 1, 0, 1));
-            assert(upper_event_step(&gate, gate.serial, UPPER_NOTIFY, 1, 1) == UPPER_WAIT);
-            assert(upper_event_step(&gate, gate.serial, UPPER_POLL, 1, 1) == UPPER_COMPLETE);
+            MW_CHECK(upper_event_step(&gate, gate.serial, UPPER_NOTIFY, 1, 1) == UPPER_WAIT);
+            MW_CHECK(upper_event_step(&gate, gate.serial, UPPER_POLL, 1, 1) == UPPER_COMPLETE);
         }
     }
-    assert(!upper_claim(&gate, 5, MW_EXTENDED_SRAM_KIB, MW_STATIC_LIMIT, MW_STATIC_LIMIT,
+    MW_CHECK(!upper_claim(&gate, 5, MW_EXTENDED_SRAM_KIB, MW_STATIC_LIMIT, MW_STATIC_LIMIT,
                         MW_STREAM_BYTES, 1, 0, 1));
-    assert(
+    MW_CHECK(
         !upper_claim(&gate, 7, 96, MW_STATIC_LIMIT, MW_STATIC_LIMIT, MW_STREAM_BYTES, 1, 0, 1));
-    assert(!upper_claim(&gate, AT32F403A, MW_EXTENDED_SRAM_KIB, MW_STATIC_LIMIT + 4,
+    MW_CHECK(!upper_claim(&gate, AT32F403A, MW_EXTENDED_SRAM_KIB, MW_STATIC_LIMIT + 4,
                         MW_STATIC_LIMIT + 4, MW_STREAM_BYTES, 1, 0, 1));
-    assert(!upper_claim(&gate, AT32F403A, MW_EXTENDED_SRAM_KIB, MW_STATIC_LIMIT,
+    MW_CHECK(!upper_claim(&gate, AT32F403A, MW_EXTENDED_SRAM_KIB, MW_STATIC_LIMIT,
                         MW_STATIC_LIMIT + 4, MW_STREAM_BYTES, 1, 0, 1));
-    assert(!upper_claim(&gate, AT32F403A, MW_EXTENDED_SRAM_KIB, MW_STATIC_LIMIT,
+    MW_CHECK(!upper_claim(&gate, AT32F403A, MW_EXTENDED_SRAM_KIB, MW_STATIC_LIMIT,
                         MW_STATIC_LIMIT, 65536, 1, 0, 1));
-    assert(upper_claim(&gate, AT32F403A, MW_EXTENDED_SRAM_KIB, MW_STATIC_LIMIT, MW_STATIC_LIMIT,
+    MW_CHECK(upper_claim(&gate, AT32F403A, MW_EXTENDED_SRAM_KIB, MW_STATIC_LIMIT, MW_STATIC_LIMIT,
                        MW_STREAM_BYTES, 1, 0, 1));
     /* Exhaust all length-eight traces of notify, reset, partial and
      * full drains. A stale ticket cannot affect a replacement lease. */
@@ -49,26 +49,26 @@ int main(void)
             enum upper_result r;
             notified |= op == 0;
             cancelled |= op == 1;
-            assert(upper_event_step(&g, g.serial - 1, e, 1, 1) == UPPER_WAIT);
-            assert(upper_event_step(&g, g.serial, UPPER_POLL, 0, 1) == UPPER_WAIT);
+            MW_CHECK(upper_event_step(&g, g.serial - 1, e, 1, 1) == UPPER_WAIT);
+            MW_CHECK(upper_event_step(&g, g.serial, UPPER_POLL, 0, 1) == UPPER_WAIT);
             r = upper_event_step(&g, g.serial, e, 1, op == 3);
             if (op == 3 && (notified || cancelled)) {
                 unsigned int old = g.serial;
-                assert(r == (cancelled ? UPPER_DISCARD : UPPER_COMPLETE));
-                assert(upper_claim(&g, AT32F403A, MW_EXTENDED_SRAM_KIB, MW_STATIC_LIMIT,
+                MW_CHECK(r == (cancelled ? UPPER_DISCARD : UPPER_COMPLETE));
+                MW_CHECK(upper_claim(&g, AT32F403A, MW_EXTENDED_SRAM_KIB, MW_STATIC_LIMIT,
                                    MW_STATIC_LIMIT, MW_STREAM_BYTES, 1, 0, 1));
-                assert(upper_event_step(&g, old, UPPER_NOTIFY, 1, 1) == UPPER_WAIT);
-                assert(upper_event_step(&g, old, UPPER_CANCEL, 1, 1) == UPPER_WAIT);
-                assert(upper_event_step(&g, g.serial, UPPER_POLL, 1, 1) == UPPER_WAIT);
-                assert(g.held && !g.cancelled && !g.notified);
+                MW_CHECK(upper_event_step(&g, old, UPPER_NOTIFY, 1, 1) == UPPER_WAIT);
+                MW_CHECK(upper_event_step(&g, old, UPPER_CANCEL, 1, 1) == UPPER_WAIT);
+                MW_CHECK(upper_event_step(&g, g.serial, UPPER_POLL, 1, 1) == UPPER_WAIT);
+                MW_CHECK(g.held && !g.cancelled && !g.notified);
                 break;
             }
-            assert(r == UPPER_WAIT && g.held);
+            MW_CHECK(r == UPPER_WAIT && g.held);
         }
     }
     gate.held = 0;
     gate.serial = ~0u;
-    assert(!upper_claim(&gate, AT32F403A, MW_EXTENDED_SRAM_KIB, MW_STATIC_LIMIT,
+    MW_CHECK(!upper_claim(&gate, AT32F403A, MW_EXTENDED_SRAM_KIB, MW_STATIC_LIMIT,
                         MW_STATIC_LIMIT, MW_STREAM_BYTES, 1, 0, 1));
     return 0;
 }

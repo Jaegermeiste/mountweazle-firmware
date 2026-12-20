@@ -67,5 +67,5 @@ unsigned int mw_upper_probe(void)
     result = mw_upper_init(mw_upper_start, (unsigned long)_ebss, U_BUF_SZ);
     mw_upper_event(ticket, UPPER_NOTIFY, 0);
     upper_ready = mw_upper_event(ticket, UPPER_POLL, 1) == UPPER_COMPLETE && result;
-    return upper_ready;
+    return (unsigned int)upper_ready; // Boolean result of the completion check.
 }

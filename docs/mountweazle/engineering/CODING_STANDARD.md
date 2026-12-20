@@ -29,3 +29,19 @@ No API is considered implemented merely because example exists.
 
 ## AI and human review
 Root AGENTS.md mandatory; inspect upstream before coding, do not invent APIs, avoid unrelated refactor, document assumptions, no hidden TODO pretending feature done, no arbitrary dependency, no unauthorized flash/push/destructive work, no test-bypass safety exceptions. Code review checks traceable requirement, contract, tests, resource impact, unsafe justification, license and upstream diff. Update evidence and ADRs with actual work. Use host-native tests for common Rust, C sanitizers for host-compatible logic, fuzz malformed input. New code must pass automated quality gates; see QUALITY_RELEASE.md.
+
+## Warning and regression review
+
+Follow the [host quality checks](QUALITY_RELEASE.md#host-quality-checks).
+For narrowing conversions, show the range or register contract before
+casting and retain the required volatile access width. Provide prototypes
+for externally linked C helpers. Keep side effects out of removable
+assertions, including test setup. In C host fixtures use an always-active
+check that evaluates its argument once. Test optimized and debug builds.
+
+Reproduce each analyzer finding before changing code. Record the cause,
+bounded exception or fix, rerun the affected tool and retain a regression
+case. Compare apparent runtime leaks with a minimal control built using
+the same compiler. A compiler-wide suppression or disabling a sanitizer
+would conceal future regressions. Keep host-only test instrumentation
+out of firmware and compare linked images when touching target helpers.

@@ -5,8 +5,16 @@
 #include <stddef.h>
 #include <string.h>
 
+// ARM runtime ABI entry points implemented by this translation unit.
+void __aeabi_memcpy(void *, const void *, size_t);
+void __aeabi_memmove(void *, const void *, size_t);
+void __aeabi_memset(void *, size_t, int);
+void __aeabi_memclr(void *, size_t);
+
 void __aeabi_memcpy(void *dst, const void *src, size_t bytes)
 {
+    // RTABI caller supplies valid byte spans. No Annex K runtime on this target.
+    // NOLINTNEXTLINE(clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling)
     memcpy(dst, src, bytes);
 }
 
@@ -31,11 +39,15 @@ void __aeabi_memmove(void *dst, const void *src, size_t bytes)
 void __aeabi_memset(void *dst, size_t bytes, int value)
 {
     // Arm reverses the last two arguments relative to ISO C.
+    // RTABI caller supplies valid byte spans. No Annex K runtime on this target.
+    // NOLINTNEXTLINE(clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling)
     memset(dst, value, bytes);
 }
 
 void __aeabi_memclr(void *dst, size_t bytes)
 {
+    // RTABI caller supplies valid byte spans. No Annex K runtime on this target.
+    // NOLINTNEXTLINE(clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling)
     memset(dst, 0, bytes);
 }
 

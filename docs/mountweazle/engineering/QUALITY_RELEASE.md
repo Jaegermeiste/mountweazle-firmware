@@ -3,6 +3,88 @@
 ## CI gates
 Pin stable Rust via rust-toolchain.toml and lock Cargo dependencies; pin ARM GCC/binutils, Python dependencies/build tools, CI action versions as appropriate. Separate stock and native build jobs. New code: compile warnings as errors (scope third-party exceptions), clang-format/rustfmt check, clang-tidy/cppcheck as suitable, Clippy, host unit/integration tests, ASan/UBSan for applicable host C, fuzz regression and bounded fuzz runs (nightly only for tooling), cargo-audit/deny or equivalent, license inventory, resource report, documentation link/schema checks. Do not claim tool is configured merely because installed. Hardware-in-loop manual/automated approval-controlled gates for USB/physical changes, with test logs and fixture hashes. No production nightly dependency unless justified.
 
+### Host quality checks
+
+MW-ENG-02/03/04/06/07 and MW-TST-01, ADR-019. Run from the root with a fresh
+scratch directory. Use the crate's pinned stable toolchain with Clippy,
+rustfmt, the Thumb target and llvm-tools-preview. Linux also needs GCC,
+Clang with compiler-rt, matching LLVM tools, clang-format, clang-tidy,
+Cppcheck, ShellCheck, Python 3 and Valgrind with libc debug symbols.
+
+```bash
+set -euo pipefail
+export MW_OUT="$(mktemp -d)"
+q=mountweazle/quality
+shellcheck "$q"/*.sh
+bash "$q/rust.sh" check
+for mode in check sanitize coverage fuzz; do bash "$q/host.sh" "$mode"; done
+bash "$q/rust.sh" coverage
+```
+
+The [host workflow](../../../.github/workflows/quality.yml) runs on pull
+requests, pushes to master and mountweazle-dev, manual dispatch and daily
+at 04:17 UTC on the default branch once published there. The
+[link workflow](../../../.github/workflows/m0-link.yml) also runs the ARM
+matrix and emulator on both push branches. The existing Windows synthetic
+volume exercise keeps its previous PR/manual triggers. Run both workflows
+on the exact release candidate before sign-off. Require successful applicable
+jobs and review their logs, retained inputs, coverage and resource deltas.
+Branch protection is a separate repository setting.
+
+| Gate | Coverage and limits |
+|---|---|
+| C check | Six Linux host fixtures, GCC and Clang with warnings fatal, GCC analyzer, Cppcheck, selected clang-tidy checks. Clang uses NDEBUG. Format new harnesses with clang-format. MSVC C11 /W4 /WX runs layout, bulk and upper ownership on Windows. |
+| Rust check | Frozen debug and release tests, format, Clippy, warnings fatal, capture fixture and Thumb library. Windows runs core tests. Reject any core dependency or changed MIT declaration pending license and advisory review. Add locked audit tooling before admitting third-party crates. |
+| Sanitizers | Clang ASan/UBSan instrument the host C side. Separate Rust ASan instruments core tests. MSan covers layout, bulk, upper and compact memory. The non-PIE absolute linker fixture and mixed Rust FFI require different instrumentation. |
+| Coverage and stress | Retain LLVM line and region reports. C totals include fixtures. Rust totals exclude tests. Review uncovered safety paths and investigate regressions. Exercise corrupt and interrupted settings commits, PMA allocation and settings parsing with reproducible inputs. |
+| Resources | Compare production and debug link sizes, SRAM reservations, guard failures and emulated image hashes. Investigate every unexpected delta before accepting a new baseline. |
+
+### Extended checks
+
+Run for memory, boundary, transport or persistence changes and before release.
+The daily and manual host runs include these steps. Use the test-only nightly
+with rust-src and Miri for the subshell. Kani needs network access for its
+checksum-pinned Linux x86-64 bundle and matching temporary Rust toolchain.
+Use the same scratch directory as above. Choose a nonzero 32-bit seed.
+
+```bash
+export MW_SEED=389 MW_RUNS=1000000
+bash "$q/host.sh" memory
+bash "$q/host.sh" valgrind
+bash "$q/rust.sh" valgrind
+bash "$q/host.sh" fuzz
+(cd mountweazle/crates/core && MW_CASES=1000000 cargo test --frozen --release --test stress -- --nocapture)
+(
+  export RUSTUP_TOOLCHAIN=nightly-2026-12-09
+  bash "$q/rust.sh" miri
+  bash "$q/rust.sh" asan
+  bash "$q/rust.sh" fuzz
+)
+bash "$q/prove.sh"
+```
+
+- Keep checks active under NDEBUG. Use MW_CHECK only in host fixtures.
+  Keep upstream flags separate. Scope exceptions to the exact diagnostic
+  and code with rationale. The ARM ABI helpers deliberately call standard
+  memory primitives and lack Annex K. Three call sites and the two libc
+  comparison fixtures exclude only the corresponding clang-tidy advisory.
+- Memcheck fails C leaks and invalid accesses. Rust also rejects definite
+  and indirect losses. A possible loss must match one allocation in the
+  empty libtest control and the standard thread initialization stack.
+  Inspect the full logs, including reachable allocations.
+- Miri covers core unit tests and phase ordering. The Kani harness checks
+  BOT framing, fields and transfer decoding for symbolic input lengths
+  0–32. Inspect verifier warnings and unwinding assertions. Device behavior
+  and arbitrary command sequences are outside the proof. Add ThreadSanitizer
+  when concurrent host execution models shared state. Today callbacks are
+  simulated in sequence. Verify IRQ and DMA timing separately on hardware.
+- Keep fuzzing synthetic. Both fuzzers use libFuzzer and ASan. The Rust
+  wrapper borrows input only for the callback and sits outside the safe core.
+  On failure retain SHA, versions, seed, corpus, logs and failing input.
+  Replay with the matching binary under MW_OUT (pma-fuzz or settings) and
+  the input file as its sole argument. Minimize, add a deterministic regression,
+  link the issue and rerun before closure. Never upload user data or secrets.
+
 ## Resource budgeting
 M0 establish verified hardware flash capacity, SRAM and linker layout, stack and upstream u_buf size. Budget table must record capacity, reserved bootloader, app image incl Rust/linker overhead, persistent config/staging/journal/crash/wear spare, code/data/bss, stack high-water, DMA alignment/buffer, cache, queues, safety margin, CPU cycles/idle, max cooperative poll latency, host deadline, spin-up spacing, flash erase/program latency, wear projections. Set numerical budgets after measurement; enforce size/map thresholds in CI. Runtime allocation failures explicit, no silent essential feature removal. Optional compile-time modules for future codecs/reconstruction; one canonical V1. If app/update limits prevent core features, escalate with measured alternative layouts/recovery impact before changing bootloader. Do not assume MCU total capacity equals usable application.
 

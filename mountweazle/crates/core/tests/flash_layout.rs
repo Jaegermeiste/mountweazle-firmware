@@ -15,14 +15,9 @@ fn every_cct7_split_has_disjoint_whole_pages() {
             );
             let Some(plan) = result else { continue };
             let mut pages = BTreeSet::new();
-            for (region, n) in [
-                (Settings, 2),
-                (Staging(0), 3),
-                (Staging(1), 3),
-                (Critical, critical),
-                (Routine, routine),
-                (Receipt, 2),
-            ] {
+            // Exercise each region directly. Materializing a heterogeneous
+            // array also copies inactive enum payloads in optimized builds.
+            let mut check_region = |region, n| {
                 for i in 0..n {
                     let addr = plan.page(region, i).unwrap();
                     assert!((0x0802_4800..=0x0803_f800).contains(&addr));
@@ -31,7 +26,13 @@ fn every_cct7_split_has_disjoint_whole_pages() {
                 }
                 assert_eq!(plan.page(region, n), None);
                 assert_eq!(plan.page(region, usize::MAX), None);
-            }
+            };
+            check_region(Settings, 2);
+            check_region(Staging(0), 3);
+            check_region(Staging(1), 3);
+            check_region(Critical, critical);
+            check_region(Routine, routine);
+            check_region(Receipt, 2);
             assert_eq!(plan.page(Staging(2), 0), None);
             assert_eq!(plan.page(Staging(usize::MAX), 0), None);
             assert_eq!(pages.len(), 10 + critical + routine);

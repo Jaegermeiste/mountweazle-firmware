@@ -12,8 +12,9 @@ enum {
 WINDOW bool mw_ep0_poll_registers(const struct ep0_registers *r, struct journal_clock *clock,
                                   struct ep0_control *control, uint32_t ticks, bool busy)
 {
-    uint16_t istr = *r->istr;
-    uint16_t old = *r->endpoint;
+    // USBD uses 32-bit bus accesses with a 16-bit register payload.
+    uint16_t istr = (uint16_t)*r->istr;
+    uint16_t old = (uint16_t)*r->endpoint;
     bool reset = !!(istr & RESET);
     struct ep0_event event = { .bus_reset = reset };
     struct ep0_reply reply;
@@ -36,10 +37,10 @@ WINDOW bool mw_ep0_poll_registers(const struct ep0_registers *r, struct journal_
             if (old & SETUP) {
                 event.setup = true;
                 if (event.length == 8) {
-                    event.kind_request = pma[RX_BANK/2];
-                    event.value = pma[RX_BANK/2+1];
-                    event.index = pma[RX_BANK/2+2];
-                    event.length = pma[RX_BANK/2+3];
+                    event.kind_request = (uint16_t)pma[RX_BANK/2];
+                    event.value = (uint16_t)pma[RX_BANK/2+1];
+                    event.index = (uint16_t)pma[RX_BANK/2+2];
+                    event.length = (uint16_t)pma[RX_BANK/2+3];
                 }
                 // A malformed setup retains the unsupported request 0.
             } else {
@@ -71,7 +72,7 @@ WINDOW bool mw_ep0_poll_registers(const struct ep0_registers *r, struct journal_
     // completion latches and preserve data toggles except on bus reset.
     toggle = (old ^ ((rx << 12) | (tx << 4))) & 0x3030;
     if (!reset && !(ack & CTR_RX) && rx != STALL)
-        toggle &= ~0x3000; // leave concurrently received OUT status untouched
+        toggle &= (uint16_t)~0x3000u; // leave concurrently received OUT status untouched
     if (reset)
         toggle |= old & 0x4040;
     *r->endpoint = CONTROL | toggle | ((CTR_RX | CTR_TX) & ~ack);

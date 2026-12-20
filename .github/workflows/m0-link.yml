@@ -1,5 +1,7 @@
 name: M0 stock and mixed linkage
 on:
+  push:
+    branches: [master, mountweazle-dev]
   pull_request:
   workflow_dispatch:
 
@@ -23,7 +25,7 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/m0-venv"
           "$RUNNER_TEMP/m0-venv/bin/pip" install crcmod==1.7 intelhex==2.3.0
           cd "$RUNNER_TEMP"
-          arm=arm-gnu-toolchain-14.2.rel1-x86_64-arm-none-eabi
+          arm="arm-gnu-toolchain-14.2.rel1-x86_64-arm-none-eabi"
           curl -fsSLO "https://developer.arm.com/-/media/Files/downloads/gnu/14.2.rel1/binrel/$arm.tar.xz"
           echo "62a63b981fe391a9cbad7ef51b17e49aeaa3e7b0d029b36ca1e9c3b2a9b78823  $arm.tar.xz" | sha256sum -c -
           tar -xf "$arm.tar.xz"
@@ -77,6 +79,7 @@ jobs:
             ${{ runner.temp }}/m0-proof/*/*.txt
 
   m1-diagnostic-volume:
+    if: github.event_name != 'push'
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
