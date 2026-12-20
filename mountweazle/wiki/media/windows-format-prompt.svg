@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="324" viewBox="0 0 600 324" role="img" aria-labelledby="title description">
+  <title id="title">Example Windows format prompt. Choose Cancel.</title>
+  <desc id="description">Windows asks to format drive A. An arrow points to Cancel, the button to the right of Format disk.</desc>
+  <rect width="600" height="324" rx="14" fill="#f7f5ef"/>
+  <g font-family="Segoe UI, DejaVu Sans, sans-serif" fill="#192d32">
+    <rect x="21" y="23" width="564" height="224" rx="8" fill="#23383d" opacity=".12"/>
+    <rect x="18" y="18" width="564" height="224" rx="8" fill="#fff" stroke="#819195"/>
+    <text x="36" y="47" font-size="17">Microsoft Windows</text>
+    <path d="M547 33l13 13m0-13l-13 13" stroke="#223339" stroke-width="1.6"/>
+    <g font-size="21" fill="#144a92">
+      <text x="36" y="88">You need to format the disk in drive A: before</text>
+      <text x="36" y="115">you can use it.</text>
+    </g>
+    <text x="36" y="154" font-size="18">Do you want to format it?</text>
+    <path d="M19 174h562v60q0 7-7 7H26q-7 0-7-7z" fill="#eff1f3"/>
+    <path d="M19 174H581" stroke="#ccd1d5"/>
+    <rect x="292" y="190" width="143" height="36" rx="3" fill="#f8f8f8" stroke="#0078d4" stroke-width="2"/>
+    <rect x="451" y="190" width="111" height="36" rx="3" fill="#fff" stroke="#8e989c"/>
+    <g text-anchor="middle" font-size="18">
+      <text x="363.5" y="214">Format disk</text>
+      <text x="506.5" y="214">Cancel</text>
+    </g>
+    <g fill="none" stroke="#00685f" stroke-width="4" stroke-linejoin="round" stroke-linecap="round">
+      <rect x="445" y="184" width="123" height="48" rx="7"/>
+      <path d="M440 282h53q14 0 14-14v-23m-11 11 11-11 11 11"/>
+    </g>
+    <text x="34" y="290" font-weight="bold" font-size="22" fill="#00685f">To keep your files, click Cancel.</text>
+  </g>
+</svg>

@@ -1,0 +1,23 @@
+{
+  "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/59",
+  "review": "2026-12-20 · M0 guide and M1 limits checked against de8e836, M0 acceptance and the current README and artwork. Home, What-you-can-do-today, Before-you-use-a-disk, Getting-help and sidebar published. Next review under #52. Disk care includes an illustrative Windows format prompt with Cancel highlighted. Home reuses the format prompt. Disk care also illustrates initialization, AutoPlay and repair prompts. Hardware setup and V4.1 limits checked against HARDWARE.md, GW_V41_231112 and upstream setup instructions for #53. No physical qualification. Added internal USB data cable and ATX floppy adapter guidance. Clarified that the diagrams cover both green and purple V4.1 boards.",
+  "reviewed": {
+    "artwork": "e62abbbc88e3463922bccd2da273a07e6b34192941831bffee7467b0a65565a2",
+    "engineering": "bca6f210939ae2b88a417b50084940423a50fb696eb0af939f506b7717b26c44",
+    "firmware": "e1e53f5ddd57347ac5d3b008dfcb773a04eb4296dfc627cf67a361de76f48ed4",
+    "project and support": "11bae490bf6cf2631dc89bc060c9d509860f3636fca2e5baa30577a577f617e6",
+    "tools and delivery": "b17379c0bf46913c3cd29423191e1369e87264e00f19f968c2627811bceabd33",
+    "wiki": "bad6d1cb54ab87137fdfea3f6ec16ee50ce7c0b7"
+  },
+  "media": {
+    "images/Barlow-OFL.txt": "mountweazle/brand/Barlow-OFL.txt",
+    "images/MountWeazle-Horizontal-Color.svg": "mountweazle/brand/MountWeazle-Horizontal-Color.svg",
+    "images/MountWeazle-Icon-Color.svg": "mountweazle/brand/MountWeazle-Icon-Color.svg",
+    "images/windows-format-prompt.svg": "mountweazle/wiki/media/windows-format-prompt.svg",
+    "images/windows-drive-warning.svg": "mountweazle/wiki/media/windows-drive-warning.svg",
+    "images/windows-initialize-disk.svg": "mountweazle/wiki/media/windows-initialize-disk.svg",
+    "images/windows-scan-and-fix.svg": "mountweazle/wiki/media/windows-scan-and-fix.svg",
+    "images/hardware-v41-jumper-guide.svg": "mountweazle/wiki/media/hardware-v41-jumper-guide.svg",
+    "images/hardware-connections.svg": "mountweazle/wiki/media/hardware-connections.svg"
+  }
+}
