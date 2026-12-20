@@ -142,3 +142,98 @@ an explicit FOLLOW subscription with bounded line buffers, acknowledged
 transmits, visible loss accounting and cancellation on disconnect or
 reset. Keep command replies responsive and legacy binary traffic isolated.
 This is a proposal, with no new command or user-visible port shipped.
+
+## M1 follow-up on d9d4d98 · 2026-12-20
+
+MW-LOG-01/02, MW-USB-03, MW-DIAG-01, MW-SEC-01, MW-TST-01,
+T-LOG-01/02, T-USB-03, ADR-004/015/019 · #24–27, #11.
+This experiment supersedes the readback measurement and proposed
+subscription above. The published base includes the first archive work.
+The following results apply to the later software prototype.
+
+### Crash recovery
+
+Retained::recover now validates directly into the caller's exclusive
+192-byte unmounted snapshot buffer. Pass the same workspace through
+ControllerLog::archive and release the borrow before freezing the
+diagnostic files. Empty and invalid paths zero the workspace. A successful
+archive still requires full journal verification before SRAM retirement.
+Reads must never overwrite a mounted report.
+
+In both optimized profiles the isolated readback peak fell from 876 to
+100 bytes on a 1,024-byte thread stack. The emulator now fails if that
+path reaches even one full report's size. Cold initialization remained
+8 bytes, annotated assertion 280 and panic 288. The whole startup chain,
+interrupts, stack margin under load and actual reset retention remain open.
+
+### Native console contract
+
+[Configuration C](../../../mountweazle/crates/core/src/native_usb.rs)
+groups CDC control and data into **one** ACM function alongside MSC.
+The legacy Greaseweazle command port belongs to a separate personality.
+No concurrent second COM port, host port number or driver binding is
+assumed. Never attach this parser to a GW binary channel.
+
+Use ASCII with LF or CRLF, at most 24 bytes before LF including any CR.
+Command names and levels are case-insensitive. Separate FOLLOW and its
+optional argument with one space. Examples below describe the simulated
+interface. There is no console on the installed stock board.
+
+| Input | Result |
+|---|---|
+| HELP | List commands |
+| STATUS | Journal state at packet receipt |
+| FOLLOW | Follow the current runtime filter including subsystem overrides |
+| follow Trace | Admit every emitted severity, including repeated events |
+| FOLLOW DEBUG, INFO, WARNING, ERROR or CRITICAL | Use one named minimum level, inclusive. WARN also selects WARNING |
+| STATS | Matching events observed and dropped for this subscription |
+| STOP | Stop output and discard pending stream rows and counters |
+| RECOVER | Existing request for diagnostics at the next safe attach, subject to reply ACK |
+
+Each valid FOLLOW starts fresh. Invalid commands preserve the previous
+selection. Output contains monotonic sample time in microseconds, severity
+and the event name, for example `0us TRACE CommandAccepted`. No raw host
+input, identity, settings or disk contents are echoed. There is no history
+replay or guarantee a terminal panic will reach USB. See CRASH.TXT instead.
+
+The foreground owner routes setup and drain through ControllerLog. Use
+DiagnosticIo::received and **send_console** throughout the live session.
+Copy a returned line into the endpoint bank and call sent only with the
+matching completed ticket. The original send path supports the minimal
+STATUS/RECOVER fixture. Bound each poll to one IN packet. Replies take
+priority. A DTR falling edge or drained bus reset cancels the subscription.
+BOT class reset leaves it running. A terminal that keeps DTR asserted on
+close should send STOP. Verify DTR behavior on the intended hosts.
+
+The [console](../../../mountweazle/crates/core/src/console.rs) uses an
+independent 16-entry queue including one reserved critical slot. It taps
+events before repeat suppression and uses its own counters. A slow host
+can lose events. Loss notices alternate with data under sustained overflow.
+Session levels never change runtime history, flash filtering or sequence
+allocation. Trace is limited to existing producers and cannot trace every
+packet or instruction.
+
+### Local evidence and review
+
+Run the gates above and `cargo test --frozen --test console --test synthetic_scsi`
+in mountweazle/crates/core. Tests split every level command at every byte,
+exercise case folding, malformed lines, thresholds, DTR, bus and class
+reset, stale completion, loss accounting and history isolation. With a
+trace IN unacknowledged, 32 more RAM reads returned identical data and
+the next transmission reported drops. No physical I/O occurred.
+
+| Growth sizing root | Production | Debug |
+|---|---:|---:|
+| Recovery alone, flash bytes | 57,420 | 59,028 |
+| Recovery and console, flash bytes | 62,812 | 64,420 |
+| Free in 128 KiB | 68,260 | 66,652 |
+| SRAM bytes including upper storage | 21,984 | 22,112 |
+
+Net versus the published base is +5,288 flash and +504 SRAM bytes.
+The two exploratory debug cases still fail the 49,152-byte guard at
+49,676 and 49,668 bytes. One compact debug link has only 208 bytes free.
+No capacity guard, bootloader, VID/PID or shipping configuration changed.
+Codex reviewed command bounds, USB lifetimes, recovery ACK ordering,
+journal isolation and media authority. No new dependency. Next measure
+the actual adapter, clock sampling and foreground scheduling under
+concurrent traffic. Windows enumeration and physical timing remain open.

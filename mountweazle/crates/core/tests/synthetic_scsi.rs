@@ -1368,3 +1368,27 @@ fn committed_settings_over_bot_interleave_with_cdc_and_frozen_statistics() {
     }
     assert_eq!(orders, 24);
 }
+
+#[test]
+fn unacknowledged_trace_line_does_not_block_ram_reads() {
+    use mountweazle_core::flash_service::State;
+    let mut device = Device::default();
+    let io = device.io.diagnostics().unwrap();
+    let rx = io.arm_out().unwrap();
+    let command = b"follow trace\n";
+    assert_eq!(io.received(rx, command, State::Idle), Some(command.len()));
+    let (ack, _) = io.send_console(&mut device.device.log.console).unwrap();
+    assert!(io.sent(ack));
+    let first = read_blocks(&mut device, 0, 1);
+    let io = device.io.diagnostics().unwrap();
+    let (pending, line) = io.send_console(&mut device.device.log.console).unwrap();
+    assert_eq!(line, b"0us TRACE CommandAccepted\r\n");
+    for _ in 0..32 {
+        assert_eq!(read_blocks(&mut device, 0, 1), first);
+    }
+    let io = device.io.diagnostics().unwrap();
+    assert!(io.sent(pending));
+    let (ticket, notice) = io.send_console(&mut device.device.log.console).unwrap();
+    assert!(notice.starts_with(b"WARN stream dropped="));
+    assert!(io.sent(ticket));
+}

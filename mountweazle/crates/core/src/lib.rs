@@ -9,6 +9,7 @@ pub mod bot;
 pub mod bulk_io;
 pub mod completion;
 pub mod composite;
+pub mod console;
 pub mod control;
 pub mod device_recovery;
 pub mod diagnostic_disk;

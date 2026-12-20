@@ -1228,3 +1228,19 @@ and 94.80% regions. Logs and patch live under .session/m1-retained/.
 Two debug sizing cases failed the stock guard and fit the growth window.
 Resolve readback stack margin before target integration. No hardware,
 real flash durability, live log streaming or release qualification claimed.
+
+### M1 diagnostic console and recovery stack on d9d4d98
+
+The 22-file retained logging commit passed seven hosted checks including
+[Windows and ARM](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50695405678)
+and [extended quality](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50694954637).
+The [follow-up](engineering/M1_RETAINED_LOGGING.md) covers #27 and #24–26
+software evidence. Emulated readback dropped from 876 to 100 stack bytes.
+Native CDC supports optional case-insensitive FOLLOW levels in the Rust
+model. Legacy remains separate. M1 stays open pending target integration.
+
+Local checks passed with 143 Rust tests per profile, three capture tests,
+23 Miri and six ThreadSanitizer cases, ASan, Valgrind, Clippy, formatting,
+43 engineering tests, seed 59 stress and both Thumb profiles. Core line
+coverage was 96.88% and region coverage 94.81%. See .session/m1-console/
+for local logs. No flash or physical media operations.

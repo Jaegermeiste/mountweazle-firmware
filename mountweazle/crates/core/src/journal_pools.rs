@@ -128,6 +128,7 @@ impl<
         &mut self,
         retained: &crate::retained::Retained,
         backend: &impl JournalFlash,
+        workspace: &mut [u8; crate::retained::REPORT_BYTES],
     ) -> Result<Archive, Error> {
         if self.quarantined.is_some() {
             return Err(Error::Unavailable);
@@ -138,7 +139,10 @@ impl<
         if backend.page_count() != CRITICAL_PAGES + ROUTINE_PAGES {
             return Err(Error::Size);
         }
-        let Some(report) = retained.recover().map_err(|_| Error::InvalidCrash)? else {
+        let Some(report) = retained
+            .recover(workspace)
+            .map_err(|_| Error::InvalidCrash)?
+        else {
             return Ok(Archive::Empty);
         };
         let pages = (0..CRITICAL_PAGES).map(|index| backend.page(index));

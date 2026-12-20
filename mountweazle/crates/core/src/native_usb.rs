@@ -34,12 +34,16 @@ pub const DIAGNOSTIC_CONFIG: [u8; 98] = [
     7, 5, BOT_OUT, 2, BULK_PACKET, 0, 0,
 ];
 
+const COMMAND_BYTES: usize = 24;
+const UNKNOWN: &[u8] = b"ERROR unknown command\r\n";
+
 /// Diagnostic-only ACM control state. No baud value is a firmware command.
 /// Complete SET_LINE_CODING only after receiving its exact seven-byte payload.
 pub struct DiagnosticPort {
     coding: [u8; 7],
     control_lines: u8,
-    status_line: [u8; 8],
+    line: [u8; COMMAND_BYTES],
+    extension_len: Option<usize>,
     recovery_requested: bool,
     used: usize,
     reply: Option<&'static [u8]>,
@@ -51,7 +55,8 @@ impl Default for DiagnosticPort {
         Self {
             coding: [0, 0xc2, 1, 0, 0, 0, 8],
             control_lines: 0,
-            status_line: [0; 8],
+            line: [0; COMMAND_BYTES],
+            extension_len: None,
             recovery_requested: false,
             used: 0,
             reply: None,
@@ -122,22 +127,26 @@ impl DiagnosticPort {
         }
         for (index, &byte) in packet.iter().enumerate() {
             if byte == b'\n' {
-                let command = self.status_line.get(..self.used);
+                let command = self.line.get(..self.used);
+                self.extension_len = None;
                 self.reply = Some(if matches!(command, Some(b"STATUS" | b"STATUS\r")) {
                     journal_status(journal)
                 } else if matches!(command, Some(b"RECOVER" | b"RECOVER\r")) {
                     self.recovery_requested = true;
                     RECOVERY_REPLY
                 } else {
-                    b"ERROR unknown command\r\n"
+                    // The reply blocks further parsing until IN is available.
+                    // Keep this line for the optional live-console adapter.
+                    self.extension_len = command.map(<[u8]>::len);
+                    UNKNOWN
                 });
                 self.used = 0;
                 return index + 1;
             }
-            if let Some(slot) = self.status_line.get_mut(self.used) {
-                *slot = byte;
+            if let Some(slot) = self.line.get_mut(self.used) {
+                *slot = byte.to_ascii_uppercase();
             }
-            self.used = (self.used + 1).min(self.status_line.len() + 1);
+            self.used = (self.used + 1).min(self.line.len() + 1);
         }
         packet.len()
     }
@@ -189,6 +198,8 @@ pub struct DiagnosticIo {
     tx: crate::completion::Slot<CDC_IN>,
     pending: Option<&'static [u8]>,
     recovery_acked: bool,
+    closed: bool,
+    discard_rx: bool,
 }
 
 const RECOVERY_REPLY: &[u8] = b"diagnostics requested for next attach\r\n";
@@ -200,7 +211,23 @@ impl DiagnosticIo {
 
     /// EP0 serializes setup transactions and stops dispatch before bus reset.
     pub fn control(&mut self, setup: [u8; 8], data: &[u8]) -> PortReply {
-        self.port.control(setup, data)
+        let open = self.port.dtr();
+        let reply = self.port.control(setup, data);
+        if open && !self.port.dtr() {
+            self.closed = true;
+            self.port.used = 0;
+            self.port.extension_len = None;
+            self.remainder = None;
+            self.discard_rx = !self.rx.available();
+            if self.port.reply == Some(UNKNOWN) {
+                self.port.reply = None;
+            }
+        }
+        reply
+    }
+
+    pub(crate) fn session_closed(&self) -> bool {
+        self.closed
     }
 
     pub fn arm_out(&mut self) -> Option<crate::completion::Ticket<CDC_OUT>> {
@@ -221,8 +248,11 @@ impl DiagnosticIo {
         if !self.rx.complete(ticket, true) {
             return None;
         }
+        if core::mem::take(&mut self.discard_rx) {
+            return Some(0);
+        }
         if packet.len() > usize::from(BULK_PACKET) {
-            self.port.used = self.port.status_line.len() + 1;
+            self.port.used = self.port.line.len() + 1;
             return Some(0);
         }
         let used = self.port.receive(CDC_OUT, packet, state);
@@ -255,6 +285,36 @@ impl DiagnosticIo {
         }
         Some((self.tx.submit()?, reply))
     }
+    /// Foreground adapter for the native personality. Use instead of send
+    /// throughout a session. Copy the returned line into the endpoint bank
+    /// and keep its ticket through ACK. One IN submission at most per call.
+    pub fn send_console<'a>(
+        &mut self,
+        console: &'a mut crate::console::Console,
+    ) -> Option<(crate::completion::Ticket<CDC_IN>, &'a [u8])> {
+        if core::mem::take(&mut self.closed) {
+            console.stop();
+        }
+        if !self.tx.available() {
+            return None;
+        }
+        if self.port.reply == Some(UNKNOWN)
+            && let Some(length) = self.port.extension_len
+        {
+            let response = console.command(&self.port.line[..length]);
+            // Consume this reply and advance at most one retained line.
+            let (ticket, _) = self.send()?;
+            return Some((ticket, response));
+        }
+        if let Some(reply) = self.send() {
+            return Some(reply);
+        }
+        if self.port.recovery_requested {
+            return None;
+        }
+        let line = console.next_line()?;
+        Some((self.tx.submit()?, line))
+    }
     pub fn sent(&mut self, ticket: crate::completion::Ticket<CDC_IN>) -> bool {
         if !self.tx.complete(ticket, true) {
             return false;
@@ -278,6 +338,8 @@ impl DiagnosticIo {
         self.remainder = None;
         self.port = DiagnosticPort::default();
         self.recovery_acked = false;
+        self.closed = true;
+        self.discard_rx = false;
         true
     }
     pub fn take_recovery_request(&mut self) -> bool {

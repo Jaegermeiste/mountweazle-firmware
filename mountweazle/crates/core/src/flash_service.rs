@@ -120,7 +120,7 @@ impl<const QUEUE_DEPTH: usize, const PAGE_BYTES: usize> Service<QUEUE_DEPTH, PAG
     pub(crate) fn begin_crash<'p>(
         &mut self,
         pages: impl ExactSizeIterator<Item = &'p [u8]>,
-        report: &crate::retained::Report,
+        report: &crate::retained::Report<'_>,
     ) -> Result<bool, persistence::Error> {
         if self.disabled.is_some() {
             return Err(persistence::Error::Unavailable);

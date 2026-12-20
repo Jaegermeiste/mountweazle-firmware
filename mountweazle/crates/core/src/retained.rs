@@ -30,9 +30,9 @@ pub struct Retained {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub struct Report([u8; REPORT_BYTES]);
+pub struct Report<'a>(&'a [u8; REPORT_BYTES]);
 
-impl Report {
+impl Report<'_> {
     pub fn text(&self) -> &[u8] {
         let end = self
             .0
@@ -49,7 +49,7 @@ impl Report {
     pub(crate) fn prepare(&self, image: &mut [u8], generation: u32) -> Result<(), record::Error> {
         record::prepare_with(image, Store::Events, generation, PAYLOAD_BYTES, |payload| {
             payload[..TAG.len()].copy_from_slice(&TAG);
-            payload[TAG.len()..].copy_from_slice(&self.0);
+            payload[TAG.len()..].copy_from_slice(self.0);
         })
     }
 }
@@ -128,19 +128,32 @@ impl Retained {
         true
     }
 
-    pub fn recover(&self) -> Result<Option<Report>, Error> {
+    /// Serialized startup only. Borrow the caller's unmounted snapshot
+    /// workspace so the full report is never returned by value. Only the
+    /// validated view is publishable. Clear scratch on empty or failure.
+    pub fn recover<'a>(
+        &self,
+        bytes: &'a mut [u8; REPORT_BYTES],
+    ) -> Result<Option<Report<'a>>, Error> {
+        bytes.fill(0);
         match self.marker.load(Ordering::Acquire) {
             EMPTY => return Ok(None),
             READY => {}
             WRITING => return Err(Error::Incomplete),
             _ => return Err(Error::Incompatible),
         }
-        let bytes = core::array::from_fn(|index| self.bytes[index].load(Ordering::Relaxed));
+        for (dest, source) in bytes.iter_mut().zip(&self.bytes) {
+            *dest = source.load(Ordering::Relaxed);
+        }
         let crc = record::crc32_update(u32::MAX, &TAG);
-        if self.checksum.load(Ordering::Relaxed) != !record::crc32_update(crc, &bytes) {
+        if self.checksum.load(Ordering::Relaxed) != !record::crc32_update(crc, bytes) {
+            bytes.fill(0);
             return Err(Error::Corrupt);
         }
-        validate(&bytes)?;
+        if let Err(error) = validate(bytes) {
+            bytes.fill(0);
+            return Err(error);
+        }
         Ok(Some(Report(bytes)))
     }
 
@@ -164,23 +177,25 @@ mod tests {
     #[test]
     fn torn_or_corrupt_records_are_never_published() {
         let slot = Retained::empty();
+        let mut scratch = [0; REPORT_BYTES];
         assert!(!slot.capture(&[]));
         assert!(!slot.capture(&[0; REPORT_BYTES + 1]));
         assert!(slot.capture(TEXT));
         assert!(!slot.capture(TEXT));
-        assert_eq!(slot.recover().unwrap().unwrap().text(), TEXT);
+        assert_eq!(slot.recover(&mut scratch).unwrap().unwrap().text(), TEXT);
         for byte in &slot.bytes {
             byte.fetch_xor(1, Ordering::Relaxed);
-            assert_eq!(slot.recover(), Err(Error::Corrupt));
+            assert_eq!(slot.recover(&mut scratch), Err(Error::Corrupt));
+            assert_eq!(scratch, [0; REPORT_BYTES]);
             byte.fetch_xor(1, Ordering::Relaxed);
         }
         slot.marker.store(WRITING, Ordering::Relaxed);
-        assert_eq!(slot.recover(), Err(Error::Incomplete));
+        assert_eq!(slot.recover(&mut scratch), Err(Error::Incomplete));
         slot.marker.store(u32::MAX, Ordering::Relaxed);
-        assert_eq!(slot.recover(), Err(Error::Incompatible));
+        assert_eq!(slot.recover(&mut scratch), Err(Error::Incompatible));
         slot.initialize_cold();
-        assert_eq!(slot.recover(), Ok(None));
+        assert_eq!(slot.recover(&mut scratch), Ok(None));
         assert!(slot.capture(b"bogus"));
-        assert_eq!(slot.recover(), Err(Error::InvalidText));
+        assert_eq!(slot.recover(&mut scratch), Err(Error::InvalidText));
     }
 }

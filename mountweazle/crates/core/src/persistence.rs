@@ -257,7 +257,7 @@ impl<const QUEUE_DEPTH: usize, const PAGE_BYTES: usize> JournalWriter<QUEUE_DEPT
     pub(crate) fn begin_crash<'p>(
         &mut self,
         pages: impl ExactSizeIterator<Item = &'p [u8]>,
-        report: &crate::retained::Report,
+        report: &crate::retained::Report<'_>,
     ) -> Result<bool, Error> {
         if self.pending.is_some() {
             return Err(Error::Busy);

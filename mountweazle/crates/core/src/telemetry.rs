@@ -49,6 +49,7 @@ pub struct ControllerLog<
     pub pools: JournalPools<CRITICAL, ROUTINE, DEPTH, PAGE>,
     pub runtime_filter: Filter,
     pub persistent_filter: Filter,
+    pub console: crate::console::Console,
     pub runtime: Queue<RUNTIME_DEPTH>,
     boot_id: u32,
     sequence: u32,
@@ -68,6 +69,7 @@ impl<const CRITICAL: usize, const ROUTINE: usize, const DEPTH: usize, const PAGE
             boot_id,
             runtime_filter: Filter::new(Severity::Info),
             persistent_filter: Filter::new(Severity::Warning),
+            console: Default::default(),
             runtime: Queue::default(),
             sequence: 0,
             now_us: 0,
@@ -97,6 +99,10 @@ impl<const CRITICAL: usize, const ROUTINE: usize, const DEPTH: usize, const PAGE
     }
 
     pub fn emit(&mut self, kind: Kind) {
+        // Stream independently. A verbose terminal must never consume
+        // journal sequence numbers or change either history filter.
+        self.console
+            .observe(kind, self.boot_id, self.now_us, &self.runtime_filter);
         let critical = kind.severity() == Severity::Critical;
         let live = self.runtime_filter.accepts(kind, false)
             && (critical || self.live.admit(kind, self.now_us, SECOND_US));
@@ -152,6 +158,12 @@ impl<const CRITICAL: usize, const ROUTINE: usize, const DEPTH: usize, const PAGE
 
     pub fn setup(&mut self, owner: &mut Composite, request: [u8; 8]) -> Reply {
         let reply = owner.setup(request);
+        if owner
+            .diagnostics()
+            .is_some_and(|port| port.session_closed())
+        {
+            self.console.stop();
+        }
         if reply == Reply::CancelStorage {
             self.emit(Kind::BotReset);
         }
@@ -165,6 +177,9 @@ impl<const CRITICAL: usize, const ROUTINE: usize, const DEPTH: usize, const PAGE
         idle: Idle,
     ) -> Option<Drained> {
         let done = owner.drain(transport, idle)?;
+        if done == Drained::Unconfigured {
+            self.console.stop();
+        }
         self.emit(Kind::DrainComplete);
         Some(done)
     }
@@ -210,8 +225,9 @@ impl<const CRITICAL: usize, const ROUTINE: usize, const DEPTH: usize, const PAGE
         &mut self,
         retained: &Retained,
         flash: &impl JournalFlash,
+        workspace: &mut [u8; crate::retained::REPORT_BYTES],
     ) -> Result<Archive, persistence::Error> {
-        let result = self.pools.archive_crash(retained, flash);
+        let result = self.pools.archive_crash(retained, flash, workspace);
         match result {
             Ok(Archive::Verified) => self.emit(Kind::CrashArchived),
             Err(persistence::Error::InvalidCrash) => self.emit(Kind::RetainedInvalid),

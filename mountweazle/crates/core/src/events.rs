@@ -27,6 +27,9 @@ macro_rules! dictionary {
         #[repr(u16)]
         pub enum Kind { $($name = $id,)+ }
         impl Kind {
+            pub(crate) const fn label(self) -> &'static str {
+                match self { $(Self::$name => stringify!($name),)+ }
+            }
             pub const fn subsystem(self) -> Subsystem {
                 match self { $(Self::$name => Subsystem::$domain,)+ }
             }

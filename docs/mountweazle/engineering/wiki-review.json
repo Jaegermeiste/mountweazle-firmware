@@ -1,12 +1,12 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-20 · #52 reviewed first-fault retention, synthetic journal recovery, event thresholds and emulator sizing. The guide correctly treats diagnostics as planned. No new USB command, shipped firmware, setup or user action.",
+  "review": "2026-12-20 · #52 checked Hardware setup, What you can do today and Getting help. The simulated native console and recovery workspace change no published stock serial behavior or user steps. Add command instructions with validated native availability.",
   "reviewed": {
     "artwork": "9cff511c5195b2dc1b2ac4808b24562f3fbedac7dc6d5f64b9c4b35ebe09d124",
-    "engineering": "a6f506cd242a86ee34cca2b98c0854d75faaa385296a3086ae4e189ee47116d9",
-    "firmware": "cc139ea302b996fcfca321ebfabf0b09446b41617f0355e8cbf06f207faf1a40",
+    "engineering": "a092e4d9971e5aea8f6c4b6acfbf2fd995e034579d647f7590a28bad8c99d8bb",
+    "firmware": "612be8d7114aeb2ae6dee213fe387173c2eabbf2e23d7bfaf3faf13de4546526",
     "project and support": "75a3987be4387af876dca971eb8ce6c53d9c42b4d9bbc47e3d23123524b7bfac",
-    "tools and delivery": "e921e4dcd17b01e5dc44099a006348f1b6d184ea8b28dc240a3bf34a4348e6c7",
+    "tools and delivery": "59668c60a185393ba0354b22c9ac11239aaadf2ab3d862816854f5a79126fa66",
     "wiki": "bad6d1cb54ab87137fdfea3f6ec16ee50ce7c0b7"
   },
   "media": {

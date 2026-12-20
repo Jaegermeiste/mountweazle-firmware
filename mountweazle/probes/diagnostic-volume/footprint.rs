@@ -447,10 +447,9 @@ mod fatal {
     // array exclusively until return. No pointer is retained.
     #[unsafe(no_mangle)]
     extern "C" fn mw_crash_report(output: &mut [u8; REPORT_BYTES]) -> usize {
-        match RETAINED.recover() {
+        match RETAINED.recover(output) {
             Ok(Some(report)) => {
                 let text = report.text();
-                output[..text.len()].copy_from_slice(text);
                 text.len()
             }
             Ok(None) => 0,
@@ -471,7 +470,7 @@ mod fatal {
             pages,
             status: super::Completion::Busy,
         };
-        let _ = core::hint::black_box(log.archive(&RETAINED, &backend));
+        let _ = core::hint::black_box(log.archive(&RETAINED, &backend, output));
         if let Ok(text) = log.pools.crash_snapshot(&backend, output) {
             reports.set_crash(text);
         }
@@ -527,6 +526,11 @@ fn mw_measure_telemetry(
         status: Completion::Busy,
     };
     let _ = black_box(log.poll(ticks, window, &mut backend, storage.journal));
+    if let Some(io) = owner.diagnostics()
+        && let Some((ticket, bytes)) = io.send_console(&mut log.console) {
+        black_box(bytes);
+        black_box(io.sent(black_box(ticket)));
+    }
     black_box(log.runtime.pop());
     black_box(log.suppressed());
 }

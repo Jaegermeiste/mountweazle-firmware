@@ -220,5 +220,7 @@ def verify_crash(app, linked, base, capacity, ram, ram_bytes, source):
         assert cpu.mem_read(output, length) == record.encode()
         cpu.mem_write(start + word_bytes, bytes([saved[word_bytes] ^ 1]))
         assert execute("mw_crash_report", base, output) == 0xffffffff
+        # Recovery must not put even one complete report back on stack.
+        assert peaks["mw_crash_report"] < report_limit
         print(f"Crash probe stack peaks {peaks} within {stack - stack_bottom} B")
         print("Verified terminal Thumb log and warm reconstruction", repr(record))
