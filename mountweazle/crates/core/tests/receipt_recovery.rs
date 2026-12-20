@@ -7,17 +7,19 @@ use receipt::*;
 const SLOT_BYTES: usize = 64;
 const BLANK: [u8; SLOT_BYTES] = [0xff; SLOT_BYTES];
 const LOST: [&[u8]; 2] = [&BLANK, &BLANK];
-const NONCE: Context = [0xa3; 16];
 const FRESH: Context = [0x63; 16];
 
 #[test]
 fn confirmation_is_exact_consumed_and_distinct_from_the_next_context() {
-    let challenge = || Challenge::new(LOST, NONCE).unwrap();
+    // Replay one attempt for each independent mutation of its response.
+    let attempt = next_attempt();
+    let challenge = || Challenge::new(LOST, attempt).unwrap();
     let line = challenge().prompt();
-    assert_eq!(
-        &line,
-        b"RESET STATUS RECEIPTS a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3"
+    let expected = format!(
+        "RESET STATUS RECEIPTS {:032x}",
+        u128::from_be_bytes(attempt)
     );
+    assert_eq!(line.as_slice(), expected.as_bytes());
     let mut image = [0x44; SLOT_BYTES];
     for cut in 0..line.len() {
         assert!(matches!(
@@ -29,12 +31,12 @@ fn confirmation_is_exact_consumed_and_distinct_from_the_next_context() {
         assert!(challenge().confirm(&corrupt, FRESH, &mut image).is_err());
     }
     assert!(
-        Challenge::new(LOST, [0x33; 16])
+        Challenge::new(LOST, next_attempt())
             .unwrap()
             .confirm(&line, FRESH, &mut image)
             .is_err()
     );
-    for bad in [[0; 16], [0xff; 16], NONCE] {
+    for bad in [[0; 16], [0xff; 16], attempt] {
         assert!(challenge().confirm(&line, bad, &mut image).is_err());
     }
     assert_eq!(image, [0x44; SLOT_BYTES]);
@@ -48,7 +50,7 @@ fn confirmation_is_exact_consumed_and_distinct_from_the_next_context() {
 #[test]
 fn every_interrupted_recovery_stays_suspended_and_old_files_stay_invalid() {
     let [left, right] = provision::<SLOT_BYTES>(LOST, INITIAL);
-    assert!(Challenge::new([&left, &right], NONCE).is_err());
+    assert!(Challenge::new([&left, &right], next_attempt()).is_err());
     let mut old = BLANK;
     let request = submit(7, 2, 9, INITIAL);
     assert_eq!(
@@ -71,7 +73,7 @@ fn every_interrupted_recovery_stays_suspended_and_old_files_stay_invalid() {
             page[..cut].copy_from_slice(&second_page[..cut]);
             assert_eq!(history([&first_page, &page]), History::RecoveryRequired);
         }
-        let partial = Challenge::new([&first_page, &BLANK], NONCE).unwrap();
+        let partial = Challenge::new([&first_page, &BLANK], next_attempt()).unwrap();
         let line = partial.prompt();
         assert!(partial.confirm(&line, FRESH, &mut output).is_err());
         let ready: [&[u8]; 2] = [&first_page, &second_page];
@@ -164,5 +166,5 @@ fn exhausted_ids_cannot_wrap_or_leave_recovery_locked_out() {
     );
     image[SLOT_BYTES - 2..].fill(0);
     assert_eq!(history([&image, &right]), History::RecoveryRequired);
-    assert!(Challenge::new([&image, &right], NONCE).is_ok());
+    assert!(Challenge::new([&image, &right], next_attempt()).is_ok());
 }

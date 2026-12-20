@@ -81,7 +81,8 @@ def pack(raw, version):
 def inspect(blob, trusted, target=Target()):
     require(target == Target(), "unknown target or unmigrated storage")
     require(HEADER.size + TAIL < len(blob) <= MAX_PACKAGE, "package size")
-    require(SHA(blob).hexdigest() == trusted, "package SHA-256 mismatch")
+    package_digest = SHA(blob).hexdigest()
+    require(package_digest == trusted, "package SHA-256 mismatch")
     magic, model, sub, part, density, origin, page, store, size, label, digest = HEADER.unpack_from(blob)
     require((magic, model, sub, part, density, origin, page, store) ==
             (b"MWU1", target.model, target.submodel, target.part.ljust(16, b"\0"),
@@ -97,7 +98,7 @@ def inspect(blob, trusted, target=Target()):
     require(end <= store, "erase overlaps persistence")
     return dict(offline=True, version=version, target=PART.decode(), raw_bytes=size-TAIL,
                 transfer_bytes=size, erase_end=hex(end), store_base=hex(store),
-                sha256=trusted, image_sha256=SHA(entry[:-TAIL]).hexdigest())
+                sha256=package_digest, image_sha256=SHA(entry[:-TAIL]).hexdigest())
 
 
 class MemoryPort:

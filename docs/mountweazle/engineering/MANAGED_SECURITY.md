@@ -40,6 +40,32 @@ Keep security dispositions separate from CI completion and T-SEC-01.
    unresolved review gates publicly. Transfer public prevention lessons
    through the [lessons register](security-lessons.csv) after review.
 
+## Dependabot inventory review
+
+The [weekly configuration](../../../.github/dependabot.yml) targets
+`mountweazle-dev` for Actions, pip and Cargo version proposals. GitHub reads
+it from the default branch. Verify [fork enablement](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/secure-your-dependencies/configure-version-updates#enabling-version-updates-on-forks)
+in Advanced Security and inspect the first update logs for each directory.
+Review security alerts and security updates separately. Preserve immutable
+action pins and Python hashes. Check changed digests against the publisher,
+run both isolated bootstrap paths and complete guide review on each PR.
+
+Keep the staged bootstrap inputs in `requirements-*.txt` files. After
+default-branch integration compare every name and version against the
+export below. Treat missing or stale entries as open until rechecked.
+
+```sh
+grep -h '==' .github/ci/requirements-*.txt mountweazle/probes/journal-sram/requirements-*.txt | cut -d' ' -f1 | sort
+gh api repos/Jaegermeiste/mountweazle-firmware/dependency-graph/sbom --jq '.sbom.packages[].externalRefs[]?.referenceLocator | select(startswith("pkg:pypi/")) | sub("^pkg:pypi/"; "") | sub("@"; "==")' | sort
+```
+
+Check Cargo locks separately for registry and Git dependencies. Review
+system packages (including the offline updater's Greaseweazle library),
+downloaded compilers, action revisions and inherited C independently.
+Keep the tag build read-only. Only the isolated publishing job receives
+contents write access and it must consume the matching run's archive.
+Never create a release tag to test this procedure.
+
 ## Disposition
 
 - **Suspected malware** takes priority regardless of severity. Pause affected

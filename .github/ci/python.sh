@@ -9,12 +9,12 @@ python3 -m venv "$env_dir"
 py="$env_dir/bin/python"
 install=("$py" -Im pip --isolated --disable-pip-version-check install
          --index-url https://pypi.org/simple --no-cache-dir --no-deps --require-hashes)
-"${install[@]}" --only-binary=:all: -r "$dir/pip.txt"
+"${install[@]}" --only-binary=:all: -r "$dir/requirements-pip.txt"
 case ${2:?expected firmware or emulator} in
     firmware)
         # crcmod is source-only. Prevent fetching unpinned build dependencies.
-        "${install[@]}" --only-binary=:all: -r "$dir/build-tools.txt"
-        "${install[@]}" --no-build-isolation --no-binary=crcmod --only-binary=intelhex -r "$dir/firmware.txt"
+        "${install[@]}" --only-binary=:all: -r "$dir/requirements-build-tools.txt"
+        "${install[@]}" --no-build-isolation --no-binary=crcmod --only-binary=intelhex -r "$dir/requirements-firmware.txt"
         "$py" -I -c 'import crcmod, intelhex';;
     emulator)
         "${install[@]}" --only-binary=:all: -r mountweazle/probes/journal-sram/requirements-emulator.txt
