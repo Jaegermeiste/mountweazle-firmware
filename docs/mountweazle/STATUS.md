@@ -811,3 +811,18 @@ ASan/UBSan, C and Rust Memcheck and one million inputs per PMA and
 settings fuzzer passed. All 14 ARM link measurements and both emulated
 image hashes matched the published baseline. No physical or hosted
 qualification is implied.
+
+## M1 · Controller Security Assurance · 2026-12-20
+
+[Review procedure](engineering/CONTROLLER_SECURITY.md) and
+[M1 verification checklist](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11#issuecomment-7890131082)
+track MW-SEC-01 under ADR-018/019. T-SEC-01 remains open.
+
+[PR 50](https://github.com/Jaegermeiste/mountweazle-firmware/pull/50)
+introduced the active quality workflow on master at 15:50 UTC after the
+daily slot. Zero scheduled events were expected at review time. The first
+eligible slot is 2026-12-21 04:17 UTC. Confirm delivery using the
+[nightly check](engineering/QUALITY_RELEASE.md#nightly-delivery).
+[Manual run 50648937524](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50648937524)
+passed Linux, Windows and extended jobs on master
+`db90ab438b9ab1e1651607f48a48322b60f5d697`. This covers host checks only.

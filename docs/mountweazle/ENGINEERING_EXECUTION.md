@@ -1,6 +1,6 @@
 # Engineering execution and handoff
 
-**Procedure version 1.2 · 2026-12-20.** Applies to human-assisted and autonomous work on the MountWeazle fork. Revision 1.2 adds repeatable host quality checks. Revision 1.1 adds source review. Revision 1.0 brought session startup, work selection, evidence and handoff into one procedure under MW-ENG-07, MW-TST-01 and ADR-019. “Must” identifies a required action. “Should” identifies a recommendation where the engineer may document a better fit.
+**Procedure version 1.3 · 2026-12-20.** Applies to human-assisted and autonomous work on the MountWeazle fork. Revision 1.3 adds controller security review. Revision 1.2 adds repeatable host quality checks. Revision 1.1 adds source review. Revision 1.0 brought session startup, work selection, evidence and handoff into one procedure under MW-ENG-07, MW-TST-01 and ADR-019. “Must” identifies a required action. “Should” identifies a recommendation where the engineer may document a better fit.
 
 ## Authority and session startup
 
@@ -36,6 +36,8 @@ For material resource changes compare before/after on the same target and build 
 ## Verification and release gates
 
 Select checks against the [test plan](TEST_PLAN.md), [development environment](DEV_SETUP.md) and [quality and release procedure](engineering/QUALITY_RELEASE.md). For every increment inspect the source/documentation diff and record commands, inputs, revision, environment, expected and observed results, exit status, artifact paths and hashes as applicable. Record omitted checks and their reason.
+
+Follow [Controller Security Assurance](engineering/CONTROLLER_SECURITY.md) at resumption, during change review and at each milestone. Record applicable trust boundaries, allowed side effects, safe failure observations and gaps. Keep implementation and acceptance evidence separate.
 
 For code and test changes, follow the [host quality checks](engineering/QUALITY_RELEASE.md#host-quality-checks) and applicable extended checks. Register each new module in the appropriate compiler, analysis and stress jobs. Review warnings at their source and exercise failure paths. Record tool exceptions, bounds, missed coverage and the exact revision tested. Distinguish local, hosted, emulated and physical evidence. A workflow definition alone provides no hosted result.
 

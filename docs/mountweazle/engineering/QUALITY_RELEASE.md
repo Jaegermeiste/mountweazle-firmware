@@ -45,6 +45,29 @@ examples. The host script also checks formatted Rust declarations for
 single-letter const names in the core, probes and quality harnesses.
 Review C and standalone probe parameters manually.
 
+### Nightly delivery
+
+At resumption check the [controller review](CONTROLLER_SECURITY.md) and
+compare the last eligible 04:17 UTC slot with actual scheduled events.
+Check the workflow state and when its schedule reached the default branch.
+
+```bash
+repo=Jaegermeiste/mountweazle-firmware
+gh api "repos/$repo" --jq .default_branch
+gh api "repos/$repo/actions/workflows/quality.yml" --jq .state
+gh run list --repo "$repo" --workflow quality.yml --event schedule --limit 5 \
+  --json createdAt,headBranch,headSha,status,conclusion,url
+```
+
+[GitHub scheduling](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)
+uses the default branch and can be delayed or dropped. Before the first
+eligible slot, record delivery as pending. If a run is missing after allowing
+for delays, check Actions availability, workflow and fork permissions,
+default-branch history and the schedule actor. Record missed runs and
+escalate persistent gaps on the verification issue. Inspect failed steps
+separately. For immediate coverage use an authorized manual dispatch on
+the intended ref and verify its SHA. Only a schedule event proves delivery.
+
 ### Extended checks
 
 Run for memory, boundary, transport or persistence changes and before release.
