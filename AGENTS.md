@@ -30,3 +30,12 @@ Start with [setup](docs/mountweazle/DEV_SETUP.md). Exact commands and paths must
 
 ## GitHub traceability
 Follow the [project-management procedure](docs/mountweazle/engineering/PROJECT_TRACKING.md) for requirement, ADR, issue and verification links. Audit the mapping against ratified documentation before live updates. Record evidence separately from implementation status and preserve human-authored project decisions.
+
+## Engineering references
+
+Follow the [source review procedure](docs/mountweazle/ENGINEERING_EXECUTION.md#source-review)
+when selecting command semantics or updating evidence. Check the
+[reference inventory](docs/mountweazle/REFERENCES.md#revision-review)
+at milestone entry and exit and investigate outstanding review alerts.
+Keep the exact command, source revision, applicability and regression
+test linked. Continue supported work when a document is unavailable.

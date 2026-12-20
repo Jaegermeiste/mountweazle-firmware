@@ -1,6 +1,6 @@
 # Engineering execution and handoff
 
-**Procedure version 1.0 · 2026-12-12.** Applies to human-assisted and autonomous work on the MountWeazle fork. Revision 1.0 brings session startup, work selection, evidence and handoff into one procedure under MW-ENG-07, MW-TST-01 and ADR-019. “Must” identifies a required action. “Should” identifies a recommendation where the engineer may document a better fit.
+**Procedure version 1.1 · 2026-12-20.** Applies to human-assisted and autonomous work on the MountWeazle fork. Revision 1.1 adds source review. Revision 1.0 brought session startup, work selection, evidence and handoff into one procedure under MW-ENG-07, MW-TST-01 and ADR-019. “Must” identifies a required action. “Should” identifies a recommendation where the engineer may document a better fit.
 
 ## Authority and session startup
 
@@ -77,3 +77,31 @@ At development HEAD `39918a9`, the original archive prompt and recovery guide bo
 Run `python3 docs/mountweazle/engineering/test_checkpoint.py` from the checkout root. Two disposable-clone tests passed on 2026-12-12, including legacy upgrade, interrupted publication, damaged summary, unknown schema, stale writer, branch/status mismatch, sensitive-input rejection, and preservation of staged, modified and untracked files. The original local regression also passed. All 44 local Markdown references in the four entry/procedure documents resolved, including their fragments.
 
 A separate fresh Python process read the published local checkpoint, identified the objective and M0 issue 22, and verified the branch against the live fork. Starting from a recorded pre-mutation generation, it found exactly one matching SHA-linked comment on each of issues 21 and 25 and avoided replay. The live read-only audit passed for 48 issues, 91 dependency links, 49 Project items and nine views. These results cover local WSL filesystem semantics and observed fork state. They do not establish cross-machine recovery of ignored artifacts, prove credentials absent from arbitrary free text or qualify firmware or hardware behavior.
+
+## Source review
+
+For new protocol behavior record the applicable command, subclass,
+fields, requirement/test IDs, source revision and section, expected
+result, independent check and remaining uncertainty. Use the following
+order for interpreting protocol semantics.
+
+1. Published applicable specifications, including USB-IF UFI for UFI command blocks and BOT for transport.
+2. Official dated drafts with any differences from the published edition flagged.
+3. Publisher documentation and registries within their stated scope.
+4. Reproducible device and host observations with fixture and version.
+5. Revision-pinned implementation examples and independently authored comparison tests.
+6. Labeled hypotheses awaiting evidence.
+
+Distinguish protocol obligations from observed interoperability. Host
+behavior establishes what that host did. Capture contradictory evidence
+and escalate unresolved conflicts before changing required behavior.
+Keep unsupported or safety-sensitive operations closed. Isolate missing
+evidence to the affected claim, record it on the appropriate issue and
+continue independent work. Never infer compliance from a registry,
+source example, passing simulation or inaccessible standard.
+
+At milestone entry and exit follow the [revision review](REFERENCES.md#revision-review).
+Review monthly T10 drift reports and check relevant publisher errata
+before qualification. Keep licensed materials in the ignored cache,
+respect access restrictions and obtain authorization before submitting
+personal information, accepting terms or making purchases.

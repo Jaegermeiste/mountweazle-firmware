@@ -207,5 +207,181 @@
     "sha256": null,
     "redistribution": "Local review only; rights not cleared",
     "status": "T10 guest notification and registration form; no PDF retrieved"
+  },
+  {
+    "file": "spc6.pdf",
+    "publisher": "INCITS T10",
+    "identity_revision": "SPC-6 INCITS 566-2025 committee draft r13",
+    "url": "https://www.t10.org/cgi-bin/ac.pl?t=f&f=spc6r13.pdf",
+    "sections": "primary commands",
+    "retrieved_utc": null,
+    "sha256": null,
+    "redistribution": "Local review only. Do not redistribute without rights review.",
+    "status": "Final draft restricted to members. Published edition separate."
+  },
+  {
+    "file": "sbc5.pdf",
+    "publisher": "INCITS T10",
+    "identity_revision": "SBC-5 INCITS 571-2025 committee draft r08",
+    "url": "https://www.t10.org/cgi-bin/ac.pl?t=f&f=sbc5r08.pdf",
+    "sections": "block commands",
+    "retrieved_utc": null,
+    "sha256": null,
+    "redistribution": "Local review only. Do not redistribute without rights review.",
+    "status": "Final draft restricted to members. Published edition separate."
+  },
+  {
+    "file": "spc7.pdf",
+    "publisher": "INCITS T10",
+    "identity_revision": "SPC-7 development committee draft r05",
+    "url": "https://www.t10.org/cgi-bin/ac.pl?t=f&f=spc7r05.pdf",
+    "sections": "primary commands",
+    "retrieved_utc": null,
+    "sha256": null,
+    "redistribution": "Local review only. Do not redistribute without rights review.",
+    "status": "Guest registration required. No PDF retrieved."
+  },
+  {
+    "file": "sbc6.pdf",
+    "publisher": "INCITS T10",
+    "identity_revision": "SBC-6 development committee draft r02",
+    "url": "https://www.t10.org/cgi-bin/ac.pl?t=f&f=sbc6r02.pdf",
+    "sections": "block commands",
+    "retrieved_utc": null,
+    "sha256": null,
+    "redistribution": "Local review only. Do not redistribute without rights review.",
+    "status": "Guest registration required. No PDF retrieved."
+  },
+  {
+    "file": "t10-drafts.htm",
+    "publisher": "INCITS T10",
+    "identity_revision": "Working drafts index snapshot 2026-12-20",
+    "url": "https://www.t10.org/drafts.htm",
+    "sections": "SPC and SBC status, editions and access",
+    "retrieved_utc": "2026-12-20",
+    "sha256": "a48d6104a87a3f2a828719d9142f4827e15034aca8e8acb82d8a043d2e9b3423",
+    "redistribution": "Local review only. Do not redistribute without rights review.",
+    "status": "pinned"
+  },
+  {
+    "file": "t10-codes.htm",
+    "publisher": "INCITS T10",
+    "identity_revision": "Common codes index snapshot 2026-12-20",
+    "url": "https://www.t10.org/lists/1spc-lst.htm",
+    "sections": "registry navigation",
+    "retrieved_utc": "2026-12-20",
+    "sha256": "2044527351ddf49e1f732d2df46d98018f61d0019b433a98bed23fabea12a1d0",
+    "redistribution": "Local review only. Do not redistribute without rights review.",
+    "status": "pinned"
+  },
+  {
+    "file": "t10-op.htm",
+    "publisher": "INCITS T10",
+    "identity_revision": "Numeric operation codes 2015-05-26",
+    "url": "https://www.t10.org/lists/op-num.htm",
+    "sections": "opcode assignments, historical device columns",
+    "retrieved_utc": "2026-12-20",
+    "sha256": "904f621ac103a2f12759b65b101a9f67cd043ca9e35aa1c6275ac1170f435ad1",
+    "redistribution": "Local review only. Do not redistribute without rights review.",
+    "status": "pinned"
+  },
+  {
+    "file": "t10-asc.htm",
+    "publisher": "INCITS T10",
+    "identity_revision": "ASC and ASCQ 2024-11-28",
+    "url": "https://www.t10.org/lists/asc-num.htm",
+    "sections": "00, 0C, 20, 21, 24, 27 and 39 qualifier 00",
+    "retrieved_utc": "2026-12-20",
+    "sha256": "2599c31e29a855b25866671f23ca1538a1a93712a92d6fe22f494a70839c53d8",
+    "redistribution": "Local review only. Do not redistribute without rights review.",
+    "status": "pinned"
+  },
+  {
+    "file": "t10-sense.htm",
+    "publisher": "INCITS T10",
+    "identity_revision": "Sense keys 2012-05-18",
+    "url": "https://www.t10.org/lists/2sensekey.htm",
+    "sections": "sense key values",
+    "retrieved_utc": "2026-12-20",
+    "sha256": "2ccb5c133adb1ea53b618e2f993a6478542a79f3b8c454d62ea2ac4d245e245a",
+    "redistribution": "Local review only. Do not redistribute without rights review.",
+    "status": "pinned"
+  },
+  {
+    "file": "linux-protocol.c",
+    "publisher": "Linux kernel contributors",
+    "identity_revision": "torvalds/linux 1e61db4fe7c354e8414e0ea90424301678ab0d41",
+    "url": "https://raw.githubusercontent.com/torvalds/linux/1e61db4fe7c354e8414e0ea90424301678ab0d41/drivers/usb/storage/protocol.c",
+    "sections": "usb_stor_ufi_command padding and allocation lengths",
+    "retrieved_utc": "2026-12-20",
+    "sha256": "214ffe1b443e66f35d5345ae6651bd32d165115d706f24f130636d458c2908ff",
+    "redistribution": "Local review only. Do not redistribute without rights review.",
+    "status": "pinned"
+  },
+  {
+    "file": "linux-transport.c",
+    "publisher": "Linux kernel contributors",
+    "identity_revision": "torvalds/linux 1e61db4fe7c354e8414e0ea90424301678ab0d41",
+    "url": "https://raw.githubusercontent.com/torvalds/linux/1e61db4fe7c354e8414e0ea90424301678ab0d41/drivers/usb/storage/transport.c",
+    "sections": "usb_stor_Bulk_transport transfer length and residue",
+    "retrieved_utc": "2026-12-20",
+    "sha256": "af68adeb6c459723a487d0558ad91326b1b3e01b2b03f55277ce7727de665806",
+    "redistribution": "Local review only. Do not redistribute without rights review.",
+    "status": "pinned"
+  },
+  {
+    "file": "win-usbstor.md",
+    "publisher": "Microsoft",
+    "identity_revision": "MicrosoftDocs/windows-driver-docs c779498a4d68206f49527dabb499ebb5b8e429f2",
+    "url": "https://raw.githubusercontent.com/MicrosoftDocs/windows-driver-docs/c779498a4d68206f49527dabb499ebb5b8e429f2/windows-driver-docs-pr/install/identifiers-generated-by-usbstor-sys.md",
+    "sections": "USBSTOR compatible IDs and direct access classification",
+    "retrieved_utc": "2026-12-20",
+    "sha256": "13febd6459f24b4816631d30d3052f11062251f5ab365b190562b571078fb540",
+    "redistribution": "Local review only. Do not redistribute without rights review.",
+    "status": "pinned"
+  },
+  {
+    "file": "gw-usb.py",
+    "publisher": "Keir Fraser and contributors",
+    "identity_revision": "keirf/greaseweazle 623f6d369904c60b3ba61ca9a90934d77723bfa4",
+    "url": "https://raw.githubusercontent.com/keirf/greaseweazle/623f6d369904c60b3ba61ca9a90934d77723bfa4/src/greaseweazle/usb.py",
+    "sections": "Unit.update_main_firmware and _send_cmd",
+    "retrieved_utc": "2026-12-20",
+    "sha256": "7badc129544f51ed1792a56e03040956bbea02438da7748bb9b5b457574c9fdc",
+    "redistribution": "Local review only. Do not redistribute without rights review.",
+    "status": "pinned"
+  },
+  {
+    "file": "craig-msc.c",
+    "publisher": "Jamie Craig and contributors",
+    "identity_revision": "jamesacraig/greaseweazle-firmware d77345fa6dbb95dde63146b23731c4d3b7a96436",
+    "url": "https://raw.githubusercontent.com/jamesacraig/greaseweazle-firmware/d77345fa6dbb95dde63146b23731c4d3b7a96436/src/usb/msc.c",
+    "sections": "ufi-mass-storage sense and BOT behavior, comparison only",
+    "retrieved_utc": "2026-12-20",
+    "sha256": "b0f7e83d2c2988aa8b76104cdc4b3db1735d4811a21c64a1cad4e731fb08fe41",
+    "redistribution": "Local review only. Do not redistribute without rights review.",
+    "status": "pinned"
+  },
+  {
+    "file": "sg_modes.8",
+    "publisher": "Douglas Gilbert and contributors",
+    "identity_revision": "doug-gilbert/sg3_utils dab26609de49e01756016f61f70d59ea41bbadf8",
+    "url": "https://raw.githubusercontent.com/doug-gilbert/sg3_utils/dab26609de49e01756016f61f70d59ea41bbadf8/doc/sg_modes.8",
+    "sections": "sg3_utils 1.49.5 MODE SENSE options",
+    "retrieved_utc": "2026-12-20",
+    "sha256": "1ae01ff783ae88fbdee34382a49dffac8b01fe29e007421684d75dddf88fbf76",
+    "redistribution": "Local review only. Do not redistribute without rights review.",
+    "status": "pinned"
+  },
+  {
+    "file": "sdparm.8",
+    "publisher": "Douglas Gilbert and contributors",
+    "identity_revision": "doug-gilbert/sdparm d23599e04346c4a0d50cc6bca8f754e4a672d4ed",
+    "url": "https://raw.githubusercontent.com/doug-gilbert/sdparm/d23599e04346c4a0d50cc6bca8f754e4a672d4ed/doc/sdparm.8",
+    "sections": "sdparm 1.13 mode pages and VPD options",
+    "retrieved_utc": "2026-12-20",
+    "sha256": "33d1349f721c0d89d04c34322bb369c479d1789cfba9ff3057ff352a24364ddb",
+    "redistribution": "Local review only. Do not redistribute without rights review.",
+    "status": "pinned"
   }
 ]
