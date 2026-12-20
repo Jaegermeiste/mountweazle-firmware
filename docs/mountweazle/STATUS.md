@@ -967,3 +967,53 @@ and independent of file contents. No new flash operation, drive permission,
 dependency or activation path. The simulated mount lacks Windows cache
 evidence and target integration. #52 has no supported user behavior change.
 No requirement or milestone disposition changed.
+
+## M1 · Windows diagnostic volume contents · 2026-12-20
+
+Published `a8e0c0801fcd94be0a071fbc1c160555ceaa15a9` passed all seven
+hosted runs, including [Windows volume and ARM](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50677507314)
+and [extended quality](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50677509678).
+All four CodeQL language uploads matched this commit. The published Windows
+fixture read STATUS.TXT only.
+
+Local follow-up for [#26](https://github.com/Jaegermeiste/mountweazle-firmware/issues/26),
+[#28](https://github.com/Jaegermeiste/mountweazle-firmware/issues/28) and
+[#11](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11).
+MW-DIAG-01/02/03/05, MW-CFG-01/02, MW-SEC-01, EXP-06/07, ADR-011/012/019.
+
+The [host generator](../../mountweazle/crates/core/examples/diagnostic_partition.rs)
+now stages CONFIG.INI and BENCH.INI in a RAM FAT volume, checks both phases
+of the checkpoint, validates from the committed bank and restores the files
+into the report volume. ACTIVE.INI has a complete prior profile at 3 ms.
+The synthetic limit is 2–8 ms. A valid 4 ms candidate leaves CONFIG.ERR empty.
+A rejected 9 ms candidate produces “Outside drive limits.” Both keep the active
+profile unchanged. These timings are test data only.
+
+Reproduce the four regular-file images from the repository root without mounting.
+
+```bash
+out=$(mktemp -d)
+for scenario in valid rejected; do
+    python3 -B mountweazle/probes/diagnostic-volume/image.py "$out/$scenario-letterless" --scenario "$scenario"
+    python3 -B mountweazle/probes/diagnostic-volume/image.py "$out/$scenario-auto" --scenario "$scenario" --auto-letter
+done
+```
+
+Both GPT policies passed header, table, partition, sgdisk and blkid checks.
+A separate local FAT12 reader checked file clusters and padding and extracted
+six files per image. [File-only PowerShell checks](../../mountweazle/probes/diagnostic-volume/check_files.ps1)
+compared status, active settings, candidate, profile, rejection text and binary
+snapshot ID byte for byte. Windows PowerShell 5.1 and PowerShell 7.6.11 each
+passed four cases and rejected four swapped scenarios plus altered active
+settings, stale error text and damaged snapshot metadata. RemoteSigned blocked
+the direct WSL path. A hash-verified temporary Windows copy ran under unchanged
+policy. Local logs, helper scripts and per-run hashes are in ignored
+`.session/m1-volume-check/`. Image GUIDs vary by design.
+
+Rust debug and release passed 124 tests each plus three capture tests.
+Clippy, formatting, 41 engineering tests and actionlint passed. Codex reviewed
+media-authority and journal-capacity. Only generated files and synthetic data
+were exercised. No target code or resource change. #52 has no new user-facing
+procedure. The expanded hosted read-only VHD matrix awaits publication.
+Windows 11 USB binding, editor caching, live activation and on-board persistence
+remain open. No physical device access or milestone disposition change.

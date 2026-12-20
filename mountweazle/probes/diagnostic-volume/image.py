@@ -14,13 +14,13 @@ SECTORS = 8192
 START = 2048
 
 
-def create(directory, auto_letter):
+def create(directory, auto_letter, scenario="valid"):
     directory.mkdir(mode=0o700, parents=False, exist_ok=False)
     disk_id, part_id = uuid4(), uuid4()
     raw = subprocess.check_output(
         ["cargo", "run", "--frozen", "--release", "--quiet", "--example",
          "diagnostic_partition", "--", disk_id.bytes_le.hex(), part_id.bytes_le.hex(),
-         "auto" if auto_letter else "letterless"], cwd=ROOT / "mountweazle/crates/core")
+         "auto" if auto_letter else "letterless", scenario], cwd=ROOT / "mountweazle/crates/core")
     assert len(raw) == SECTORS * 512
     disk = directory / "diagnostic.raw"
     with disk.open("xb") as out:
@@ -69,5 +69,6 @@ if __name__ == "__main__":
     parser.add_argument("new_directory", type=Path)
     parser.add_argument("--auto-letter", action="store_true",
                         help="omit GPT bit 63 for a separate opt-in trial")
+    parser.add_argument("--scenario", choices=("valid", "rejected"), default="valid")
     args = parser.parse_args()
-    create(args.new_directory, args.auto_letter)
+    create(args.new_directory, args.auto_letter, args.scenario)

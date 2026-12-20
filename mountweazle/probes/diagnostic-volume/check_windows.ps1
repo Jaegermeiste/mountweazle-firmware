@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: MIT
 # Read-only Windows virtual-disk fixture. Never selects a disk by number.
 param([Parameter(Mandatory)][string]$Image, [Parameter(Mandatory)][string]$Sha256,
-      [Parameter(Mandatory)][ValidateSet("letterless","auto")][string]$Policy)
+      [Parameter(Mandatory)][ValidateSet("letterless","auto")][string]$Policy,
+      [ValidateSet("valid","rejected")][string]$Scenario = "valid")
 $ErrorActionPreference = 'Stop'
 $source = Get-Item -LiteralPath $Image
 if ($source.Extension -ne '.vhd' -or $source.Length -ne (4MB + 512) -or
@@ -32,8 +33,7 @@ try {
         if ($volume.Path -notmatch '^\\\\\?\\Volume\{[0-9a-fA-F-]+\}\\$') {
             throw 'Missing volume GUID path on the attached fixture'
         }
-        $status = [IO.File]::ReadAllText(($volume.Path + 'STATUS.TXT'))
-        if ($status -ne "fixture=RAM`r`nsnapshot=1`r`n") {throw 'Unexpected status fixture'}
+        & (Join-Path $PSScriptRoot 'check_files.ps1') -Root $volume.Path -Scenario $Scenario
     } finally {
         Dismount-DiskImage -ImagePath $copy
     }

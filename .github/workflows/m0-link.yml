@@ -87,17 +87,19 @@ jobs:
       - name: Check synthetic identity classification and reject ambiguous paths
         shell: pwsh
         run: ./mountweazle/probes/windows/inspect_identity.ps1 -SelfTest
-      - name: Exercise both synthetic diagnostic GPT policies
+      - name: Check saved and rejected settings under both synthetic GPT policies
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           foreach ($policy in @('letterless', 'auto')) {
-            $dir = Join-Path $env:RUNNER_TEMP ("mw-diag-" + [guid]::NewGuid())
-            $options = @()
-            if ($policy -eq 'auto') { $options += '--auto-letter' }
-            python mountweazle/probes/diagnostic-volume/image.py $dir @options
-            if ($LASTEXITCODE -ne 0) { throw "Fixture creation failed" }
-            $vhd = Join-Path $dir 'diagnostic.vhd'
-            $hash = (Get-FileHash -LiteralPath $vhd).Hash
-            ./mountweazle/probes/diagnostic-volume/check_windows.ps1 -Image $vhd -Sha256 $hash -Policy $policy
+            foreach ($scenario in @('valid', 'rejected')) {
+              $dir = Join-Path $env:RUNNER_TEMP ("mw-diag-" + [guid]::NewGuid())
+              $options = @()
+              if ($policy -eq 'auto') { $options += '--auto-letter' }
+              python mountweazle/probes/diagnostic-volume/image.py $dir --scenario $scenario @options
+              if ($LASTEXITCODE -ne 0) { throw "Fixture creation failed" }
+              $vhd = Join-Path $dir 'diagnostic.vhd'
+              $hash = (Get-FileHash -LiteralPath $vhd).Hash
+              ./mountweazle/probes/diagnostic-volume/check_windows.ps1 -Image $vhd -Sha256 $hash -Policy $policy -Scenario $scenario
+            }
           }
