@@ -9,13 +9,12 @@ EXP-04–06, ADR-004/018/019. Local tests based on `d213412e835957640d3f1173a0c3
 
 The owner has retired the FD-05PU from the current work plan. Do not wait
 for it or buy a replacement. The FD-505 combo mechanism remains in scope.
-The original T-USB-02 TEAC comparison is deferred pending acceptance review.
-It has no passing result. The proposed refinement is to require direct
-Windows 11 observations for MountWeazle and make comparison with a known-good
-USB floppy optional. Keep all existing classification, identity, format and
-letter evidence. A reference drive can explain differences but cannot
-establish MountWeazle behavior. Retaining the comparison as mandatory
-would leave gate closure dependent on separate hardware.
+On 2026-12-20 the owner approved [T-USB-02 amendment 1](../REQUIREMENTS.md#mw-usb-02--identity).
+Require direct Windows 11 evidence from MountWeazle. Comparing a known-good
+USB floppy drive is optional. Its behavior may explain differences, but only
+the actual target can establish inbox binding, stable identity, drive letters
+and format behavior. The unavailable FD-05PU no longer blocks acceptance.
+No hardware result follows from this change.
 
 ## Direct measurement plan
 

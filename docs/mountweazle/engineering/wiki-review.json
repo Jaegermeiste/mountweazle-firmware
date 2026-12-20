@@ -1,9 +1,9 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-20 · #52 reviewed the direct Windows observation procedure, reference-drive deferral, role permutation fixtures and CI. FD-505 support targets and all published installation, configuration and safety guidance remain unchanged.",
+  "review": "2026-12-20 · #52 reviewed T-USB-02 amendment 1. The optional reference drive changes engineering validation only. Hardware setup, supported behavior and published guide instructions are unchanged.",
   "reviewed": {
     "artwork": "9cff511c5195b2dc1b2ac4808b24562f3fbedac7dc6d5f64b9c4b35ebe09d124",
-    "engineering": "0da1098f3ec9a86dc797bc554f78dba87a6f7a121121271be98562bd12618a03",
+    "engineering": "32fd8dac566d0a4beb05b7a532b6fcd2944188d3eb7d872ff038e1ca9242bf73",
     "firmware": "2b89781e5d23fa5f030102689885f116755b3947ae14030a56a6d5ee32ae42f0",
     "project and support": "75a3987be4387af876dca971eb8ce6c53d9c42b4d9bbc47e3d23123524b7bfac",
     "tools and delivery": "f2c667c2f146bef729088a3a843c888e9e9cbe71899d1ce80865b4df0ddeca15",

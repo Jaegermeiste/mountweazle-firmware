@@ -2,6 +2,8 @@
 
 Approved 2026-12-10. Normative requirements below use SHALL semantics. V1 means required for first stable release; Future means accepted direction, not a V1 gate. All implementation and test statuses are unverified. Acceptance criteria are proposed operationalizations of approved requirements; refine via review, never weaken the requirement silently. See [scope and decisions](DECISIONS.md), [test plan](TEST_PLAN.md), and [machine-readable traceability](TRACEABILITY.csv).
 
+**T-USB-02 amendment 1 · Owner approved 2026-12-20.** Direct Windows 11 evidence replaces the mandatory TEAC comparison. The [measurement plan](engineering/M1_DIRECT_IDENTITY.md) records the rationale and limits. MW-USB-02 and all other requirements retain their original scope.
+
 ## SYS
 
 ### MW-SYS-01 — Native storage
@@ -142,7 +144,7 @@ Approved 2026-12-10. Normative requirements below use SHALL semantics. V1 means 
 
 **V1 · M1** — Experimentally establish Windows inbox floppy classification and stable device/LUN identities; do not assume descriptor combination works.
 
-**Acceptance (T-USB-02):** Capture TEAC oracle and synthetic LUN probes; document actual driver/hardware IDs and format support.
+**Acceptance (T-USB-02):** Capture direct Windows 11 observations of MountWeazle synthetic LUNs across enumerations. Document actual hardware IDs and inbox driver binding plus stable device and LUN identities, A:/B: behavior and format support. Comparison with a known-good USB floppy drive is optional.
 
 ### MW-USB-03 — Composite
 

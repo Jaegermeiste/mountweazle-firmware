@@ -3,10 +3,10 @@
   "repository": "https://github.com/Jaegermeiste/mountweazle-firmware",
   "published_document_commit": "e181a2d6c6c21d7d177d61b0ae44ddc58c8e8b79",
   "baseline_sha256": {
-    "REQUIREMENTS.md": "adbeaa22c3ac807eb01c9e8cb77d6646f4779f7cb54f11b11c2f9e4e78d03495",
+    "REQUIREMENTS.md": "140be8942ad31e30a1e1d93ead51520d1acc6093035d2aff606e4402ae2a7dee",
     "DECISIONS.md": "df0fcb560cbb39243df545b6cd913f40d952505e504e373efcce2ff60f6088d5",
-    "ROADMAP.md": "26d1a43a37def9e3934956157d78ccf6ca2e5fff17fd3fdbdc8a6763d235cce5",
-    "TRACEABILITY.csv": "673cda7b07b1aad33db60d6622eedb608d27616c2ec001efa62ef810743ac219"
+    "ROADMAP.md": "f889e62cfdfb72ba9a99a006a0c42970bb0885796a1c64e4a283da132cdc010d",
+    "TRACEABILITY.csv": "24c2086b9b54cf104512a5c5d5d8af4d35ba4d11bd9a7d7dd2f437bfcad011ab"
   },
   "project": {
     "id": "PVT_kwHOABsL684BvhTA",
@@ -542,7 +542,7 @@
       "milestone": "M1",
       "rule": "Experimentally establish Windows inbox floppy classification and stable device/LUN identities; do not assume descriptor combination works.",
       "test": "T-USB-02",
-      "acceptance": "Capture TEAC oracle and synthetic LUN probes; document actual driver/hardware IDs and format support.",
+      "acceptance": "Capture direct Windows 11 observations of MountWeazle synthetic LUNs across enumerations. Document actual hardware IDs and inbox driver binding plus stable device and LUN identities, A:/B: behavior and format support. Comparison with a known-good USB floppy drive is optional.",
       "anchor": "mw-usb-02--identity",
       "work": [
         {

@@ -6,7 +6,7 @@
 | EXP-02 | Actual V4.1 MCU/flash/SRAM, app and packer/bootloader limits, erase map, persistent-region survival, recovery path | M0 |
 | EXP-03 | C/Rust ABI/linkage, staticlib sections, panic/reset safety, memory/stack/timing; no change to selected hybrid policy without approval | M0 |
 | EXP-04 | Endpoint/USB RAM capacity for BOT+CDC, class dispatch and separate legacy channel, stable identifiers | M1 |
-| EXP-05 | Actual Windows GenSFloppy vs GenDisk binding and UFI/SCSI/CBI/BOT combinations, format track semantics and capacity handling; [paired Windows observations](engineering/M1_DIRECT_IDENTITY.md), TEAC comparison deferred | M1 |
+| EXP-05 | Actual Windows GenSFloppy vs GenDisk binding and UFI/SCSI/CBI/BOT combinations, format track semantics and capacity handling; [paired Windows observations](engineering/M1_DIRECT_IDENTITY.md), reference drive optional | M1 |
 | EXP-06 | Multi-LUN driver classification and A/B assignment, diagnostic GPT/FAT fixed disk NO_DRIVE_LETTER and user recovery across OSes | M1 |
 | EXP-07 | Diagnostic snapshot coherence, writable FAT staging and editor temp/rename, durable ACK, corruption recovery and flash budgets | M1 |
 | EXP-08 | Live committed file command transaction using inbox tools with host caching/reordered writes, confirmation/idempotence; prototype early; mandatory V1 | M1/M5 |

@@ -894,3 +894,13 @@ All four managed CodeQL language uploads were confirmed for this revision.
 active FD-05PU dependency with direct observations. All 15 simulated layouts
 passed twice. Actual Windows 11 classification, letter and format evidence
 remain open. Keep native USB unassigned. No guide instructions changed.
+
+## M1 · T-USB-02 amendment 1 · 2026-12-20
+
+The owner approved [direct Windows 11 observations](engineering/M1_DIRECT_IDENTITY.md)
+for MW-USB-02. Reference-drive comparison is optional. This supersedes earlier
+TEAC dependencies in the ledger. The [synthetic tests](https://github.com/Jaegermeiste/mountweazle-firmware/commit/90e82f148bfdd1903374addb4856f4afa15b103a)
+exercise the host model. Actual Windows binding, hardware IDs, stable device
+and LUN identity, A:/B: behavior and format support remain unverified.
+[#29](https://github.com/Jaegermeiste/mountweazle-firmware/issues/29) and
+[#11](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11) remain open.
