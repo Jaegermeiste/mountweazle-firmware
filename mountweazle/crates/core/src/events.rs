@@ -15,31 +15,69 @@ pub enum Severity {
 pub enum Subsystem {
     Usb,
     Journal,
+    Diagnostics,
+    Settings,
 }
 
-/// Stable IDs. Never reuse an ID for another event in a stored dictionary.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u16)]
-pub enum Kind {
-    UsbConfigured = 1,
-    BotReset = 2,
-    UsbControllerFault = 3,
-    JournalUnavailable = 0x101,
+// Keep the wire ID, severity and repeat suppression key in one registry.
+// Existing IDs are permanent. The key is private to one boot.
+macro_rules! dictionary {
+    ($($name:ident = $id:literal, $domain:ident, $level:ident;)+) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        #[repr(u16)]
+        pub enum Kind { $($name = $id,)+ }
+        impl Kind {
+            pub const fn subsystem(self) -> Subsystem {
+                match self { $(Self::$name => Subsystem::$domain,)+ }
+            }
+            pub const fn severity(self) -> Severity {
+                match self { $(Self::$name => Severity::$level,)+ }
+            }
+            pub(crate) fn mask(self) -> u32 {
+                #[repr(u8)]
+                enum Index { $($name,)+ Count }
+                const _: () = assert!(Index::Count as u32 <= u32::BITS);
+                1 << match self { $(Self::$name => Index::$name as u8,)+ }
+            }
+            fn persistent_id(id: u16) -> bool {
+                match id {
+                    $($id => Self::$name.can_persist(),)+
+                    _ => false,
+                }
+            }
+        }
+    };
+}
+
+dictionary! {
+    UsbConfigured = 1, Usb, Info;
+    BotReset = 2, Usb, Warning;
+    UsbControllerFault = 3, Usb, Critical;
+    CommandAccepted = 4, Usb, Trace;
+    InvalidWrapper = 5, Usb, Warning;
+    TransportFailure = 6, Usb, Error;
+    DrainComplete = 7, Usb, Debug;
+    ScsiCheckCondition = 8, Usb, Debug;
+    TransferAborted = 9, Usb, Warning;
+    JournalUnavailable = 0x101, Journal, Critical;
+    JournalRetry = 0x102, Journal, Warning;
+    CrashArchived = 0x103, Journal, Info;
+    RetainedInvalid = 0x104, Journal, Error;
+    DiagnosticRestored = 0x201, Diagnostics, Info;
+    DirectoryRebuilt = 0x202, Diagnostics, Warning;
+    StagingLost = 0x203, Diagnostics, Error;
+    StagingWriteFailed = 0x204, Diagnostics, Error;
+    ProtectedWrite = 0x205, Diagnostics, Warning;
+    SettingsValidated = 0x301, Settings, Debug;
+    SettingsRejected = 0x302, Settings, Warning;
+    SettingsStoreFailed = 0x303, Settings, Error;
 }
 
 impl Kind {
-    pub const fn subsystem(self) -> Subsystem {
-        match self {
-            Self::UsbConfigured | Self::BotReset | Self::UsbControllerFault => Subsystem::Usb,
-            Self::JournalUnavailable => Subsystem::Journal,
-        }
-    }
-    pub const fn severity(self) -> Severity {
-        match self {
-            Self::UsbConfigured => Severity::Info,
-            Self::BotReset => Severity::Warning,
-            Self::UsbControllerFault | Self::JournalUnavailable => Severity::Critical,
-        }
+    const fn can_persist(self) -> bool {
+        // No recursive journal entries, per-command writes or diagnostic polling.
+        !matches!(self.subsystem(), Subsystem::Journal)
+            && !matches!(self.severity(), Severity::Trace | Severity::Debug)
     }
 }
 
@@ -57,20 +95,33 @@ pub struct Filter {
     pub default: Severity,
     pub usb: Option<Severity>,
     pub journal: Option<Severity>,
+    pub diagnostics: Option<Severity>,
+    pub settings: Option<Severity>,
 }
 
 impl Filter {
+    pub const fn new(default: Severity) -> Self {
+        Self {
+            default,
+            usb: None,
+            journal: None,
+            diagnostics: None,
+            settings: None,
+        }
+    }
     pub fn accepts(&self, kind: Kind, persistent: bool) -> bool {
         if persistent {
             match kind {
                 Kind::UsbConfigured | Kind::UsbControllerFault => return true,
-                Kind::JournalUnavailable => return false,
-                Kind::BotReset => {}
+                _ if !kind.can_persist() => return false,
+                _ => {}
             }
         }
         let override_level = match kind.subsystem() {
             Subsystem::Usb => self.usb,
             Subsystem::Journal => self.journal,
+            Subsystem::Diagnostics => self.diagnostics,
+            Subsystem::Settings => self.settings,
         };
         kind.severity() >= override_level.unwrap_or(self.default)
     }
@@ -163,14 +214,9 @@ pub fn page_report<'a>(page: &[u8], output: &'a mut [u8]) -> Result<&'a [u8], Re
     if events.is_empty() || !tail.is_empty() {
         return Err(ReportError::InvalidBatch);
     }
-    const IDS: [Kind; 3] = [
-        Kind::UsbConfigured,
-        Kind::BotReset,
-        Kind::UsbControllerFault,
-    ];
     for bytes in events {
         let id = u16::from_le_bytes([bytes[0], bytes[1]]);
-        if !IDS.iter().any(|&kind| kind as u16 == id) {
+        if !Kind::persistent_id(id) {
             return Err(ReportError::UnknownEvent);
         }
     }

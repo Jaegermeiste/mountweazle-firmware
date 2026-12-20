@@ -402,11 +402,19 @@ mod fatal {
     use super::crash::{CrashLog, REPORT_BYTES};
     use crate::controller_assert;
 
+    use mountweazle_core::retained::Retained;
+
+    // SAFETY: isolated NOLOAD section outside initialized data and BSS.
+    // Retained uses only full-domain atomic integers. Startup validates it.
+    #[unsafe(link_section = ".mw_retained")]
+    static RETAINED: Retained = Retained::empty();
     static LOG: CrashLog = CrashLog::empty();
 
     #[panic_handler]
     fn panic(info: &core::panic::PanicInfo<'_>) -> ! {
         LOG.panic(info);
+        let mut buffer = [0; REPORT_BYTES];
+        let _captured = RETAINED.capture(LOG.report(&mut buffer));
         mw_crash_stop()
     }
 
@@ -417,6 +425,13 @@ mod fatal {
         loop {
             core::hint::spin_loop();
         }
+    }
+
+    // SAFETY: unique emulator-only root for a confirmed cold start, before
+    // any writer is active. Never infer a cold start from an invalid CRC.
+    #[unsafe(no_mangle)]
+    extern "C" fn mw_crash_cold() {
+        RETAINED.initialize_cold();
     }
 
     // SAFETY: emulator-only symbol with three integer arguments. Never export
@@ -432,6 +447,86 @@ mod fatal {
     // array exclusively until return. No pointer is retained.
     #[unsafe(no_mangle)]
     extern "C" fn mw_crash_report(output: &mut [u8; REPORT_BYTES]) -> usize {
-        LOG.report(output).len()
+        match RETAINED.recover() {
+            Ok(Some(report)) => {
+                let text = report.text();
+                output[..text.len()].copy_from_slice(text);
+                text.len()
+            }
+            Ok(None) => 0,
+            Err(_) => usize::MAX,
+        }
     }
+
+    // SAFETY: Rust sizing root only. Normal-context archive through the same
+    // cooperative controller used by the journal. No MMIO in this image.
+    #[unsafe(no_mangle)]
+    fn mw_measure_archive<'a>(
+        log: &mut super::ControllerLog,
+        pages: &[super::Page; 6],
+        output: &'a mut [u8; REPORT_BYTES],
+        reports: &mut mountweazle_core::diagnostic_fat::Reports<'a>,
+    ) {
+        let backend = super::Backend {
+            pages,
+            status: super::Completion::Busy,
+        };
+        let _ = core::hint::black_box(log.archive(&RETAINED, &backend));
+        if let Ok(text) = log.pools.crash_snapshot(&backend, output) {
+            reports.set_crash(text);
+        }
+    }
+}
+
+#[cfg(crash_probe)]
+type ControllerLog = mountweazle_core::telemetry::ControllerLog<
+    CRITICAL_PAGES,
+    ROUTINE_PAGES,
+    QUEUE_DEPTH,
+    PAGE_BYTES,
+>;
+#[cfg(crash_probe)]
+size_symbol!(mw_size_controller_log, ControllerLog);
+#[cfg(crash_probe)]
+size_symbol!(
+    mw_size_frozen_crash,
+    [u8; mountweazle_core::retained::REPORT_BYTES]
+);
+
+/// Isolated growth link. Exercise all observation boundaries with runtime inputs.
+#[cfg(crash_probe)]
+#[unsafe(no_mangle)]
+fn mw_measure_telemetry(
+    log: &mut ControllerLog,
+    owner: &mut Composite,
+    transport: &mut Transport,
+    observation: Idle,
+    setup: [u8; 8],
+    packet: &[u8],
+    sense: mountweazle_core::scsi::Sense,
+    volume: &mut Volume<'_>,
+    banks: [&Bank; 2],
+    validation: Result<&settings::Candidate<'_>, &snapshot::StagedError>,
+    pages: &[Page; 6],
+    ticks: u64,
+    uptime_us: u64,
+    window: bool,
+    storage: &mut Storage<'_>,
+) {
+    use core::hint::black_box;
+    black_box(log.sample(uptime_us));
+    black_box(log.configure(owner, setup[0]));
+    let _ = black_box(log.command(owner, transport, packet));
+    black_box(log.setup(owner, setup));
+    black_box(log.drain(owner, transport, observation));
+    log.check_condition(sense);
+    let _ = black_box(log.mount(volume, banks));
+    log.validation(validation);
+    let mut backend = Backend {
+        pages,
+        status: Completion::Busy,
+    };
+    let _ = black_box(log.poll(ticks, window, &mut backend, storage.journal));
+    black_box(log.runtime.pop());
+    black_box(log.suppressed());
 }

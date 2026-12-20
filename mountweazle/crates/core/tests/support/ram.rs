@@ -73,8 +73,14 @@ impl StagingStore {
         true
     }
 }
+use mountweazle_core::{journal_pools::JournalPools, record::PAGE_BYTES, telemetry::ControllerLog};
+use std::num::NonZeroU32;
+
+// Host profile matches the two reserved and four routine pages in the M1 probe.
+type Log = ControllerLog<2, 4, 8, PAGE_BYTES>;
 pub struct Device<'a> {
     pub transport: Transport,
+    pub log: Log,
     medium: [u8; CAPACITY],
     diagnostic: Option<Volume<'a>>,
     store: Option<Box<StagingStore>>,
@@ -95,6 +101,10 @@ impl Default for Device<'_> {
     fn default() -> Self {
         Self {
             transport: Transport::default(),
+            log: Log::new(
+                1,
+                JournalPools::new(NonZeroU32::new(3).unwrap(), 1).unwrap(),
+            ),
             medium: [0; CAPACITY],
             diagnostic: None,
             store: None,
@@ -133,7 +143,7 @@ impl Device<'_> {
         }
         match self.transport.phase() {
             Phase::AwaitCommand => {
-                let cmd = owner.command(&mut self.transport, packet)?;
+                let cmd = self.log.command(owner, &mut self.transport, packet)?;
                 self.selected = self.wire_to_slot[usize::from(cmd.lun)];
                 let planned = if let Some(medium) = self.ufi {
                     scsi::prepare_ufi_read(
@@ -186,6 +196,7 @@ impl Device<'_> {
                             }
                         }
                         Err(sense) => {
+                            self.log.check_condition(sense);
                             self.sense[self.selected] = sense;
                             self.transport.finish(false)?;
                         }
@@ -217,6 +228,7 @@ impl Device<'_> {
                         .check_write((start / 512 + i) as u32, sector)
                         .is_err()
                     {
+                        self.log.check_condition(Sense::PROTECTED);
                         self.sense[self.selected] = Sense::PROTECTED;
                         self.transport.finish(false)?;
                         return Ok(());
@@ -232,11 +244,11 @@ impl Device<'_> {
                 {
                     // Fail the SCSI command and rebuild from the surviving bank.
                     volume.regenerate();
-                    if let Ok(generation) =
-                        diagnostic_store::restore(volume, store.banks.each_ref())
-                    {
-                        store.generation = generation;
+                    match diagnostic_store::restore(volume, store.banks.each_ref()) {
+                        Ok(generation) => store.generation = generation,
+                        Err(_) => self.log.emit(mountweazle_core::events::Kind::StagingLost),
                     }
+                    self.log.check_condition(Sense::WRITE_ERROR);
                     self.sense[self.selected] = Sense::WRITE_ERROR;
                     self.transport.finish(false)?;
                     return Ok(());
@@ -248,6 +260,7 @@ impl Device<'_> {
             self.transport.finish(true)?;
         } else if packet.len() < PACKET {
             // Partial staged bytes were never processed by the scratch LUN.
+            self.log.check_condition(Sense::ABORTED);
             self.sense[self.selected] = Sense::ABORTED;
             self.transport.finish(false)?;
         }
@@ -326,9 +339,10 @@ pub struct Endpoints<'a> {
 impl Default for Endpoints<'_> {
     fn default() -> Self {
         let mut io = Composite::default();
-        assert!(io.configure(0));
+        let mut device = Device::default();
+        assert!(device.log.configure(&mut io, 0));
         Self {
-            device: Device::default(),
+            device,
             io,
             queued_out: None,
             queued_in: None,
@@ -398,7 +412,9 @@ impl<'a> Endpoints<'a> {
             cdc_notify: true,
         };
         assert_eq!(
-            self.io.drain(&mut self.device.transport, idle),
+            self.device
+                .log
+                .drain(&mut self.io, &mut self.device.transport, idle),
             Some(Drained::Unconfigured)
         );
         for (lun, role) in roles.iter().enumerate() {
@@ -409,14 +425,18 @@ impl<'a> Endpoints<'a> {
                 DriveB => 2,
             };
         }
-        assert!(self.io.configure((roles.len() - 1) as u8));
+        assert!(
+            self.device
+                .log
+                .configure(&mut self.io, (roles.len() - 1) as u8)
+        );
     }
     pub fn cut_next_checkpoint(&mut self, after_bytes: usize) {
         self.device.store.as_mut().unwrap().cut = Some(after_bytes);
     }
 
     pub fn control(&mut self, setup: [u8; 8]) -> Reply {
-        let action = self.io.setup(setup);
+        let action = self.device.log.setup(&mut self.io, setup);
         if action == Reply::CancelStorage {
             assert_eq!(self.drain_reset(true), Some(Drained::AckClassReset));
             return Reply::Ack;
@@ -527,7 +547,9 @@ impl<'a> Endpoints<'a> {
     }
     pub fn begin_reset(&mut self) {
         assert_eq!(
-            self.io.setup([0x21, 0xff, 0, 0, 2, 0, 0, 0]),
+            self.device
+                .log
+                .setup(&mut self.io, [0x21, 0xff, 0, 0, 2, 0, 0, 0]),
             Reply::CancelStorage
         );
     }
@@ -539,7 +561,10 @@ impl<'a> Endpoints<'a> {
             ..Idle::default()
         };
         // Storage retirement is independent of which request owns EP0 status.
-        let result = self.io.drain(&mut self.device.transport, idle)?;
+        let result = self
+            .device
+            .log
+            .drain(&mut self.io, &mut self.device.transport, idle)?;
         self.queued_in = None;
         self.queued_out = None;
         self.device.reset();

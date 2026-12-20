@@ -494,3 +494,148 @@ fn journal_load_is_accounted_through_delays_and_closed_windows() {
         }
     }
 }
+
+const CRASH_TEXT: &[u8] =
+    b"CRITICAL Rust assert boot=7 last_uptime_s=42\r\nprobe.rs:1:2 in run\r\n";
+
+#[test]
+fn archive_first_fault_across_each_program_boundary_and_before_retirement() {
+    use mountweazle_core::{
+        journal_pools::Archive,
+        retained::{self, Retained},
+    };
+    // Reset before body, after body, after marker launch or after durable
+    // readback. A lost completion may mean the last operation finished.
+    for cut in 0..=4 {
+        for completed in [false, true] {
+            let retained = Retained::empty();
+            assert!(retained.capture(CRASH_TEXT));
+            let mut nor = Nor::default();
+            let mut scratch = [0; PAGE_BYTES];
+            let mut owner = pools();
+            assert_eq!(owner.archive_crash(&retained, &nor), Ok(Archive::Pending));
+            assert_eq!(owner.archive_crash(&retained, &nor), Err(Error::Busy));
+            assert_eq!(
+                owner.poll(0, false, &mut nor, &mut scratch).unwrap(),
+                Some((Pool::Critical, State::Pending))
+            );
+            assert!(nor.starts.is_empty());
+            for tick in 0..cut {
+                owner.poll(tick, true, &mut nor, &mut scratch).unwrap();
+            }
+            assert!(retained.recover().unwrap().is_some());
+            if completed && nor.pending.is_some() {
+                use mountweazle_core::flash_service::Flash;
+                nor.completion();
+            }
+            nor.pending = None;
+            let mut restarted = pools();
+            let starts = nor.starts.len();
+            match restarted.archive_crash(&retained, &nor).unwrap() {
+                Archive::Verified => assert_eq!(starts, nor.starts.len()),
+                Archive::Pending => {
+                    assert_eq!(
+                        restarted.enqueue(event(Kind::UsbControllerFault, 42), &FILTER),
+                        Some(true)
+                    );
+                    for tick in 0..10 {
+                        if restarted.poll(tick, true, &mut nor, &mut scratch).unwrap()
+                            == Some((Pool::Critical, State::Idle))
+                        {
+                            break;
+                        }
+                    }
+                    assert_eq!(
+                        restarted.archive_crash(&retained, &nor),
+                        Ok(Archive::Verified)
+                    );
+                    assert_eq!(
+                        restarted.service(Pool::Critical).volatile_event(0),
+                        Some(event(Kind::UsbControllerFault, 42))
+                    );
+                }
+                Archive::Empty => panic!("lost evidence"),
+            }
+            assert_eq!(retained.recover(), Ok(None));
+            assert_eq!(restarted.archive_crash(&retained, &nor), Ok(Archive::Empty));
+            let recovered: Vec<_> = nor
+                .pages
+                .iter()
+                .filter_map(|page| retained::archived(page).unwrap())
+                .collect();
+            assert_eq!(recovered, [CRASH_TEXT]);
+            assert!(nor.starts.iter().all(|(index, _)| *index < CRITICAL_PAGES));
+        }
+    }
+}
+
+#[test]
+fn quarantine_preserves_crash_without_recursively_logging_to_failed_flash() {
+    use mountweazle_core::{journal_pools::Archive, retained::Retained, telemetry::ControllerLog};
+    let slot = Retained::empty();
+    slot.capture(CRASH_TEXT);
+    let mut log = ControllerLog::new(8, pools());
+    let mut nor = Nor::default();
+    assert_eq!(log.archive(&slot, &nor), Ok(Archive::Pending));
+    let mut scratch = [0; PAGE_BYTES];
+    log.poll(0, true, &mut nor, &mut scratch).unwrap();
+    nor.stuck = true;
+    assert_eq!(
+        log.poll(4, true, &mut nor, &mut scratch),
+        Ok(Some((
+            Pool::Critical,
+            State::VolatileOnly(Fault::BusyTimeout)
+        )))
+    );
+    let reads = nor.reads.get();
+    for tick in 5..100 {
+        assert_eq!(
+            log.poll(tick, true, &mut nor, &mut scratch),
+            Err(Error::Unavailable)
+        );
+    }
+    assert_eq!(nor.reads.get(), reads);
+    assert_eq!(log.runtime.pop().unwrap().kind, Kind::JournalUnavailable);
+    assert_eq!(log.runtime.pop(), None);
+    assert_eq!(log.pools.service(Pool::Critical).volatile_event(0), None);
+    assert_eq!(slot.recover().unwrap().unwrap().text(), CRASH_TEXT);
+}
+
+#[test]
+fn committed_crash_survives_cold_start_and_is_frozen_outside_flash() {
+    use mountweazle_core::{
+        diagnostic_fat::{Reports, Volume, Workspace},
+        journal_pools::Archive,
+        retained::{REPORT_BYTES, Retained},
+        telemetry::ControllerLog,
+    };
+    let mut log = ControllerLog::new(8, pools());
+    let mut nor = Nor::default();
+    let mut scratch = [0; PAGE_BYTES];
+    let slot = Retained::empty();
+    slot.capture(CRASH_TEXT);
+    assert_eq!(log.archive(&slot, &nor), Ok(Archive::Pending));
+    let mut copy = [0; REPORT_BYTES];
+    assert_eq!(log.pools.crash_snapshot(&nor, &mut copy), Err(Error::Busy));
+    for tick in 0..8 {
+        if log.poll(tick, true, &mut nor, &mut scratch).unwrap()
+            == Some((Pool::Critical, State::Idle))
+        {
+            break;
+        }
+    }
+    assert_eq!(log.archive(&slot, &nor), Ok(Archive::Verified));
+    assert_eq!(log.runtime.pop().unwrap().kind, Kind::CrashArchived);
+    slot.initialize_cold();
+    let rebooted = pools();
+    let mut reports = Reports::default();
+    reports.set_crash(rebooted.crash_snapshot(&nor, &mut copy).unwrap());
+    nor.pages[0].fill(0xff);
+    let mut workspace = Workspace::empty();
+    let mut volume = Volume::with_reports(b"", b"", reports, &mut workspace).unwrap();
+    let mut sector = [0; 512];
+    const CRASH_SECTOR: u32 = mountweazle_core::diagnostic_fat::SECTORS - 2;
+    volume.read(CRASH_SECTOR, &mut sector).unwrap();
+    assert_eq!(&sector[..CRASH_TEXT.len()], CRASH_TEXT);
+    assert!(volume.write(CRASH_SECTOR, &[0; 512]).is_err());
+}

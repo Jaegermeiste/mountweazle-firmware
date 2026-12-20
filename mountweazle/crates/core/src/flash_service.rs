@@ -84,6 +84,9 @@ impl<const QUEUE_DEPTH: usize, const PAGE_BYTES: usize> Service<QUEUE_DEPTH, PAG
     pub fn enqueue(&mut self, event: Event) -> bool {
         self.writer.enqueue(event)
     }
+    pub(crate) fn retries_left(&self) -> u8 {
+        self.remaining
+    }
     pub fn dropped(&self) -> u32 {
         self.writer.dropped()
     }
@@ -113,6 +116,18 @@ impl<const QUEUE_DEPTH: usize, const PAGE_BYTES: usize> Service<QUEUE_DEPTH, PAG
         self.writer.begin_iter(pages, scratch)?;
         self.remaining = self.retry_limit;
         Ok(())
+    }
+    pub(crate) fn begin_crash<'p>(
+        &mut self,
+        pages: impl ExactSizeIterator<Item = &'p [u8]>,
+        report: &crate::retained::Report,
+    ) -> Result<bool, persistence::Error> {
+        if self.disabled.is_some() {
+            return Err(persistence::Error::Unavailable);
+        }
+        let pending = self.writer.begin_crash(pages, report)?;
+        self.remaining = self.retry_limit;
+        Ok(pending)
     }
     pub fn volatile_event(&self, index: usize) -> Option<Event> {
         self.writer.queued(index)

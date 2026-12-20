@@ -14,11 +14,15 @@ fn thresholds_overrides_and_essential_routing() {
         default: Severity::Trace,
         usb: Some(Severity::Warning),
         journal: None,
+        diagnostics: None,
+        settings: None,
     };
     let persistent = Filter {
         default: Severity::Critical,
         usb: None,
         journal: None,
+        diagnostics: None,
+        settings: None,
     };
     assert!(!runtime.accepts(Kind::UsbConfigured, false));
     assert!(runtime.accepts(Kind::BotReset, false));

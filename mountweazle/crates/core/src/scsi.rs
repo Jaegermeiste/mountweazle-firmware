@@ -60,7 +60,7 @@ impl Medium {
     }
 }
 
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Sense {
     key: u8,
     asc: u8,

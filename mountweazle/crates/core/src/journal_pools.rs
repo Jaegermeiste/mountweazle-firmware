@@ -83,6 +83,74 @@ impl<
         })
     }
 
+    /// Copy the newest surviving crash into caller-owned memory at a quiet
+    /// mount boundary. Never leave the filesystem borrowing flash in service.
+    pub fn crash_snapshot<'a>(
+        &self,
+        backend: &impl JournalFlash,
+        buffer: &'a mut [u8; crate::retained::REPORT_BYTES],
+    ) -> Result<&'a [u8], Error> {
+        use crate::record::{self, Store};
+        if self.quarantined.is_some() {
+            return Err(Error::Unavailable);
+        }
+        if self.active.is_some() {
+            return Err(Error::Busy);
+        }
+        if backend.page_count() != CRITICAL_PAGES + ROUTINE_PAGES {
+            return Err(Error::Size);
+        }
+        let pages = (0..CRITICAL_PAGES).map(|index| backend.page(index));
+        let mut latest = 0;
+        let mut report = &[][..];
+        for page in pages.clone() {
+            if let Some(entry) = record::inspect(page, Store::Events).map_err(Error::Record)?
+                && let Some(text) =
+                    crate::retained::decode(entry.payload).map_err(|_| Error::Damaged)?
+                && entry.generation > latest
+            {
+                latest = entry.generation;
+                report = text;
+            }
+        }
+        match crate::persistence::destination(pages, PAGE_BYTES) {
+            Ok(_) | Err(Error::FullGeneration) => {}
+            Err(error) => return Err(error),
+        }
+        buffer[..report.len()].copy_from_slice(report);
+        Ok(&buffer[..report.len()])
+    }
+
+    /// Startup only, with exclusive controller ownership. Poll a pending
+    /// operation normally, then call again before serving later batches.
+    /// A reset after the marker but before retirement finds the same bytes.
+    pub fn archive_crash(
+        &mut self,
+        retained: &crate::retained::Retained,
+        backend: &impl JournalFlash,
+    ) -> Result<Archive, Error> {
+        if self.quarantined.is_some() {
+            return Err(Error::Unavailable);
+        }
+        if self.active.is_some() {
+            return Err(Error::Busy);
+        }
+        if backend.page_count() != CRITICAL_PAGES + ROUTINE_PAGES {
+            return Err(Error::Size);
+        }
+        let Some(report) = retained.recover().map_err(|_| Error::InvalidCrash)? else {
+            return Ok(Archive::Empty);
+        };
+        let pages = (0..CRITICAL_PAGES).map(|index| backend.page(index));
+        if self.critical.begin_crash(pages, &report)? {
+            self.active = Some(Pool::Critical);
+            Ok(Archive::Pending)
+        } else {
+            retained.retire();
+            Ok(Archive::Verified)
+        }
+    }
+
     /// None means filtered, Some(false) means dropped. No spill between rings.
     pub fn enqueue(&mut self, event: Event, filter: &Filter) -> Option<bool> {
         if !filter.accepts(event.kind, true) {
@@ -225,4 +293,11 @@ impl<
         }
         Ok(Some((pool, state)))
     }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Archive {
+    Empty,
+    Pending,
+    Verified,
 }

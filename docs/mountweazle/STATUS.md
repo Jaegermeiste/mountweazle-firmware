@@ -1209,3 +1209,22 @@ behavior. Keep the deliberate failures out of firmware. Review a retained
 RAM region with validity and integrity checks, then test watchdog and reset
 retention. Only after validation should normal startup archive a recovered
 record once to the critical journal. Cold power loss can still erase RAM.
+
+### M1 retained panic and logging review on 2d08948
+
+The [published panic prototype](https://github.com/Jaegermeiste/mountweazle-firmware/commit/2d089489624eab92b2c9dbf1f8de1d7f42a9fd29)
+passed seven hosted runs, including [Windows and ARM](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50692369137)
+and [extended quality](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50692371144).
+See [retained logging](engineering/M1_RETAINED_LOGGING.md) for subsequent
+local #27 work, MW-LOG-01/02 rates, #26 snapshots, #24–25 transport
+boundaries and #28 validation. M1 remains open.
+
+Local checks passed with 138 Rust tests per profile, three capture tests,
+22 Miri and six ThreadSanitizer cases, ASan, Valgrind, Clippy, formatting,
+43 engineering checks, seed 58 stress, both Thumb profiles and eight
+byte-identical synthetic images. ASan was rerun on disk after temporary
+memory storage filled during linking. Core coverage was 96.85% lines
+and 94.80% regions. Logs and patch live under .session/m1-retained/.
+Two debug sizing cases failed the stock guard and fit the growth window.
+Resolve readback stack margin before target integration. No hardware,
+real flash durability, live log streaming or release qualification claimed.

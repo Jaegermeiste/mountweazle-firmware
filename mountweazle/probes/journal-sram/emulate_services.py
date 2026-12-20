@@ -137,16 +137,22 @@ def check_banks(cpu, call, ram):
 
 
 def verify_crash(app, linked, base, capacity, ram, ram_bytes, source):
-    """Run optimized Rust panics. No reset, flash persistence or device I/O."""
+    """Run optimized panics and a simulated warm restart. No device I/O."""
     binary = app / "crash.bin"
     run("arm-none-eabi-objcopy", "-O", "binary", app / "services.elf", binary)
     image = binary.read_bytes()
     assert len(image) <= capacity
     stop = linked["mw_crash_stop"]
     output = linked["u_buf"]  # idle in this isolated emulator
-    stack = ram + ram_bytes
+    stack = linked["_thread_stacktop"]
+    start, end = linked["mw_retained_start"], linked["mw_retained_end"]
+    assert linked["_edat"] <= start < end <= linked["_irq_stackbottom"]
     report_limit = 192  # Independent bound for the Rust output array.
-    assert output + report_limit < stack
+    word_bytes = 4
+    mailbox_bytes = report_limit + 2 * word_bytes  # marker and CRC
+    assert end - start == mailbox_bytes and start % word_bytes == 0
+    stack_bottom = linked["_thread_stackbottom"]
+    assert output + report_limit < ram + ram_bytes
     lines = source.read_text().splitlines()
     for scenario, kind, marker, suffix in (
         (1, "assert", "controller_assert!(LOG,", " in mw_measure_crash"),
@@ -160,15 +166,34 @@ def verify_crash(app, linked, base, capacity, ram, ram_bytes, source):
         # BSS starts zeroed. Copy initialized statics as startup would.
         cpu.mem_write(linked["_sdat"], image[linked["_ldat"] - base:])
 
+        # Observe SP at every instruction, including nested formatting and CRC.
+        # This models an empty thread stack, without interrupts or caller frames.
+        peaks = {}
+        lowest = stack
+
+        def track_stack(machine, _address, _size, _data):
+            nonlocal lowest
+            current = machine.reg_read(arm.UC_ARM_REG_SP)
+            assert stack_bottom <= current <= stack
+            lowest = min(lowest, current)
+
+        cpu.hook_add(uc.UC_HOOK_CODE, track_stack)
+
         def execute(name, until, *args):
+            nonlocal lowest
+            lowest = stack
             cpu.reg_write(arm.UC_ARM_REG_SP, stack)
             cpu.reg_write(arm.UC_ARM_REG_LR, base | 1)
             for register, value in zip(ARGS, args):
                 cpu.reg_write(register, value)
             cpu.emu_start(linked[name] | 1, until, count=MAX_STEPS)
             assert cpu.reg_read(arm.UC_ARM_REG_PC) == until, name
+            peaks[name] = max(peaks.get(name, 0), stack - lowest)
             return cpu.reg_read(ARGS[0])
 
+        cpu.mem_write(start, b"\xA5" * (end - start))
+        assert execute("mw_crash_report", base, output) == 0xffffffff
+        execute("mw_crash_cold", base)
         canary = b"after report"
         cpu.mem_write(output + report_limit, canary)
         execute("mw_measure_crash", base, 7, 41, 0)
@@ -186,4 +211,14 @@ def verify_crash(app, linked, base, capacity, ram, ram_bytes, source):
         assert execute("mw_crash_report", base, output) == length
         assert cpu.mem_read(output, length) == record.encode()
         assert cpu.mem_read(output + report_limit, len(canary)) == canary
-        print("Verified terminal Thumb log", repr(record))
+        # Recreate application startup with only the mailbox retained.
+        saved = bytes(cpu.mem_read(start, end - start))
+        cpu.mem_write(ram, bytes(ram_bytes))
+        cpu.mem_write(start, saved)
+        cpu.mem_write(linked["_sdat"], image[linked["_ldat"] - base:])
+        assert execute("mw_crash_report", base, output) == length
+        assert cpu.mem_read(output, length) == record.encode()
+        cpu.mem_write(start + word_bytes, bytes([saved[word_bytes] ^ 1]))
+        assert execute("mw_crash_report", base, output) == 0xffffffff
+        print(f"Crash probe stack peaks {peaks} within {stack - stack_bottom} B")
+        print("Verified terminal Thumb log and warm reconstruction", repr(record))

@@ -19,6 +19,8 @@ pub(super) const FILTER: Filter = Filter {
     default: Severity::Warning,
     usb: None,
     journal: None,
+    diagnostics: None,
+    settings: None,
 };
 pub(super) struct Nor {
     pub(super) pages: Vec<[u8; PAGE_BYTES]>,

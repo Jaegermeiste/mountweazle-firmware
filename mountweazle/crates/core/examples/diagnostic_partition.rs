@@ -174,6 +174,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let limits = [Some(2..=8), None];
     settings::validate(ACTIVE, &limits).unwrap();
+    let mut controller_log =
+        mountweazle_core::telemetry::ControllerLog::new(1, journal_nor::pools());
     let bank = saved_files(scenario);
     let banks = [&bank, &EMPTY];
     let mut stats_buffer = [0; size_of::<Sector>()];
@@ -230,16 +232,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     4
                 );
             }
+            controller_log.validation(validation.as_ref());
             reports.set_config_result(validation.as_ref());
             b"fixture=RAM\r\nsnapshot=1\r\n"
         }
     };
     let mut volume = Volume::with_reports(status, ACTIVE, reports, &mut workspace).unwrap();
     // Never export a recovery claim unless the cold attach returns that outcome.
-    assert_eq!(
-        diagnostic_store::recover_mount(&mut volume, banks),
-        Ok(expected)
-    );
+    assert_eq!(controller_log.mount(&mut volume, banks), Ok(expected));
     assert_eq!(
         volume.staged_file(b"SUBMIT  BIN", &mut []),
         Err(mountweazle_core::diagnostic_fat::Error::Missing)

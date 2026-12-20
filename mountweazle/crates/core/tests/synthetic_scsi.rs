@@ -752,6 +752,11 @@ fn committed_event_snapshot_survives_bot_reset_and_torn_staging() {
     device.clear_halt(Pipe::Out).unwrap();
     status(&mut device, BLOCK as u32, 1);
     sense(&mut device, 3, 0x0c);
+    let events: Vec<_> = std::iter::from_fn(|| device.device.log.runtime.pop())
+        .map(|event| event.kind)
+        .collect();
+    assert!(events.contains(&Kind::StagingLost));
+    assert!(events.contains(&Kind::StagingWriteFailed));
     let data = read_blocks(&mut device, file, 1);
     assert_eq!(&data[..len], snapshot);
     assert!(data[len..].iter().all(|&byte| byte == 0));
@@ -1269,6 +1274,8 @@ fn committed_settings_over_bot_interleave_with_cdc_and_frozen_statistics() {
                 default: Severity::Info,
                 usb: None,
                 journal: None,
+                diagnostics: None,
+                settings: None,
             };
             for (step, index) in order.into_iter().enumerate() {
                 let (lba, data) = &writes[index];

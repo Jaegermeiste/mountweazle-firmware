@@ -248,9 +248,16 @@ def measure_services(root, app, make, profile, compare, emulate):
             print("Additional panic recorder link (not a stock upgrade)")
             layout = replace_once(initial_layout, f"LENGTH = {APP_BYTES // KIB}K",
                                   f"LENGTH = {GROWTH_BYTES // KIB}K")
+            layout = replace_once(layout, "  .bss : {", """  .mw_retained (NOLOAD) : {
+    . = ALIGN(4);
+    mw_retained_start = .;
+    KEEP(*(.mw_retained))
+    mw_retained_end = .;
+  } >RAM :state
+  .bss : {""")
             (app / "services.ld").write_text(layout)
-            extra[-1] += " -Wl,-u,mw_measure_crash,-u,mw_crash_report"
-            link_services(app, extra, profile, roots + ("device_recovery", "validation", "crash"),
+            extra[-1] += " -Wl,-u,mw_measure_crash,-u,mw_crash_report,-u,mw_crash_cold,-u,mw_measure_archive,-u,mw_measure_telemetry"
+            link_services(app, extra, profile, roots + ("device_recovery", "validation", "crash", "archive", "telemetry"),
                           accounted, upper, opt, "s", helpers)
             verify_crash(app, symbols(app / "services.elf"), APP_BASE, GROWTH_BYTES,
                          SRAM_BASE, STATIC_BYTES, footprint)
@@ -279,6 +286,13 @@ def link_services(app, extra, profile, roots, accounted, upper, opt, level, help
             stats = int(re.search(r"^\w+ (\w+) R mw_size_stats$", sizes, re.M)[1], 16)
             accounted += stats
             print(f"Frozen stats {stats} B, reuses idle bank scratch for validation")
+        if "telemetry" in roots:
+            def symbol_size(symbol):
+                return int(re.search(rf"^\w+ (\w+) R {symbol}$", sizes, re.M)[1], 16)
+            growth = symbol_size("mw_size_controller_log") - symbol_size("mw_size_pools")
+            assert growth > 0
+            accounted += growth + symbol_size("mw_size_frozen_crash")
+            print(f"Controller logging adds {growth} B including runtime queue")
         accounted += attempt
         script = app / "services.ld"
         script.write_text(replace_once(script.read_text(), f". += {prior};",
@@ -290,6 +304,30 @@ def link_services(app, extra, profile, roots, accounted, upper, opt, level, help
         extra = extra.copy()
         extra[-1] = replace_once(extra[-1], str(archive), f"{helpers} {archive}")
     tuned = subprocess.run(extra, cwd=app, text=True, capture_output=True)
+    if tuned.returncode and profile == "debug" and capacity == APP_BYTES and (
+            (level == "z" and helpers is None) or "validation" in roots):
+        # These two exploratory debug combinations can outgrow the stock
+        # slot. Keep its rejection visible. Never consume a rejected ELF.
+        # All production links and both compact PMA links must still fit.
+        if "flash load image outside application" in tuned.stderr:
+            listing = (app / "services.map").read_text()
+            def address(symbol):
+                return int(re.search(r"^\s*(0x[0-9a-f]+)\s+" + symbol + " =", listing, re.M)[1], 16)
+            required = address("_ldat") + address("_edat") - address("_sdat") - APP_BASE
+            if not APP_BYTES < required <= GROWTH_BYTES:
+                raise RuntimeError(tuned.stderr)
+            print(f"debug: stock guard rejected {required} / {APP_BYTES} B. Measuring growth link.")
+            script = app / "services.ld"
+            stock = script.read_text()
+            script.write_text(replace_once(stock, f"LENGTH = {APP_BYTES // KIB}K",
+                                           f"LENGTH = {GROWTH_BYTES // KIB}K"))
+            try:
+                (app / "services.elf").unlink(missing_ok=True)
+                tuned = subprocess.run(extra, cwd=app, text=True, capture_output=True)
+            finally:
+                script.write_text(stock)
+            capacity = GROWTH_BYTES
+            limit = APP_BASE + capacity
     if tuned.returncode:
         raise RuntimeError(tuned.stderr + (app / "services.map").read_text()[-200:])
     load_headers(app / "services.elf")

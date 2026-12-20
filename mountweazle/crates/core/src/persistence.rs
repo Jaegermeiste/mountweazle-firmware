@@ -16,6 +16,7 @@ pub enum Error {
     Size,
     Stale,
     Damaged,
+    InvalidCrash,
     FullGeneration,
     Empty,
     Readback,
@@ -106,16 +107,14 @@ pub fn journal_batch<'a, const QUEUE_DEPTH: usize>(
     scan(pages.iter().copied(), queue, payload, image)
 }
 
-fn scan<'a, 'p, const QUEUE_DEPTH: usize>(
+pub(crate) fn destination<'p>(
     pages: impl ExactSizeIterator<Item = &'p [u8]>,
-    queue: &Queue<QUEUE_DEPTH>,
-    payload: &mut [u8],
-    image: &'a mut [u8],
-) -> Result<(Write<'a>, usize), Error> {
+    page_bytes: usize,
+) -> Result<(usize, u32), Error> {
     let count_pages = pages.len();
     if !(MIN_RING..=JOURNAL_LIMIT - MIN_RING).contains(&count_pages)
-        || !(64..=crate::record::PAGE_BYTES).contains(&image.len())
-        || !image.len().is_multiple_of(2)
+        || !(64..=crate::record::PAGE_BYTES).contains(&page_bytes)
+        || !page_bytes.is_multiple_of(2)
     {
         return Err(Error::Size);
     }
@@ -125,7 +124,7 @@ fn scan<'a, 'p, const QUEUE_DEPTH: usize>(
     let mut next = 0;
     let mut erased = None;
     for (index, page) in pages.enumerate() {
-        if page.len() != image.len() {
+        if page.len() != page_bytes {
             return Err(Error::Size);
         }
         if let Some(record) = record::inspect(page, Store::Events).map_err(Error::Record)? {
@@ -153,6 +152,16 @@ fn scan<'a, 'p, const QUEUE_DEPTH: usize>(
         next = erased.ok_or(Error::Damaged)?;
     }
     let generation = newest.checked_add(1).ok_or(Error::FullGeneration)?;
+    Ok((next, generation))
+}
+
+fn scan<'a, 'p, const QUEUE_DEPTH: usize>(
+    pages: impl ExactSizeIterator<Item = &'p [u8]>,
+    queue: &Queue<QUEUE_DEPTH>,
+    payload: &mut [u8],
+    image: &'a mut [u8],
+) -> Result<(Write<'a>, usize), Error> {
+    let (next, generation) = destination(pages, image.len())?;
     let capacity = payload
         .len()
         .min(image.len() - (record::PAGE_BYTES - record::MAX_PAYLOAD));
@@ -243,6 +252,43 @@ impl<const QUEUE_DEPTH: usize, const PAGE_BYTES: usize> JournalWriter<QUEUE_DEPT
         Ok(())
     }
 
+    /// One dedicated crash batch. A zero FIFO count preserves all ordinary
+    /// events queued during archival. The same readback/marker protocol applies.
+    pub(crate) fn begin_crash<'p>(
+        &mut self,
+        pages: impl ExactSizeIterator<Item = &'p [u8]>,
+        report: &crate::retained::Report,
+    ) -> Result<bool, Error> {
+        if self.pending.is_some() {
+            return Err(Error::Busy);
+        }
+        let mut found = false;
+        let mut invalid = false;
+        let pages = pages.inspect(|page| {
+            if let Ok(Some(entry)) = record::inspect(page, Store::Events) {
+                found |= report.matches(entry.payload);
+                invalid |= crate::retained::decode(entry.payload).is_err();
+            }
+        });
+        let destination = destination(pages, PAGE_BYTES);
+        if invalid {
+            return Err(Error::Damaged);
+        }
+        if found && matches!(destination, Ok(_) | Err(Error::FullGeneration)) {
+            return Ok(false);
+        }
+        let (index, generation) = destination?;
+        report
+            .prepare(&mut self.image, generation)
+            .map_err(Error::Record)?;
+        self.pending = Some(Pending {
+            index,
+            generation,
+            count: 0,
+        });
+        Ok(true)
+    }
+
     /// Retrieve the same immutable image for programming, verification or a
     /// retry. Following an uncertain completion, read the target first.
     pub fn pending(&self) -> Option<Write<'_>> {
@@ -273,7 +319,7 @@ impl<const QUEUE_DEPTH: usize, const PAGE_BYTES: usize> JournalWriter<QUEUE_DEPT
             self.queue.pop().expect("frozen journal prefix");
         }
         self.pending = None;
-        Ok(pending.count)
+        Ok(pending.count.max(1)) // A dedicated crash batch commits one fault.
     }
 }
 

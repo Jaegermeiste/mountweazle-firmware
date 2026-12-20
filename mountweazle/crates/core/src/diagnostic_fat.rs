@@ -32,7 +32,13 @@ pub struct Reports<'a> {
     pub files: [&'a [u8]; 8],
 }
 
-impl Reports<'_> {
+impl<'a> Reports<'a> {
+    /// A frozen first-fault report from the independent critical ring.
+    pub fn set_crash(&mut self, snapshot: &'a [u8]) {
+        const CRASH_SLOT: usize = 6;
+        self.files[CRASH_SLOT] = snapshot;
+    }
+
     /// Freeze the outcome of a staged settings check for the next mount.
     /// Keep the previous mount immutable. An empty report makes no claim
     /// about activation. Never echo host-controlled text or identifiers.
