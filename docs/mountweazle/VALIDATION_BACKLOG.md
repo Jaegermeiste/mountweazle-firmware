@@ -30,6 +30,10 @@ Proposed additions from the [external UFI review](EXTERNAL_UFI_REVIEW.md#test-in
 | EXP-21 | Differential FM/MFM decode and encoding, fixture provenance, per-drive latch/cooldown and per-LUN sense and generation tests. | M2/M3 |
 | EXP-22 | Bound write-to-read settling and verification. Inject interrupted OUT, failed flush/format, media change and neighbor corruption, including the full-track fast path. | M4 |
 
+## Proposed media trust validation
+
+**EXP-23 · M1, M3 and later regressions.** [Untrusted floppy data and controller isolation](engineering/MEDIA_TRUST.md) tracks T-SEC-01 across diagnostic separation, native decoding, passive metadata, memory protection feasibility and legacy safety. Review the boundary before M3 integration. No physical result or architecture change is implied.
+
 The [M0 assessment](engineering/M0_EXECUTION.md) records the pinned host/firmware command inventory, repeat stock builds and mixed-link proof. EXP-02 has a saved board-family/SRAM capture, official rollback artifact and packer/bootloader analysis. Exact installed flash density, persistence placement and physical recovery remain open. EXP-03 has passed host and ARM link checks; production fault handling, stack high-water and runtime timing remain open. The [variant and endpoint budget](engineering/M0_RESOURCE_BUDGET.md) supports EXP-19. EXP-04–08 still require the appropriate M1 tests.
 
 Maintain test evidence and outcomes, update architecture/ADRs with measured data. None of these are authorization to silently relax requirements. No guarantee of native classification, resource fit or reliable live filesystem commands until demonstrated. Technical blockers must be reported with options and owner decision if scope changes.
