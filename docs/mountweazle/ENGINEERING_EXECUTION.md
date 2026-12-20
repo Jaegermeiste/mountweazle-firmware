@@ -1,6 +1,6 @@
 # Engineering execution and handoff
 
-**Procedure version 1.5 · 2026-12-20.** Applies to human-assisted and autonomous work on the MountWeazle fork. Revision 1.5 adds continuous user guide review. Revision 1.4 adopts SSDF 1.1, preventive lessons and release provenance planning. Revision 1.3 adds controller security review. Revision 1.2 adds repeatable host quality checks. Revision 1.1 adds source review. Revision 1.0 brought session startup, work selection, evidence and handoff into one procedure under MW-ENG-07, MW-TST-01 and ADR-019. “Must” identifies a required action. “Should” identifies a recommendation where the engineer may document a better fit.
+**Procedure version 1.6 · 2026-12-20.** Applies to human-assisted and autonomous work on the MountWeazle fork. Revision 1.6 integrates managed security checks. Revision 1.5 adds continuous user guide review. Revision 1.4 adopts SSDF 1.1, preventive lessons and release provenance planning. Revision 1.3 adds controller security review. Revision 1.2 adds repeatable host quality checks. Revision 1.1 adds source review. Revision 1.0 brought session startup, work selection, evidence and handoff into one procedure under MW-ENG-07, MW-TST-01 and ADR-019. “Must” identifies a required action. “Should” identifies a recommendation where the engineer may document a better fit.
 
 ## Authority and session startup
 
@@ -42,6 +42,8 @@ Follow [Controller Security Assurance](engineering/CONTROLLER_SECURITY.md) at re
 Use the [security framework](engineering/SECURITY_BASELINE.md) at milestone entry and exit. Apply the [lessons and private handling procedure](engineering/CONTROLLER_SECURITY.md#preventive-review-and-private-reports) to changes and weekly reviews. Record affected keys, reviewer, evidence limits and deferred actions. Follow the [SBOM and provenance roadmap](engineering/QUALITY_RELEASE.md#sbom-and-provenance-roadmap) when dependencies or deliverables change.
 
 Apply [continuous user guide review](engineering/PROJECT_TRACKING.md#continuous-user-guide-review) during each change and at every gate. Check the staged inputs and wiki revision, record user impact and keep release instructions aligned with supported behavior.
+
+Apply [managed security checks](engineering/MANAGED_SECURITY.md) on resumption, dependency changes, PRs, weekly review and milestone gates. Record job completion, uploaded coverage and private alert disposition independently. Flag missing evidence. Keep confidential records out of public tracking.
 
 For code and test changes, follow the [host quality checks](engineering/QUALITY_RELEASE.md#host-quality-checks) and applicable extended checks. Register each new module in the appropriate compiler, analysis and stress jobs. Review warnings at their source and exercise failure paths. Record tool exceptions, bounds, missed coverage and the exact revision tested. Distinguish local, hosted, emulated and physical evidence. A workflow definition alone provides no hosted result.
 

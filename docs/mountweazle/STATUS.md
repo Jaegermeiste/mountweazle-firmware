@@ -851,3 +851,24 @@ PMA layouts A–G and 11 Rust tests passed. Installed stable matched the
 1.100.1 pin. Hardware behavior and T-SEC-01 remain open. [SBOM planning](https://github.com/Jaegermeiste/mountweazle-firmware/issues/45#issuecomment-7890460305)
 and [independent release review](https://github.com/Jaegermeiste/mountweazle-firmware/issues/16#issuecomment-7890460875)
 remain pending.
+
+## M1 · Managed security baseline · 2026-12-20
+
+[Initial run 50658609517](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50658609517)
+completed on master `7382724475f3b51ac31e511f64c32839d57cd15b`.
+GitHub-managed default suite, standard runners, remote threat model,
+weekly schedule configured. CodeQL 2.27.7 uploaded four analyses without
+reported upload errors or warnings. Analysis IDs were Actions 2447827249,
+C/C++ 2447827587, Python 2447827464 and Rust 2447830879.
+The pre-enablement development tip 662033c had the same tree and no
+matching uploads. Confirm the next protected development push, PR and
+weekly delivery independently. [M1 gate](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11#issuecomment-7891512572)
+and T-SEC-01 stay open. See [decision and procedure](engineering/MANAGED_SECURITY.md).
+
+Standard Dependabot alerts were API-confirmed. The owner confirmed enabling
+the separate malware setting in GitHub. No notification test was performed.
+The exported graph listed only unicorn 2.1.4 among seven pinned Python
+inputs. Review pip, packaging, setuptools, wheel, crcmod and intelhex
+separately until inventory coverage is demonstrated. Reconcile against
+`.github/ci/*.txt` and the emulator requirements on each change.
+This engineering-only update has no user-facing behavior change.

@@ -3,6 +3,10 @@
 ## CI gates
 Pin stable Rust via rust-toolchain.toml and lock Cargo dependencies; pin ARM GCC/binutils, Python dependencies/build tools, CI action versions as appropriate. Separate stock and native build jobs. New code: compile warnings as errors (scope third-party exceptions), clang-format/rustfmt check, clang-tidy/cppcheck as suitable, Clippy, host unit/integration tests, ASan/UBSan for applicable host C, fuzz regression and bounded fuzz runs (nightly only for tooling), cargo-audit/deny or equivalent, license inventory, resource report, documentation link/schema checks. Do not claim tool is configured merely because installed. Hardware-in-loop manual/automated approval-controlled gates for USB/physical changes, with test logs and fixture hashes. No production nightly dependency unless justified.
 
+### Managed security checks
+
+Follow [managed analysis and dependency review](MANAGED_SECURITY.md) alongside CI. Match the candidate to the uploads, reconcile shipped and build-only inputs, and check private dispositions before release. Preserve the independent firmware validation gates.
+
 ### Host quality checks
 
 MW-ENG-02/03/04/06/07 and MW-TST-01, ADR-019. Run from the root with a fresh
