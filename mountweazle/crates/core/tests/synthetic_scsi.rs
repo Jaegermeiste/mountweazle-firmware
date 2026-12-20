@@ -391,6 +391,9 @@ fn ufi_read_probe_rejects_cross_subclass_and_unsupported_fields() {
         let mut cmd = [0; 12];
         cmd[0] = op;
         assert!(prepare_ufi_read(&cmd[..10], Sense::default(), m, &mut reply).is_err());
+        if op == 0x2a {
+            cmd[8] = 1; // a nonempty write to the protected fixture
+        }
         assert_eq!(
             prepare_ufi_read(&cmd, Sense::default(), m, &mut reply).is_ok(),
             op != 0x2a
@@ -743,5 +746,191 @@ fn ufi_mode_pages_match_generated_media_and_cross_packet_boundary() {
         let data = input(&mut d);
         assert_eq!((data[2], data[12]), (5, 0x39));
         status(&mut d, 0, 0);
+    }
+}
+
+fn ufi_read12(lba: u32, blocks: u32) -> [u8; 12] {
+    let mut command = [0; 12];
+    command[0] = 0xa8;
+    command[2..6].copy_from_slice(&lba.to_be_bytes());
+    command[6..10].copy_from_slice(&blocks.to_be_bytes());
+    command
+}
+
+#[test]
+fn ufi_read12_checks_full_width_before_scaling() {
+    use mountweazle_core::scsi::{
+        Medium, Operation, REPLY_BYTES, Sense, prepare, prepare_ufi_read,
+    };
+    for (medium, capacity) in [
+        (Medium::Synthetic720, 1440u32),
+        (Medium::Synthetic1440, 2880),
+    ] {
+        let mut reply = [0; REPLY_BYTES];
+        let plan = |c: &[u8], out: &mut [u8; REPLY_BYTES]| {
+            prepare_ufi_read(c, Sense::default(), medium, out)
+        };
+        for lba in (0..=capacity).chain([u32::MAX]) {
+            let remaining = capacity.saturating_sub(lba);
+            for count in [
+                0,
+                1,
+                remaining,
+                remaining + 1,
+                65536,
+                0x800000,
+                0x1000001,
+                u32::MAX,
+            ] {
+                let result = plan(&ufi_read12(lba, count), &mut reply);
+                match result {
+                    Ok(Operation::Ready) => assert_eq!(count, 0),
+                    Ok(Operation::Read { start, bytes }) => {
+                        assert!(count > 0 && count <= remaining);
+                        assert_eq!((start, bytes), (lba as usize * 512, count as usize * 512));
+                    }
+                    Err(_) => assert!(count > remaining),
+                    _ => panic!("unexpected read intent"),
+                }
+            }
+        }
+        let command = ufi_read12(0, 1);
+        assert!(prepare(&command, Sense::default(), medium, &mut reply).is_err());
+        for index in [1, 10, 11] {
+            for value in 1..=u8::MAX {
+                let mut bad = command;
+                bad[index] = value;
+                assert!(plan(&bad, &mut reply).is_err());
+            }
+        }
+    }
+}
+
+#[test]
+fn ufi_read12_packet_reset_residue_and_sense() {
+    use mountweazle_core::scsi::Medium;
+    for medium in [Medium::Synthetic720, Medium::Synthetic1440] {
+        let mut d = Device::ufi(medium);
+        let command = cbw(&ufi_read12(0, 2), 1024, true);
+        d.bulk_out(&command).unwrap();
+        let first = input(&mut d);
+        let old = d.queue_in().unwrap();
+        d.reset();
+        d.clear_halt(Pipe::In).unwrap();
+        d.clear_halt(Pipe::Out).unwrap();
+        d.bulk_out(&command).unwrap();
+        assert!(d.finish_in(old, &mut [0; PACKET]).is_err());
+        let data: Vec<_> = (0..1024 / PACKET).flat_map(|_| input(&mut d)).collect();
+        status(&mut d, 0, 0);
+        assert_eq!(&data[..PACKET], first);
+        assert_eq!(&data[510..512], &[0x55, 0xaa]);
+        assert_eq!(data[512], data[21]);
+        let mut short = [0; 12];
+        short[..10].copy_from_slice(&rw(false, 0, 2));
+        d.bulk_out(&cbw(&short, 1024, true)).unwrap();
+        assert_eq!(
+            (0..1024 / PACKET)
+                .flat_map(|_| input(&mut d))
+                .collect::<Vec<_>>(),
+            data
+        );
+        status(&mut d, 0, 0);
+        for (cmd, asc) in [
+            (ufi_read12(medium.blocks() - 1, 2), 0x21),
+            (ufi_read12(0, 65537), 0x21),
+            (
+                {
+                    let mut bad = ufi_read12(0, 1);
+                    bad[1] = 1;
+                    bad
+                },
+                0x24,
+            ),
+        ] {
+            d.bulk_out(&cbw(&cmd, 512, true)).unwrap();
+            assert_eq!(d.device.transport.phase(), Phase::HaltForStatus(Pipe::In));
+            d.clear_halt(Pipe::In).unwrap();
+            status(&mut d, 512, 1);
+            d.bulk_out(&cbw(&[3, 0, 0, 0, 18, 0, 0, 0, 0, 0, 0, 0], 18, true))
+                .unwrap();
+            let response = input(&mut d);
+            assert_eq!((response[2], response[12], response[13]), (5, asc, 0));
+            status(&mut d, 0, 0);
+        }
+        d.bulk_out(&cbw(&ufi_read12(u32::MAX, 0), 0, false))
+            .unwrap();
+        status(&mut d, 0, 0);
+    }
+}
+
+// Independent examples based on usb_stor_ufi_command and usb_stor_Bulk_transport.
+// CDB allocation and CBW transfer length need not be the same.
+#[test]
+fn linux_ufi_allocation_overrides_preserve_bot_residue() {
+    use mountweazle_core::scsi::Medium;
+    for (medium, code) in [(Medium::Synthetic720, 0x1e), (Medium::Synthetic1440, 0x94)] {
+        let mut d = Device::ufi(medium);
+        for (command, size) in [
+            ([0x12, 0, 0, 0, 36, 0, 0, 0, 0, 0, 0, 0], 36u32),
+            ([0x5a, 0, 0x3f, 0, 0, 0, 0, 0, 8, 0, 0, 0], 8),
+            ([3, 0, 0, 0, 18, 0, 0, 0, 0, 0, 0, 0], 18),
+        ] {
+            for host in [size, 64, 72, 255] {
+                d.bulk_out(&cbw(&command, host, true)).unwrap();
+                let packet = input(&mut d);
+                assert_eq!(packet.len(), size as usize);
+                match command[0] {
+                    0x12 => assert_eq!(&packet[..5], &[0, 128, 0, 1, 31]),
+                    0x5a => assert_eq!(packet, [0, 70, code, 128, 0, 0, 0, 0]),
+                    _ => assert_eq!(&packet[..8], &[0x70, 0, 0, 0, 0, 0, 0, 10]),
+                }
+                if host > size {
+                    assert!(d.queue_in().is_err());
+                    d.clear_halt(Pipe::In).unwrap();
+                }
+                status(&mut d, host - size, 0);
+            }
+        }
+    }
+}
+
+#[test]
+fn protected_ufi_writes_fail_before_data_and_report_precise_sense() {
+    use mountweazle_core::scsi::Medium;
+    for medium in [Medium::Synthetic720, Medium::Synthetic1440] {
+        for opcode in [0x2a, 0xaa] {
+            let mut d = Device::ufi(medium);
+            let mut command = [0; 12];
+            command[0] = opcode;
+            d.bulk_out(&cbw(&command, 0, false)).unwrap();
+            status(&mut d, 0, 0);
+            let length = if opcode == 0x2a { 8 } else { 9 };
+            command[length] = 1;
+            for (position, value, expected) in [
+                (1, 0, (7, 0x27)),
+                (1, 1, (5, 0x24)),
+                (11, 1, (5, 0x24)),
+                (2, 1, (5, 0x21)),
+            ] {
+                let mut packet = command;
+                packet[position] = value;
+                d.bulk_out(&cbw(&packet, 512, false)).unwrap();
+                assert_eq!(d.device.transport.phase(), Phase::HaltForStatus(Pipe::Out));
+                assert!(d.bulk_out(&[0x55; PACKET]).is_err());
+                d.clear_halt(Pipe::Out).unwrap();
+                status(&mut d, 512, 1);
+                d.bulk_out(&cbw(&[3, 0, 0, 0, 18, 0, 0, 0, 0, 0, 0, 0], 18, true))
+                    .unwrap();
+                let sense = input(&mut d);
+                assert_eq!((sense[2], sense[12]), expected);
+                assert_eq!(sense[13], 0);
+                status(&mut d, 0, 0);
+            }
+            d.bulk_out(&cbw(&ufi_read12(0, 1), 512, true)).unwrap();
+            let data: Vec<_> = (0..BLOCK / PACKET).flat_map(|_| input(&mut d)).collect();
+            assert_eq!(&data[3..11], b"MW TEST ");
+            assert_eq!(&data[510..], &[0x55, 0xaa]);
+            status(&mut d, 0, 0);
+        }
     }
 }

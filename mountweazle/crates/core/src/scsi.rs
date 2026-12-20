@@ -96,6 +96,28 @@ impl Operation {
     }
 }
 
+/// Both lengths are in blocks. Check the complete 32-bit range before
+/// scaling or narrowing, including on a 32-bit target.
+fn block_operation(medium: Medium, lba: u32, count: u32, write: bool) -> Result<Operation, Sense> {
+    let blocks = medium.blocks();
+    if count == 0 {
+        return Ok(Operation::Ready);
+    }
+    if lba >= blocks || count > blocks - lba {
+        return Err(Sense::BAD_ADDRESS);
+    }
+    if write && medium.floppy() {
+        return Err(Sense::PROTECTED);
+    }
+    let start = lba as usize * BLOCK;
+    let bytes = count as usize * BLOCK;
+    Ok(if !write {
+        Operation::Read { start, bytes }
+    } else {
+        Operation::Write { start, bytes }
+    })
+}
+
 /// Only accept supported CDB sizes and field values. All offsets are checked
 /// against the synthetic medium before indexing. Allocation lengths truncate replies.
 pub fn prepare(
@@ -140,22 +162,7 @@ pub fn prepare(
         [op @ (0x28 | 0x2a), 0, a, b, c, d, 0, hi, lo, 0] => {
             let lba = u32::from_be_bytes([*a, *b, *c, *d]);
             let count = u32::from(u16::from_be_bytes([*hi, *lo]));
-            if count == 0 {
-                return Ok(Operation::Ready);
-            }
-            if lba >= blocks || count > blocks - lba {
-                return Err(Sense::BAD_ADDRESS);
-            }
-            if *op == 0x2a && medium.floppy() {
-                return Err(Sense::PROTECTED);
-            }
-            let start = lba as usize * BLOCK;
-            let bytes = count as usize * BLOCK;
-            Ok(if *op == 0x28 {
-                Operation::Read { start, bytes }
-            } else {
-                Operation::Write { start, bytes }
-            })
+            block_operation(medium, lba, count, *op == 0x2a)
         }
         [0 | 0x12 | 3 | 0x25 | 0x28 | 0x2a, ..] => Err(Sense::BAD_FIELD),
         _ => Err(Sense::BAD_OPCODE),
@@ -238,7 +245,7 @@ fn mode_sense(
 
 /// Isolated UFI 1.0 identity, sense and read experiment for a single synthetic LUN.
 /// Dispatch by subclass, never by guessing from the CDB length. No formatting,
-/// alternate geometries, or writable media. See §§4.2, 4.9–11 and 4.16.
+/// alternate geometries, or writable media. See §§4.2, 4.4–5, 4.7–11, 4.16, 4.18–19 and §5.
 pub fn prepare_ufi_read(
     cdb: &[u8],
     sense: Sense,
@@ -249,7 +256,18 @@ pub fn prepare_ufi_read(
     if !medium.floppy() || cdb.len() != 12 {
         return Err(Sense::BAD_FIELD);
     }
+    const READ_12: u8 = 0xa8;
+    const WRITE_12: u8 = 0xaa;
+    const WRITE_10: u8 = 0x2a;
+    // A valid zero-block write has no data phase. Every nonempty write
+    // fails before data acceptance on these write-protected fixtures.
     match cdb {
+        [op @ (READ_12 | WRITE_12), 0, a, b, c, d, e, f, g, h, 0, 0] => block_operation(
+            medium,
+            u32::from_be_bytes([*a, *b, *c, *d]),
+            u32::from_be_bytes([*e, *f, *g, *h]),
+            *op == WRITE_12,
+        ),
         [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] => Ok(Operation::Ready),
         [0x12, 0, 0, 0, n, 0, 0, 0, 0, 0, 0, 0] => {
             // UFI has its own version and response format, even when
@@ -272,8 +290,11 @@ pub fn prepare_ufi_read(
                 usize::from(u16::from_be_bytes([*hi, *lo])).min(12),
             ))
         }
-        [0x25 | 0x28, .., 0, 0] => prepare(&cdb[..10], Sense::default(), medium, reply),
-        [0 | 3 | 0x12 | 0x23 | 0x25 | 0x28 | 0x5a, ..] => Err(Sense::BAD_FIELD),
+        [0x25 | 0x28 | WRITE_10, .., 0, 0] => prepare(&cdb[..10], Sense::default(), medium, reply),
+        [
+            0 | 3 | 0x12 | 0x23 | 0x25 | 0x28 | 0x5a | READ_12 | WRITE_10 | WRITE_12,
+            ..,
+        ] => Err(Sense::BAD_FIELD),
         _ => Err(Sense::BAD_OPCODE),
     }
 }

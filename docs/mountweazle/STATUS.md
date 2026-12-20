@@ -442,3 +442,84 @@ synthetic target. Measure workload and erase latency before fixing ring
 sizes. No previous production settings schema or migration fixture has
 been supplied. Retain rejection of unknown versions. No hardware, media,
 acceptance status or ratified decision changed.
+
+### Public reference review and synthetic UFI transport on `14ed64c`
+
+2026-12-20 UTC. Issues #11, #24, #26 and #29. MW-ENG-07, MW-USB-01/02,
+MW-SCSI-01, MW-SEC-01, ADR-003/004/018/019. Partial T-USB-01/02,
+T-SCSI-01 and T-SEC-01 evidence. M1 remains open.
+
+**Verified hosted baseline.** [CI](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50593113139),
+[CI](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50593108449)
+and [stock and mixed linkage](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50593113134)
+passed at `14ed64c192e417f270f8d994fcf95302a509855c`. The Windows
+diagnostic volume and AT32 jobs passed. Both hosted Thumb hashes matched
+the preceding ledger entry. This does not establish native USB binding.
+The following changes were tested locally after that publication.
+
+**Documented sources.** See the [reviewed inventory](REFERENCES.md#scsi-and-host-evidence)
+and [selection procedure](ENGINEERING_EXECUTION.md#source-review).
+All twelve new pins matched a second independent download into an empty
+cache. All 29 cached files passed offline verification. Six T10 texts
+remain unavailable. The live index comparison matched all five snapshots.
+Guest identity and terms were left untouched. Review the specific gap
+when extending transparent SCSI commands or declaring compliance.
+
+**Synthetic tests.** The [RAM transcripts](../../mountweazle/crates/core/tests/synthetic_scsi.rs)
+use the pinned UFI 1.0, BOT 1.0 and public numeric tables. The fixture
+is single-LUN and write protected. No media backend is attached.
+
+| Command or path | Source and independent check | Regression |
+|---|---|---|
+| READ(12) A8h | UFI §§4.7–8 tables 25–26, T10 opcode table and independent 1,440/2,880-block limits | `ufi_read12_checks_full_width_before_scaling` checks every LBA through capacity, u32 maximum, zero, overflow and reserved fields |
+| READ(12) transport | BOT §§5–6, compare READ(10) data and FAT signatures | `ufi_read12_packet_reset_residue_and_sense` covers stale completion, failed IN phase, full residue and sense 05/21/00 or 05/24/00 |
+| WRITE(10/12) 2Ah/AAh | UFI §§4.18–19 and §5, T10 key 07 and ASC/ASCQ 27/00 | `protected_ufi_writes_fail_before_data_and_report_precise_sense` checks no-op zero count, refusal before data, OUT halt, sense and subsequent read |
+| INQUIRY, MODE SENSE(10), REQUEST SENSE | Linux `1e61db4` usb_stor_ufi_command and usb_stor_Bulk_transport, UFI §§4.2, 4.4–5, 4.11 and BOT §6 | `linux_ufi_allocation_overrides_preserve_bot_residue` exercises 36/8/18-byte replies with equal and larger wrappers, header length and status ordering |
+
+The Linux cases are independently constructed from source. Actual host
+traffic, class choice and Windows behavior still require observation.
+SCSI opcode applicability cannot be inferred from a UFI implementation.
+
+**Measured locally.** From the root run the [reference checks](REFERENCES.md#revision-review),
+`.venv/bin/python -B -m unittest discover -s docs/mountweazle/engineering -p 'test_*py'`,
+the frozen Cargo profile checks above and the [Thumb emulation procedure](engineering/M1_FLASH_HEADROOM.md#journal-pressure-and-stack).
+The first full Python run used the system interpreter and lacked intelhex.
+The existing virtual environment passed 17 tests, including three offline
+drift and access tests. Rust 1.100.1 debug and release profiles passed 111 tests each, format,
+strict Clippy and both Thumb library builds exited zero. The new workflow
+was parsed and its command exercised locally. Hosted scheduling awaits
+default-branch integration.
+
+With Arm GNU 14.2.Rel1 all twelve optimized sizing links passed. Ordinary
+64,552/66,160 B links were rejected by the 48 KiB guard as expected.
+PMA-copy links used 45,440/47,048 B with existing helpers or 42,376/43,984 B
+compact, up 144 B each. Compact margins are 6,776/5,168 B. Lower static
+SRAM remains 19,848/19,976 B and upper storage 8,192 B. No extra packet
+bank, DMA, IRQ, timer, heap, stream or persistent reservation. Runtime
+stack and timing are unmeasured. Unicorn 2.1.4 exercised 9,636 memory and
+218 PMA calls per image. Command execution was tested on the host.
+Production and debug compact hashes follow in that order.
+
+```text
+b15a257139d450dcd790af2b4b8c6f6880c9efc6f632f81d1b871938ef6002b9
+51ffe28903b2c6929935a2b2942017b6ca7277d251a9d8850d72c7b4e9d84cac
+```
+
+**Owner decision pending, EXP-08 and MW-MNT-02/03/04 feasibility.**
+An isolated RAM probe committed read-only STATUS IDs 1 and 2 at boot 7,
+settings generation 9. Repeating ID 2 produced Replay with both receipts,
+Unrecoverable after one damaged bit in the newer receipt, and a new
+preparation with the newer page blank or both pages erased. Boot 8
+rejected the old submission after full loss. No command was executed.
+The ignored evidence directory `m1-refs-14ed64c` contains `receipt.rs`
+and `replay`. A changed numeric boot ID alone cannot guarantee freshness
+after erase. A blank page may also be normal during initial provisioning.
+
+Recommend preserving diagnostic reads and requiring explicit operator
+confirmation to establish a new submission context after lost or ambiguous
+history, invalidating prior staged requests and confirmations. Automatic
+reinitialization reduces operator effort but depends on independently
+verified freshness and reliable detection of history loss. Neither is
+established. Keep the prototype read-only until the policy is settled.
+Do not silently clear receipts or infer that settings recovery authorizes
+command replay. No change to the ratified M5 scope.
