@@ -934,3 +934,96 @@ fn protected_ufi_writes_fail_before_data_and_report_precise_sense() {
         }
     }
 }
+
+#[test]
+fn device_confirmation_over_bot_checks_all_fat_orders_and_interrupted_saves() {
+    use mountweazle_core::{
+        device_recovery::{Attempt, DeviceSource},
+        diagnostic_fat::Workspace,
+        diagnostic_store::Bank,
+        record::PAGE_BYTES,
+        status_submission::{Context, History, history},
+    };
+    struct Pair(Option<[Context; 2]>);
+    impl DeviceSource for Pair {
+        fn take_pair(&mut self) -> Option<[Context; 2]> {
+            self.0.take()
+        }
+    }
+    const BLANK: [u8; PAGE_BYTES] = [0xff; PAGE_BYTES];
+    const SLOTS: [&[u8]; 2] = [&BLANK, &BLANK];
+    const EMPTY: Bank = [BLANK; 3];
+    let mut scratch = Workspace::empty();
+    let mut image = BLANK;
+    for order in [
+        [0, 1, 2],
+        [0, 2, 1],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+    ] {
+        for cut in [None, Some(size_of::<Bank>() - 1)] {
+            let mut source = Pair(Some([[0xa1; 16], [0x2d; 16]]));
+            let attempt = Attempt::start(SLOTS, [&EMPTY; 2], &mut source).unwrap();
+            let line = attempt.prompt();
+            let mut ws = Workspace::empty();
+            let mut d = Device::with_reports(&line, b"preserved", Default::default(), &mut ws);
+            d.enable_synthetic_luns();
+            d.identify_synthetic_luns([1, 2, 3]).unwrap();
+            assert_eq!(&read_blocks(&mut d, START + 3, 1)[..line.len()], line);
+            let mut fat = read_blocks(&mut d, START + 1, 1);
+            // FAT12 cluster seven, odd entry, end of chain.
+            fat[10] |= 0xf0;
+            fat[11] = 0xff;
+            let mut root = read_blocks(&mut d, START + 2, 1);
+            let entry = &mut root[160..192];
+            entry[..11].copy_from_slice(b"CONFIRM TXT");
+            entry[11] = 0x20;
+            entry[26..28].copy_from_slice(&7u16.to_le_bytes());
+            entry[28..].copy_from_slice(&(line.len() as u32).to_le_bytes());
+            let mut data = vec![0; BLOCK];
+            data[..line.len()].copy_from_slice(&line);
+            let sectors = [(1, fat), (2, root), (8, data)];
+            for (step, index) in order.into_iter().enumerate() {
+                let (lba, bytes) = &sectors[index];
+                let last = step + 1 == sectors.len();
+                if last && let Some(offset) = cut {
+                    d.cut_next_checkpoint(offset);
+                }
+                d.bulk_out(&cbw(&rw(true, START + lba, 1), BLOCK as u32, false))
+                    .unwrap();
+                for packet in bytes.chunks(PACKET) {
+                    d.bulk_out(packet).unwrap();
+                }
+                if last && cut.is_some() {
+                    d.clear_halt(Pipe::Out).unwrap();
+                    status(&mut d, BLOCK as u32, 1);
+                    sense(&mut d, 3, 0x0c);
+                } else {
+                    status(&mut d, 0, 0);
+                }
+            }
+            assert_eq!(&read_blocks(&mut d, START + 4, 1)[..9], b"preserved");
+            image.fill(0xff);
+            let result = attempt.confirm(d.committed_banks(), &mut scratch, &mut image);
+            assert_eq!(result.is_ok(), cut.is_none());
+            if cut.is_some() {
+                assert_eq!(image, BLANK);
+            }
+            assert_eq!(history(SLOTS), History::RecoveryRequired);
+            d.reset();
+            let restarted = Attempt::start(
+                SLOTS,
+                d.committed_banks(),
+                &mut Pair(Some([[0xb2; 16], [0x5c; 16]])),
+            )
+            .unwrap();
+            assert!(
+                restarted
+                    .confirm(d.committed_banks(), &mut scratch, &mut image)
+                    .is_err()
+            );
+        }
+    }
+}

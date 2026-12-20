@@ -59,7 +59,7 @@
     "publisher": "ArteryTek",
     "identity_revision": "AT32F403A_407 Firmware Library v2.2.3 ff2e35beda7d96421754dc7c990cc53cd9e50fc9",
     "url": "https://codeload.github.com/ArteryTek/AT32F403A_407_Firmware_Library/zip/ff2e35beda7d96421754dc7c990cc53cd9e50fc9",
-    "sections": "drivers USB, CRM; usbd_core; F403A composite_vcp_msc and vcp_loopback",
+    "sections": "drivers USB, CRM; usbd_core; F403A composite_vcp_msc and vcp_loopback, rtc/lick_calibration, gen_random_number_demo",
     "retrieved_utc": "2026-12-13",
     "sha256": "68f95686a98f707f783b01e5a7f9f7f141c1bba424edbafc3024cea1471a4299",
     "redistribution": "Local review only; rights not cleared",

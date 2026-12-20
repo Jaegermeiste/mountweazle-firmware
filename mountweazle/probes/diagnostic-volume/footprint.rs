@@ -305,3 +305,36 @@ fn mw_measure_completion(
         let _ = core::hint::black_box(io.sent(t, input, idle));
     }
 }
+
+/// Disposable probe only. The caller supplies opaque fixture bytes to keep
+/// both outcomes reachable. This is never a firmware source of randomness.
+#[cfg(device_recovery)]
+#[unsafe(no_mangle)]
+fn mw_measure_device_recovery(
+    slots: [&[u8]; 2],
+    before: [&Bank; 2],
+    after: [&Bank; 2],
+    pair: Option<[mountweazle_core::status_submission::Context; 2]>,
+    scratch: &mut Workspace,
+    image: &mut [u8],
+) {
+    use mountweazle_core::{
+        device_recovery::{Attempt, DeviceSource},
+        status_submission::Context,
+    };
+    struct Fixture(Option<[Context; 2]>);
+    impl DeviceSource for Fixture {
+        fn take_pair(&mut self) -> Option<[Context; 2]> {
+            self.0.take()
+        }
+    }
+    if let Ok(attempt) = Attempt::start(slots, before, &mut Fixture(pair)) {
+        core::hint::black_box(attempt.prompt());
+        let _ = core::hint::black_box(attempt.confirm(after, scratch, image));
+    }
+}
+#[cfg(device_recovery)]
+size_symbol!(
+    mw_size_attempt,
+    mountweazle_core::device_recovery::Attempt<'static>
+);

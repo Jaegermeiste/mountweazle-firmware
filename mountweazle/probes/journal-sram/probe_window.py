@@ -215,15 +215,32 @@ def measure_services(root, app, make, profile, compare, emulate):
             from emulate_services import verify
             verify(app, linked, APP_BASE, APP_BYTES, SRAM_BASE, STATIC_BYTES)
 
+        # Keep the comparison matrix and emulation images unchanged. Add a
+        # separate compact link for the file recovery adapter and its state.
+        print("Additional compact PMA link with device recovery")
+        extra[-1] += " -Wl,-u,mw_measure_device_recovery"
+        link_services(app, extra, profile, roots + ("device_recovery",), accounted,
+                      upper, opt, "s", helpers)
+
 
 def link_services(app, extra, profile, roots, accounted, upper, opt, level, helpers):
     crate = REPO / "mountweazle/crates/core"
     footprint = HERE.parent / "diagnostic-volume/footprint.rs"
     archive = app / "footprint.a"
-    run("rustc", "--edition=2024", "--target", "thumbv7em-none-eabi", "--crate-type=staticlib",
+    device = "device_recovery" in roots
+    options = ["--cfg", "device_recovery"] if device else []
+    run("rustc", *options, "--edition=2024", "--target", "thumbv7em-none-eabi", "--crate-type=staticlib",
         f"-Copt-level={level}", "-Clto=fat", "-Ccodegen-units=1", "-Cpanic=abort", footprint,
         "--extern", f"mountweazle_core={opt}/thumbv7em-none-eabi/release/libmountweazle_core.rlib",
         "-o", archive, cwd=crate)
+    if device:
+        sizes = run("arm-none-eabi-nm", "-S", "--defined-only", archive)
+        attempt = int(re.search(r"^\w+ (\w+) R mw_size_attempt$", sizes, re.M)[1], 16)
+        accounted += attempt
+        script = app / "services.ld"
+        script.write_text(replace_once(script.read_text(), f". += {accounted-attempt};",
+                                       f". += {accounted};"))
+        print(f"Attempt {attempt} B, requires exclusive reuse of idle FAT workspace")
     # The archives are external to the stock Make dependency graph.
     (app / "services.elf").unlink(missing_ok=True)
     if helpers:

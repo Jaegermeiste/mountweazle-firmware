@@ -518,3 +518,10 @@ impl<'a> Endpoints<'a> {
         Some(result)
     }
 }
+
+impl Endpoints<'_> {
+    /// Readback of the simulated NOR only, independent of the live FAT cache.
+    pub fn committed_banks(&self) -> [&Bank; 2] {
+        self.device.store.as_ref().unwrap().banks.each_ref()
+    }
+}

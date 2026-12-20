@@ -10,6 +10,7 @@ pub mod bulk_io;
 pub mod completion;
 pub mod composite;
 pub mod control;
+pub mod device_recovery;
 pub mod diagnostic_disk;
 pub mod diagnostic_fat;
 pub mod diagnostic_store;

@@ -604,3 +604,130 @@ disconnect and test stale transcripts. This adds a serial step and relies
 on a trusted live operator. A file-only route avoids that step but requires
 independently qualified device freshness to reject cached confirmations.
 Keep normal submissions file-based. Defer target integration until reviewed.
+
+### Device-generated recovery and restart measurements on `bb7063a`
+
+2026-12-20 UTC. M1 #11, #24–29, EXP-04–08/16/20. MW-DIAG-01/03/05,
+MW-MNT-01/02/03/04 feasibility, MW-USB-01/02/03/05, MW-LOG-02,
+MW-CFG-01/02, MW-SEC-01. ADR-004/011/018. No acceptance change.
+
+**Published baseline.** The seven files from checkpoint 371 reached
+`mountweazle-dev` at `bb7063a35ce06400cc6e730eb32c85beb53ab77c`.
+[CI](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50595903314),
+[CI](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50595898473)
+and [mixed linkage](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50595903282)
+passed. Both hosted emulator hashes matched checkpoint 371. The following
+work is local.
+
+**Owner decision.** Keep explicit confirmation after lost history. For
+freshness the owner chose Option B, device generation with ordinary files.
+This supersedes the preceding CDC recommendation. Keep independent CDC
+diagnostics. Never obtain recovery values from CDC, a staged file, UID
+alone or a possibly repeated clock. No production source is qualified.
+
+[Device recovery](../../mountweazle/crates/core/src/device_recovery.rs)
+consumes a device pair once per attempt, including failures. Display only
+the challenge in a protected snapshot. The experimental CONFIRM.TXT carries
+the exact displayed ASCII response without a terminator. At an explicit
+submission boundary, reconstruct the committed overlay in idle workspace,
+require a newer staging generation and validate the frozen directory before
+comparing. Commit the two receipts through the existing readback protocol.
+Recheck history before unlocking. An unavailable source leaves maintenance
+suspended and diagnostic reads intact. Tests alone inject pairs. Sentinel
+checks cannot detect reuse across total loss. An integration owner must
+drop attempts on reset, regeneration or state change, serialize receipt
+access and exclude outstanding I/O before workspace reuse. The file adapter
+has no live USB or flash binding. In particular it cannot infer user intent
+from a directory write or a restore. Test editor line endings, explicit
+submission and snapshot refresh on Windows before adopting a wire format.
+
+**Candidate source and conflict.** In the [pinned Artery BSP](engineering/reference-manifest.json)
+ff2e35b, project/at_start_f403a/examples/rtc/lick_calibration/src/main.c
+routes the internal LICK oscillator to TMR5 channel 4. This demonstrates
+a measurement path on the vendor example board. It supplies no estimate
+of usable randomness. The random-number demo uses UID and optional RTC.
+On our target [main](../../src/main.c) calls [time_init](../../src/time.c)
+before floppy and USB setup. [timers_init](../../src/timer.c) owns TIM5
+and IRQ50 for one-shot deadline callbacks. Do not reprogram that timer in
+live operation. Do not copy the demo's RTC, remap or wait loops into startup.
+
+**Next bench gate, separate authorization required.** First establish a
+safe access and recovery method for the exact board. Prefer a disposable
+SRAM-only experiment if debug access is confirmed. Verify silicon revision,
+clock tree, timer ownership and remap restoration before code execution.
+Use an isolated pre-scheduler measurement, no drive activity. Compare cold
+restarts, warm resets, clock and supply conditions with debugger attached
+and detached where possible. Record raw edge counts, independent deadline
+ticks, missed edges, reset cause, capture build and conditions per run.
+Reject overcapture, unavailable clocks and ownership conflicts. Preserve
+failures separately. Bound startup time and restore peripheral state before
+handoff. No target collector, startup hook, generator or flash operation
+is authorized by this procedure.
+
+[Acquisition model](../../mountweazle/probes/device-recovery/capture.rs)
+accepts polled observations only. One row is 1,025 raw little-endian u16
+counter values from a single restart. Keep conditions separate. Concatenate
+2–4,096 complete rows per file for the [offline screen](engineering/screen_restarts.py).
+It reports a digest, range and invariant columns. Exit 2 indicates invalid
+input, 1 flags zero intervals, short periods or repeated starts, and 0
+means only that those checks did not fire. A deterministic ramp evades
+them in the negative control. The format limits are engineering choices.
+Do not infer entropy from jitter, screen output or hashing. Require a
+reviewed noise model, restart and environmental evidence, startup and
+continuous health checks, conditioning, exhaustion handling and a bounded
+freshness budget before enabling a provider. See [NIST SP 800-90B](https://csrc.nist.gov/pubs/sp/800/90/b/final)
+for evaluation guidance. No conformance claim. If pre-scheduler sampling
+is viable, investigate a device-local source seeded once at boot for
+successive attempts without taking the timer back from the scheduler.
+
+**Local verification.** Repeat the core and emulation commands in
+[M1 flash headroom](engineering/M1_FLASH_HEADROOM.md). Run these additional
+checks from the repository root with the existing tools.
+
+```sh
+export RUSTUP_TOOLCHAIN=stable
+f=mountweazle/probes/device-recovery/capture.rs
+out=$(mktemp -d)
+rustc --edition=2024 -Dwarnings --test "$f" -o "$out/tests" && "$out/tests"
+rustc --edition=2024 --target thumbv7em-none-eabi --crate-type=lib --emit=obj -Copt-level=s -Cpanic=abort -Dwarnings "$f" -o "$out/capture.o"
+arm-none-eabi-size "$out/capture.o"
+python3 -B docs/mountweazle/engineering/reference_cache.py
+.venv/bin/python -B -m unittest discover -s docs/mountweazle/engineering -p 'test_*py'
+# Only with previously authorized local captures
+# python3 -B docs/mountweazle/engineering/screen_restarts.py "$capture"
+```
+
+119 Rust tests per profile, strict Clippy, formatting, both Thumb builds,
+21 Python tests, 29 reference pins, three capture tests, 14 tuned links
+and both helper emulations passed. All six FAT/root/data orders went
+through synthetic three-LUN BOT with successful and interrupted last writes.
+Only complete confirmations yielded plans. Reset with a fresh attempt
+rejected the old overlay. All 4,096 incomplete byte prefixes across two
+2 KiB receipt pages remained suspended. Settings generation 17 and the
+critical fault report survived both page writes. These are RAM models.
+
+| Compact PMA probe, bytes | Production | Debug |
+|---|---:|---:|
+| Existing roots | 43,596 | 45,204 |
+| Additional recovery path retained | 44,632 | 46,240 |
+| Remaining under 48 KiB | 4,520 | 2,912 |
+| Lower static SRAM including attempt | 19,904 | 20,032 |
+| Upper reservation | 8,192 | 8,192 |
+
+The attempt is 52 bytes, 56 with alignment. The link assumes exclusive
+reuse of idle FAT workspace. A concurrent second workspace is unbudgeted.
+The standalone capture object is 178 bytes of text plus a caller-supplied
+2,050-byte row and control state, excluded from the service images.
+No new runtime timer, DMA, IRQ or PMA reservation. Noncompact debug z has
+eight bytes spare. Untuned links were rejected at 68,472 / 70,080 bytes.
+The original compact roots retained their sizes but local hashes changed.
+Emulation covered 9,636 memory and 218 PMA calls per image before the
+additional sizing link. See ignored `.session/m1-option-b` for logs and hashes.
+
+**Remaining gates.** #24/25 require actual USB traces and composite timing.
+#26 requires device freshness and Windows cache/refresh evidence. #27/28
+require measured erase latency, interruption, workload and endurance data.
+No earlier production configuration schema is available for migration tests.
+#29 needs the TEAC comparison and authorized native Windows binding.
+[PID request 1457](https://github.com/pidcodes/pidcodes.github.com/pull/1457)
+was open at review. Keep the native identity unassigned. No M1 gate closed.

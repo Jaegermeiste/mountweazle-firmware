@@ -233,3 +233,67 @@ fn damaged_receipt_cannot_roll_back_the_accepted_id() {
     damaged[N - MARKER_BYTES..].fill(0);
     check(&damaged);
 }
+
+#[test]
+fn recovery_cuts_leave_committed_settings_and_critical_fault_readable() {
+    use mountweazle_core::{
+        events::{Event, Kind, Queue, page_report},
+        flash_layout::{JOURNAL_LIMIT, STORE_BASE, STORE_PAGES},
+        persistence::journal_batch,
+        record::{MARKER_BYTES, PAGE_BYTES},
+        settings,
+        status_submission::{History, history},
+    };
+    const BLANK: [u8; PAGE_BYTES] = [0xff; PAGE_BYTES];
+    const CFG:&[u8]=b"[system]\nschema_version=1\n[drive_a]\nphysical_unit=0\ninstance_id=test\nprofile=p\n[profile.p]\nhead_settle_ms=12\n";
+    let limits = [Some(8..=20), None];
+    let plan = Plan::checked(7, 256, PAGE_BYTES, STORE_BASE, 2, JOURNAL_LIMIT - 2).unwrap();
+    let page = |region, index| (plan.page(region, index).unwrap() - STORE_BASE) / PAGE_BYTES;
+    let mut store = vec![BLANK; STORE_PAGES];
+    let active = page(Settings, 0);
+    let fault = page(Critical, 0);
+    let marker = PAGE_BYTES - MARKER_BYTES;
+    let candidate = settings::validate(CFG, &limits).unwrap();
+    candidate.prepare(&mut store[active], 17).unwrap();
+    store[active][marker..].fill(0);
+    let mut queue = Queue::<2>::default();
+    assert!(queue.push(Event {
+        kind: Kind::UsbControllerFault,
+        boot_id: 9,
+        sequence: 1,
+        uptime_us: 413
+    }));
+    let mut scratch = BLANK;
+    let (write, count) =
+        journal_batch(&[&BLANK, &BLANK], &queue, &mut scratch, &mut store[fault]).unwrap();
+    assert_eq!((write.index, count), (0, 1));
+    store[fault][marker..].fill(0);
+    let report = page_report(&store[fault], &mut [0; 512]).unwrap().to_vec();
+    let a = page(Receipt, 0);
+    let b = page(Receipt, 1);
+    let prior = store[..a].to_vec();
+    let pair = receipt::provision::<PAGE_BYTES>([&BLANK, &BLANK], receipt::INITIAL);
+    for (target, prepared) in [a, b].into_iter().zip(pair) {
+        for cut in 0..PAGE_BYTES {
+            store[target][..cut].copy_from_slice(&prepared[..cut]);
+            assert_eq!(history([&store[a], &store[b]]), History::RecoveryRequired);
+        }
+        store[target] = prepared;
+        assert_eq!(&store[..a], prior);
+        let (generation, recovered) =
+            settings::recover(&store[active], &store[page(Settings, 1)], &limits)
+                .unwrap()
+                .unwrap();
+        assert_eq!(generation, 17);
+        assert_eq!(recovered, candidate);
+        assert_eq!(page_report(&store[fault], &mut [0; 512]).unwrap(), report);
+    }
+    assert_eq!(
+        history([&store[a], &store[b]]),
+        History::Ready {
+            context: receipt::INITIAL,
+            last: 0,
+            replace: 0
+        }
+    );
+}

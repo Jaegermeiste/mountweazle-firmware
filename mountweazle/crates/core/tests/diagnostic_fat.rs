@@ -312,3 +312,131 @@ fn explicit_live_status_submission_rejects_reordered_stale_and_replayed_files() 
         Err(SubmitError::Integrity)
     );
 }
+
+mod device_attempts {
+    use super::*;
+    use mountweazle_core::{
+        device_recovery::{Attempt, DeviceSource, Error as Failure, SUSPENDED, Unavailable},
+        diagnostic_fat::Workspace,
+        diagnostic_store::{self, Bank},
+        record::{MARKER_BYTES, PAGE_BYTES},
+        status_submission::{Context, History, history},
+    };
+    const ERASED: Bank = [[0xff; PAGE_BYTES]; 3];
+    const EMPTY: [&Bank; 2] = [&ERASED, &ERASED];
+    const NO_HISTORY: [&[u8]; 2] = [&[0xff; 64]; 2];
+    struct Fixture(Option<[Context; 2]>);
+    impl DeviceSource for Fixture {
+        fn take_pair(&mut self) -> Option<[Context; 2]> {
+            self.0.take()
+        }
+    }
+    fn source(tag: u8) -> Fixture {
+        Fixture(Some([[tag; 16], [tag + 1; 16]]))
+    }
+    fn save(line: &[u8], prior: Option<&Bank>) -> Bank {
+        let mut memory = Workspace::empty();
+        let mut volume = Volume::new(SUSPENDED, b"known good", &mut memory).unwrap();
+        let mut root = read(&volume, 2);
+        file(&mut root[160..], b"CONFIRM TXT", 7, line.len() as u32);
+        volume.write(2, &root).unwrap();
+        let mut fat = read(&volume, 1);
+        fat12(&mut fat, 7, 0xfff);
+        volume.write(1, &fat).unwrap();
+        let mut data = [0; 512];
+        data[..line.len()].copy_from_slice(line);
+        volume.write(8, &data).unwrap();
+        let mut bank = ERASED;
+        diagnostic_store::prepare(
+            &volume,
+            [prior.unwrap_or(&ERASED), &ERASED],
+            prior.map(|_| 1),
+            &mut bank,
+        )
+        .unwrap();
+        bank[2][PAGE_BYTES - MARKER_BYTES..].fill(0);
+        bank
+    }
+
+    #[test]
+    fn no_source_preserves_diagnostics_and_does_not_issue_a_prompt() {
+        let mut memory = Workspace::empty();
+        let volume = Volume::new(SUSPENDED, b"known good", &mut memory).unwrap();
+        assert!(matches!(
+            Attempt::start(NO_HISTORY, EMPTY, &mut Unavailable),
+            Err(Failure::Source)
+        ));
+        assert_eq!(&read(&volume, 3)[..SUSPENDED.len()], SUSPENDED);
+        assert_eq!(&read(&volume, 4)[..10], b"known good");
+        for bad in [[[0; 16], [1; 16]], [[1; 16], [0xff; 16]], [[7; 16]; 2]] {
+            assert!(matches!(
+                Attempt::start(NO_HISTORY, EMPTY, &mut Fixture(Some(bad))),
+                Err(Failure::Source)
+            ));
+        }
+        let mut one = source(12);
+        let attempt = Attempt::start(NO_HISTORY, EMPTY, &mut one).unwrap();
+        let _ = attempt.prompt();
+        assert!(Attempt::start(NO_HISTORY, EMPTY, &mut one).is_err());
+        let mut damaged = ERASED;
+        damaged[0][0] = 0;
+        assert!(matches!(
+            Attempt::start(NO_HISTORY, [&damaged, &ERASED], &mut source(2)),
+            Err(Failure::Staging)
+        ));
+    }
+    #[test]
+    fn file_confirmation_requires_new_durable_bytes_and_fresh_attempt() {
+        let start = |tag| Attempt::start(NO_HISTORY, EMPTY, &mut source(tag)).unwrap();
+        let attempt = start(11);
+        let line = attempt.prompt();
+        let bank = save(&line, None);
+        let mut scratch = Workspace::empty();
+        let mut out = [0x77; 64];
+        let committed = [&bank, &ERASED];
+        assert!(matches!(
+            start(31).confirm(committed, &mut scratch, &mut out),
+            Err(Failure::Confirmation)
+        ));
+        let stale = Attempt::start(NO_HISTORY, committed, &mut source(41)).unwrap();
+        assert!(matches!(
+            stale.confirm(committed, &mut scratch, &mut out),
+            Err(Failure::Stale)
+        ));
+        let next = Attempt::start(NO_HISTORY, committed, &mut source(51)).unwrap();
+        let mut torn = save(&next.prompt(), Some(&bank));
+        torn[2][PAGE_BYTES - 1] = 0xff;
+        assert!(matches!(
+            next.confirm([&bank, &torn], &mut scratch, &mut out),
+            Err(Failure::Stale)
+        ));
+        for cut in 0..line.len() {
+            let partial = save(&line[..cut], None);
+            assert!(
+                start(11)
+                    .confirm([&partial, &ERASED], &mut scratch, &mut out)
+                    .is_err()
+            );
+        }
+        assert_eq!(out, [0x77; 64]);
+        let action = attempt.confirm(committed, &mut scratch, &mut out).unwrap();
+        let mut first = action.first().prepared().to_vec();
+        first[64 - MARKER_BYTES..].fill(0);
+        let mut second = [0; 64];
+        let plan = action.second(&first, &mut second).unwrap();
+        assert_eq!(plan.index, 1);
+        second[64 - MARKER_BYTES..].fill(0);
+        assert_eq!(
+            history([&first, &second]),
+            History::Ready {
+                context: [12; 16],
+                last: 0,
+                replace: 0
+            }
+        );
+        assert!(matches!(
+            Attempt::start([&first, &second], committed, &mut source(11)),
+            Err(Failure::State)
+        ));
+    }
+}
