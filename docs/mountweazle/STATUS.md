@@ -1299,3 +1299,12 @@ Local #29 [capture checks](engineering/M1_DIRECT_IDENTITY.md#capture-timing-and-
 preserve seven timestamp digits and flag coincident role observations.
 All 52 engineering tests passed on synthetic and existing fixtures.
 PID approval, a bench image and direct Windows observations remain open.
+
+### M1 offline USB parent review on a9986e4
+
+2026-12-21 · [PID request 1457](https://github.com/pidcodes/pidcodes.github.com/pull/1457)
+remained open with both automated checks passing. Leave the Mount USB
+identity unassigned. Local [#29 evidence review](engineering/M1_DIRECT_IDENTITY.md#shared-usb-parent-consistency)
+now flags missing or conflicting parent observations across roles. All 57
+engineering and 28 synthetic SCSI tests passed. No live device observations
+were made. Direct Windows evidence and M1 exit remain open.

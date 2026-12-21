@@ -12,9 +12,10 @@ import compare_identity as identity
 def capture(kind):
     node = dict(Class="PRIVATE", Service="PRIVATE", Driver="PRIVATE", Status="OK",
                 Hardware=["USBSTOR\\PRIVATE"], Compatible=[kind])
+    root = dict(node, Hardware=[r"USB\VID_0000&PID_0000"], Compatible=["USB-PRIVATE"])
     return dict(WindowsBuild="10.0.26100.0", ObservedUtc="2026-12-20T01:02:03.1234567Z",
                 Observation=dict(Schema=1, GenSFloppy=kind=="USBSTOR\\GenSFloppy",
-                                 GenDisk=kind=="GenDisk", Nodes=[node, dict(node)]))
+                                 GenDisk=kind=="GenDisk", Nodes=[node, root]))
 
 
 class IdentityComparison(unittest.TestCase):

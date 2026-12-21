@@ -1,9 +1,9 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-21 · #52 reviewed What you can do today. The wiki uses flux as a signal description and contains no former mode labels. Mount and Flux are planned names. No switching instructions apply yet.",
+  "review": "2026-12-21 · #52 reviewed What you can do today. Offline USB parent consistency checks change no device behavior or user instructions.",
   "reviewed": {
     "artwork": "9cff511c5195b2dc1b2ac4808b24562f3fbedac7dc6d5f64b9c4b35ebe09d124",
-    "engineering": "4e4f63219dc022920b5af14161bf86cdd84a19c30d97ceb977442b1fab5fe926",
+    "engineering": "12b3002b83e7bf6342e887cf815ad8711de76e71a7f3407346bedb3ab9730600",
     "firmware": "b04f99ee82d8d92ea8663235ee2a12567cdc736c96b9c13c92bc3d1a250dbecf",
     "project and support": "76e72be3b459ba0846b48d7b4358cb75a757422faa8cce8e6febf3dc725d450c",
     "tools and delivery": "1d3db6be32eb9d8784e1dc1bec8899523459bf9a10337743f2e8df92133dd18e",

@@ -153,3 +153,28 @@ observations, times, identifiers or paths.
 The pair and four-event tests reproduced the lost tick and ambiguous copies
 with synthetic files. Run `python3 -B test_repeat_identity.py` here. Direct
 Windows binding, independent ancestry and drive letters remain unverified.
+
+## Shared USB parent consistency
+
+2026-12-21 · Local #29 regression on a9986e4 for T-USB-02 and MW-SEC-01.
+In synthetic schema-1 reports the old checker accepted stable pairs from
+conflicting USB parents. It also accepted pairs with missing parent fields.
+The collector ends every chain at the exact USB parent supplied by the
+operator. For each event, compare that final node across roles separately
+before and after the event. Allow distinct storage leaves and intermediate
+function nodes. Keep the existing within-role and reconnect comparisons.
+
+The pair and series commands above now report `controller_review_phases`.
+A nonempty list requests inspection (exit 1) for every supplied role in
+that event. No role is presumed correct. Check the indicated phase for
+missing parent hardware IDs, class, service or driver version, or disagreement
+in ordered hardware and compatible IDs or binding fields. Even one role needs
+parent evidence. A common driver change between two internally consistent
+experiments can still fail the reconnect comparison with an empty phase list.
+
+Five new synthetic tests cover stable conflicts, absent evidence, differing
+intermediate functions, a one-phase conflict and a shared change between
+experiments. The output adds only phase names. No capture identifiers are
+printed. Equal properties can occur on different boards. Retain the private
+trace and verify the controller, port and role mapping independently. This
+screen cannot prove authorization, device identity or Windows qualification.
