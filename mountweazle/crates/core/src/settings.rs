@@ -155,6 +155,8 @@ impl<'a> Parser<'a> {
             }
         }
     }
+    // Keep field dispatch separate from the parser loop for the ARM debug link.
+    #[inline(never)]
     fn field(&mut self, section: Section, key: &str, value: &'a str) -> Result<(), Problem> {
         let ms = || value.parse::<u16>().map_err(|_| Problem::InvalidValue);
         let flag = || value.parse::<bool>().map_err(|_| Problem::InvalidValue);

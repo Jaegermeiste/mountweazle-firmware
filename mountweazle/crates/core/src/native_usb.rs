@@ -393,3 +393,18 @@ pub fn controller_serial(uid: [u32; 3]) -> Option<[u8; SERIAL_CHARS]> {
     }
     Some(serial)
 }
+
+/// Diagnostic-only experiments can omit MSC entirely while retaining both
+/// CDC interfaces, including their IAD, endpoints and interface numbers.
+pub const CDC_ONLY_CONFIG: [u8; CDC_ONLY_BYTES] = {
+    let mut config = [0; CDC_ONLY_BYTES];
+    let mut offset = 0;
+    while offset < CDC_ONLY_BYTES {
+        config[offset] = DIAGNOSTIC_CONFIG[offset];
+        offset += 1;
+    }
+    config[2] = CDC_ONLY_BYTES as u8;
+    config[4] = MASS_STORAGE;
+    config
+};
+const CDC_ONLY_BYTES: usize = DIAGNOSTIC_CONFIG.len() - (9 + 2 * 7);

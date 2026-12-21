@@ -98,3 +98,36 @@ gave the same result. Dispatch m0-link.yml explicitly for this coverage.
 The push event skips the Windows job. The follow-up commit relocated
 the unchanged diagnostic FAT duplicate guard in the coverage review
 from line 368 to 399. All six runs on the corrected revision passed.
+
+## Attachment policy and protected metadata
+
+2026-12-21 · #24–28 · MW-DIAG-02/03/04, MW-CFG-01/02 · ADR-004/011/012/018.
+Composite::plan_diagnostics freezes the recovered settings generation and
+layout before endpoint configuration. Disabled storage selects a 75-byte
+CDC-only configuration instead of the 98-byte composite configuration.
+Configuration rejects stale recovery intent. Only an acknowledged RECOVER
+reply followed by a safe drain permits the temporary override. The saved
+disabled policy remains intact. Invalid settings preserve diagnostic
+access and expose the recovery result.
+
+Host tests cover fragmented commands, missed acknowledgements, repeated
+resets, busy endpoints, invalid identifiers and conflicting generations.
+Three simulated slot replacements exercise default, automatic letter,
+disabled and back to default. Before marker commit each interrupted
+program retains the prior policy. A fresh owner recovers the new layout
+after commit. This does not qualify physical flash writes.
+
+The FAT checker tolerates only last-access date differences on generated
+regular files and discards them when copying writable entries. Tests
+perturb every byte of the four fixed root entries and the REPORTS sector.
+See the [live trials](STOCK_BENCH.md#disabled-storage-recovery-and-disposable-windows-saves)
+for fixture boundaries and Windows observations.
+
+Against b675a44 the compact s retained-service probes grew by 32 bytes
+to 44,096 production and 45,704 debug. Static SRAM stayed at 19,880 and
+20,008 bytes. Keeping settings field dispatch and FAT12 link decoding out
+of line reduced the noncompact s debug PMA comparison from 49,344 to
+49,152 bytes, exactly the stock limit. Compact s debug PMA uses 46,088.
+Keep the compact path for further integration. The noncompact z debug
+comparison still requires the existing growth link (50,052 bytes).
+No linker limit or coverage threshold changed.

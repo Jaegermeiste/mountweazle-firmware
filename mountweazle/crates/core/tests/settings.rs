@@ -368,3 +368,176 @@ fn diagnostic_reset_cannot_authorize_a_settings_marker_on_the_same_controller() 
     assert_eq!(tx.observe(delayed, 0, Some(Ok(&bytes))), Progress::Waiting);
     assert_eq!(tx.observe(marker, 0, Some(Ok(&bytes))), Progress::Verified);
 }
+
+mod diagnostic_attach {
+    use super::*;
+    use mountweazle_core::{
+        composite::{AttachError, Composite, DiagnosticAttachment, Drained, Idle, Reply},
+        diagnostic_disk::DISK_SECTORS,
+        diagnostic_fat::{Volume, Workspace},
+        flash_service::State,
+        native_usb::{CDC_ONLY_CONFIG, DIAGNOSTIC_CONFIG},
+        persistence,
+        transport::Transport,
+    };
+
+    const DISK: [u8; 16] = [1; 16];
+    const PART: [u8; 16] = [2; 16];
+    const GET_MAX: [u8; 8] = [0xa1, 0xfe, 0, 0, 2, 0, 1, 0];
+    const DISABLE: &str = "[diagnostics]\nenabled=false\nauto_assign_drive_letter=true\n";
+    const AUTO: &str = "[diagnostics]\nauto_assign_drive_letter=true\n";
+    type Slot = [u8; SIZE];
+
+    fn plan(owner: &Composite, first: &Slot, second: &Slot) -> DiagnosticAttachment {
+        owner
+            .plan_diagnostics([first, second], &LIMITS, DISK, PART)
+            .unwrap()
+    }
+
+    fn check_layout(plan: &DiagnosticAttachment, letterless: bool) {
+        assert_eq!(plan.descriptor(), DIAGNOSTIC_CONFIG);
+        let mut workspace = Workspace::empty();
+        let volume = Volume::new(b"status", b"", &mut workspace).unwrap();
+        let mut sector = [0; 512];
+        for header in [1, DISK_SECTORS - 1] {
+            let layout = plan.layout().unwrap();
+            layout.read(&volume, header, &mut sector).unwrap();
+            let table = u32::from_le_bytes(sector[72..76].try_into().unwrap());
+            layout.read(&volume, table, &mut sector).unwrap();
+            assert_eq!(sector[16..32], PART);
+            assert_eq!(
+                u64::from_le_bytes(sector[48..56].try_into().unwrap()),
+                u64::from(letterless) << 63
+            );
+        }
+    }
+
+    fn reset(owner: &mut Composite, transport: &mut Transport) {
+        owner.bus_reset();
+        let mut idle = Idle {
+            ep0: true,
+            bulk_out: true,
+            bulk_in: true,
+            storage: true,
+            cdc_out: true,
+            cdc_in: false,
+            cdc_notify: true,
+        };
+        assert_eq!(owner.drain(transport, idle), None);
+        idle.cdc_in = true;
+        assert_eq!(owner.drain(transport, idle), Some(Drained::Unconfigured));
+    }
+
+    #[test]
+    fn disabled_has_no_storage_and_only_acknowledged_recovery_survives_drain() {
+        let old = sealed(ONE, 1);
+        let disabled = sealed(&format!("{ONE}{DISABLE}"), 2);
+        let mut owner = Composite::default();
+        let mut transport = Transport::default();
+        let hidden = plan(&owner, &old, &disabled);
+        assert_eq!(hidden.generation, Ok(Some(2)));
+        assert!(hidden.layout().is_none());
+        assert_eq!(hidden.descriptor(), CDC_ONLY_CONFIG);
+        assert_eq!(CDC_ONLY_CONFIG[2] as usize, CDC_ONLY_CONFIG.len());
+        assert_eq!(CDC_ONLY_CONFIG[4], 2);
+        assert_eq!(
+            &CDC_ONLY_CONFIG[5..],
+            &DIAGNOSTIC_CONFIG[5..CDC_ONLY_CONFIG.len()]
+        );
+        for ack in [false, true] {
+            let current = plan(&owner, &old, &disabled);
+            assert!(owner.configure_diagnostics(&current));
+            assert!(!owner.configure_diagnostics(&hidden));
+            assert!(matches!(
+                owner.plan_diagnostics([&old, &disabled], &LIMITS, DISK, PART),
+                Err(AttachError::Busy)
+            ));
+            assert_eq!(owner.setup(GET_MAX), Reply::Stall);
+            assert_eq!(owner.setup([0x21, 0xff, 0, 0, 2, 0, 0, 0]), Reply::Stall);
+            assert!(owner.bulk().is_none());
+            assert!(owner.command(&mut transport, &[0; 31]).is_err());
+            let port = owner.diagnostics().unwrap();
+            for fragment in [b"rEc".as_slice(), b"OvEr\r\n"] {
+                let input = port.arm_out().unwrap();
+                assert_eq!(
+                    port.received(input, fragment, State::Idle),
+                    Some(fragment.len())
+                );
+            }
+            let (ticket, reply) = port.send().unwrap();
+            assert!(reply.starts_with(b"diagnostics requested"));
+            if ack {
+                assert!(port.sent(ticket));
+            }
+            assert_eq!(owner.setup(GET_MAX), Reply::Stall);
+            reset(&mut owner, &mut transport);
+            assert_eq!(plan(&owner, &old, &disabled).recovered(), ack);
+        }
+        assert!(!owner.configure_diagnostics(&hidden));
+        assert!(matches!(
+            owner.plan_diagnostics([&old, &disabled], &LIMITS, DISK, DISK),
+            Err(AttachError::InvalidIdentity)
+        ));
+        reset(&mut owner, &mut transport);
+        let rescue = plan(&owner, &old, &disabled);
+        assert!(rescue.recovered());
+        check_layout(&rescue, true);
+        assert!(owner.configure_diagnostics(&rescue));
+        assert_eq!(owner.setup(GET_MAX), Reply::MaxLun(0));
+        reset(&mut owner, &mut transport);
+        assert!(!owner.configure_diagnostics(&rescue));
+        assert!(plan(&owner, &old, &disabled).layout().is_none());
+    }
+
+    #[test]
+    fn recovered_policy_is_atomic_at_every_program_boundary() {
+        let owner = Composite::default();
+        let erased = [0xff; SIZE];
+        let defaults = plan(&owner, &erased, &erased);
+        assert_eq!(defaults.generation, Ok(None));
+        check_layout(&defaults, true);
+        let mut prior = sealed(ONE, 1);
+        for (generation, policy) in [(1, AUTO), (2, DISABLE), (3, "")] {
+            let text = format!("{ONE}{policy}");
+            let candidate = validate(text.as_bytes(), &LIMITS).unwrap();
+            let mut image = [0; SIZE];
+            let write = persistence::replacement(
+                [&prior, &erased],
+                Some(generation),
+                &candidate,
+                &LIMITS,
+                &mut image,
+            )
+            .unwrap();
+            let mut next = erased;
+            for end in (0..=SIZE - record::MARKER_BYTES).step_by(2) {
+                next[..end].copy_from_slice(&write.prepared()[..end]);
+                let frozen = plan(&owner, &prior, &next);
+                assert_eq!(frozen.generation, Ok(Some(generation)));
+                if generation == 3 {
+                    assert!(frozen.layout().is_none());
+                } else {
+                    check_layout(&frozen, generation == 1);
+                }
+            }
+            write.verify_before_marker(&next).unwrap();
+            next[SIZE - record::MARKER_BYTES..].fill(0);
+            write.verify_after_marker(&next).unwrap();
+            let cold = plan(&Composite::default(), &next, &prior);
+            assert_eq!(cold.generation, Ok(Some(generation + 1)));
+            if policy == DISABLE {
+                assert!(cold.layout().is_none());
+            } else {
+                check_layout(&cold, policy != AUTO);
+            }
+            prior = next;
+        }
+        let conflict = sealed(&format!("{ONE}{DISABLE}"), 4);
+        let failed = plan(&owner, &prior, &conflict);
+        assert_eq!(
+            failed.generation,
+            Err(RecoveryError::Envelope(record::Error::Conflict))
+        );
+        check_layout(&failed, true);
+    }
+}

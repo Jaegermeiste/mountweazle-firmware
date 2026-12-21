@@ -142,6 +142,8 @@ fn word(bytes: &[u8], at: usize) -> u16 {
     u16::from_le_bytes([bytes[at], bytes[at + 1]])
 }
 
+// Share FAT12 decoding across protected-chain checks in the size-limited ARM image.
+#[inline(never)]
 fn link(table: &Sector, cluster: usize) -> usize {
     let raw = usize::from(word(table, cluster + cluster / 2));
     if cluster.is_multiple_of(2) {
@@ -169,6 +171,21 @@ fn entry(dst: &mut [u8], name: &[u8; 11], attr: u8, cluster: u16, len: usize) {
     put16(dst, 26, cluster);
     dst[28..32].copy_from_slice(&(len as u32).to_le_bytes());
 }
+// FAT short entries carry a two-byte DIR_LstAccDate. Windows can coalesce
+// read timestamps and an editor save in the same sector. Accept and discard
+// those timestamps only for existing generated regular files.
+fn generated_matches(
+    expected: &[u8; DIRECTORY_ENTRY_BYTES],
+    proposed: &[u8; DIRECTORY_ENTRY_BYTES],
+) -> bool {
+    const ACCESS_DATE: usize = 18;
+    const READ_ONLY_FILE: u8 = 1;
+    expected == proposed
+        || (expected[11] == READ_ONLY_FILE
+            && expected[..ACCESS_DATE] == proposed[..ACCESS_DATE]
+            && expected[ACCESS_DATE + 2..] == proposed[ACCESS_DATE + 2..])
+}
+
 impl<'a> Volume<'a> {
     pub fn new(
         status: &'a [u8],
@@ -227,6 +244,26 @@ impl<'a> Volume<'a> {
         volume.regenerate();
         Ok(volume)
     }
+    fn report_entry(&self, index: usize, out: &mut [u8]) {
+        const FIRST_REPORT: usize = 3;
+        match index {
+            0 => entry(out, b".          ", 0x10, REPORT_DIR as u16, 0),
+            1 => entry(out, b"..         ", 0x10, 0, 0),
+            2 => entry(out, b"SNAPSHOTBIN", 1, (REPORT_DIR + 1) as u16, 12),
+            _ => {
+                let slot = index - FIRST_REPORT;
+                if let Some(bytes) = self.reports.files.get(slot) {
+                    let cluster = if bytes.is_empty() {
+                        0
+                    } else {
+                        (REPORT_DIR + 2 + slot) as u16
+                    };
+                    entry(out, REPORT_NAMES[slot], 1, cluster, bytes.len());
+                }
+            }
+        }
+    }
+
     pub fn read(&self, lba: u32, out: &mut Sector) -> Result<(), Error> {
         out.fill(0);
         match lba {
@@ -262,28 +299,13 @@ impl<'a> Volume<'a> {
                 *out = self.memory.staging[(sector_lba - STAGING_LBA) as usize]
             }
             REPORT_LBA => {
-                entry(out, b".          ", 0x10, REPORT_DIR as u16, 0);
-                entry(&mut out[32..], b"..         ", 0x10, 0, 0);
-                entry(
-                    &mut out[64..],
-                    b"SNAPSHOTBIN",
-                    1,
-                    (REPORT_DIR + 1) as u16,
-                    12,
-                );
-                for (i, bytes) in self.reports.files.iter().enumerate() {
-                    let cluster = if bytes.is_empty() {
-                        0
-                    } else {
-                        (REPORT_DIR + 2 + i) as u16
-                    };
-                    entry(
-                        &mut out[(3 + i) * 32..],
-                        REPORT_NAMES[i],
-                        1,
-                        cluster,
-                        bytes.len(),
-                    );
+                for (index, dst) in out
+                    .as_chunks_mut::<DIRECTORY_ENTRY_BYTES>()
+                    .0
+                    .iter_mut()
+                    .enumerate()
+                {
+                    self.report_entry(index, dst);
                 }
             }
             sector_lba if sector_lba == REPORT_LBA + 1 => {
@@ -314,10 +336,29 @@ impl<'a> Volume<'a> {
                 }
             }
             2 => {
-                if input[..FIXED_ROOT] != self.memory.root[..FIXED_ROOT]
+                if !self.memory.root[..FIXED_ROOT]
+                    .as_chunks::<DIRECTORY_ENTRY_BYTES>()
+                    .0
+                    .iter()
+                    .zip(input.as_chunks::<DIRECTORY_ENTRY_BYTES>().0.iter())
+                    .all(|(expected, proposed)| generated_matches(expected, proposed))
                     || has_extra_label(&input[FIXED_ROOT..])
                 {
                     return Err(Error::Protected);
+                }
+            }
+            REPORT_LBA => {
+                for (index, proposed) in input
+                    .as_chunks::<DIRECTORY_ENTRY_BYTES>()
+                    .0
+                    .iter()
+                    .enumerate()
+                {
+                    let mut expected = [0; DIRECTORY_ENTRY_BYTES];
+                    self.report_entry(index, &mut expected);
+                    if !generated_matches(&expected, proposed) {
+                        return Err(Error::Protected);
+                    }
                 }
             }
             sector_lba if (STAGING_LBA..REPORT_LBA).contains(&sector_lba) => {}
@@ -331,7 +372,8 @@ impl<'a> Volume<'a> {
         self.check_write(lba, input)?;
         match lba {
             1 => self.memory.fat = *input,
-            2 => self.memory.root = *input,
+            2 => self.memory.root[FIXED_ROOT..].copy_from_slice(&input[FIXED_ROOT..]),
+            REPORT_LBA => {} // No host metadata is retained for generated files.
             _ => self.memory.staging[(lba - STAGING_LBA) as usize] = *input,
         }
         Ok(())

@@ -755,3 +755,49 @@ fn generated_label_is_unique_protected_and_survives_rebuild() {
         volume.regenerate();
     }
 }
+
+#[test]
+fn windows_coalesced_access_dates_never_change_generated_entries() {
+    use diagnostic_root::ENTRY_BYTES;
+    const ROOT: u32 = 2;
+    const REPORTS: u32 = 16;
+    const LAST_ACCESS: usize = 18;
+    const EDITOR_ENTRY: usize = 7 * ENTRY_BYTES;
+    let mut workspace = mountweazle_core::diagnostic_fat::Workspace::empty();
+    let mut volume = Volume::new(b"status", b"active", &mut workspace).unwrap();
+    for (lba, protected) in [(ROOT, CONFIG_ENTRY), (REPORTS, 512)] {
+        let original = read(&volume, lba);
+        for offset in 0..protected {
+            let mut request = original;
+            request[offset] ^= 1;
+            let attribute = original[offset / ENTRY_BYTES * ENTRY_BYTES + 11];
+            let date_only =
+                attribute == 1 && (LAST_ACCESS..LAST_ACCESS + 2).contains(&(offset % ENTRY_BYTES));
+            assert_eq!(
+                volume.write(lba, &request),
+                if date_only {
+                    Ok(())
+                } else {
+                    Err(Error::Protected)
+                }
+            );
+            assert_eq!(read(&volume, lba), original);
+        }
+    }
+    let original = read(&volume, ROOT);
+    let mut proposed = original;
+    for index in [0, 1, 4, 5, 6] {
+        let offset = index * ENTRY_BYTES + LAST_ACCESS;
+        proposed[offset..offset + 2].copy_from_slice(&0x5d95_u16.to_le_bytes());
+    }
+    file(&mut proposed[EXTRA_ENTRY..], b"BENCH   INI", 0, 0);
+    file(&mut proposed[EDITOR_ENTRY..], b"EDITTESTTMP", 0, 0);
+    volume.write(ROOT, &proposed).unwrap();
+    let stored = read(&volume, ROOT);
+    assert_eq!(&stored[..CONFIG_ENTRY], &original[..CONFIG_ENTRY]);
+    assert_eq!(&stored[CONFIG_ENTRY..], &proposed[CONFIG_ENTRY..]);
+    proposed[0] ^= 1;
+    proposed[EDITOR_ENTRY] = 0xe5;
+    assert_eq!(volume.write(ROOT, &proposed), Err(Error::Protected));
+    assert_eq!(read(&volume, ROOT), stored);
+}

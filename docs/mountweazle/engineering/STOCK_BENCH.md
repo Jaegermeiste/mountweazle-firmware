@@ -499,3 +499,48 @@ and logs are under M1-volatile-20261221/Diagnostic-Reconnect outside Git.
 No flash, option-byte or physical-media operations. This establishes
 orderly same-port reconnection on one host. Surprise removal, persisted
 policy changes, disabled-LUN recovery and multi-LUN operation remain open.
+
+## Disabled storage recovery and disposable Windows saves
+
+2026-12-21 · #11, #24–26, #28 · T-DIAG-02/03/04. Same externally
+powered V4.1, Windows 11 and private 1209:0001, drives isolated.
+Each trial ran from SRAM. The operator disconnected the GW USB cable
+after safe eject. SWD confirmed return to the stock vector table with
+debug disabled between trials and after the last one.
+
+| Trial | Bytes | Private SRAM SHA-256 |
+|---|---:|---|
+| CDC recovery | 7596 | `f433403337089a48346390e49d30a9d6907e4f5f44981b693b19b281c65f4acf` |
+| First editor run | 7352 | `41025ae52f012054e822855c3e9508fac5c390be15f4bc45f6814014c26c047c` |
+| Access-date handling | 7480 | `4d66a88d946fd77d5ee94cc3217ef7f9804ae47ef600ac1af80eeb5565001883` |
+
+Windows bound usbser on COM5 with no storage interface. STATUS worked.
+A split mixed-case RECOVER command received an acknowledgement while
+storage stayed absent. After safe eject and reconnect with power held,
+Windows bound both functions and read all 14 expected files by hash from
+the letterless, read-only 4 MiB MOUNTWEAZLE volume. All 73 reads completed
+(906 blocks). This shell latched recovery for the remaining SRAM run.
+The shared Rust attachment policy has separate one-shot tests.
+
+The writable fixture used two 26-sector RAM windows starting at LBA 2048
+in the synthetic disk, with active and pending copies in SRAM. Windows
+first failed CreateNew with 12 rejected writes. Captured directory
+differences included protected files' last-access dates in the same
+sector as the new entry. See DIR_LstAccDate in the
+[Microsoft FAT specification, p. 23](https://cscie92.dce.harvard.edu/spring2024/Microsoft%20Extensible%20Firmware%20Initiative%20FAT32%20File%20System%20Specification%2C%20Version%201.03%2C%2020001206.pdf#page=23).
+The corrected fixture discards only access-date edits at offsets 18–19
+of existing generated regular files. Other protected changes reject the
+transfer. The ARM model checked 16 packet interruption points in a
+two-sector write, mixed protected writes, guard integrity and rename.
+
+Windows created EDITTEST.TMP by volume GUID, flushed and closed it, read
+it back and renamed it to EDITTEST.TXT without replacing another file.
+The 594 bytes and all 14 original hashes matched before and after orderly
+USB reconnection. The controller completed 147 reads with zero rejected
+writes. Power stayed on. This scripted test used a private C adapter
+mirroring the Rust FAT rule. GUI editor saves, corruption recovery,
+production integration and power-loss durability remain open.
+
+Private logs, fixtures and SHA256SUMS are held outside Git under
+M1-volatile-20261221/Diagnostic-Policy. No flash, option-byte or drive
+operations were performed.
