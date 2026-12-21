@@ -306,3 +306,73 @@ simulations passed. This demonstrates CPU configuration and readback only.
 It leaves host bus reset, USB-engine access, actual bank switching, transfer
 integrity, throughput, enumeration and Windows binding open. Keep the
 production mapping unchanged.
+
+### Private SRAM enumeration and endpoint boundary test
+
+2026-12-21 · M1 #24/#25, MW-USB-01/02/03/05, ADR-003/004, checkout
+`59cca35`. The owner authorized private enumeration on the isolated V4.1
+after disconnected endpoint validation. [Private identity restrictions](USB_IDENTIFIER_REQUEST.md#private-test-exception-2026-12-21)
+apply. The probe links the existing Rust controller digest, diagnostic
+serial, configuration C and BOT decoder to a polling C adapter. The
+self-powered configuration uses 0x81 notification, 0x02/0x83 CDC OUT/IN
+and 0x84/0x05 BOT IN/OUT. The two BOT slots start at logical offsets
+848 and 912 to exercise the expanded bank. No backing disk, drive control,
+flash service, firmware updater or production console is linked.
+
+The first 5,380-byte SRAM image had SHA-256
+`d692b3981a5d7f2eab48e1cda9896f4243021e4f9585e457d17ac0a3d2f0e48a`.
+Windows had no matching test device before attachment. The product and
+24-hex serial format matched. The single composite parent bound usbccgp,
+MI_00 bound usbser (COM5) and MI_02 bound USBSTOR. Both children matched
+the same parent. Initial SWD counters showed two bus resets, 49 setups,
+one configuration and 454 acknowledged command status wrappers (CSWs).
+Later the CSW count reached 550. These counts do not identify individual
+opcodes or establish successful commands or BOT compliance.
+
+The first CDC sweep timed out after five completed device echoes. With
+a 350 ms observation interval the host saw all 63, 65, 127 and 129 bytes
+but zero bytes for the 64 and 128 byte cases until a one-byte marker
+followed. All six streams then matched including markers. This is a
+regression case for full-size final packets on a Windows stream. The
+revised echo fixture terminates each full 64-byte echo with a zero-length
+packet (ZLP) and keeps OUT backpressured through that acknowledgement.
+For the actual console, check termination at logical flush boundaries.
+
+The emulator used synthetic identifiers. Broad CPU memory instrumentation
+disturbed conditional execution in the BOT tag test. With hooks restricted
+to peripheral accesses, both identities, descriptor splitting, line coding,
+echo boundaries, VPD, no-medium sense, malformed wrapper and reset passed.
+The observed stack watermark was 1,096 bytes in emulation only.
+
+### Full-packet CDC retest on the alternate port
+
+The private echo fixture grew by 32 bytes to 5,412 bytes, SHA-256
+`6923c7d43bc9da67aaa50465c36cb66fb4e75bcdc99cc6fb74121294def9b708`.
+The independent build matched, the updated emulator checked backpressure
+until ZLP completion, and 16 loader cases passed. The first new connection
+showed no resets or setup traffic and no matched device. After a connection
+change Windows found the test controller on bus 10-2 (previously 2-15).
+The COM5 assignment persisted. Product, parent, 24-hex serial format, both
+interface relationships and usbccgp/usbser/USBSTOR services matched.
+The connection change does not isolate a cable, hub or controller cause.
+
+| Windows 11 private loopback | Observation |
+|---|---|
+| 13 marker-free writes from 1 to 1,024 bytes | 3,170 bytes matched, including 64, 128, 512 and 1,024 |
+| 63/64/65 and 127/128/129 bytes | All visible by 350 ms before markers, then exact including markers |
+| Ten sweeps of ten boundary sizes | 100 marker-free transfers, 31,360 bytes matched |
+
+SWD recorded 34 bus resets before the first successful sweep, unchanged
+through handback. The cause of that initial count remains open. During
+the tests the echo counter advanced from 0 to 592 and acknowledged CSWs
+from 318 to 418. This verifies the fixture's ZLP change on this setup.
+It does not qualify production console flushing, host reset behavior,
+sustained throughput, persistent identity or storage command semantics.
+
+After target USB removal the loader matched the SRAM image, halted,
+cleared the debug interrupt mask, requested system reset and disabled
+debug. The independent stock SWD transcript matched the pre-load check.
+The private replay archive is under M1-volatile-20261221/Private-USB.
+The build guard rejected the private flag on stock and distribution
+targets. Ordinary production and debug archives each passed ZIP integrity
+checks and contained no private image or matching test descriptor.

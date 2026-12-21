@@ -1,11 +1,11 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-21 · #52 reviewed Hardware setup and What you can do today. Disconnected USB register checks introduce no released features or user steps.",
+  "review": "2026-12-21 · #52 reviewed What you can do today, Hardware setup and Getting help. Isolated private USB experiments and build rejection for the private flag change no released user behavior.",
   "reviewed": {
     "artwork": "9cff511c5195b2dc1b2ac4808b24562f3fbedac7dc6d5f64b9c4b35ebe09d124",
-    "engineering": "16980d205fa3abdc48951db134f79106e26969077a019c1945ce62c345e1f044",
+    "engineering": "ec08041b9d6b3a30e8ebc3ea594791c4e0418cde14f71d8bd29ea40f369d863c",
     "firmware": "b04f99ee82d8d92ea8663235ee2a12567cdc736c96b9c13c92bc3d1a250dbecf",
-    "project and support": "76e72be3b459ba0846b48d7b4358cb75a757422faa8cce8e6febf3dc725d450c",
+    "project and support": "09d2e2ddd77740a37a3a810b9654b7604cafec28c58893ee38a920264df5bb1f",
     "tools and delivery": "1d3db6be32eb9d8784e1dc1bec8899523459bf9a10337743f2e8df92133dd18e",
     "wiki": "bad6d1cb54ab87137fdfea3f6ec16ee50ce7c0b7"
   },

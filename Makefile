@@ -1,3 +1,8 @@
+# Shared nonunique USB identity for isolated in-house tests only.
+# The standalone SRAM fixture must never enter firmware or release builds.
+ifneq ($(origin MW_PRIVATE_SRAM),undefined)
+$(error MW_PRIVATE_SRAM is forbidden for firmware builds and distribution)
+endif
 
 export FW_MAJOR := 1
 export FW_MINOR := 8
