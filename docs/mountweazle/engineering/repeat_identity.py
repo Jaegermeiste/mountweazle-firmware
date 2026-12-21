@@ -1,12 +1,11 @@
 # SPDX-License-Identifier: MIT
 """Compare private Windows observations by logical role across enumerations."""
 import argparse
-from datetime import datetime
 import json
 from pathlib import Path
 import sys
 
-from compare_identity import BINDING_FIELDS, compare, load
+from compare_identity import BINDING_FIELDS, compare, load, utc_key
 
 ROLES = ("drive_a", "drive_b", "diagnostics")
 EVENTS = ("reconnect", "reset", "restart", "resume")
@@ -62,8 +61,7 @@ def read_pairs(pairs):
             seen.append(path)
             sample = load(path)
             builds.add(sample["WindowsBuild"])
-            times[phase].append(datetime.fromisoformat(
-                sample["ObservedUtc"].replace("Z", "+00:00")))
+            times[phase].append(utc_key(sample["ObservedUtc"]))
             samples.append(sample)
         result[role] = samples
     if len(builds) != 1 or max(times[0]) >= min(times[1]):
@@ -71,9 +69,26 @@ def read_pairs(pairs):
     return result, min(times[0]), max(times[1])
 
 
+def review_roles(samples):
+    # Identical device descriptors are legitimate. If the time also matches,
+    # schema 1 cannot distinguish a copy from independent observations.
+    reports = {}
+    for role, pair in samples.items():
+        report = review(*pair, role)
+        coincident = any(
+            utc_key(sample["ObservedUtc"]) == utc_key(peer["ObservedUtc"])
+            and sample["Observation"] == peer["Observation"]
+            for other, other_pair in samples.items() if role != other
+            for sample, peer in zip(pair, other_pair, strict=True))
+        report["coincident_observation"] = coincident
+        report["needs_review"] |= coincident
+        reports[role] = report
+    return reports
+
+
 def review_pairs(pairs):
     samples, _, _ = read_pairs(pairs)
-    return {role: review(*pair, role) for role, pair in samples.items()}
+    return review_roles(samples)
 
 
 def review_series(directory, roles):
@@ -92,13 +107,14 @@ def review_series(directory, roles):
         if any(start <= finish and begin <= end for begin, finish in windows):
             raise ValueError("overlapping experiments")
         windows.append((start, end))
-        for role, (before, after) in samples.items():
+        for role, pair in review_roles(samples).items():
+            before = samples[role][0]
             anchor = reference.setdefault(role, before)
             if anchor["WindowsBuild"] != before["WindowsBuild"]:
                 raise ValueError("inconsistent build")
-            pair = review(before, after, role)
             baseline = review(anchor, before, role)
             result[f"{event}/{role}"] = {
+                "coincident_observation": pair["coincident_observation"],
                 "pair_needs_review": pair["needs_review"],
                 "same_binding_as_reconnect": baseline["same_binding_chain"],
                 "same_ids_as_reconnect": baseline["same_identifier_chain"],

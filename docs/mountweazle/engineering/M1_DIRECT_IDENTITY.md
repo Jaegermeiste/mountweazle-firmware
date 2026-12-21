@@ -131,3 +131,25 @@ actual Windows formatting remain distinct [host checks](../USB_HOST.md).
 Six new synthetic cases cover single and composite series, role isolation,
 pair and inter-experiment changes, UTF-16, incomplete or reused evidence,
 mixed arguments and build changes. No live Windows evidence was collected.
+
+## Capture timing and independent roles
+
+Local #29 follow-up on 63b451e for T-USB-02 and MW-SEC-01. The collector
+writes round-trip UTC timestamps with seven decimal places. The offline
+reader now orders all seven digits. It accepts calendar dates with a T,
+hours, minutes and seconds, optional one to seven fractional digits and
+Z or +00:00. It rejects invalid calendar values and excess precision.
+Two reported times one tick apart can be ordered. This does not establish
+the accuracy of the host clock.
+
+For each phase, the checker compares each role with its peers. Identical
+observations at the same UTC instant set `coincident_observation` on both
+roles and return review status 1. This includes re-encoded copies. Two
+legitimate observations can also coincide. Keep the originals and check
+the trace. Matching descriptors alone do not trigger the flag. A hard link
+to a reused input remains invalid (exit 2). The report contains no raw
+observations, times, identifiers or paths.
+
+The pair and four-event tests reproduced the lost tick and ambiguous copies
+with synthetic files. Run `python3 -B test_repeat_identity.py` here. Direct
+Windows binding, independent ancestry and drive letters remain unverified.

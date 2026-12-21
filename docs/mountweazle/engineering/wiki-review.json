@@ -1,9 +1,9 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-21 · #52 reviewed What you can do today. CDC close and re-open tests only. No live console instructions change.",
+  "review": "2026-12-21 · #52 reviewed What you can do today. Offline capture comparisons change no device behavior or user instructions.",
   "reviewed": {
     "artwork": "9cff511c5195b2dc1b2ac4808b24562f3fbedac7dc6d5f64b9c4b35ebe09d124",
-    "engineering": "a6f7cff0fcee291860e1cf00c0f105aa3aebf5bbdbf5367c6989ee0fe85f96d0",
+    "engineering": "e73a8e7dc9ad126b7bc90eb41f01e64c26277aaa0bbe04fe108216ab8ba78e6a",
     "firmware": "b04f99ee82d8d92ea8663235ee2a12567cdc736c96b9c13c92bc3d1a250dbecf",
     "project and support": "75a3987be4387af876dca971eb8ce6c53d9c42b4d9bbc47e3d23123524b7bfac",
     "tools and delivery": "1d3db6be32eb9d8784e1dc1bec8899523459bf9a10337743f2e8df92133dd18e",
