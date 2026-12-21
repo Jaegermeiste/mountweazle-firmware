@@ -627,3 +627,120 @@ Keep it outside Git. The device supplied RAM storage and USB transport.
 The host ran Rust reconstruction between images. This establishes one
 Windows editor path. Autonomous board recovery, unexpected removal,
 additional editors, other operating systems and flash durability remain open.
+
+## Expanded Rust staging over synthetic USB
+
+2026-12-21 · M1 #26 · EXP-07 · T-DIAG-03/04 · ADR-011 · MW-SEC-01.
+Base 5877370 passed all five hosted workflows including managed CodeQL
+with four uploads and zero results. The following work is subsequent
+local evidence. [Geometry and artwork](M1_SPARSE_VOLUME.md#expanded-root-and-controller-icon)
+describe the preceding Windows VHD trials.
+
+### Scope and memory
+
+The isolated [Rust stage](../../../mountweazle/probes/diagnostic-volume/stage32.rs)
+maps FAT, two root sectors and 24 data sectors into 27 dense slots.
+Two banks keep incomplete WRITE(10) data separate. The foreground owner
+publishes on the last consecutive packet only. Bus and BOT resets cancel
+the transfer while preserving the visible bank. Immutable reads outside
+the overlay use a generated sparse disk. The firmware release layout,
+default drive-letter policy and persistent bank encoding are unchanged.
+
+| Private test region | Bytes | Evidence |
+|---|---:|---|
+| ARM image including vectors, 0x20024000 | 6,596 | Linked text, zero data and BSS, SWD readback |
+| Stage at 0x20028000 | 27,660 | Two 13,824-byte banks and three 32-bit fields, ARM size assertion |
+| Sparse disk spans at 0x20030000 | 5,436 | Immutable fixture data uploaded and read back separately |
+| Stack reservation | 4,096 | Emulator watermark 1,072 bytes, physical sentinel checked |
+
+The earlier writable image used 7,480 bytes including its spans and two
+13,312-byte partition copies. The comparable subtotal increased from
+34,104 to 39,692 bytes (+5,588). Staging alone grew by 1,036 bytes.
+The upper 64 KiB arena holds 33,096 bytes of stage plus spans, excluding
+the end sentinel, gaps and any other clients. The code, mailbox and stack
+occupy separate addresses in the idle stock ring. Do not treat that space
+as available for concurrent Flux operation. These are static allocations
+and an emulated high-water mark, not a physical stack measurement.
+No target flash footprint or final production fit is established.
+
+### Safety and qualification
+
+Pinned in-house 1209:0001 only. The operator confirmed independent board
+power, SWD, insulated power lead, both enable jumpers open, USB unplugged
+at load and drives disconnected. The private loader verified the stock
+identity, clocks, mask and quiescent DMA, then loaded only the approved
+volatile test regions using the existing Timer 5 isolation sequence.
+No firmware flash, physical-media operation or settings activation.
+
+The host tested every FAT12 ownership bit, interrupted and invalid writes,
+and static entry protection. ARM emulation exercised all 52 sectors, all
+64-byte interruption points for two blocks, protected files, shared FAT
+nibbles, mixed writes, reset, access dates, a Windows capture and guards.
+Sixteen loader mocks passed. The retained private harness uses a single
+foreground owner and disjoint aligned SRAM regions. Capture reads only the
+visible synthetic bank and checks guards and stable reset and CSW counts.
+
+On Windows the opt-in fixed GPT volume mounted as MOUNTWEAZLE on H: with
+COM5, usbccgp, usbser and USBSTOR. All 14 original file hashes matched.
+The controller icon MWCTRL05.ICO (3,767 bytes) and AUTORUN.INF (30 bytes)
+matched their expected hashes. Windows returned attribute 7 on both
+(read-only, hidden and system). The latter contains only the icon directive.
+Hidden files can still be shown by host preferences. FAT attributes alone
+do not protect bytes. The stage protects the static mappings, contents
+and generated entries, ignoring coalesced access dates. Alternative OS
+icons share this attribute policy in offline tests only. Long-name
+records retain 0x0f. OS-created indexing files are not project assets.
+
+A GUID-bound CreateNew operation flushed and verified the 4,096-byte
+long-name temporary file. BENCH.INI changed from 4 to 5 ms. First normal
+eject returned 23, the next returned 0 without force. The private SWD
+capture contained 15 changed sectors, 11 remaining root entries and
+10 free clusters. All 27 captured pages round-tripped through the Rust
+host adapter. The strict fixture projection restored generation 2 and
+assembled a 5 ms candidate without changing active settings. The device
+handled block staging. The host performed cold reconstruction. General
+filesystem acceptance, autonomous recovery, flash durability and
+unexpected removal remain open.
+
+### Powered reconnect and return to stock
+
+After normal eject, the operator disconnected and reconnected only the
+GW data cable, leaving external power and SWD in place. Windows matched
+the same private parent, disk and partition GUIDs, H: and COM5. All 14
+expected hashes matched, including the edited 17-byte BENCH.INI (5 ms).
+The 4,096-byte temporary file matched byte for byte. MWCTRL05.ICO and
+AUTORUN.INF retained both their hashes and attribute 7. At inspection
+the controller reported four bus resets, two configurations, 165 completed
+reads out of 165 and zero rejected OUT transfers. This tests a powered
+USB reconnect. It does not establish persistence across power loss.
+
+Both normal eject sequences returned 23 on the first request and 0 on
+retry. No removal was forced. The reason for the transient failure is
+unresolved. After the operator unplugged USB, the host verified device
+absence and SWD matched the running SRAM image. Reset returned the core
+to the stock vector table at 0x08004000 with debug disabled. Independent
+preflight confirmed option 0x01fe and the original interrupt masks. The
+probe disconnected in software. See verify.log, remount.log,
+remount-release.log, remount-retry.log, remount-stock.log and
+remount-pre.log in the private session directory below.
+
+### Reproduction
+
+Use the core Rust toolchain and the [disposable trial procedure](M1_SPARSE_VOLUME.md#repeat-the-comparison).
+Run from the diagnostic-volume probe directory. Compile stage32.rs with
+`rustc --edition=2024 -Dwarnings --test stage32.rs -o "$out/stage32"`
+and run the result. Build stage32_replay.rs with the same options except
+replace `--test` with `-O` and use a different output name. Feed the
+original and candidate 52-sector indexed partitions concatenated on stdin,
+without GPT or footer. Success emits the normalized partition. Treat the
+base as trusted fixture data. This tool does not validate arbitrary disks.
+
+Private session evidence under m1-continue-99/nonflash/live/policy/stage32
+includes the guarded loader, SWD logs, Windows checks and synthetic capture.
+Never distribute private images or host metadata.
+
+| Artifact | SHA-256 |
+|---|---|
+| ARM image | `783f3ac9d2ddc11376463e81a9bb7702c84f6c11189f345c9b02c0e8c02a1d7d` |
+| Sparse spans | `d09596755213ca27634cb5bc1d753b7e8234a44a7973daed29049c7c9c4e6e85` |
+| Generated GPT disk | `525351e138040ca9a14e739002e522388b955d7b8fdc02b87c95144100723258` |

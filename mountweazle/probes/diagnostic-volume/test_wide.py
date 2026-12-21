@@ -2,13 +2,28 @@
 import struct
 import unittest
 
-from shared_icons import FRAMES, read, views
-from sparse_volume import BASE, SECTOR, icon, sector
+from shared_icons import ASSET_ATTRIBUTES, FRAMES, read, views
+from sparse_volume import BASE, ICON_INFO, SECTOR, expand, icon, sector
 from sparse_replay import Overlay
 from wide_replay import project
 
 
 class WideTests(unittest.TestCase):
+    def test_hidden_generated_assets(self):
+        # The FAT short entry owns attributes, including for long-name files.
+        self.assertEqual(ASSET_ATTRIBUTES, 7)
+        for alias, parts in zip((b"MWCTRL05ICO", b"VOLUME~1ICN", b"MWCTRL05PNG"),
+                                views().values(), strict=True):
+            raw = bytearray(8192 * SECTOR)
+            for header, table in ((1, 2), (8191, 8159)):
+                struct.pack_into("<Q", raw, header * SECTOR + 72, table)
+            boot = sector(raw, 0)
+            struct.pack_into("<HH", boot, 17, 16, 26)
+            expand(raw, [(alias, b"".join(parts)), (b"AUTORUN INF", ICON_INFO)], wide=True)
+            root = sector(raw, 2)
+            self.assertEqual(root[7*32 + 11], 7)
+            self.assertEqual(root[8*32 + 11], 7)
+
     def test_virtual_views(self):
         windows, apple, linux = views().values()
         self.assertEqual(b"".join(windows), icon(FRAMES, sizes=(16, 32, 48, 64)))

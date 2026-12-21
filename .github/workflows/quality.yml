@@ -38,6 +38,15 @@ jobs:
           q=mountweazle/quality
           shellcheck "$q"/*.sh
           python3 -B -W error -m unittest discover -s mountweazle/probes/diagnostic-volume
+          (
+            cd mountweazle/crates/core
+            stage=../../probes/diagnostic-volume/stage32.rs
+            replay=../../probes/diagnostic-volume/stage32_replay.rs
+            rustfmt --edition 2024 --check "$replay"
+            rustc --edition=2024 -Dwarnings -O "$replay" -o "$MW_OUT/stage32-replay"
+            rustc --edition=2024 -Dwarnings --test "$stage" -o "$MW_OUT/stage32"
+            "$MW_OUT/stage32"
+          )
           bash "$q/rust.sh" check
           for mode in check sanitize coverage fuzz; do
             bash "$q/host.sh" "$mode"

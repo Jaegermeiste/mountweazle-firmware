@@ -3,6 +3,13 @@
 from pathlib import Path
 import struct
 
+# Apply to the short entry of every generated platform asset, even when
+# a long name precedes it. Long-name records must retain 0x0f.
+READ_ONLY = 0x01
+HIDDEN = 0x02
+SYSTEM = 0x04
+ASSET_ATTRIBUTES = READ_ONLY | HIDDEN | SYSTEM
+
 SIZES = (16, 32, 48, 64)
 APPLE = {16: b"icp4", 32: b"icp5", 64: b"icp6"}
 FRAMES = Path(__file__).parent / "icons" / "indexed"

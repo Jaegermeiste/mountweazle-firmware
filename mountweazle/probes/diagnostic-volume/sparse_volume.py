@@ -9,6 +9,7 @@ import uuid
 import zlib
 
 import image
+from shared_icons import ASSET_ATTRIBUTES
 from metadata import BASE, SECTOR, digest, entry, link, sector
 
 ORIGINAL = 26
@@ -52,7 +53,7 @@ def expand(raw, assets, *, wide=False):
         count = (len(data) + SECTOR - 1) // SECTOR
         if not count or end + count > 340:
             raise ValueError("single FAT12 sector exceeded")
-        entry(sector(raw, 2), slot, alias, 0x07, end - 1 - int(wide), len(data))
+        entry(sector(raw, 2), slot, alias, ASSET_ATTRIBUTES, end - 1 - int(wide), len(data))
         for index in range(count):
             cluster = end + index - 1 - int(wide)
             link(raw, cluster, cluster + 1 if index + 1 < count else 0xfff)
