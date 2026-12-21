@@ -475,6 +475,18 @@ impl<const UNITS: usize> Controller<UNITS> {
             self.cancel(role);
         }
     }
+    // Controller integrity loss invalidates position on every drive. Keep
+    // independent connector faults latched even if the next sample clears.
+    fn shutdown(&mut self, signals: &[Signals; UNITS]) {
+        self.reset();
+        for (role, signal) in signals.iter().enumerate() {
+            self.drives[role].motion.cylinder = None;
+            if signal.fault && self.profiles[role].is_some() {
+                self.fail(role, Fault::Mechanism);
+            }
+        }
+    }
+
     pub fn fresh_attach(&mut self) {
         self.reset();
         self.post = Some(0);
@@ -515,8 +527,13 @@ impl<const UNITS: usize> Controller<UNITS> {
         checks: Checks,
         mut signals: [Signals; UNITS],
     ) -> Result<(), Denied> {
-        if self.clock_failed || now_ms < self.now || now_ms > u64::MAX - CLOCK_MARGIN_MS {
+        if self.clock_failed {
             self.reset();
+            return Err(Denied::Clock);
+        }
+        if now_ms < self.now || now_ms > u64::MAX - CLOCK_MARGIN_MS {
+            self.shutdown(&signals);
+            self.checks = checks;
             self.clock_failed = true;
             self.checks.clock = Outcome::Fail;
             return Err(Denied::Clock);
@@ -559,7 +576,7 @@ impl<const UNITS: usize> Controller<UNITS> {
         self.checks = checks;
         self.signals = signals;
         if !checks.safe_to_move() {
-            self.reset();
+            self.shutdown(&signals);
             return Err(Denied::Unsafe);
         }
         for role in 0..UNITS {
@@ -584,6 +601,7 @@ impl<const UNITS: usize> Controller<UNITS> {
                     _ => true,
                 }
                 && self.signals[role].index_edge
+                && self.signals[role].generation.is_some()
                 && matches!(
                     drive.motion.motor,
                     Motor::Starting | Motor::Settling | Motor::Ready

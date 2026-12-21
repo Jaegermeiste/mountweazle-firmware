@@ -1330,3 +1330,10 @@ M1 #11 still gates integration. No hardware qualification or gate changes.
 Local [health observation tests](engineering/M2_SIMULATION.md#health-observations-across-session-boundaries)
 for #33 exercise delayed results and separate session counts from mechanism
 totals. All 39 simulator tests passed. M1 #11 and hardware gates remain open.
+
+### M2 controller POST on 4baa53a
+
+Local [controller fault tests](engineering/M2_SIMULATION.md#controller-post-combinations-and-fault-containment)
+for #30, #32 and #33 passed 45 native tests, including 390,625 startup
+combinations. Three regressions now cover concurrent unit quarantine,
+clock fault diagnostics and absent-media INDEX pulses. M1 #11 remains open.

@@ -23,6 +23,8 @@ const GOOD: Checks = Checks {
     storage: Outcome::Pass,
     journal: Outcome::Pass,
     transport: Outcome::Pass,
+    compatibility: Outcome::Pass,
+    write_gate_control: Outcome::Pass,
 };
 const MEDIA: Recording = Recording {
     cylinders: BENCH.cylinders,
@@ -1290,4 +1292,226 @@ fn every_short_connector_history_requires_continuous_write_permission() {
             assert!(sim.finish(peer));
         }
     }
+}
+
+#[test]
+fn controller_shutdown_preserves_concurrent_unit_quarantine_without_replay() {
+    let failed = Checks {
+        storage: Outcome::Fail,
+        ..GOOD
+    };
+    for role in 0..2 {
+        let mut sim = ready();
+        let peer = 1 - role;
+        let pending = sim
+            .begin(role, Access::Write, TARGET.generation, SAMPLE.period_ms)
+            .unwrap();
+        let mut signals = [SIGNAL; 2];
+        signals[role].fault = true;
+        let now = SAMPLE.observed_ms + 1;
+        assert_eq!(sim.tick(now, failed, signals), Err(Denied::Unsafe));
+        assert!(!sim.write_gate());
+        assert_eq!(sim.selected_unit(), None);
+        assert_eq!(sim.motion(role).unwrap().fault, Some(Fault::Mechanism));
+        assert_eq!(sim.motion(peer).unwrap().fault, None);
+        for unit in 0..2 {
+            let motion = sim.motion(unit).unwrap();
+            assert_eq!(motion.motor, Motor::Off);
+            assert_eq!(motion.cylinder, None);
+        }
+        sim.tick(now + 1, GOOD, [SIGNAL; 2]).unwrap();
+        assert!(!sim.post_pending());
+        assert!(!sim.finish(pending));
+        assert_eq!(sim.request_motor(role), Err(Denied::Unavailable));
+        assert_eq!(sim.home(role), Err(Denied::Unavailable));
+        sim.home(peer).unwrap();
+        sim.tick(now + 2, GOOD, [SIGNAL; 2]).unwrap();
+        sim.tick(now + 2 + u64::from(BENCH.settle_ms), GOOD, [SIGNAL; 2])
+            .unwrap();
+        assert_eq!(sim.motion(peer).unwrap().cylinder, Some(0));
+        assert!(!sim.write_gate());
+    }
+}
+
+#[test]
+fn post_ignores_index_without_confirmed_media_and_continues_to_peer() {
+    let mut sim = pair();
+    let absent = Signals {
+        generation: None,
+        write_sample: None,
+        index_edge: true,
+        ..SIGNAL
+    };
+    let settled = u64::from(BENCH.spin_ms + BENCH.settle_ms);
+    let deadline = settled + u64::from(BENCH.index_timeout_ms);
+    for now in [
+        0,
+        u64::from(BENCH.spin_ms),
+        settled,
+        settled + 1,
+        settled + 1 + u64::from(SAMPLE.period_ms),
+        deadline,
+        deadline + 1,
+    ] {
+        sim.tick(now, GOOD, [absent, SIGNAL]).unwrap();
+    }
+    let motion = sim.motion(0).unwrap();
+    assert_eq!(motion.rotation, Outcome::Unavailable);
+    assert_eq!(motion.spin_up_ms, None);
+    assert_eq!(motion.rpm(), None);
+    assert_eq!(motion.fault, None);
+    assert_eq!(sim.selected_unit(), Some(0));
+}
+
+#[test]
+fn clock_regression_reports_other_simultaneous_post_failures() {
+    let mut sim = ready();
+    let failed = Checks {
+        config: Outcome::Fail,
+        journal: Outcome::Unavailable,
+        ..GOOD
+    };
+    assert_eq!(
+        sim.tick(SAMPLE.observed_ms - 1, failed, [SIGNAL; 2]),
+        Err(Denied::Clock)
+    );
+    let expected = Checks {
+        clock: Outcome::Fail,
+        ..failed
+    };
+    assert_eq!(sim.diagnostics(), expected);
+    assert_eq!(
+        sim.tick(SAMPLE.observed_ms, GOOD, [SIGNAL; 2]),
+        Err(Denied::Clock)
+    );
+    assert_eq!(sim.diagnostics(), expected);
+}
+
+const POST_RESULTS: [Outcome; 5] = [
+    Outcome::Pass,
+    Outcome::Fail,
+    Outcome::Warning,
+    Outcome::Skipped,
+    Outcome::Unavailable,
+];
+const MOTION_CHECKS: usize = 7;
+
+fn controller_checks(inputs: [Outcome; MOTION_CHECKS], journal: Outcome) -> Checks {
+    let [
+        clock,
+        memory,
+        config,
+        storage,
+        transport,
+        compatibility,
+        write_gate_control,
+    ] = inputs;
+    Checks {
+        clock,
+        memory,
+        config,
+        storage,
+        transport,
+        compatibility,
+        write_gate_control,
+        journal,
+    }
+}
+
+#[test]
+fn controller_post_matrix_blocks_motion_independently_of_journal() {
+    // Interpret every single prerequisite failure with all journal outcomes
+    // under Miri. Native runners also exhaust simultaneous failures.
+    let cases = if cfg!(miri) {
+        1 + MOTION_CHECKS * (POST_RESULTS.len() - 1)
+    } else {
+        POST_RESULTS.len().pow(MOTION_CHECKS as u32)
+    };
+    for case in 0..cases {
+        let mut digits = case;
+        let mut inputs = [Outcome::Pass; MOTION_CHECKS];
+        if cfg!(miri) {
+            if case != 0 {
+                inputs[(case - 1) % MOTION_CHECKS] = POST_RESULTS[1 + (case - 1) / MOTION_CHECKS];
+            }
+        } else {
+            for input in &mut inputs {
+                *input = POST_RESULTS[digits % POST_RESULTS.len()];
+                digits /= POST_RESULTS.len();
+            }
+        }
+        for journal in POST_RESULTS {
+            let checks = controller_checks(inputs, journal);
+            let mut sim = Controller::new([tested(0)], 1, checks).unwrap();
+            let result = sim.tick(0, checks, [SIGNAL]);
+            assert_eq!(sim.diagnostics(), checks);
+            assert_eq!(sim.volatile_only(), journal != Outcome::Pass);
+            assert!(!sim.write_gate());
+            if case == 0 {
+                assert_eq!(result, Ok(()));
+                assert_eq!(sim.selected_unit(), Some(0));
+                assert_eq!(sim.motion(0).unwrap().motor, Motor::Starting);
+            } else {
+                assert_eq!(result, Err(Denied::Unsafe));
+                assert_eq!(sim.selected_unit(), None);
+                assert_eq!(
+                    sim.motion(0).unwrap(),
+                    Motion {
+                        rotation: Outcome::Unavailable,
+                        ..Motion::default()
+                    }
+                );
+                assert_eq!(sim.request_motor(0), Err(Denied::Unsafe));
+            }
+        }
+    }
+}
+
+#[test]
+fn active_transfer_checks_preserve_safe_reads_but_never_replay_writes() {
+    for role in 0..2 {
+        for journal in POST_RESULTS {
+            for prerequisite in 0..MOTION_CHECKS {
+                for outcome in POST_RESULTS {
+                    let mut inputs = [Outcome::Pass; MOTION_CHECKS];
+                    inputs[prerequisite] = outcome;
+                    let checks = controller_checks(inputs, journal);
+                    let mut sim = ready();
+                    let pending = sim
+                        .begin(role, Access::Write, TARGET.generation, SAMPLE.period_ms)
+                        .unwrap();
+                    let now = SAMPLE.observed_ms + 1;
+                    let result = sim.tick(now, checks, [SIGNAL; 2]);
+                    assert_eq!(result.is_ok(), outcome == Outcome::Pass);
+                    let permitted = checks == GOOD;
+                    assert_eq!(sim.write_gate(), permitted);
+                    if outcome == Outcome::Pass && !permitted {
+                        let read = sim
+                            .begin(role, Access::Read, TARGET.generation, SAMPLE.period_ms)
+                            .unwrap();
+                        assert!(sim.finish(read));
+                    }
+                    sim.tick(now + 1, GOOD, [SIGNAL; 2]).unwrap();
+                    assert_eq!(sim.finish(pending), permitted);
+                    assert!(!sim.write_gate());
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn missing_unconfigured_connector_does_not_create_a_phantom_fault() {
+    let mut sim = Controller::new([None, tested(0)], 1, GOOD).unwrap();
+    let unsafe_gate = Checks {
+        write_gate_control: Outcome::Unavailable,
+        ..GOOD
+    };
+    assert_eq!(
+        sim.tick_units(0, unsafe_gate, &[Some(SIGNAL)]),
+        Err(Denied::Unsafe)
+    );
+    assert_eq!(sim.motion(0).unwrap().fault, None);
+    assert_eq!(sim.motion(1).unwrap().fault, None);
+    assert_eq!(sim.selected_unit(), None);
 }

@@ -1,10 +1,10 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-21 · #53 reviewed Hardware setup and What you can do today. Delayed health observations and session counters are simulator-only. No user steps changed.",
+  "review": "2026-12-21 · #53 reviewed Hardware setup and What you can do today. Simulated controller shutdown and absent-media checks leave actual jumper advice and supported features unchanged.",
   "reviewed": {
     "artwork": "9cff511c5195b2dc1b2ac4808b24562f3fbedac7dc6d5f64b9c4b35ebe09d124",
-    "engineering": "2803e26cb7c87953ce48bff84fd3d5ff9e2f5da4bb55aec391b37448f1a5c076",
-    "firmware": "ce7461310fa9a3b5eec45344434a4b15ef1cec1eb10f6475615e4054a38738ce",
+    "engineering": "0a6617ca21b9baea1648f13025572c66aead6823c3a79eae22ec3eba04bae67b",
+    "firmware": "6b8b0a49d19e9ba0a73a2e23240460829d59c8d1487c77aed0a93a440feaab3f",
     "project and support": "5bb4afa86833a2bdbbb8311b1c0649a25ddae7aee3af6a2416f412a31d2d7dd7",
     "tools and delivery": "77122ddc86c4bd6bf41a6234fb9835af10b184e4bd7b48365a024ae3cc00e44c",
     "wiki": "bad6d1cb54ab87137fdfea3f6ec16ee50ce7c0b7"

@@ -18,6 +18,10 @@ pub struct Checks {
     pub storage: Outcome,
     pub journal: Outcome,
     pub transport: Outcome,
+    /// Fixture verdict on persistent layout and firmware compatibility.
+    pub compatibility: Outcome,
+    /// Independent confirmation that the physical gate can be held inactive.
+    pub write_gate_control: Outcome,
 }
 impl Checks {
     pub fn safe_to_move(self) -> bool {
@@ -27,6 +31,8 @@ impl Checks {
             self.config,
             self.storage,
             self.transport,
+            self.compatibility,
+            self.write_gate_control,
         ]
         .into_iter()
         .all(|status| status == Outcome::Pass)

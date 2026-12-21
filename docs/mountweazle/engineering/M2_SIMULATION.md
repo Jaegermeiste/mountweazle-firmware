@@ -244,3 +244,47 @@ of archived counts and revision exhaustion. LLVM measured 801/809 lines,
 273/294 branches and 87/87 functions. The simulator's Thumb History grew
 from 80 to 96 bytes. ObservationTicket is 56 bytes and HealthSnapshot is
 120 bytes. Controller sizes remain 664/936 bytes. No target linkage.
+
+## Controller POST combinations and fault containment
+
+Host simulation based on `4baa53a` for #30, #32 and #33 under ADR-017.
+See [POST](../HARDWARE.md#post), MW-HLT-01, MW-DRV-03/06, MW-HW-02 and
+MW-SEC-01. The preceding health accounting commit passed [CI](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50740372270),
+[host quality](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50740372365),
+[ARM linkage](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50740372327),
+[guide review](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50740372265)
+and [CodeQL](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50740371772).
+
+Three regression tests failed before the changes.
+
+- A simultaneous controller and drive failure stopped both motors but lost
+  the drive fault. Shutdown now clears both position estimates and retains
+  the affected unit's quarantine. Restoring good controller observations
+  never resumes the transfer. The healthy peer can home explicitly.
+- A backwards clock hid other failing checks. Preserve the observations
+  from the first invalid turn with clock marked failed. The clock fault
+  stays latched even if a later turn presents good inputs.
+- Synthetic INDEX edges with no confirmed generation could pass rotation
+  POST. Ignore those edges, leave speed unavailable and permit peer POST.
+
+The fixture now supplies separate verdicts for layout/firmware compatibility
+and control of the write gate. Gate control means the ability to hold it
+inactive, independent of the WRITE-ENABLE jumper and media protection.
+These verdicts, clock, memory, configuration, storage and transport must
+all pass before motion. Configuration means the effective validated settings
+after any fallback. A non-passing journal alone permits safe reads but
+blocks writes. These are conservative simulation choices.
+
+The native matrix exercises all five outcomes for each of eight checks
+(390,625 startups). Only the five cases with all motion prerequisites
+passing start the motor. Miri uses 145 startup cases covering each single
+motion prerequisite against every journal state. All runners also test
+350 active-write cases across both roles, including safe read degradation,
+restoration and late completions. Run the drive-sim commands above.
+
+All 45 native tests passed. LLVM measured 817/825 lines, 279/300 branches
+and 88/88 functions. Four reviewed source positions moved without changing
+the limits. Thumb controller sizes remain 664/936 bytes for two/three
+roles. The model consumes verdicts supplied by the test harness. Actual
+layout validation, safe electrical state, INDEX sensing, controller recovery
+and physical write protection still need target evidence. No gate closed.

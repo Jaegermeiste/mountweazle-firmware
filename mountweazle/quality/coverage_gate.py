@@ -49,10 +49,10 @@ SIM_LIMITS = {"controller.rs": (8, 21)}
 SIM_REVIEWED = {
     ("controller.rs", 322, "return false;"),
     ("controller.rs", 439, "}"),
-    ("controller.rs", 690, "self.fail(role, Fault::Mechanism);"),
-    ("controller.rs", 691, "return;"),
-    ("controller.rs", 754, "self.fail(role, Fault::Sensor);"),
-    ("controller.rs", 755, "return;"),
+    ("controller.rs", 708, "self.fail(role, Fault::Mechanism);"),
+    ("controller.rs", 709, "return;"),
+    ("controller.rs", 772, "self.fail(role, Fault::Sensor);"),
+    ("controller.rs", 773, "return;"),
 }
 
 
