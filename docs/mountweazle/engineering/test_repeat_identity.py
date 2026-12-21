@@ -16,12 +16,12 @@ class CaptureFixture(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name)
         self.args = []
-        for role in repeat_identity.ROLES:
+        for order, role in enumerate(repeat_identity.ROLES):
             self.args.append("--" + role.replace("_", "-"))
             for phase in range(2):
                 path = self.root / f"PRIVATE-{role}-{phase}.json"
                 sample = capture("GenDisk" if role == "diagnostics" else "USBSTOR\\GenSFloppy")
-                sample["ObservedUtc"] = f"2026-12-20T0{phase}:00:00Z"
+                sample["ObservedUtc"] = f"2026-12-20T0{phase}:00:0{order}Z"
                 path.write_text(json.dumps(sample))
                 self.args.append(str(path))
 
@@ -40,6 +40,31 @@ class RepeatIdentity(CaptureFixture):
             self.run_check(self.args[start:start + 3], 0)
         report = self.run_check(self.args, 0)
         self.assertEqual(set(report), set(repeat_identity.ROLES))
+
+    def test_seventh_decimal_preserves_capture_order(self):
+        paths = [Path(name) for name in self.args[1:3]]
+        def stamp(path, fraction):
+            sample = json.loads(path.read_text())
+            sample["ObservedUtc"] = "2026-12-20T00:00:00." + fraction
+            path.write_text(json.dumps(sample))
+        stamp(paths[0], "1234567Z")
+        stamp(paths[1], "1234568+00:00")
+        self.run_check(self.args[:3], 0)
+        for invalid in ("1234567+00:00", "1234566Z", "123456789Z", "1234569+01:00"):
+            stamp(paths[1], invalid)
+            self.run_check(self.args[:3], 2)
+
+    def test_duplicate_role_observation_requires_review_even_when_reencoded(self):
+        # Same hardware IDs alone are allowed. A matching instant too is ambiguous.
+        self.run_check(self.args, 0)
+        sample = json.loads(Path(self.args[1]).read_text())
+        sample["ObservedUtc"] = "2026-12-20T00:00:00.0000000+00:00"
+        Path(self.args[4]).write_text(json.dumps(sample, indent=2), encoding="utf-16")
+        report = self.run_check(self.args, 1)
+        for role in ("drive_a", "drive_b"):
+            self.assertTrue(report[role]["coincident_observation"])
+            self.assertTrue(report[role]["needs_review"])
+        self.assertFalse(report["diagnostics"]["needs_review"])
 
     def test_generic_or_ambiguous_floppy_requires_review(self):
         path = Path(self.args[2])
@@ -118,6 +143,14 @@ class IdentitySeries(CaptureFixture):
                              ["restart/drive_b"])
             for path, original in originals.items():
                 path.write_text(original)
+
+    def test_duplicate_after_capture_marks_both_roles_in_one_event(self):
+        folder = self.root / "resume"
+        (folder / "drive_b-after.json").write_bytes((folder / "drive_a-after.json").read_bytes())
+        report = self.run_check(self.series, 1)
+        flagged = {key for key, row in report.items() if row["coincident_observation"]}
+        self.assertEqual(flagged, {"resume/drive_a", "resume/drive_b"})
+        self.assertTrue(all(report[key]["pair_needs_review"] for key in flagged))
 
     def test_mixed_pair_and_series_arguments(self):
         for extra in (self.series[:2], self.series[2:], self.args[:3]):

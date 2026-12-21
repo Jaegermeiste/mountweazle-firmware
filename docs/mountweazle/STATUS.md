@@ -1293,6 +1293,13 @@ extracted all 68 Rust files without errors. The subsequent local
 [stopped-bank regression](engineering/M1_IRQ_COVERAGE.md#stopped-cdc-receive-bank-after-an-odd-packet-count)
 covers #25/#27. Real endpoint stop timing and Windows binding remain open.
 
+### M1 offline Windows capture review on 63b451e
+
+Local #29 [capture checks](engineering/M1_DIRECT_IDENTITY.md#capture-timing-and-independent-roles)
+preserve seven timestamp digits and flag coincident role observations.
+All 52 engineering tests passed on synthetic and existing fixtures.
+PID approval, a bench image and direct Windows observations remain open.
+
 ### M2 simulation branch only
 
 M1 remains the priority and #11 remains open. The isolated
