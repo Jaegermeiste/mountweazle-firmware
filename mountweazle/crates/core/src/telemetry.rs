@@ -268,3 +268,25 @@ impl<const CRITICAL: usize, const ROUTINE: usize, const DEPTH: usize, const PAGE
         result
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn exhausted_history_never_wraps_or_replaces_pending_evidence() {
+        let pools = JournalPools::<2, 4, 4, 256>::new(core::num::NonZeroU32::MIN, 0).unwrap();
+        let mut log = ControllerLog::new(1, pools);
+        log.sequence = u32::MAX - 1;
+        log.emit(Kind::UsbControllerFault);
+        log.emit(Kind::UsbControllerFault);
+        assert_eq!(log.runtime.pop().unwrap().sequence, u32::MAX);
+        assert!(log.runtime.pop().is_none());
+        assert_eq!(log.suppressed(), (0, 0, 1));
+        assert!(
+            log.pools
+                .service(Pool::Critical)
+                .volatile_event(1)
+                .is_none()
+        );
+    }
+}

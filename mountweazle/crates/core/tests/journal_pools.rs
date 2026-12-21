@@ -605,6 +605,14 @@ fn quarantine_preserves_crash_without_recursively_logging_to_failed_flash() {
         )))
     );
     let reads = nor.reads.get();
+    assert_eq!(
+        log.pools.crash_snapshot(&nor, &mut recovered_bytes),
+        Err(Error::Unavailable)
+    );
+    assert_eq!(
+        log.archive(&slot, &nor, &mut recovered_bytes),
+        Err(Error::Unavailable)
+    );
     for tick in 5..100 {
         assert_eq!(
             log.poll(tick, true, &mut nor, &mut scratch),
@@ -665,4 +673,106 @@ fn committed_crash_survives_cold_start_and_is_frozen_outside_flash() {
     volume.read(CRASH_SECTOR, &mut sector).unwrap();
     assert_eq!(&sector[..CRASH_TEXT.len()], CRASH_TEXT);
     assert!(volume.write(CRASH_SECTOR, &[0; 512]).is_err());
+}
+
+#[test]
+fn invalid_retention_and_wrong_geometry_never_start_the_controller() {
+    use mountweazle_core::{
+        retained::{REPORT_BYTES, Retained},
+        telemetry::ControllerLog,
+    };
+    let mut log = ControllerLog::new(1, pools());
+    let mut nor = Nor::default();
+    let slot = Retained::empty();
+    let mut copy = [0; REPORT_BYTES];
+    assert!(slot.capture(b"not a panic"));
+    assert_eq!(
+        log.archive(&slot, &nor, &mut copy),
+        Err(Error::InvalidCrash)
+    );
+    assert_eq!(log.runtime.pop().unwrap().kind, Kind::RetainedInvalid);
+    nor.pages.pop();
+    assert_eq!(log.pools.crash_snapshot(&nor, &mut copy), Err(Error::Size));
+    assert_eq!(log.archive(&slot, &nor, &mut copy), Err(Error::Size));
+    assert_eq!(log.runtime.pop().unwrap().kind, Kind::JournalUnavailable);
+    assert!(nor.starts.is_empty());
+    assert_eq!(nor.reads.get(), 0);
+}
+
+#[test]
+fn incompatible_and_torn_critical_batches_keep_first_fault_in_ram() {
+    use mountweazle_core::retained::{REPORT_BYTES, Retained, archived};
+    let mut owner = pools();
+    let mut nor = Nor::default();
+    let slot = Retained::empty();
+    assert!(slot.capture(CRASH_TEXT));
+    let mut copy = [0; REPORT_BYTES];
+    for page in &mut nor.pages[..CRITICAL_PAGES] {
+        page[0] = 0;
+    }
+    assert_eq!(owner.crash_snapshot(&nor, &mut copy), Err(Error::Damaged));
+    for (payload, ordinary) in [(b"invalid".as_slice(), false), (&[0; 18], true)] {
+        let first = &mut nor.pages[0];
+        record::prepare(first, Store::Events, 1, payload).unwrap();
+        first[PAGE_BYTES - MARKER_BYTES..].fill(0);
+        if ordinary {
+            assert_eq!(archived(first), Ok(None));
+        } else {
+            assert!(archived(first).is_err());
+            assert_eq!(
+                owner.archive_crash(&slot, &nor, &mut copy),
+                Err(Error::Damaged)
+            );
+            assert_eq!(slot.recover(&mut copy).unwrap().unwrap().text(), CRASH_TEXT);
+        }
+    }
+}
+
+#[test]
+fn journal_retry_is_visible_but_never_enqueues_another_write() {
+    use mountweazle_core::telemetry::ControllerLog;
+    let mut log = ControllerLog::new(1, pools());
+    let mut nor = Nor::default();
+    let mut scratch = [0; PAGE_BYTES];
+    log.emit(Kind::UsbControllerFault);
+    log.poll(0, true, &mut nor, &mut scratch).unwrap();
+    let (_, operation, image) = nor.pending.as_mut().unwrap();
+    assert_eq!(*operation, Operation::ProgramBody);
+    image[0] ^= 1;
+    log.poll(1, true, &mut nor, &mut scratch).unwrap();
+    assert_eq!(log.runtime.pop().unwrap().kind, Kind::UsbControllerFault);
+    assert_eq!(log.runtime.pop().unwrap().kind, Kind::JournalRetry);
+    assert!(log.pools.service(Pool::Routine).volatile_event(0).is_none());
+    for tick in 2..10 {
+        log.poll(tick, true, &mut nor, &mut scratch).unwrap();
+    }
+    assert_eq!(log.pools.diagnostic_state(), State::Idle);
+}
+
+#[test]
+fn repeated_critical_readback_failure_preserves_retained_report() {
+    use mountweazle_core::retained::{REPORT_BYTES, Retained};
+    use mountweazle_core::telemetry::ControllerLog;
+    let mut log = ControllerLog::new(1, pools());
+    let mut nor = Nor::default();
+    let mut scratch = [0; PAGE_BYTES];
+    log.emit(Kind::UsbControllerFault);
+    for tick in 0..=5 {
+        log.poll(tick, true, &mut nor, &mut scratch).unwrap();
+        if let Some((_, Operation::ProgramBody, image)) = nor.pending.as_mut() {
+            image[0] ^= 1;
+        }
+    }
+    assert_eq!(
+        log.pools.diagnostic_state(),
+        State::VolatileOnly(Fault::Readback)
+    );
+    let slot = Retained::empty();
+    assert!(slot.capture(CRASH_TEXT));
+    let mut copy = [0; REPORT_BYTES];
+    assert_eq!(
+        log.pools.archive_crash(&slot, &nor, &mut copy),
+        Err(Error::Unavailable)
+    );
+    assert_eq!(slot.recover(&mut copy).unwrap().unwrap().text(), CRASH_TEXT);
 }

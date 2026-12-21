@@ -237,3 +237,15 @@ fn page_batch_capacity_and_fault_history_under_routine_rotation() {
         );
     }
 }
+
+#[test]
+fn wrong_replacement_size_never_touches_scratch() {
+    let candidate = settings::validate(CFG, &LIMIT).unwrap();
+    let erased = [0xff; 160];
+    let mut short = [0x55; 159];
+    assert!(matches!(
+        replacement([&erased, &erased], None, &candidate, &LIMIT, &mut short),
+        Err(Error::Size)
+    ));
+    assert_eq!(short, [0x55; 159]);
+}

@@ -40,7 +40,7 @@ Branch protection is a separate repository setting.
 | C check | Six Linux host fixtures, GCC and Clang with warnings fatal, GCC analyzer, Cppcheck, selected clang-tidy checks. Clang uses NDEBUG. Format new harnesses with clang-format. MSVC C11 /W4 /WX runs layout, bulk and upper ownership on Windows. |
 | Rust check | Frozen debug and release tests, format, Clippy, warnings fatal, capture fixture and Thumb library. Windows runs core tests. Reject any core dependency or changed MIT declaration pending license and advisory review. Add locked audit tooling before admitting third-party crates. |
 | Sanitizers | Clang ASan/UBSan instrument the host C side. Separate Rust ASan instruments core tests. MSan covers layout, bulk, upper and compact memory. The non-PIE absolute linker fixture and mixed Rust FFI require different instrumentation. |
-| Coverage and stress | Retain LLVM line and region reports. C totals include fixtures. Rust totals exclude tests. Review uncovered safety paths and investigate regressions. Exercise corrupt and interrupted settings commits, PMA allocation and settings parsing with reproducible inputs. |
+| Coverage and stress | Retain LLVM line and region reports. C totals include fixtures. Rust totals exclude separate tests directories and include inline unit tests. Review uncovered safety paths and investigate regressions. Exercise corrupt and interrupted settings commits, PMA allocation and settings parsing with reproducible inputs. |
 | Resources | Compare production and debug link sizes, SRAM reservations, guard failures and emulated image hashes. Investigate every unexpected delta before accepting a new baseline. |
 
 The stable Rust check enforces the [naming rules](CODING_STANDARD.md#parameter-and-variable-names).
@@ -220,3 +220,46 @@ For the proposed source bundle, the accompanying LGPL v3 and GPL v3 texts were c
 At d00ba44ff7ac3a48bf5fcc8db9f20ea986e9b569 both GitHub-generated archives matched the local Git export for all 148 regular files by repository path, SHA-256 of uncompressed contents and executable flag. This includes COPYING, LICENSE, NOTICE, the unchanged DFU converter and both full GNU license texts. The downloaded [tar.gz](https://codeload.github.com/Jaegermeiste/mountweazle-firmware/tar.gz/d00ba44ff7ac3a48bf5fcc8db9f20ea986e9b569) and [ZIP](https://codeload.github.com/Jaegermeiste/mountweazle-firmware/zip/d00ba44ff7ac3a48bf5fcc8db9f20ea986e9b569) had SHA-256 values fff968eb3386f8f10f7cb545c76bef0905cbe9e21caaf595722aca86406359a1 and 25188b7800ee1c44e2a2fafe5377f2d233a969633a1ef4234a1f5626961954d0 respectively. These identify the retrieved containers; regenerated archives can use different compression.
 
 Run `python3 docs/mountweazle/engineering/verify_source_archive.py REVISION ARCHIVE` from a checkout containing the commit. Use the archive URL for the full SHA. The checker reads regular file members without extracting to the filesystem, compares against Git's export rules and fails on unsupported non-directory member types. Negative ZIP fixtures with NOTICE missing, edited, made executable or accompanied by an extra file were all rejected. Repeat for each intended release revision.
+
+### Reviewing Rust coverage changes
+
+Use the stable coverage command above for each change. For extended checks,
+run `RUSTUP_TOOLCHAIN=nightly-2026-12-09 bash mountweazle/quality/rust.sh branches`
+with that toolchain's llvm-tools-preview installed. Keep the LLVM report
+and annotated listing together. The branch option is for host tests only.
+Inspect the failed artifact even if the overall percentage rose.
+
+[coverage_gate.py](../../../mountweazle/quality/coverage_gate.py) checks the
+27 measured core modules. The crate root declares modules only. A newly
+executable root needs explicit review. Stable and nightly reject unreviewed
+zero-count listing lines by module, number and text. A covered or relocated
+exception also prompts review. Check the source diff, add a test where
+possible, retire stale entries and tighten improved limits in the same
+review. Never auto-refresh the list. Per-file LLVM missed-line ceilings
+also cover discrepancies between the summary and merged source listing.
+Nightly separately limits missed branch outcomes per file. Equal-count
+swaps within a file can escape that branch check. Inspect the annotated
+true/false outcomes at changes to reset, ownership, write and recovery paths.
+
+The 2026-12-21 [M1 measurements](M1_IRQ_COVERAGE.md) include 22 missed
+LLVM lines. Seven distinct zero-count source rows appear in the merged
+listing. The additional summary counts are in device_recovery (1),
+flash_service (2), journal_pools (1), persistence (5), settings (2) and
+telemetry (4). Keep those counts open. A merged listing can combine
+multiple functions and generic instances. It cannot establish execution
+of each instance. The following are reasons for retaining the guards,
+not proofs of unreachability.
+
+| Core source and line | Review |
+| --- | --- |
+| bulk_io 243 | The IN completion path checks packet direction before dispatch. |
+| composite 219 | Reset starts cancellation before the all-idle drain. Revisit if cancellation can race a producer. |
+| diagnostic_fat 368 | Directory validation rejects duplicate names before the second matching lookup. |
+| flash_service 211 | Acknowledgement rechecks the page just verified through the same immutable borrow. |
+| foreground 78 | The serialized turn validates the ticket before retiring it. Revisit if IRQs can mutate the port mid-turn. |
+| scsi 217 | Non-floppy requests are filtered before the floppy mode page builder. |
+| transport 191 | Expected endpoint and phase are checked before clearing a halt. |
+
+Exercise public failure paths before adding private test scaffolding.
+Keep production guards and the original coverage filters. Measure branch,
+region and line results independently. None demonstrates bench safety.

@@ -62,6 +62,7 @@ jobs:
           path: |
             ${{ runner.temp }}/quality/*.log
             ${{ runner.temp }}/quality/*-report.txt
+            ${{ runner.temp }}/quality/*-lines.txt
             ${{ runner.temp }}/quality/failures/
             ${{ runner.temp }}/quality/corpus/
 
@@ -107,7 +108,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y clang
-          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component miri,rust-src
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component miri,rust-src,llvm-tools-preview
+          MW_OUT="$RUNNER_TEMP/branches" bash mountweazle/quality/rust.sh branches
           bash mountweazle/quality/rust.sh miri
           bash mountweazle/quality/rust.sh asan
       - name: Prove bounded BOT decoder contract
@@ -122,6 +124,7 @@ jobs:
         with:
           name: extended-quality
           path: |
+            ${{ runner.temp }}/branches/*.txt
             ${{ runner.temp }}/proof.log
             ${{ runner.temp }}/rust-fuzz/settings.log
             ${{ runner.temp }}/rust-fuzz/settings-corpus/

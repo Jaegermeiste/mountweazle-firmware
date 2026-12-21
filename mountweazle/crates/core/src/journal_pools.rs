@@ -305,3 +305,60 @@ pub enum Archive {
     Pending,
     Verified,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Backend {
+        pages: [[u8; 1]; 4],
+        started: Option<usize>,
+    }
+    impl JournalFlash for Backend {
+        fn page_count(&self) -> usize {
+            self.pages.len()
+        }
+    }
+    impl Flash for Backend {
+        fn page(&self, index: usize) -> &[u8] {
+            &self.pages[index]
+        }
+        fn start(&mut self, index: usize, _: Operation, _: &[u8]) -> Result<(), Fault> {
+            self.started = Some(index);
+            Ok(())
+        }
+        fn completion(&mut self) -> Completion {
+            Completion::Done
+        }
+    }
+
+    #[test]
+    fn reject_neighboring_pool_and_overflow_before_translation() {
+        let mut backend = Backend {
+            pages: [[0], [1], [2], [3]],
+            started: None,
+        };
+        let count = backend.page_count();
+        let mut ring = Ring {
+            backend: &mut backend,
+            first_page: 1,
+            page_count: count - 2,
+        };
+        assert_eq!(ring.page(0), &[1]);
+        assert_eq!(ring.page(1), &[2]);
+        ring.start(1, Operation::Erase, &[]).unwrap();
+        assert!(matches!(ring.completion(), Completion::Done));
+        assert_eq!(ring.backend.started.take(), Some(2));
+        for page in [ring.page_count, usize::MAX] {
+            assert!(ring.page(page).is_empty());
+            for command in [
+                Operation::Erase,
+                Operation::ProgramBody,
+                Operation::ProgramMarker,
+            ] {
+                assert_eq!(ring.start(page, command, &[]), Err(Fault::Protection));
+            }
+        }
+        assert_eq!(backend.started, None);
+    }
+}

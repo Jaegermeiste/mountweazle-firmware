@@ -153,3 +153,19 @@ impl Console {
         )))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn oversize_output_never_sends_a_prefix_or_poisons_the_next_reply() {
+        let mut line = Line::default();
+        let buffer = [b'X'; BULK_PACKET as usize];
+        let packet = core::str::from_utf8(&buffer).unwrap();
+        assert_eq!(
+            line.render(format_args!("{packet}!")),
+            b"ERROR line too long\r\n"
+        );
+        assert_eq!(line.render(format_args!("OK\r\n")), b"OK\r\n");
+    }
+}

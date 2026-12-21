@@ -422,3 +422,29 @@ impl<'a> Commit<'a> {
         Progress::ProgramMarker(next)
     }
 }
+
+#[cfg(test)]
+#[test]
+fn repeated_crash_request_keeps_pending_image() {
+    use crate::{
+        record::PAGE_BYTES,
+        retained::{REPORT_BYTES, Retained},
+    };
+    let slot = Retained::empty();
+    assert!(
+        slot.capture(b"CRITICAL Rust assert boot=7 last_uptime_s=42\r\nprobe.rs:1:2 in run\r\n")
+    );
+    let mut copy = [0; REPORT_BYTES];
+    let report = slot.recover(&mut copy).unwrap().unwrap();
+    let erased = [0xff; PAGE_BYTES];
+    let pages = [erased.as_slice(); 2];
+    let mut writer = JournalWriter::<2, PAGE_BYTES>::default();
+    assert_eq!(writer.begin_crash(pages.into_iter(), &report), Ok(true));
+    let mut first = erased;
+    first.copy_from_slice(writer.pending().unwrap().prepared());
+    assert_eq!(
+        writer.begin_crash(pages.into_iter(), &report),
+        Err(Error::Busy)
+    );
+    assert_eq!(writer.pending().unwrap().prepared(), first);
+}

@@ -288,3 +288,45 @@ fn late_physical_marker_preserves_volatile_batch_until_cold_recovery() {
         3
     );
 }
+
+#[test]
+fn lost_marker_notification_recovers_by_readback_without_another_program() {
+    let (mut service, mut flash) = setup(1);
+    for tick in [0, 2] {
+        service.poll(tick, true, &mut flash);
+        flash.result = Some(Ok(true));
+        service.poll(tick + 1, false, &mut flash);
+    }
+    service.poll(4, true, &mut flash);
+    let (index, operation, _) = flash.active.unwrap();
+    assert_eq!(operation, Operation::ProgramMarker);
+    // A real marker followed by a controller error leaves uncertain completion.
+    flash.pages[index][62..].fill(0);
+    flash.result = Some(Err(Fault::Program));
+    assert_eq!(service.poll(5, false, &mut flash), State::Pending);
+    assert_eq!(service.poll(6, false, &mut flash), State::Idle);
+    assert_eq!(flash.starts.len(), 3);
+    assert_eq!(service.workload().committed_events, 1);
+}
+
+#[test]
+fn truncated_idle_readback_disables_writes() {
+    struct Short;
+    impl Flash for Short {
+        fn start(&mut self, _: usize, _: Operation, _: &[u8]) -> Result<(), Fault> {
+            panic!("unexpected write")
+        }
+        fn completion(&mut self) -> Completion {
+            panic!("nothing outstanding")
+        }
+        fn page(&self, _: usize) -> &[u8] {
+            &[0; 63]
+        }
+    }
+    let (mut service, _) = setup(0);
+    assert_eq!(
+        service.poll(0, true, &mut Short),
+        State::VolatileOnly(Fault::Readback)
+    );
+    assert_eq!(service.volatile_event(0), Some(event(7)));
+}

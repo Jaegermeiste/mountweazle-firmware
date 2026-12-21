@@ -345,6 +345,7 @@ fn diagnostic_reset_cannot_authorize_a_settings_marker_on_the_same_controller() 
         assert!(!tx.drain_cancelled(false));
         readback[2][PAGE_BYTES - MARKER_BYTES..].fill(0);
         assert!(tx.drain_cancelled(true));
+        tx.cancel(); // A second cancellation after drain must leave the controller reusable.
         marker
     };
     // A late physical marker is discoverable, but it cannot acknowledge

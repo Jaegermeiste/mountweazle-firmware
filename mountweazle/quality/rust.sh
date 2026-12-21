@@ -89,11 +89,14 @@ INI
         cargo miri test --frozen --test crash_log;;
     asan)
         RUSTFLAGS="-Zsanitizer=address -Dwarnings" cargo test --frozen --target x86_64-unknown-linux-gnu;;
-    valgrind|coverage)
+    valgrind|coverage|branches)
         dir=$(mktemp -d "$out/$mode.XXXXXX")
-        if [[ $mode == coverage ]]; then
+        if [[ $mode != valgrind ]]; then
             profile=()
             export RUSTFLAGS="-Dwarnings -Cinstrument-coverage -Ccodegen-units=1"
+            if [[ $mode == branches ]]; then
+                export RUSTFLAGS="$RUSTFLAGS -Zcoverage-options=branch"
+            fi
             export LLVM_PROFILE_FILE="$dir/%m-%p.profraw"
         else
             profile=(--release)
@@ -115,18 +118,23 @@ PY
         fi
         objects=()
         for bin in "${bins[@]}"; do
-            if [[ $mode == coverage ]]; then
+            if [[ $mode != valgrind ]]; then
                 "$bin" --test-threads=1
                 objects+=(-object "$bin")
             else
                 memcheck "$bin"
             fi
         done
-        if [[ $mode == coverage ]]; then
-            llvm=$(rustc --print target-libdir)/../bin
+        if [[ $mode != valgrind ]]; then
+            llvm=${MW_LLVM_BIN:-$(rustc --print target-libdir)/../bin}
             "$llvm/llvm-profdata" merge -sparse "$dir"/*.profraw -o "$dir/core.profdata"
-            "$llvm/llvm-cov" report "${objects[@]}" -instr-profile="$dir/core.profdata" \
-                -ignore-filename-regex='(^|/)(tests|rustc|rustlib|\.cargo)/' | tee "$out/core-report.txt"
+            args=("${objects[@]}" -instr-profile="$dir/core.profdata"
+                  -ignore-filename-regex='(^|/)(tests|rustc|rustlib|\.cargo)/')
+            report=core
+            if [[ $mode == branches ]]; then report=branches; fi
+            "$llvm/llvm-cov" report "${args[@]}" | tee "$out/$report-report.txt"
+            "$llvm/llvm-cov" show "${args[@]}" -show-branches=count > "$out/$report-lines.txt"
+            python3 -B ../../quality/coverage_gate.py "$out" "$report"
         fi;;
-    *) echo "Expected check, coverage, valgrind, fuzz, miri or asan" >&2; exit 2;;
+    *) echo "Expected check, coverage, branches, valgrind, fuzz, miri or asan" >&2; exit 2;;
 esac

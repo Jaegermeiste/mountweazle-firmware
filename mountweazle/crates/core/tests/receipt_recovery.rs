@@ -168,3 +168,40 @@ fn exhausted_ids_cannot_wrap_or_leave_recovery_locked_out() {
     assert_eq!(history([&image, &right]), History::RecoveryRequired);
     assert!(Challenge::new([&image, &right], next_attempt()).is_ok());
 }
+
+#[test]
+fn ambiguous_receipts_cannot_advance_the_context() {
+    use mountweazle_core::record::{self, MARKER_BYTES, Store};
+    assert_eq!(
+        history([&BLANK, &BLANK[..SLOT_BYTES - 1]]),
+        History::RecoveryRequired
+    );
+    assert_eq!(
+        prepare_receipt(
+            REQUEST,
+            &submit(1, 1, 1, [0; 16]),
+            1,
+            1,
+            LOST,
+            &mut [0; SLOT_BYTES]
+        ),
+        Err(Error::Context)
+    );
+    let mut slots = provision::<SLOT_BYTES>(LOST, FRESH);
+    for payload in [b"MWRA".as_slice(), b"short"] {
+        record::prepare(&mut slots[0], Store::StatusReceipt, 1, payload).unwrap();
+        slots[0][SLOT_BYTES - MARKER_BYTES..].fill(0);
+        assert_eq!(history([&slots[0], &slots[1]]), History::RecoveryRequired);
+    }
+    let challenge = Challenge::new(LOST, next_attempt()).unwrap();
+    let prompt = challenge.prompt();
+    let mut image = BLANK;
+    let attempt = challenge.confirm(&prompt, FRESH, &mut image).unwrap();
+    let mut committed = BLANK;
+    committed.copy_from_slice(attempt.first().prepared());
+    committed[SLOT_BYTES - MARKER_BYTES..].fill(0);
+    assert!(matches!(
+        attempt.second(&committed, &mut [0; SLOT_BYTES - 1]),
+        Err(Error::Request)
+    ));
+}

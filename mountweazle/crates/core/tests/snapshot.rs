@@ -397,3 +397,33 @@ fn unreadable_factory_identity_never_proves_recovery_origin() {
         ));
     }
 }
+
+#[test]
+fn oversized_components_and_zero_generation_are_rejected_before_activation() {
+    use mountweazle_core::record::{MAX_PAYLOAD, checksum};
+    let oversized = [b'x'; MAX_PAYLOAD + 1];
+    let mut scratch = [0; MAX_PAYLOAD];
+    for (cfg, part) in [
+        (file(&oversized), profile(b"")),
+        (file(CFG), profile(&oversized)),
+    ] {
+        assert!(matches!(
+            assemble(7, cfg, &[part], &mut scratch, &LIMIT),
+            Err(Error::Size)
+        ));
+    }
+    let mut image = export(
+        [&committed(1), &[0xff; 256]],
+        [1, 2, 3],
+        &LIMIT,
+        &mut scratch,
+    )
+    .unwrap()
+    .to_vec();
+    const GENERATION: std::ops::Range<usize> = 20..24;
+    image[GENERATION].fill(0);
+    let end = image.len() - size_of::<u32>();
+    let crc = checksum(&image[..end]);
+    image[end..].copy_from_slice(&crc.to_le_bytes());
+    assert!(matches!(import(&image, &LIMIT), Err(Error::Format)));
+}

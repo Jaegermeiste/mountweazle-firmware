@@ -75,3 +75,33 @@ mod tests {
         assert!(slot.submit().is_none());
     }
 }
+
+#[cfg(test)]
+#[test]
+fn last_controller_ticket_cannot_authorize_a_marker() {
+    use crate::{
+        diagnostic_fat::{Volume, Workspace},
+        diagnostic_store::{Bank, replacement},
+        persistence::{Commit, Controller, Progress},
+        record::PAGE_BYTES,
+    };
+    let mut controller = Controller {
+        serial: u32::MAX - 1,
+        ..Default::default()
+    };
+    let mut workspace = Workspace::empty();
+    let volume = Volume::new(b"status", b"active", &mut workspace).unwrap();
+    let erased: Bank = [[0xff; PAGE_BYTES]; 3];
+    let mut image = erased;
+    let plan = replacement(&volume, [&erased; 2], None, &mut image).unwrap();
+    let mut verified_body = erased;
+    verified_body
+        .as_flattened_mut()
+        .copy_from_slice(plan.prepared());
+    let (mut commit, last) = Commit::begin(&mut controller, plan).unwrap();
+    assert_eq!(
+        commit.observe(last, 0, Some(Ok(verified_body.as_flattened()))),
+        Progress::Discarded
+    );
+    assert!(controller.submit().is_none());
+}

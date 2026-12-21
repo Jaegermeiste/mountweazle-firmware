@@ -1261,3 +1261,12 @@ Valgrind, strict compiler and static checks, 43 engineering tests, one
 million synthetic cases at seed 60 and both Thumb profiles. Rust coverage
 was 97.73% lines and 95.71% regions. Local logs under .session/m1-foreground/.
 M1 remains open. No physical hardware, flash or media evidence claimed.
+
+### M1 interrupt and coverage checks · 2026-12-21 UTC
+
+Published the 19-file foreground adapter as `2f5658f`. All seven Actions
+runs passed. Separate managed analysis verification remains open.
+The [local M1 follow-up](engineering/M1_IRQ_COVERAGE.md) adds reset and
+completion simulations, synthetic volume reconstruction and core regression
+checks. Host results reached 99.41% lines and 90.80% measured branch outcomes.
+M1 remains open pending hardware and Windows evidence. No device operations.

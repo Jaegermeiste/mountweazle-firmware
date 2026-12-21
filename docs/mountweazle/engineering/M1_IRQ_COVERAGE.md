@@ -1,0 +1,73 @@
+# M1 interrupt ordering and core coverage
+
+2026-12-21 UTC · local candidate relative to `2f5658f5a877b87df71530562fbdccba06bd68a8`.
+[Parent #3](https://github.com/Jaegermeiste/mountweazle-firmware/issues/3)
+and [gate #11](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11)
+remain open. MW-USB-01/02/03/05, MW-SCSI-01, MW-DIAG-01–05,
+MW-LOG-01/02, MW-TST-01 and MW-SEC-01. ADR-004/015/019.
+Follow the [bench sequence](M1_BENCH_READINESS.md) and
+[coverage review](QUALITY_RELEASE.md#reviewing-rust-coverage-changes).
+
+## Published adapter and local tests
+
+All seven Actions runs for the base commit succeeded, including
+[extended quality](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50698438450)
+and [Windows and ARM](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50698435888).
+Managed security sign-off remains open. Check the separate analysis records.
+The Windows job verified three mock identities and five rejection reasons
+without device queries. Local WSL invocation of the unchanged PowerShell
+fixture was blocked by AuthorizationManager. No policy changes.
+
+The new [host model](../../../mountweazle/probes/usb-pma/interrupts.rs)
+runs through the existing recovery harness with the C packet-memory planner
+and Rust foreground adapter. It models a stopped endpoint, register toggle
+writes, hardware ownership, pending completion flag, captured original ticket
+and foreground retirement. No target ISR, MMIO or flash backend is installed.
+
+- **#24 and #25.** With BOT IN pending, alternate both orders of simultaneous
+  CDC completion handling for 64 turns each. Delayed and repeated dispatch
+  must preserve packet data and deliver the storage completion once.
+  Inject class reset before and after capturing the pair. Keep CDC alive
+  while storage drains. Reject a late storage acknowledgement.
+- **#25 and #26.** Place bus reset at eight boundaries from command arrival
+  through foreground acknowledgement. Discard uncommitted plans. Test all
+  127 incomplete drain masks before the all-idle case at each boundary.
+  Only a retired RECOVER acknowledgement transfers once to the next attach.
+  Reject the old OUT ticket and accept a fresh STATUS. This tests a reset-first
+  scheduling contract. Real interrupt masking, reset flag priority, rearm
+  order, endpoint timing and throughput still require target evidence.
+- **#26 and #29.** Alternate 160 whole tracks per synthetic LUN on one BOT
+  pair. Reconstruct 4,320 sectors in RAM, verify FAT12 geometry, duplicate
+  FATs, zero data, distinct serials and continued GPT access on LUN zero.
+  Windows classification, assignment and reattach require [direct
+  observations](M1_DIRECT_IDENTITY.md). Keep the native ID unassigned
+  pending [PID approval](https://github.com/pidcodes/pidcodes.github.com/pull/1457).
+- **#27 and #28.** Check valid and invalid ring translations, exhausted
+  controller tickets, repeat cancellation and crash submission, readback
+  failure and retained evidence after retry exhaustion. Exercise staged
+  file bounds, missing and duplicate settings, torn confirmations, invalid
+  history and validation logging. Hardware timing, safe programming windows,
+  actual persistence through reset and host save behavior remain open.
+- **#52.** Reviewed Hardware setup, Getting help and What you can do today.
+  No change to the stock user experience. Explain diagnostic discovery,
+  FOLLOW levels, STOP, saved versus active settings and recovery only once
+  verified on a supported native build.
+
+## Local reproduction and limits
+
+Follow QUALITY_RELEASE.md for check, coverage, valgrind, asan, branches
+and miri. Run the journal-sram probe with `--emulate` in its isolated
+environment. Private working evidence is under `.session/m1-irq/`.
+
+| Check | Observation |
+| --- | --- |
+| Rust 1.100.1 | 173 tests in each profile, three EP0 checks, formatting and Clippy passed |
+| LLVM host core | 3,693/3,715 lines (99.41%), 97.47% regions. Previous 97.73% lines, 95.71% regions. Inline test code contributes to the denominator. |
+| Nightly 2026-12-09 | 948/1,044 instrumented outcomes (90.80%), previously 897. Local LLVM tools 23.1.5. Hosted branch gate awaits publication. |
+| Additional checks | Rust ASan and Memcheck, seven bridge tests under Memcheck, Miri library, phase ordering, crash, foreground and M1 boundaries, TSan crash and foreground, seed 61 million-case stress and 43 engineering tests passed |
+| ARM production / debug | 63,596 / 65,204 bytes flash against 131,072. Static SRAM 21,984 / 22,112 against 32,768. Unchanged probe sizes. Expected negative link guards and warm crash reconstruction passed. |
+
+No evidence here authorizes target access, firmware programming or media use.
+The next hardware input is identification of the disconnected probe and
+connector. Seek separate permission for read-only inspection. Preserve
+separate USB personalities as fallback. No M1 exit or release claim.

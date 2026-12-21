@@ -1450,3 +1450,62 @@ fn foreground_turns_interleave_with_storage_and_preserve_the_status_packet() {
         assert_eq!(packet[12], 0);
     }
 }
+
+#[test]
+fn alternating_synthetic_tracks_reconstruct_two_independent_fat12_images() {
+    const CYLINDERS: usize = 80;
+    const HEADS: usize = 2;
+    const TRACKS: usize = CYLINDERS * HEADS;
+    let mut workspace = mountweazle_core::diagnostic_fat::Workspace::empty();
+    let mut device = Device::diagnostic(b"status", b"active", &mut workspace);
+    device.enable_synthetic_luns();
+    let mut images = [Vec::new(), Vec::new()];
+    for track in 0..TRACKS {
+        for (index, sectors) in [18, 9].into_iter().enumerate() {
+            let bytes = sectors * BLOCK;
+            let mut request = cbw(
+                &rw(false, (track * sectors) as u32, sectors as u16),
+                bytes as u32,
+                true,
+            );
+            request[13] = (index + 1) as u8;
+            device.bulk_out(&request).unwrap();
+            for _ in 0..bytes / PACKET {
+                let packet = input(&mut device);
+                assert_eq!(packet.len(), PACKET);
+                images[index].extend(packet);
+            }
+            status(&mut device, 0, 0);
+        }
+    }
+    let mut serials = Vec::new();
+    for (image, sectors, media, root_entries, cluster) in [
+        (&images[0], 18, 0xf0, 224, 1),
+        (&images[1], 9, 0xf9, 112, 2),
+    ] {
+        let word =
+            |offset: usize| usize::from(u16::from_le_bytes([image[offset], image[offset + 1]]));
+        assert_eq!(image.len(), TRACKS * sectors * BLOCK);
+        assert_eq!(&image[510..512], &[0x55, 0xaa]);
+        assert_eq!(
+            (word(11), word(19), word(24), word(26)),
+            (BLOCK, TRACKS * sectors, sectors, HEADS)
+        );
+        assert_eq!(
+            (image[13], word(14), image[16], word(17), image[21]),
+            (cluster, 1, 2, root_entries, media)
+        );
+        serials.push(&image[39..43]);
+        let fat_bytes = word(22) * BLOCK;
+        let data_start = BLOCK + 2 * fat_bytes + root_entries * 32;
+        let clusters = (image.len() - data_start) / (BLOCK * usize::from(cluster));
+        assert!(clusters < 4085 && (clusters + 2) * 12 <= fat_bytes * 8);
+        let first = &image[BLOCK..BLOCK + fat_bytes];
+        assert_eq!(first, &image[BLOCK + fat_bytes..BLOCK + 2 * fat_bytes]);
+        assert_eq!(&first[..3], &[media, 0xff, 0xff]);
+        assert!(first[3..].iter().all(|&byte| byte == 0));
+        assert!(image[BLOCK + 2 * fat_bytes..].iter().all(|&byte| byte == 0));
+    }
+    assert_ne!(serials[0], serials[1]);
+    assert_eq!(&read_blocks(&mut device, 1, 1)[..8], b"EFI PART");
+}

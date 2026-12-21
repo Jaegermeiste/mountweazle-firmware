@@ -438,3 +438,4 @@ fn cdc_foreground_shares_packet_memory_with_pending_bot() {
         Err(Error::Offline)
     ));
 }
+mod interrupts;
