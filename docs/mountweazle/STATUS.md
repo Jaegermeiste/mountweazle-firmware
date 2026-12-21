@@ -12,6 +12,7 @@ The installed MCU marking establishes 256 KiB nominal flash. The owner approved 
 
 ## M1 — Transport and early observability
 
+2026-12-21 · #26 · [Windows metadata comparison](engineering/M1_OS_METADATA.md). Twenty VHD mounts passed the profile check. The frozen Rust editor replay accepted 7 of 20 snapshots, including all four unseeded controls. Additional metadata layouts and low-space editor saves remain open.
 2026-12-21 · #26/#28. [Explorer and Notepad](engineering/STOCK_BENCH.md#explorer-and-notepad-cold-replay) and [host Rust replay](engineering/M1_DIAGNOSTIC_INTEGRATION.md#frozen-editor-replay) preserved the edited RAM profile through a separate read-only Windows mount. The active profile was unchanged. Autonomous device recovery remains open.
 
 2026-12-21 · #26/#11 · T-DIAG-04. [Interrupted replacement](engineering/M1_DIAGNOSTIC_INTEGRATION.md#interrupted-regeneration-and-replacement) passed 6,147 simulated restarts. [SRAM FAT repair](engineering/STOCK_BENCH.md#synthetic-fat-repair-and-windows-remount) passed two Windows mounts after four injected self-loops. Integrated persistent recovery remains open.
