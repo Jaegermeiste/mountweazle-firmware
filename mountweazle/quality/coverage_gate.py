@@ -35,7 +35,7 @@ LIMITS = {
 REVIEWED = {
     ("bulk_io.rs", 243, "Kind::Out => Err(Error::WrongPhase),"),
     ("composite.rs", 219, "return None;"),
-    ("diagnostic_fat.rs", 368, "return Err(Error::Corrupt);"),
+    ("diagnostic_fat.rs", 399, "return Err(Error::Corrupt);"),
     ("flash_service.rs", 211, "self.failed(Fault::Readback);"),
     ("foreground.rs", 78, "return Err(Error::Stale);"),
     ("scsi.rs", 217, "_ => return Err(Sense::BAD_FIELD),"),
