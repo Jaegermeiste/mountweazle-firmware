@@ -37,12 +37,56 @@ static void test_plan(void)
     MW_CHECK(!mw_bulk_plan(0x24, 0x84, 0));
 }
 
+// Configuration C oracle. Check all stopped register snapshots and
+// prove that staging an odd payload never overwrites an adjacent bank.
+static void test_cdc(void)
+{
+    enum { RX_ADDR = 10, TX_ADDR = 12, RX_BASE = 208, TX_BASE = 272,
+           RX_SIZE = 0x8400, RX_EP = 2, TX_EP = 0x83, PACKET = 64 };
+    uint32_t words[256] = {0}, expected[256];
+    uint8_t packet[PACKET], copy[PACKET];
+    unsigned snapshot, index, bytes, length;
+    words[RX_ADDR] = RX_BASE;
+    words[RX_ADDR + 1] = RX_SIZE;
+    words[TX_ADDR] = TX_BASE;
+    for (snapshot = 0; snapshot <= UINT16_MAX; ++snapshot) {
+        unsigned tx = (snapshot & ~0x4040u) == 0x23 ? 0x8093u : 0u;
+        unsigned rx = (snapshot & ~0x4040u) == 0x2002 ? 0x9082u : 0u;
+        MW_CHECK(mw_cdc_plan(words, (uint16_t)snapshot, TX_EP) == tx);
+        MW_CHECK(mw_cdc_plan(words, (uint16_t)snapshot, RX_EP) == rx);
+    }
+    MW_CHECK(!mw_cdc_plan(words, 0x24, 0x84));
+    for (index = 0; index < PACKET; ++index) {
+        packet[index] = (uint8_t)(index + 1);
+        words[RX_BASE / 2 + index / 2] |= (uint32_t)packet[index] << (8 * (index % 2));
+    }
+    for (bytes = 0; bytes <= PACKET; ++bytes) {
+        words[RX_ADDR + 1] = RX_SIZE | bytes;
+        memcpy(expected, words, sizeof words);
+        expected[TX_ADDR + 1] = bytes;
+        for (index = 0; index < bytes; index += 2) {
+            expected[TX_BASE / 2 + index / 2] = packet[index];
+            if (index + 1 < bytes)
+                expected[TX_BASE / 2 + index / 2] |= (uint32_t)packet[index + 1] << 8;
+        }
+        MW_CHECK(mw_cdc_stage_in(words, packet, bytes));
+        MW_CHECK(mw_cdc_read_out(words, copy, sizeof copy, &length));
+        MW_CHECK(length == bytes && !memcmp(packet, copy, bytes));
+        MW_CHECK(!memcmp(words, expected, sizeof words));
+    }
+    MW_CHECK(!mw_cdc_stage_in(words, packet, PACKET + 1));
+    words[RX_ADDR + 1]++;
+    MW_CHECK(!mw_cdc_plan(words, 0x2002, RX_EP));
+    MW_CHECK(!mw_cdc_read_out(words, copy, sizeof copy, &length));
+}
+
 int main(void)
 {
     uint32_t pma[256], expected[256];
     uint8_t packet[64], output[66], reference[66];
     unsigned i, n, length;
     test_plan();
+    test_cdc();
     for (i = 0; i < sizeof packet; i++)
         packet[i] = (uint8_t)(0xef - i);
     for (n = 0; n <= sizeof packet; n++) {

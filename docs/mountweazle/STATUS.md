@@ -1244,3 +1244,20 @@ Local checks passed with 143 Rust tests per profile, three capture tests,
 43 engineering tests, seed 59 stress and both Thumb profiles. Core line
 coverage was 96.88% and region coverage 94.81%. See .session/m1-console/
 for local logs. No flash or physical media operations.
+
+### M1 foreground CDC adapter on 3fba42e · 2026-12-21 UTC
+
+The published 17-file console commit passed six hosted runs including
+[extended quality](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50697098933).
+The [manual Windows/ARM retry](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50697774365)
+passed on that SHA after the first dispatch 50697101334 remained queued
+with zero jobs and no pending approval for over seven minutes.
+
+[Foreground evidence](engineering/M1_RETAINED_LOGGING.md#foreground-usb-integration-on-3fba42e)
+covers #25 and #27, MW-USB-03 and MW-LOG-01/02. Local checks passed with
+150 Rust tests per profile, three capture checks, 27 Miri and nine TSan
+cases, ASan, C UBSan and MemorySanitizer fixtures, C/Rust and mixed
+Valgrind, strict compiler and static checks, 43 engineering tests, one
+million synthetic cases at seed 60 and both Thumb profiles. Rust coverage
+was 97.73% lines and 95.71% regions. Local logs under .session/m1-foreground/.
+M1 remains open. No physical hardware, flash or media evidence claimed.

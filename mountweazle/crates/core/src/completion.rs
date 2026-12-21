@@ -28,9 +28,14 @@ impl<const SOURCE: u8> Slot<SOURCE> {
         Some(Ticket(NonZeroU32::new(self.serial)?))
     }
 
+    /// Validate a foreground batch before consuming either completion.
+    pub(crate) fn owns(&self, ticket: Ticket<SOURCE>) -> bool {
+        self.active && !self.retiring && self.serial == ticket.0.get()
+    }
+
     /// Only a terminal observation after physical idle may consume the slot.
     pub fn complete(&mut self, ticket: Ticket<SOURCE>, idle: bool) -> bool {
-        if !idle || !self.active || self.retiring || self.serial != ticket.0.get() {
+        if !idle || !self.owns(ticket) {
             return false;
         }
         self.active = false;

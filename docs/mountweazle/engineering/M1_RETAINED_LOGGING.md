@@ -237,3 +237,89 @@ Codex reviewed command bounds, USB lifetimes, recovery ACK ordering,
 journal isolation and media authority. No new dependency. Next measure
 the actual adapter, clock sampling and foreground scheduling under
 concurrent traffic. Windows enumeration and physical timing remain open.
+
+## Foreground USB integration on 3fba42e
+
+M1 · #25 #27 #11 · MW-USB-03, MW-DIAG-01, MW-LOG-01/02,
+MW-SEC-01, MW-TST-01 · T-USB-03, T-LOG-01/02 · ADR-004/015/019.
+This follow-up connects the native diagnostic console to the configuration C
+packet-memory adapter. The integration remains isolated from stock firmware.
+
+### Service contract
+
+- Process bus reset before completions. Serialize against interrupts and
+  configuration changes. The bridge takes stopped endpoint snapshots after
+  the platform has handled the transfer flag. Omit any hardware-owned bank.
+  Supply the original submission ticket for a completion, including the
+  physical ACK for IN. Never infer completion from a free register alone.
+- Call [service](../../../mountweazle/probes/usb-pma/foreground.rs) once
+  per eligible foreground pass. It checks the proposed arm writes and
+  table layout before consuming protocol state. The mixed fixture supplies
+  a disjoint aligned PMA image. No reference to real MMIO is created.
+  The C helpers access one logical halfword per volatile word.
+- [poll](../../../mountweazle/crates/core/src/foreground.rs) checks both
+  tickets before retiring either, rejects clock rollback and samples
+  journal state without flash access. One pass can consume one OUT packet,
+  retire one ACK, stage one IN packet and rearm OUT once. A reply takes
+  precedence over live data. Copy synchronously before applying the plans.
+  Save each new ticket with its bank. No active wait for the host.
+- Never apply partial results. Drop stale observations and resample the
+  clock on rollback. On a bank error or interrupted plan application,
+  stop submissions and use the full quiescent reset barrier. A BOT class
+  reset alone leaves the console available. Keep the foreground service
+  out of flash-busy intervals and allow storage a turn even at TRACE.
+
+[USB_PMA.md](USB_PMA.md) configuration C remains at 464 logical bytes.
+EP2 OUT starts at 208 and EP3 IN at 272, with 64 bytes each. EP4/5
+storage and EP1 notification remain independent. The pinned Artery
+AT32F403A/407/407A RM 2.06, chapter 24, table 24-1 matched the
+[manifest](reference-manifest.json) SHA-256. No expanded memory
+assumption, second COM port, legacy parser, new identifier or drive access.
+
+### Software evidence and remaining checks
+
+The host bridge ran mixed-case FOLLOW TRACE and STATUS with a BOT IN
+transfer pending. It rejected swapped addresses, a malformed receive
+count and stale ACK, preserved unrelated words and completed the original
+storage ACK. The Rust fixture completed 99 interleaved turns with intact
+storage status packets. The C oracle checked all 65,536 endpoint snapshots
+per direction. Both linked Thumb profiles executed the C CDC bank helpers
+for lengths 0–64, including odd tails. Only the host exercised the full
+Rust/C exchange. These counts do not measure elapsed USB time.
+
+| Isolated growth link | Production | Debug |
+|---|---:|---:|
+| Flash bytes | 63,596 | 65,204 |
+| Free of 131,072 bytes | 67,476 | 65,868 |
+| Accounted SRAM bytes | 21,984 | 22,112 |
+
+Both added 784 flash bytes relative to the preceding sizing experiment.
+Static SRAM accounting was unchanged. Measure the complete call stack
+and transient packet storage separately. Two exploratory debug links
+still exceeded 49,152 bytes at 49,748 and 49,756. A passing compact debug
+comparison has only 120 bytes left. No linker guard changed.
+
+Codex reviewed the C/Rust pointer boundary, bank separation, late callbacks,
+recovery ACK, bounded command data, journal and media authority. No new
+dependency. Still open are actual IRQ capture and register application,
+DTR reopen behavior, scheduler deadlines, flash coordination, physical
+enumeration, simultaneous traffic timing and raw GW compatibility.
+
+### Coverage interpretation
+
+Run the [host gates](QUALITY_RELEASE.md#host-quality-checks) with a fresh
+MW_OUT directory. Run rust.sh coverage before exploring individual lines.
+Use the existing ARM emulator environment for probe_window.py --emulate.
+The CI mixed-link workflow already invokes this bridge and the Thumb checks.
+
+The LLVM Rust report counts instrumented core code in test binaries.
+Separate example binaries, the mixed-language adapter and Thumb execution
+do not contribute to the percentage. Core lines rose from 3,450/3,561
+(96.88%) to 3,533/3,615 (97.73%). Native USB and diagnostic disk reached
+100% in that report. Tests now assert individual failure replies, DTR
+cancellation, staging loss, protective MBR fields and partition bounds.
+The remaining 82 lines include genuine test opportunities such as retry
+and recovery reporting, plus defensive checks. One foreground line would
+require a validated ACK to become invalid inside a serialized operation.
+Keep the guard. Use branch-specific evidence, particularly for failure
+outcomes, alongside the line metric. No exclusions or thresholds changed.

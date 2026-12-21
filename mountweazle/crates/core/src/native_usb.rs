@@ -230,6 +230,14 @@ impl DiagnosticIo {
         self.closed
     }
 
+    pub(crate) fn accepts(
+        &self,
+        rx: Option<crate::completion::Ticket<CDC_OUT>>,
+        tx: Option<crate::completion::Ticket<CDC_IN>>,
+    ) -> bool {
+        rx.is_none_or(|ticket| self.rx.owns(ticket)) && tx.is_none_or(|ticket| self.tx.owns(ticket))
+    }
+
     pub fn arm_out(&mut self) -> Option<crate::completion::Ticket<CDC_OUT>> {
         if self.remainder.is_some() || self.port.reply.is_some() || self.port.recovery_requested {
             return None;

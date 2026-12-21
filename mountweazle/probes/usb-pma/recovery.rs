@@ -313,3 +313,128 @@ fn bus_reset_between_stage_and_callback() {
         }
     }
 }
+
+mod foreground;
+
+#[test]
+fn cdc_foreground_shares_packet_memory_with_pending_bot() {
+    use foreground::{Bank, Snapshot, service};
+    use mountweazle_core::{
+        events::Kind,
+        foreground::{Error, Stopped},
+        journal_pools::JournalPools,
+        record::PAGE_BYTES,
+        telemetry::ControllerLog,
+    };
+    use std::num::NonZeroU32;
+    const CDC_RX: usize = 10;
+    const CDC_TX: usize = 12;
+    const OUT_OFFSET: usize = 208;
+    const IN_OFFSET: usize = 272;
+    const OUT_NAK: u16 = 0x2002;
+    const IN_NAK: u16 = 0x23;
+    let mut banks = Banks::default();
+    let mut owner = Composite::default();
+    let mut transport = Transport::default();
+    let pools = JournalPools::<2, 4, 8, PAGE_BYTES>::new(NonZeroU32::new(3).unwrap(), 1).unwrap();
+    let mut log = ControllerLog::new(42, pools);
+    assert!(log.configure(&mut owner, 0));
+    let bot = banks.queue_read(&mut owner, &mut transport, false);
+    assert!(banks.stage(&mut owner, bot));
+    let words = &mut banks.words;
+    words[CDC_RX] = OUT_OFFSET as u32;
+    words[CDC_RX + 1] = RX_CAPACITY;
+    words[CDC_TX] = IN_OFFSET as u32;
+    let idle = || Snapshot {
+        rx: Some(Bank {
+            register: OUT_NAK,
+            state: Stopped::Idle,
+        }),
+        tx: Some(Bank {
+            register: IN_NAK,
+            state: Stopped::Idle,
+        }),
+    };
+    let initial = service(&mut owner, &mut log, 0, words, idle()).unwrap();
+    let (rx, arm) = initial.rx.unwrap();
+    assert_eq!(arm, 0x9082);
+    assert!(initial.tx.is_none());
+    let command = b"fOlLoW tRaCe\nSTATUS\n";
+    for (index, pair) in command.chunks(2).enumerate() {
+        words[OUT_OFFSET / 2 + index] =
+            u32::from(pair[0]) | (u32::from(*pair.get(1).unwrap_or(&0)) << 8);
+    }
+    let completed = || Snapshot {
+        rx: Some(Bank {
+            register: OUT_NAK,
+            state: Stopped::Complete(rx),
+        }),
+        ..idle()
+    };
+    // Preflight both directions before consuming the command.
+    for (word, invalid) in [
+        (CDC_TX, TX_BANK as u32),
+        (CDC_RX, RX_BANK as u32),
+        (CDC_RX + 1, RX_CAPACITY + 65),
+    ] {
+        let saved = words[word];
+        words[word] = invalid;
+        let before = *words;
+        assert!(matches!(
+            service(&mut owner, &mut log, 1, words, completed()),
+            Err(Error::Bank)
+        ));
+        assert_eq!(*words, before);
+        words[word] = saved;
+    }
+    words[CDC_RX + 1] = RX_CAPACITY | command.len() as u32;
+    let before = *words;
+    let submitted = service(&mut owner, &mut log, 1, words, completed()).unwrap();
+    let (first, write) = submitted.tx.unwrap();
+    assert_eq!(write, 0x8093);
+    assert!(submitted.rx.is_none());
+    let line = |words: &foreground::Pma| -> Vec<u8> {
+        words[IN_OFFSET / 2..]
+            .iter()
+            .flat_map(|word| (*word as u16).to_le_bytes())
+            .take(words[CDC_TX + 1] as usize)
+            .collect()
+    };
+    assert_eq!(line(words), b"OK following TRACE\r\n");
+    log.emit(Kind::CommandAccepted);
+    let ack = |ticket| Snapshot {
+        tx: Some(Bank {
+            register: IN_NAK,
+            state: Stopped::Complete(ticket),
+        }),
+        ..idle()
+    };
+    let reply = service(&mut owner, &mut log, 2, words, ack(first)).unwrap();
+    assert!(reply.rx.is_some());
+    assert_eq!(line(words), b"journal pending\r\n");
+    assert!(matches!(
+        service(&mut owner, &mut log, 3, words, ack(first)),
+        Err(Error::Stale)
+    ));
+    let trace = service(&mut owner, &mut log, 4, words, ack(reply.tx.unwrap().0)).unwrap();
+    assert_eq!(line(words), b"1us TRACE CommandAccepted\r\n");
+    assert!(trace.tx.is_some());
+    for (index, value) in words.iter().enumerate() {
+        if index != CDC_TX + 1 && !(IN_OFFSET / 2..TX_BANK / 2).contains(&index) {
+            assert_eq!(*value, before[index]);
+        }
+    }
+    banks.host_ack();
+    assert!(banks.ack(&mut owner, &mut transport, bot));
+    owner.bus_reset();
+    assert!(matches!(
+        service(
+            &mut owner,
+            &mut log,
+            5,
+            &mut banks.words,
+            ack(trace.tx.unwrap().0)
+        ),
+        Err(Error::Offline)
+    ));
+}

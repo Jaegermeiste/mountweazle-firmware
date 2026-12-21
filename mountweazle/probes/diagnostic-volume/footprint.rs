@@ -492,10 +492,16 @@ size_symbol!(
     [u8; mountweazle_core::retained::REPORT_BYTES]
 );
 
+#[cfg(crash_probe)]
+#[path = "../usb-pma/foreground.rs"]
+mod foreground;
+
 /// Isolated growth link. Exercise all observation boundaries with runtime inputs.
 #[cfg(crash_probe)]
 #[unsafe(no_mangle)]
 fn mw_measure_telemetry(
+    words: &mut foreground::Pma,
+    observation_cdc: foreground::Snapshot,
     log: &mut ControllerLog,
     owner: &mut Composite,
     transport: &mut Transport,
@@ -526,10 +532,8 @@ fn mw_measure_telemetry(
         status: Completion::Busy,
     };
     let _ = black_box(log.poll(ticks, window, &mut backend, storage.journal));
-    if let Some(io) = owner.diagnostics()
-        && let Some((ticket, bytes)) = io.send_console(&mut log.console) {
-        black_box(bytes);
-        black_box(io.sent(black_box(ticket)));
+    if let Ok(plans) = foreground::service(owner, log, uptime_us, words, observation_cdc) {
+        black_box((plans.rx, plans.tx));
     }
     black_box(log.runtime.pop());
     black_box(log.suppressed());

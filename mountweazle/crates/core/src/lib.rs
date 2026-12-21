@@ -18,6 +18,7 @@ pub mod diagnostic_store;
 pub mod events;
 pub mod flash_layout;
 pub mod flash_service;
+pub mod foreground;
 pub mod journal_pools;
 pub mod native_usb;
 pub mod persistence;

@@ -1392,3 +1392,61 @@ fn unacknowledged_trace_line_does_not_block_ram_reads() {
     assert!(notice.starts_with(b"WARN stream dropped="));
     assert!(io.sent(ticket));
 }
+
+#[test]
+fn foreground_turns_interleave_with_storage_and_preserve_the_status_packet() {
+    use mountweazle_core::foreground::{
+        Stopped::{Complete, Idle},
+        Turn, poll,
+    };
+    let mut device = Device::default();
+    let log = &mut device.device.log;
+    let rx = poll(
+        &mut device.io,
+        log,
+        0,
+        Turn {
+            rx: Some(Idle),
+            tx: Some(Idle),
+        },
+    )
+    .unwrap()
+    .receive
+    .unwrap();
+    let active = poll(
+        &mut device.io,
+        log,
+        1,
+        Turn {
+            rx: Some(Complete((rx, b"FoLlOw trace\n"))),
+            tx: Some(Idle),
+        },
+    )
+    .unwrap();
+    let (mut tx, reply) = active.transmit.unwrap();
+    assert!(reply.starts_with(b"OK"));
+    for tick in 2..=100 {
+        device.bulk_out(&cbw(&[0; 6], 0, false)).unwrap();
+        let in_flight = device.queue_in().unwrap();
+        let result = poll(
+            &mut device.io,
+            &mut device.device.log,
+            tick,
+            Turn {
+                rx: None,
+                tx: Some(Complete(tx)),
+            },
+        )
+        .unwrap();
+        let (new_tx, bytes) = result.transmit.unwrap();
+        assert_eq!(
+            bytes,
+            format!("{}us TRACE CommandAccepted\r\n", tick - 1).as_bytes()
+        );
+        tx = new_tx;
+        let mut packet = [0; PACKET];
+        assert_eq!(device.finish_in(in_flight, &mut packet).unwrap(), 13);
+        assert_eq!(&packet[..4], b"USBS");
+        assert_eq!(packet[12], 0);
+    }
+}

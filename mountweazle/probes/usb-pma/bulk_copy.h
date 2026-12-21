@@ -16,4 +16,10 @@ bool mw_bulk_read_out(const volatile uint32_t *pma, uint8_t *data,
 // Class reset by itself must not change either HALT or the data toggle.
 enum mw_bulk_change { MW_HALT = 1, MW_CLEAR_DATA0, MW_ARM };
 uint16_t mw_bulk_plan(uint16_t snapshot, uint8_t endpoint, enum mw_bulk_change change);
+// Configuration C only. Same ownership rules as BOT. A zero plan means
+// stop. The caller retains the original ticket through physical completion.
+uint16_t mw_cdc_plan(const volatile uint32_t *pma, uint16_t snapshot, uint8_t endpoint);
+bool mw_cdc_stage_in(volatile uint32_t *pma, const uint8_t *data, unsigned length);
+bool mw_cdc_read_out(const volatile uint32_t *pma, uint8_t *data,
+                     unsigned capacity, unsigned *length);
 #endif

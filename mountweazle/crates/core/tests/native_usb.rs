@@ -281,3 +281,30 @@ fn recover_waits_for_all_accepted_replies_including_trailing_status() {
     assert!(io.take_recovery_request());
     assert!(!io.take_recovery_request());
 }
+
+#[test]
+fn status_identifies_the_failed_stage_even_after_backpressure() {
+    use mountweazle_core::{
+        flash_service::{Fault, State},
+        native_usb::DiagnosticIo,
+    };
+    for (fault, reason) in [
+        (Fault::Erase, "erase error"),
+        (Fault::Program, "program error"),
+        (Fault::Protection, "protected"),
+        (Fault::Readback, "readback error"),
+    ] {
+        let mut io = DiagnosticIo::default();
+        let rx = io.arm_out().unwrap();
+        let packet = b"status\nStAtUs\n";
+        assert_eq!(
+            io.received(rx, packet, State::VolatileOnly(fault)),
+            Some(packet.len())
+        );
+        for _ in 0..2 {
+            let (ticket, reply) = io.send().unwrap();
+            assert_eq!(reply, format!("journal volatile: {reason}\r\n").as_bytes());
+            assert!(io.sent(ticket));
+        }
+    }
+}

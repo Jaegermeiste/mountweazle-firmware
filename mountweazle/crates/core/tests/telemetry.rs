@@ -118,3 +118,41 @@ fn overrides_never_suppress_critical_history_or_feed_journal_back_into_itself() 
     }
     assert!(faults.volatile_event(2).is_none());
 }
+
+#[test]
+fn live_console_distinguishes_empty_and_lost_diagnostic_staging() {
+    use mountweazle_core::{
+        diagnostic_fat::{Volume, Workspace},
+        diagnostic_store::{Bank, Mount},
+    };
+    let mut log = logger();
+    let mut owner = Composite::default();
+    assert!(log.configure(&mut owner, 0));
+    let io = owner.diagnostics().unwrap();
+    let rx = io.arm_out().unwrap();
+    let line = b"follow\n";
+    assert_eq!(
+        io.received(rx, line, log.pools.diagnostic_state()),
+        Some(line.len())
+    );
+    let (start, _) = io.send_console(&mut log.console).unwrap();
+    assert!(io.sent(start));
+    let mut workspace = Workspace::empty();
+    let mut volume = Volume::new(b"", b"", &mut workspace).unwrap();
+    let erased: Bank = [[0xff; PAGE_BYTES]; 3];
+    assert_eq!(log.mount(&mut volume, [&erased, &erased]), Ok(Mount::Empty));
+    let mut torn = erased;
+    torn[0][0] = 0;
+    assert_eq!(
+        log.mount(&mut volume, [&torn, &erased]),
+        Ok(Mount::RebuiltAfterLoss)
+    );
+    for expected in [
+        b"0us INFO DiagnosticRestored\r\n".as_slice(),
+        b"0us ERROR StagingLost\r\n",
+    ] {
+        let (ticket, bytes) = io.send_console(&mut log.console).unwrap();
+        assert_eq!(bytes, expected);
+        assert!(io.sent(ticket));
+    }
+}

@@ -136,6 +136,36 @@ def check_banks(cpu, call, ram):
             assert not call("mw_bulk_plan", old, ep, arm_bank)
 
 
+def check_cdc(cpu, execute, base, scratch):
+    """Execute the growth link's C bridge against isolated SRAM, never MMIO."""
+    tx_address, rx_address = 12, 10
+    rx_start, tx_start = 208, 272
+    payload = scratch + PMA_WORDS * WORD.size
+    count = payload + PACKET
+    for size in range(PACKET + 1):
+        expected = bytearray(b"\xa5" * (PMA_WORDS * WORD.size))
+        for index, value in ((rx_address, rx_start), (rx_address + 1, 0x8400 | size),
+                             (tx_address, tx_start)):
+            WORD.pack_into(expected, index * WORD.size, value)
+        for offset in range(0, size, 2):
+            pair = int.from_bytes(DATA[offset:offset + 2], "little")
+            WORD.pack_into(expected, (rx_start + offset) * 2, pair)
+        cpu.mem_write(scratch, bytes(expected))
+        cpu.mem_write(payload, b"\xee" * PACKET)
+        assert execute("mw_cdc_plan", base, scratch, 0x2002, 2) == 0x9082
+        assert execute("mw_cdc_plan", base, scratch, 0x23, 0x83) == 0x8093
+        assert execute("mw_cdc_read_out", base, scratch, payload, PACKET, count)
+        assert cpu.mem_read(count, WORD.size) == WORD.pack(size)
+        assert cpu.mem_read(payload, PACKET) == DATA[:size] + b"\xee" * (PACKET - size)
+        assert execute("mw_cdc_stage_in", base, scratch, payload, size)
+        WORD.pack_into(expected, (tx_address + 1) * WORD.size, size)
+        for offset in range(0, size, 2):
+            pair = int.from_bytes(DATA[offset:min(offset + 2, size)], "little")
+            WORD.pack_into(expected, (tx_start + offset) * 2, pair)
+        assert cpu.mem_read(scratch, len(expected)) == expected
+    print("Thumb CDC PMA lengths 0 through 64 passed")
+
+
 def verify_crash(app, linked, base, capacity, ram, ram_bytes, source):
     """Run optimized panics and a simulated warm restart. No device I/O."""
     binary = app / "crash.bin"
@@ -191,6 +221,9 @@ def verify_crash(app, linked, base, capacity, ram, ram_bytes, source):
             peaks[name] = max(peaks.get(name, 0), stack - lowest)
             return cpu.reg_read(ARGS[0])
 
+        if scenario == 1:
+            assert output + (PMA_WORDS + 1) * WORD.size + PACKET <= ram + ram_bytes
+            check_cdc(cpu, execute, base, output)
         cpu.mem_write(start, b"\xA5" * (end - start))
         assert execute("mw_crash_report", base, output) == 0xffffffff
         execute("mw_crash_cold", base)
