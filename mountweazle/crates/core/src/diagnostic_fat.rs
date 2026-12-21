@@ -10,7 +10,32 @@ const STAGING: usize = 8;
 const LAST: usize = FIRST_WRITABLE + STAGING - 1;
 const REPORT_DIR: usize = LAST + 1;
 const REPORT_LBA: u32 = FIRST_DATA + REPORT_DIR as u32 - 2;
-const FIXED_ROOT: usize = 96;
+const DIRECTORY_ENTRY_BYTES: usize = 32;
+const VOLUME_LABEL: &[u8; 11] = b"MOUNTWEAZLE";
+const VOLUME_ATTRIBUTE: u8 = 0x08;
+const LONG_NAME_ATTRIBUTE: u8 = 0x0f;
+// Preserve the checkpoint format: three protected entries precede saved files.
+// Only the mounted directory has an additional protected label.
+const SAVED_FILES: usize = 3 * DIRECTORY_ENTRY_BYTES;
+const FIXED_ROOT: usize = SAVED_FILES + DIRECTORY_ENTRY_BYTES;
+const SAVED_END: usize = size_of::<Sector>() - DIRECTORY_ENTRY_BYTES;
+
+fn has_extra_label(entries: &[u8]) -> bool {
+    entries
+        .as_chunks::<DIRECTORY_ENTRY_BYTES>()
+        .0
+        .iter()
+        .any(|entry| {
+            !matches!(entry[0], 0 | 0xe5)
+                && entry[11] != LONG_NAME_ATTRIBUTE
+                && entry[11] & VOLUME_ATTRIBUTE != 0
+        })
+}
+
+// Refuse a full older root or a second label before importing any sectors.
+pub(crate) fn compatible_saved_root(root: &Sector) -> bool {
+    matches!(root[SAVED_END], 0 | 0xe5) && !has_extra_label(&root[SAVED_FILES..])
+}
 pub const SECTORS: u32 = REPORT_LBA + 2 + 8; // directory, generation record, eight files
 const REPORT_NAMES: [&[u8; 11]; 8] = [
     b"README  TXT",
@@ -192,6 +217,13 @@ impl<'a> Volume<'a> {
             REPORT_DIR as u16,
             0,
         );
+        entry(
+            &mut volume.memory.root[SAVED_FILES..],
+            VOLUME_LABEL,
+            VOLUME_ATTRIBUTE,
+            0,
+            0,
+        );
         volume.regenerate();
         Ok(volume)
     }
@@ -212,7 +244,7 @@ impl<'a> Volume<'a> {
                 put16(out, 24, 1);
                 put16(out, 26, 1);
                 out[38] = 0x29;
-                out[43..54].copy_from_slice(b"MOUNTWEAZLE");
+                out[43..54].copy_from_slice(VOLUME_LABEL);
                 out[54..62].copy_from_slice(b"FAT12   ");
                 out[510..].copy_from_slice(&[0x55, 0xaa]);
             }
@@ -282,7 +314,9 @@ impl<'a> Volume<'a> {
                 }
             }
             2 => {
-                if input[..FIXED_ROOT] != self.memory.root[..FIXED_ROOT] {
+                if input[..FIXED_ROOT] != self.memory.root[..FIXED_ROOT]
+                    || has_extra_label(&input[FIXED_ROOT..])
+                {
                     return Err(Error::Protected);
                 }
             }
@@ -336,9 +370,6 @@ impl<'a> Volume<'a> {
                 break;
             }
             if entry[0] == 0xe5 || entry[11] == 0x0f {
-                continue;
-            }
-            if entry[11] == 8 && word(entry, 26) == 0 && entry[28..32] == [0; 4] {
                 continue;
             }
             let duplicate = self.memory.root[FIXED_ROOT..FIXED_ROOT + 32 * slot]
@@ -451,8 +482,8 @@ impl Volume<'_> {
                 }
             }
             1 => {
-                *out = self.memory.root;
-                out[..FIXED_ROOT].fill(0);
+                out.fill(0);
+                out[SAVED_FILES..SAVED_END].copy_from_slice(&self.memory.root[FIXED_ROOT..]);
             }
             _ => *out = self.memory.staging[sector_index - 2],
         }
@@ -464,7 +495,7 @@ impl Volume<'_> {
                     set_link(&mut self.memory.fat, cluster, link(bytes, cluster) as u16);
                 }
             }
-            1 => self.memory.root[FIXED_ROOT..].copy_from_slice(&bytes[FIXED_ROOT..]),
+            1 => self.memory.root[FIXED_ROOT..].copy_from_slice(&bytes[SAVED_FILES..SAVED_END]),
             _ => self.memory.staging[sector_index - 2] = *bytes,
         }
     }

@@ -27,6 +27,7 @@ try {
             NoDefaultDriveLetter=$part[0].NoDefaultDriveLetter
             DriveLetter=[string]$volume.DriveLetter
             FileSystem=$volume.FileSystem;Label=$volume.FileSystemLabel}
+        if ($volume.FileSystemLabel -cne 'MOUNTWEAZLE') {throw 'Unexpected FAT volume label'}
         $expected = $Policy -eq 'letterless'
         if ([bool]$part[0].NoDefaultDriveLetter -ne $expected) {throw 'GPT policy mismatch'}
         if ($expected -and ([string]$volume.DriveLetter).Trim([char]0).Length -gt 0) {throw 'Unexpected assigned letter'}

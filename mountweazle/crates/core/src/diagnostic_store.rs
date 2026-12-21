@@ -51,6 +51,7 @@ pub enum Error {
     Record(record::Error),
     Stale,
     Unrecoverable,
+    IncompatibleDirectory,
     Exhausted,
     Readback,
 }
@@ -134,6 +135,10 @@ pub fn restore(volume: &mut Volume<'_>, banks: [&Bank; 2]) -> Result<Option<u32>
     let seal = record::inspect(&bank[2], Store::DiagnosticStaging)
         .map_err(Error::Record)?
         .ok_or(Error::Unrecoverable)?;
+    let root = &bank[0].as_chunks::<512>().0[1];
+    if !crate::diagnostic_fat::compatible_saved_root(root) {
+        return Err(Error::IncompatibleDirectory);
+    }
     let sectors = bank[..2]
         .iter()
         .flat_map(|page| page.as_chunks::<512>().0)

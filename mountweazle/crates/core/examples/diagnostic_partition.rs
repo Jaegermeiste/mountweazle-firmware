@@ -46,9 +46,9 @@ fn saved_files(scenario: Scenario) -> Bank {
     const ROOT_LBA: u32 = 2;
     const FIRST_DATA_LBA: u32 = 3;
     const ENTRY_BYTES: usize = 32;
-    const CONFIG_SLOT: usize = 3;
-    const COMMAND_SLOT: usize = 4;
-    const PROFILE_SLOT: usize = 5;
+    const CONFIG_SLOT: usize = 4;
+    const COMMAND_SLOT: usize = CONFIG_SLOT + 1;
+    const PROFILE_SLOT: usize = COMMAND_SLOT + 1;
     const FIRST_CLUSTER: u32 = 2;
     const END_OF_CHAIN: u16 = 0x0fff;
     const CONFIG_CLUSTER: u16 = 7;

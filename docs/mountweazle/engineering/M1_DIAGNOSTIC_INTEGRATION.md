@@ -49,3 +49,39 @@ python3 -B mountweazle/probes/diagnostic-volume/image.py /tmp/mw-auto-new --auto
 ```
 
 The probe also passed two Rust EP0 host tests and the mixed-language synthetic harness. Use fresh output directories for image tests. After identifier approval, the next USB qualification step requires a separately authorized synthetic-media bench run. Field retention sizing additionally requires representative workload measurements.
+
+## Diagnostic volume label and USB presentation
+
+2026-12-21 · #24–26 · MW-DIAG-02/05, T-DIAG-02, ADR-004/011.
+The [private USB comparison](STOCK_BENCH.md#diagnostic-removable-bit-comparison)
+preceded this label change. Both trials showed a blank Windows label.
+Keep fixed media for the diagnostic LUN and removable media for floppies.
+The FAT name is independent of GPT letter assignment and USB identity.
+
+The generated FAT12 root now carries one protected `MOUNTWEAZLE` volume
+entry matching the existing boot field. Its 11 ASCII bytes use the full
+[FAT name allowance](https://manpages.debian.org/bookworm/dosfstools/fatlabel.8.en.html).
+The label is regenerated on mount without a separate settings write.
+The partition remains 26 sectors. Four of 16 directory entries are
+protected, leaving 12 for staging including CONFIG.INI and COMMAND.INI.
+Host attempts to rename, delete or duplicate the label are rejected.
+
+Staging banks retain their previous file offsets. A saved root using the
+old final slot or containing an extra label returns IncompatibleDirectory
+before importing sectors. Preserve such a bank for review. Do not silently
+truncate, regenerate or activate it.
+
+Offline verification covered both GPT policies with valid, rejected,
+broken-chain and lost-seal fixtures. Linux blkid reported MOUNTWEAZLE in
+both label fields on all eight. With the fixed trial GUIDs, comparison of
+all 4 MiB found only the inserted directory entry and shifted file entries.
+The Windows VHD check now requires the exact name. Windows display of
+the new label, live USB reconnection and macOS behavior remain unverified.
+
+The ARM emulator and retained-service link comparison against aee91e0
+passed. With size optimization s and compact memory helpers, production
+flash grew from 43,976 to 44,064 bytes and debug from 45,584 to 45,672
+bytes (+88 each). Static SRAM stayed at 19,880 and 20,008 bytes
+respectively. The noncompact z debug probe still exceeds the stock
+49,152-byte envelope (49,740 to 49,900 bytes) and uses the guarded
+growth link. These are linked probes, not deployable releases.

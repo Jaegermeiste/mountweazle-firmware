@@ -24,8 +24,12 @@ fn file(directory: &mut [u8], name: &[u8; 11], first_cluster: u16, file_bytes: u
     directory[28..32].copy_from_slice(&file_bytes.to_le_bytes());
 }
 
+#[path = "support/diagnostic_root.rs"]
+pub mod diagnostic_root;
 #[path = "support/receipt.rs"]
 mod receipt;
+use diagnostic_root::{COMMAND_ENTRY, CONFIG_ENTRY, EXTRA_ENTRY};
+
 #[test]
 fn editor_temp_rename_across_sectors_preserves_frozen_active() {
     let active = [0x77; 1800];
@@ -34,7 +38,7 @@ fn editor_temp_rename_across_sectors_preserves_frozen_active() {
     let boot = read(&volume, 0);
     assert_eq!(u16::from_le_bytes([boot[19], boot[20]]) as u32, SECTORS);
     let mut root = read(&volume, 2);
-    file(&mut root[160..], b"SAVE    TMP", 7, 520);
+    file(&mut root[EXTRA_ENTRY..], b"SAVE    TMP", 7, 520);
     volume.write(2, &root).unwrap();
     volume.write(8, &[0x51; 512]).unwrap();
     volume.write(10, &[0x39; 512]).unwrap();
@@ -44,8 +48,8 @@ fn editor_temp_rename_across_sectors_preserves_frozen_active() {
     volume.write(1, &fat).unwrap();
     let mut out = [0; 600];
     assert_eq!(volume.candidate(&mut out), Ok(0));
-    root[96] = 0xe5;
-    root[160..171].copy_from_slice(b"CONFIG  INI");
+    root[CONFIG_ENTRY] = 0xe5;
+    root[EXTRA_ENTRY..EXTRA_ENTRY + 11].copy_from_slice(b"CONFIG  INI");
     volume.write(2, &root).unwrap();
     assert_eq!(volume.candidate(&mut out), Ok(520));
     assert_eq!(out[..512], [0x51; 512]);
@@ -64,7 +68,7 @@ fn corruption_and_rebuild_never_modify_independent_stores() {
     bad[26] = 7;
     assert_eq!(volume.write(2, &bad), Err(Error::Protected));
     let mut root = read(&volume, 2);
-    file(&mut root[96..], b"CONFIG  INI", 7, 513);
+    file(&mut root[CONFIG_ENTRY..], b"CONFIG  INI", 7, 513);
     volume.write(2, &root).unwrap();
     for next in [0, 2, 7, 15, 0xff7, 0xfff] {
         let mut fat = read(&volume, 1);
@@ -96,8 +100,18 @@ fn frozen_fat_config_and_profile_commit_only_valid_complete_snapshot() {
     let mut workspace = mountweazle_core::diagnostic_fat::Workspace::empty();
     let mut volume = Volume::new(b"M1", b"prior active", &mut workspace).unwrap();
     let mut root = read(&volume, 2);
-    file(&mut root[96..], b"CONFIG  INI", 7, config.len() as u32);
-    file(&mut root[160..], b"P       INI", 8, profile.len() as u32);
+    file(
+        &mut root[CONFIG_ENTRY..],
+        b"CONFIG  INI",
+        7,
+        config.len() as u32,
+    );
+    file(
+        &mut root[EXTRA_ENTRY..],
+        b"P       INI",
+        8,
+        profile.len() as u32,
+    );
     let mut fat = read(&volume, 1);
     fat12(&mut fat, 7, 0xfff);
     fat12(&mut fat, 8, 0xfff);
@@ -151,12 +165,12 @@ fn frozen_fat_config_and_profile_commit_only_valid_complete_snapshot() {
         (b"BAD     TMP", 7),
     ] {
         let mut broken = root;
-        file(&mut broken[192..], name, first_cluster, 1);
+        file(&mut broken[EXTRA_ENTRY + 32..], name, first_cluster, 1);
         volume.write(2, &broken).unwrap();
         assert_eq!(volume.candidate(&mut cfg), Err(Error::Corrupt));
     }
     let mut orphan = root;
-    orphan[160] = 0xe5;
+    orphan[EXTRA_ENTRY] = 0xe5;
     volume.write(2, &orphan).unwrap();
     assert_eq!(volume.candidate(&mut cfg), Err(Error::Corrupt));
     volume.regenerate();
@@ -224,8 +238,18 @@ fn explicit_live_status_submission_rejects_reordered_stale_and_replayed_files() 
     let blank = [0xff; 64];
     let [left, right] = receipt::provision::<64>([&blank, &blank], receipt::INITIAL);
     let mut root = read(&volume, 2);
-    file(&mut root[128..], b"COMMAND INI", 7, request.len() as u32);
-    file(&mut root[160..], b"SUBMIT  BIN", 8, submission.len() as u32);
+    file(
+        &mut root[COMMAND_ENTRY..],
+        b"COMMAND INI",
+        7,
+        request.len() as u32,
+    );
+    file(
+        &mut root[EXTRA_ENTRY..],
+        b"SUBMIT  BIN",
+        8,
+        submission.len() as u32,
+    );
     volume.write(2, &root).unwrap();
     let mut fat = read(&volume, 1);
     fat12(&mut fat, 7, 0xfff);
@@ -352,7 +376,12 @@ mod device_attempts {
         let mut memory = Workspace::empty();
         let mut volume = Volume::new(SUSPENDED, b"known good", &mut memory).unwrap();
         let mut root = read(&volume, 2);
-        file(&mut root[160..], b"CONFIRM TXT", 7, line.len() as u32);
+        file(
+            &mut root[EXTRA_ENTRY..],
+            b"CONFIRM TXT",
+            7,
+            line.len() as u32,
+        );
         volume.write(2, &root).unwrap();
         let mut fat = read(&volume, 1);
         fat12(&mut fat, 7, 0xfff);
@@ -474,9 +503,9 @@ fn committed_directory_is_the_only_source_for_selected_profiles() {
     let mut root = read(&volume, 2);
     let mut fat = read(&volume, 1);
     for (offset, name, cluster, data) in [
-        (96, b"CONFIG  INI", 7u16, CONFIG),
-        (160, b"LEFT    INI", 8, LEFT),
-        (192, b"RIGHT   INI", 9, RIGHT),
+        (CONFIG_ENTRY, b"CONFIG  INI", 7u16, CONFIG),
+        (EXTRA_ENTRY, b"LEFT    INI", 8, LEFT),
+        (EXTRA_ENTRY + 32, b"RIGHT   INI", 9, RIGHT),
     ] {
         file(&mut root[offset..], name, cluster, data.len() as u32);
         fat12(&mut fat, usize::from(cluster), 0xfff);
@@ -702,5 +731,27 @@ fn rejection_text_is_bounded_printable_and_single_line() {
         StagedError::Bundle(Bundle::File),
     ] {
         check(error);
+    }
+}
+
+#[test]
+fn generated_label_is_unique_protected_and_survives_rebuild() {
+    use diagnostic_root::{ENTRY_BYTES, LABEL_ENTRY};
+    let mut workspace = mountweazle_core::diagnostic_fat::Workspace::empty();
+    let mut volume = Volume::new(b"status", b"active", &mut workspace).unwrap();
+    for _ in 0..2 {
+        assert_eq!(&read(&volume, 0)[43..54], b"MOUNTWEAZLE");
+        let root = read(&volume, 2);
+        let label = &root[LABEL_ENTRY..CONFIG_ENTRY];
+        assert_eq!(&label[..12], b"MOUNTWEAZLE\x08");
+        assert_eq!(&label[26..], &[0; 6]);
+        let mut changed = root;
+        changed[LABEL_ENTRY] = 0xe5;
+        assert_eq!(volume.write(2, &changed), Err(Error::Protected));
+        changed = root;
+        changed[EXTRA_ENTRY..EXTRA_ENTRY + ENTRY_BYTES].copy_from_slice(label);
+        assert_eq!(volume.write(2, &changed), Err(Error::Protected));
+        assert_eq!(read(&volume, 2), root);
+        volume.regenerate();
     }
 }

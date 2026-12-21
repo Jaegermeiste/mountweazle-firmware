@@ -72,6 +72,10 @@ fn sense(device: &mut Device, key: u8, asc: u8) {
     status(device, 0, 0);
 }
 
+#[path = "support/diagnostic_root.rs"]
+pub mod diagnostic_root;
+use diagnostic_root::{CONFIG_ENTRY, EXTRA_ENTRY};
+
 #[test]
 fn readiness_identity_and_capacity() {
     let mut device = Device::default();
@@ -263,7 +267,7 @@ fn diagnostic_lun_reads_status_and_rejects_protected_multiblock_write() {
     let original = read_blocks(&mut device, START + 2, 2);
     assert_eq!(&original[512..524], b"generation=7");
     let mut proposed = original.clone();
-    proposed[96] = 0xe5;
+    proposed[CONFIG_ENTRY] = 0xe5;
     device
         .bulk_out(&cbw(&rw(true, START + 2, 2), 1024, false))
         .unwrap();
@@ -1076,7 +1080,7 @@ fn device_confirmation_over_bot_checks_all_fat_orders_and_interrupted_saves() {
             fat[10] |= 0xf0;
             fat[11] = 0xff;
             let mut root = read_blocks(&mut device, START + 2, 1);
-            let entry = &mut root[160..192];
+            let entry = &mut root[EXTRA_ENTRY..EXTRA_ENTRY + 32];
             entry[..11].copy_from_slice(b"CONFIRM TXT");
             entry[11] = 0x20;
             entry[26..28].copy_from_slice(&7u16.to_le_bytes());
@@ -1256,8 +1260,8 @@ fn committed_settings_over_bot_interleave_with_cdc_and_frozen_statistics() {
             let (stats_lba, length) = lookup(&read_blocks(&mut device, dir, 1), b"STATS   TXT");
             let mut writes = vec![];
             for (offset, name, cluster, data) in [
-                (96, b"CONFIG  INI", CONFIG_CLUSTER, CONFIG),
-                (160, b"P       INI", PROFILE_CLUSTER, PROFILE),
+                (CONFIG_ENTRY, b"CONFIG  INI", CONFIG_CLUSTER, CONFIG),
+                (EXTRA_ENTRY, b"P       INI", PROFILE_CLUSTER, PROFILE),
             ] {
                 let entry = &mut root[offset..offset + 32];
                 entry.fill(0);

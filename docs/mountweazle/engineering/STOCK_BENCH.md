@@ -414,3 +414,45 @@ data. No physical drive code, persistent settings or writable filesystem.
   core with debug disabled. Independent stock preflight matched byte for
   byte. No flash or option programming. Private logs and offline replay
   are under M1-volatile-20261221/Synthetic-MSC outside Git.
+
+## Diagnostic removable bit comparison
+
+2026-12-21 · #24–26 · MW-DIAG-02/05, MW-SCSI-01, MW-USB-03,
+T-DIAG-02 · aee91e0. Two isolated SRAM boots on the same V4.1, Windows
+host, USB port, controller and LUN identities. No drive-letter or host
+policy changes. Removable first, stock reset, then fixed. Standard
+INQUIRY byte 1 bit 7 (RMB) was the sole protocol change. Fresh disk
+and partition GUIDs reduced mount-history effects. Byte comparison with
+the original image allowed only these GUIDs and GPT CRCs to differ.
+Both 4 MiB images passed sgdisk verification and used identical FAT12
+contents. The ARM emulator checked each INQUIRY response and read path.
+
+| Windows observation | RMB set | RMB clear |
+|---|---|---|
+| Volume type | Removable | Fixed |
+| Letter on inspection and at eject | H: | None |
+| NoDefaultDriveLetter | Null | True |
+| Live GPT attributes | 0x8000000000000000 | 0x8000000000000000 |
+| Read-only FAT files matched via GUID | 14/14 | 14/14 |
+| Volume label | Blank | Blank |
+| Parent eject result / veto | 0 / 0 | 0 / 0 |
+
+Both bound USBSTOR and usbser (COM5). Each ran a 7,784-byte image
+with a simulated 1,112-byte stack watermark. After each eject and
+cable removal, the image matched in SRAM and stock SWD preflight
+matched byte for byte following reset. No flash or physical media
+operations. Private replay and checksums in M1-volatile-20261221/Diagnostic-RMB.
+
+| Trial | SRAM SHA-256 |
+|---|---|
+| Removable | `c56f3c5f68b20376e4b7bc8c3f91774d3279943b17cdd2f62cb965e35dbb3038` |
+| Fixed | `89fa95e2f70bb1b5954ffdd2b97b942d21fb72eb3e3f97c5657f33c9a615fc7c` |
+
+Keep the [shared planner](../../../mountweazle/crates/core/src/scsi.rs)
+behavior. It already clears RMB for diagnostics and sets it for both
+synthetic floppy sizes. The first private fixture had set RMB even
+for diagnostics. Fixed refers to the medium inside the LUN. Windows
+still safely ejected the external device. This single host and order
+support a candidate default. Repeat with the integrated planner, test
+opt-in lettering, reconnection, multi-LUN release and disabled-LUN
+recovery before closing T-DIAG-02.

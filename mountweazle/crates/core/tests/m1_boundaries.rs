@@ -21,6 +21,10 @@ use mountweazle_core::{
     transport::{Error, Transport},
 };
 
+#[path = "support/diagnostic_root.rs"]
+pub mod diagnostic_root;
+use diagnostic_root::{COMMAND_ENTRY, CONFIG_ENTRY, EXTRA_ENTRY};
+
 #[test]
 fn stopped_transport_rejects_work_before_configuration() {
     let mut io = BulkIo::default();
@@ -105,14 +109,14 @@ fn fat_bounds_label_and_protected_clusters() {
     sector[3] ^= 1;
     assert_eq!(volume.write(1, &sector), Err(Error::Protected));
     volume.read(2, &mut sector).unwrap();
-    let entry = &mut sector[96..128];
+    let entry = &mut sector[CONFIG_ENTRY..CONFIG_ENTRY + 32];
     entry.fill(0);
     entry[..11].copy_from_slice(b"TEST LABEL ");
     entry[11] = 8;
-    volume.write(2, &sector).unwrap();
-    assert_eq!(volume.candidate(&mut []), Err(Error::Missing));
-    sector[128..139].copy_from_slice(b"CONFIG  INI");
-    sector[160..171].copy_from_slice(b"config  ini");
+    assert_eq!(volume.write(2, &sector), Err(Error::Protected));
+    sector[CONFIG_ENTRY] = 0xe5;
+    sector[COMMAND_ENTRY..COMMAND_ENTRY + 11].copy_from_slice(b"CONFIG  INI");
+    sector[EXTRA_ENTRY..EXTRA_ENTRY + 11].copy_from_slice(b"config  ini");
     volume.write(2, &sector).unwrap();
     assert_eq!(volume.candidate(&mut []), Err(Error::Corrupt));
 }
@@ -186,8 +190,8 @@ fn staging_requires_consistent_seals_and_advertises_recovery() {
     );
     let mut root = [0; 512];
     volume.read(2, &mut root).unwrap();
-    root[96 + 26] = 2;
-    root[96 + 28] = 1;
+    root[CONFIG_ENTRY + 26] = 2;
+    root[CONFIG_ENTRY + 28] = 1;
     volume.write(2, &root).unwrap();
     diagnostic_store::prepare(&volume, [&erased, &erased], None, &mut damaged).unwrap();
     seal(&mut damaged[2]);
@@ -291,4 +295,19 @@ fn successful_validation_is_visible_only_with_debug_enabled() {
     log.runtime_filter.settings = Some(Severity::Debug);
     log.validation(Ok(&set));
     assert_eq!(log.runtime.pop().unwrap().kind, Kind::SettingsValidated);
+}
+
+#[test]
+fn diagnostic_media_are_fixed_and_floppy_media_are_removable() {
+    const REMOVABLE_MEDIA_BIT: u8 = 1 << 7;
+    const STANDARD_INQUIRY: [u8; 6] = [0x12, 0, 0, 0, 36, 0];
+    let mut reply = [0; scsi::REPLY_BYTES];
+    for (medium, removable) in [
+        (Medium::Synthetic1440, true),
+        (Medium::Diagnostic, false),
+        (Medium::Synthetic720, true),
+    ] {
+        scsi::prepare(&STANDARD_INQUIRY, Sense::default(), medium, &mut reply).unwrap();
+        assert_eq!(reply[1] & REMOVABLE_MEDIA_BIT != 0, removable);
+    }
 }
