@@ -18,6 +18,13 @@ system drivers.
 MountWeazle emphasizes data integrity, media preservation, hardware
 extensibility, comprehensive diagnostics, and driverless maintenance.
 
+## Planned firmware modes
+
+Mount mode is the planned default at power-on. The operating system
+handles files and folders on the floppy. Flux mode lets Greaseweazle
+tools work directly with raw flux. Switching to Flux mode requires
+the host to release the affected volumes safely first.
+
 ## Project Status
 
 Early development. Native storage functionality has not yet been

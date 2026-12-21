@@ -8,6 +8,10 @@ After this file, read and follow [Engineering execution](docs/mountweazle/ENGINE
 
 Use the [pinned reference library](docs/mountweazle/REFERENCES.md#pinned-engineering-library) before relying on external hardware or protocol claims. Verify the applicable artifact digest and record the revision, section and target variant in the evidence. Keep publisher files in the ignored cache.
 
+## Firmware mode names
+
+Use **Mount mode** for host storage and **Flux mode** for exclusive Greaseweazle raw-flux access. In earlier documents Native means Mount and Legacy means Flux when naming these modes. Preserve stable identifiers, digest inputs, protocol values, upstream quotations and historical evidence. Terms such as host-native tests and native OS drivers retain their ordinary meanings.
+
 ## Mandatory operating rules
 1. Inspect actual checked-out source, hardware docs and toolchain; never fabricate symbols, measurements, test runs or API compatibility. Record exact upstream and project commits. Check worktree and existing instructions; do not undo user work.
 2. Start with M0: inventory, stock build, C/Rust linkage and flash/recovery constraints. Do not begin physical disk writes or native identity claims until corresponding gates. Build/test locally when permitted. Diagnostics MUST precede synthetic floppy identity probes after minimal BOT.

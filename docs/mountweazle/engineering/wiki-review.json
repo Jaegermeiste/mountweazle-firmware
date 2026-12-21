@@ -1,11 +1,11 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-21 · #53 reviewed Hardware setup and What you can do today. Simulated POST interruption and quarantine affect no live hardware instructions.",
+  "review": "2026-12-21 · #52 and #53 reviewed Hardware setup and What you can do today. Mount and Flux are planned mode names. Simulated quarantine adds no live setup or switching instructions.",
   "reviewed": {
     "artwork": "9cff511c5195b2dc1b2ac4808b24562f3fbedac7dc6d5f64b9c4b35ebe09d124",
-    "engineering": "66054f980722583ca7c46380cd443067889d65a701c7953a529046fd2d1ce02a",
+    "engineering": "d9dfcf0c8cfa889aca4b4bbc6952747514c382d0b365629dd6c48ed26fd4737a",
     "firmware": "d7a8d3fde9aa9568e0227324f0074364c14190219eb11cfde718b7d9eea943df",
-    "project and support": "5bb4afa86833a2bdbbb8311b1c0649a25ddae7aee3af6a2416f412a31d2d7dd7",
+    "project and support": "63e389664356dbd80e2c5a9f2fcc76ab0a3afc604166aa66c11a64f52c2f651a",
     "tools and delivery": "77122ddc86c4bd6bf41a6234fb9835af10b184e4bd7b48365a024ae3cc00e44c",
     "wiki": "bad6d1cb54ab87137fdfea3f6ec16ee50ce7c0b7"
   },
