@@ -1,0 +1,134 @@
+// SPDX-License-Identifier: MIT
+use mountweazle_drive_sim::health::*;
+const ID: Identity = Identity {
+    controller: 1,
+    boot: 2,
+    attach: 3,
+    mechanism: 4,
+    media_session: Some(5),
+};
+
+#[test]
+fn truthful_order_survives_clock_adjustment_attach_and_reset() {
+    let mut clock = Timeline::default();
+    let hidden = Privacy::default();
+    let first = clock.stamp(0, ID, hidden).unwrap();
+    assert_eq!((first.sequence, first.host_utc_ms), (1, None));
+    assert_eq!(
+        (first.controller, first.mechanism, first.media_session),
+        (None, None, None)
+    );
+    assert!(clock.synchronize(20, 5000));
+    let full = Privacy {
+        controller: true,
+        mechanism: true,
+        media_session: true,
+    };
+    let timed = clock.stamp(30, ID, full).unwrap();
+    assert_eq!(
+        (timed.controller, timed.mechanism, timed.media_session),
+        (Some(1), Some(4), Some(5))
+    );
+    assert_eq!(timed.host_utc_ms, Some(5010));
+    assert!(!clock.synchronize(29, 4000));
+    assert!(clock.synchronize(30, 4000));
+    let earlier = clock
+        .stamp(30, Identity { attach: 6, ..ID }, hidden)
+        .unwrap();
+    assert_eq!(
+        (earlier.sequence, earlier.attach, earlier.host_utc_ms),
+        (3, 6, Some(4000))
+    );
+    assert!(clock.stamp(29, ID, hidden).is_none());
+    assert!(clock.synchronize(31, u64::MAX));
+    assert_eq!(clock.stamp(32, ID, hidden).unwrap().host_utc_ms, None);
+    let next = Identity { boot: 3, ..ID };
+    assert!(clock.stamp(33, next, hidden).is_none());
+    let reboot = Timeline::default().stamp(0, next, hidden).unwrap();
+    assert_eq!(
+        (reboot.boot, reboot.sequence, reboot.host_utc_ms),
+        (3, 1, None)
+    );
+}
+
+#[test]
+fn controller_distinguishes_derived_direct_and_unsupported_observations() {
+    use Attribute::*;
+    let mut data = Observations {
+        reset_cause: Some(8),
+        stack_peak_bytes: Some(1000),
+        dma_errors: Some(1),
+        usb_errors: Some(2),
+        clock_hz: Some(123),
+        flash_erases: Some(5),
+        ..Default::default()
+    };
+    for (key, value) in [
+        (ResetCause, 8),
+        (StackPeakBytes, 1000),
+        (DmaErrors, 1),
+        (UsbErrors, 2),
+        (ClockHz, 123),
+        (FlashErases, 5),
+    ] {
+        assert_eq!(data.read(key), Reading::Direct(value));
+    }
+    for key in [
+        TemperatureMilliC,
+        SupplyMv,
+        MotorCurrentMa,
+        IdlePermille,
+        Rpm,
+    ] {
+        assert_eq!(data.read(key), Reading::Unavailable);
+    }
+    for cycles in [(0, 0), (5, 4)] {
+        data.idle_and_total_cycles = Some(cycles);
+        assert_eq!(data.read(IdlePermille), Reading::Unavailable);
+    }
+    data.idle_and_total_cycles = Some((1_000_000_000, 4_000_000_000));
+    assert_eq!(data.read(IdlePermille), Reading::Derived(250));
+}
+
+#[test]
+fn mechanism_history_distinguishes_sessions_from_distinct_media() {
+    let mut history = History::new(ID);
+    history.record(false, None);
+    assert_eq!(history.trend(2, 2), Trend::Unknown);
+    history.record(true, Some(7));
+    assert_eq!(history.trend(2, 2), Trend::Normal);
+    let later = Identity {
+        media_session: Some(6),
+        ..ID
+    };
+    let original = history.new_session(later).unwrap();
+    assert_eq!(original.identity(), ID);
+    history.record(true, Some(7));
+    history.record(true, None);
+    assert_eq!(history.trend(2, 2), Trend::Marginal);
+    history.record(true, Some(8));
+    assert_eq!(history.trend(2, 2), Trend::MultipleMediaFailures);
+    assert_eq!(history.trend(0, 2), Trend::Unknown);
+    assert!(history.new_session(later).is_none());
+    assert!(
+        history
+            .new_session(Identity {
+                controller: 8,
+                ..ID
+            })
+            .is_none()
+    );
+    let replacement = Identity {
+        mechanism: 9,
+        media_session: None,
+        ..ID
+    };
+    let previous = history.new_session(replacement).unwrap();
+    assert_eq!(previous.identity(), later);
+    assert_eq!(previous.counts(), (5, 4));
+    assert_eq!(history.counts(), (0, 0));
+    history.record(false, None);
+    assert_eq!(history.reset_stats().counts(), (1, 0));
+    assert_eq!(history.identity(), replacement);
+    assert_eq!(history.counts(), (0, 0));
+}

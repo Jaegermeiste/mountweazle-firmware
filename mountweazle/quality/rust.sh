@@ -5,7 +5,13 @@ out=${MW_OUT:-$(mktemp -d)}
 mkdir -p "$out"
 out=$(realpath "$out")
 echo "Quality output $out"
-cd "$(dirname "$0")/../crates/core"
+suite=${2:-core}
+case "$suite" in
+    core) ;;
+    drive-sim) out="$out/drive-sim"; mkdir -p "$out";;
+    *) echo "Unknown Rust suite" >&2; exit 2;;
+esac
+cd "$(dirname "$0")/../crates/$suite"
 mode=${1:-check}
 export CARGO_TARGET_DIR="$out/target-$mode" RUSTFLAGS=-Dwarnings
 rustc -Vv
@@ -26,10 +32,15 @@ memcheck() {
 
 case "$mode" in
     check)
-        cargo metadata --frozen --format-version 1 | python3 -c '
-import json, sys
+        cargo metadata --frozen --format-version 1 | SUITE="$suite" python3 -c '
+import json, os, sys
 packages = json.load(sys.stdin)["packages"]
-if len(packages) != 1 or packages[0]["dependencies"] or packages[0]["license"] != "MIT":
+expected = {"mountweazle-core"}
+if os.environ["SUITE"] == "drive-sim":
+    expected.add("mountweazle-drive-sim")
+if (len(packages) != len(expected) or {p["name"] for p in packages} != expected
+        or any(p["source"] or p["license"] != "MIT" for p in packages)
+        or any(p["dependencies"] for p in packages if p["name"] == "mountweazle-core")):
     sys.exit("Review dependency, advisory and license inventory before adding packages")'
         # Clippy's min_ident_chars skips const generic parameters. Check
         # formatted declarations, including parameters on continuation lines.
@@ -55,6 +66,7 @@ PY
         cargo test --frozen
         cargo test --frozen --release
         cargo build --frozen --release --target thumbv7em-none-eabi
+        if [[ $suite == drive-sim ]]; then exit 0; fi
         rustc --edition=2024 -Dwarnings --test ../../probes/device-recovery/capture.rs -o "$out/capture"
         "$out/capture";;
     fuzz)
@@ -84,6 +96,7 @@ INI
             -artifact_prefix="$out/failures/" "$out/settings-corpus" 2>&1 | tee "$out/settings.log";;
     miri)
         cargo miri setup
+        if [[ $suite == drive-sim ]]; then cargo miri test --frozen; exit 0; fi
         cargo miri test --frozen --lib
         cargo miri test --frozen --test phase_order
         cargo miri test --frozen --test crash_log;;
@@ -130,11 +143,14 @@ PY
             "$llvm/llvm-profdata" merge -sparse "$dir"/*.profraw -o "$dir/core.profdata"
             args=("${objects[@]}" -instr-profile="$dir/core.profdata"
                   -ignore-filename-regex='(^|/)(tests|rustc|rustlib|\.cargo)/')
+            if [[ $suite == drive-sim ]]; then
+                args+=(-ignore-filename-regex='/crates/core/')
+            fi
             report=core
             if [[ $mode == branches ]]; then report=branches; fi
             "$llvm/llvm-cov" report "${args[@]}" | tee "$out/$report-report.txt"
             "$llvm/llvm-cov" show "${args[@]}" -show-branches=count > "$out/$report-lines.txt"
-            python3 -B ../../quality/coverage_gate.py "$out" "$report"
+            python3 -B ../../quality/coverage_gate.py "$out" "$report" "$suite"
         fi;;
     *) echo "Expected check, coverage, branches, valgrind, fuzz, miri or asan" >&2; exit 2;;
 esac

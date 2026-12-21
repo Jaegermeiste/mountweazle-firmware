@@ -43,8 +43,27 @@ REVIEWED = {
 }
 
 
-def check(directory, mode):
-    source = Path(__file__).resolve().parents[1] / "crates/core/src"
+# M2 is checked independently. The release guard and defensive exits
+# are reviewed in M2_SIMULATION.md. No exception carries over from M1.
+SIM_LIMITS = {"controller.rs": (14, 30), "profile.rs": (0, 2), "health.rs": (0, 1)}
+SIM_REVIEWED = {
+    ("controller.rs", 253, "return false;"),
+    ("controller.rs", 371, "}"),
+    ("controller.rs", 550, "self.fail(role, Fault::Mechanism);"),
+    ("controller.rs", 551, "return;"),
+    ("controller.rs", 612, "self.fail(role, Fault::Sensor);"),
+    ("controller.rs", 613, "return;"),
+}
+
+
+def check(directory, mode, suite="core"):
+    if suite == "core":
+        limits, reviewed = LIMITS, REVIEWED
+    elif suite == "drive-sim":
+        limits, reviewed = SIM_LIMITS, SIM_REVIEWED
+    else:
+        raise SystemExit("Unknown coverage suite")
+    source = Path(__file__).resolve().parents[1] / "crates" / suite / "src"
     modules = {path.name for path in source.rglob("*.rs")} - {"lib.rs"}
     measured = set()
     totals = [0, 0, 0, 0]
@@ -62,7 +81,7 @@ def check(directory, mode):
             raise SystemExit(f"Missing or duplicate measurement for {name}")
         measured.add(name)
         totals = [a + b for a, b in zip(totals, counts)]
-        lines, branches = LIMITS.get(name, (0, 0))
+        lines, branches = limits.get(name, (0, 0))
         if counts[1] > lines or counts[3] > branches:
             raise SystemExit(f"Review {name} missed lines {counts[1]} and branches {counts[3]}")
     if not modules or modules != measured or totals != summary:
@@ -80,11 +99,11 @@ def check(directory, mode):
         match = re.fullmatch(r"\s*(\d+)\|\s*0\|(.*)", row)
         if match:
             missed.add((name, int(match[1]), match[2].strip()))
-    if listed != modules or missed != REVIEWED:
-        raise SystemExit(f"Review listing {listed ^ modules}, new gaps {missed - REVIEWED}, "
-                         f"retire {REVIEWED - missed}")
+    if listed != modules or missed != reviewed:
+        raise SystemExit(f"Review listing {listed ^ modules}, new gaps {missed - reviewed}, "
+                         f"retire {reviewed - missed}")
     print(f"{len(measured)} modules, {len(missed)} reviewed source lines, totals {totals}")
 
 
 if __name__ == "__main__":
-    check(Path(sys.argv[1]), sys.argv[2])
+    check(Path(sys.argv[1]), *sys.argv[2:])

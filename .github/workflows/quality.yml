@@ -38,10 +38,12 @@ jobs:
           q=mountweazle/quality
           shellcheck "$q"/*.sh
           bash "$q/rust.sh" check
+          bash "$q/rust.sh" check drive-sim
           for mode in check sanitize coverage fuzz; do
             bash "$q/host.sh" "$mode"
           done
           bash "$q/rust.sh" coverage
+          bash "$q/rust.sh" coverage drive-sim
       - name: Extended memory and stress tests
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         shell: bash
@@ -51,6 +53,7 @@ jobs:
           bash "$q/host.sh" memory
           bash "$q/host.sh" valgrind
           bash "$q/rust.sh" valgrind
+          bash "$q/rust.sh" valgrind drive-sim
           export MW_SEED=$GITHUB_RUN_NUMBER
           MW_RUNS=1000000 bash "$q/host.sh" fuzz
           (cd mountweazle/crates/core && MW_CASES=1000000 cargo test --frozen --release --test stress -- --nocapture)
@@ -61,6 +64,7 @@ jobs:
           name: host-quality
           path: |
             ${{ runner.temp }}/quality/*.log
+            ${{ runner.temp }}/quality/drive-sim/*.txt
             ${{ runner.temp }}/quality/*-report.txt
             ${{ runner.temp }}/quality/*-lines.txt
             ${{ runner.temp }}/quality/failures/
@@ -93,6 +97,12 @@ jobs:
           RUSTFLAGS: -Dwarnings
         run: cargo test --frozen
 
+      - name: M2 offline simulation on Windows
+        working-directory: mountweazle/crates/drive-sim
+        env:
+          RUSTFLAGS: -Dwarnings
+        run: cargo test --frozen
+
   extended:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
@@ -112,6 +122,9 @@ jobs:
           MW_OUT="$RUNNER_TEMP/branches" bash mountweazle/quality/rust.sh branches
           bash mountweazle/quality/rust.sh miri
           bash mountweazle/quality/rust.sh asan
+          MW_OUT="$RUNNER_TEMP/branches" bash mountweazle/quality/rust.sh branches drive-sim
+          bash mountweazle/quality/rust.sh miri drive-sim
+          bash mountweazle/quality/rust.sh asan drive-sim
       - name: Prove bounded BOT decoder contract
         shell: bash
         run: bash mountweazle/quality/prove.sh 2>&1 | tee "$RUNNER_TEMP/proof.log"
@@ -125,6 +138,7 @@ jobs:
           name: extended-quality
           path: |
             ${{ runner.temp }}/branches/*.txt
+            ${{ runner.temp }}/branches/drive-sim/*.txt
             ${{ runner.temp }}/proof.log
             ${{ runner.temp }}/rust-fuzz/settings.log
             ${{ runner.temp }}/rust-fuzz/settings-corpus/

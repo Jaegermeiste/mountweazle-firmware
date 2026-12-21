@@ -1,0 +1,12 @@
+[package]
+name = "mountweazle-drive-sim"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+mountweazle-core = { path = "../core" }
+
+[lints.clippy]
+min_ident_chars = "warn"

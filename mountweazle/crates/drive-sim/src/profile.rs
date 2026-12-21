@@ -1,0 +1,169 @@
+// SPDX-License-Identifier: MIT
+//! Trusted limits and simulated validation evidence are separate from user declarations.
+use mountweazle_core::settings;
+
+/// Synthetic scheduler clock budget, not a mechanism rating.
+const MAX_INTERVAL_MS: u32 = 60_000;
+pub const MAX_CATALOG: usize = 8;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Mechanism {
+    pub cylinders: u16,
+    pub heads: u8,
+    pub step_ms: u32,
+    pub settle_ms: u32,
+    pub spin_ms: u32,
+    pub start_gap_ms: u32,
+    pub idle_ms: u32,
+    pub index_timeout_ms: u32,
+    pub rpm: u16,
+    pub writable: bool,
+}
+
+/// Values are deliberately synthetic. They must never be copied to a board.
+pub const BENCH: Mechanism = Mechanism {
+    cylinders: 80,
+    heads: 2,
+    step_ms: 4,
+    settle_ms: 12,
+    spin_ms: 500,
+    start_gap_ms: 600,
+    idle_ms: 2000,
+    index_timeout_ms: 500,
+    rpm: 300,
+    writable: false,
+};
+
+#[derive(Clone, Copy, Debug)]
+pub struct Envelope {
+    pub cylinders: u16,
+    pub heads: u8,
+    pub min_step_ms: u32,
+    pub min_settle_ms: u16,
+    pub max_settle_ms: u16,
+    pub min_spin_ms: u32,
+    pub min_gap_ms: u32,
+    pub rpm: u16,
+    pub writes_supported: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Invalid {
+    Settings,
+    Topology,
+    Profile,
+    Timing,
+    Capability,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Profile {
+    pub(crate) unit: usize,
+    pub(crate) spec: Mechanism,
+    tested: bool,
+}
+
+impl Profile {
+    /// Evidence comes from the trusted fixture for this unit. Changing any
+    /// effective field invalidates it. No evidence here qualifies hardware.
+    pub fn checked(
+        unit: usize,
+        spec: Mechanism,
+        limit: Envelope,
+        tested_for_unit: Option<Mechanism>,
+    ) -> Result<Self, Invalid> {
+        if spec.cylinders == 0
+            || spec.cylinders > limit.cylinders
+            || spec.heads == 0
+            || spec.heads > limit.heads
+            || spec.rpm == 0
+            || spec.rpm != limit.rpm
+            || (spec.writable && !limit.writes_supported)
+        {
+            return Err(Invalid::Capability);
+        }
+        let intervals = [
+            spec.step_ms,
+            spec.settle_ms,
+            spec.spin_ms,
+            spec.start_gap_ms,
+            spec.idle_ms,
+            spec.index_timeout_ms,
+        ];
+        if intervals
+            .iter()
+            .any(|ms| !(1..=MAX_INTERVAL_MS).contains(ms))
+            || spec.step_ms < limit.min_step_ms
+            || !(u32::from(limit.min_settle_ms)..=u32::from(limit.max_settle_ms))
+                .contains(&spec.settle_ms)
+            || spec.spin_ms < limit.min_spin_ms
+            || spec.start_gap_ms < limit.min_gap_ms
+            || spec.index_timeout_ms < 60_000u32.div_ceil(u32::from(spec.rpm))
+            || spec.idle_ms < spec.settle_ms
+        {
+            return Err(Invalid::Timing);
+        }
+        Ok(Self {
+            unit,
+            spec,
+            tested: tested_for_unit == Some(spec),
+        })
+    }
+    pub fn unit(self) -> usize {
+        self.unit
+    }
+    pub fn declared(self) -> Mechanism {
+        self.spec
+    }
+    pub fn tested(self) -> bool {
+        self.tested
+    }
+    pub fn write_capable(self) -> bool {
+        self.tested && self.spec.writable
+    }
+}
+
+/// The parser owns syntax and identity conflicts. The model binds the
+/// resolved profile name to a bounded typed catalog. No INI schema changes.
+pub fn configured_pair(
+    bytes: &[u8],
+    catalog: &[(&str, Mechanism)],
+    limits: [Option<Envelope>; 2],
+    tested: [Option<Mechanism>; 2],
+) -> Result<[Option<Profile>; 2], Invalid> {
+    if catalog.len() > MAX_CATALOG
+        || catalog.iter().enumerate().any(|(index, (name, _))| {
+            name.is_empty()
+                || catalog[..index]
+                    .iter()
+                    .any(|(other, _)| other.eq_ignore_ascii_case(name))
+        })
+    {
+        return Err(Invalid::Profile);
+    }
+    let ranges = limits.map(|entry| entry.map(|limit| limit.min_settle_ms..=limit.max_settle_ms));
+    let settings = settings::validate(bytes, &ranges).map_err(|_| Invalid::Settings)?;
+    let mut result = [None; 2];
+    for (role, drive) in settings.drives().iter().enumerate() {
+        if let Some(drive) = drive {
+            let limit = limits
+                .get(drive.unit)
+                .copied()
+                .flatten()
+                .ok_or(Invalid::Topology)?;
+            let mut spec = catalog
+                .iter()
+                .find(|(name, _)| *name == drive.profile)
+                .ok_or(Invalid::Profile)?
+                .1;
+            spec.settle_ms = u32::from(drive.head_settle_ms);
+            result[role] = Some(Profile::checked(
+                drive.unit,
+                spec,
+                limit,
+                tested[drive.unit],
+            )?);
+        }
+    }
+    Ok(result)
+}

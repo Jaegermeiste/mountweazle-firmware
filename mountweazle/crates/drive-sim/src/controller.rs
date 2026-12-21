@@ -1,0 +1,651 @@
+// SPDX-License-Identifier: MIT
+//! One cooperative turn per supplied observation. Deadlines use virtual
+//! milliseconds. The model can never select, move or write a real mechanism.
+use crate::{
+    health::{Checks, Outcome},
+    profile::{Invalid, Profile},
+};
+
+const MS_PER_MINUTE: u64 = 60_000;
+// At most u16::MAX steps, plus a settling interval and scheduler slack.
+const CLOCK_MARGIN_MS: u64 = (u16::MAX as u64 + 3) * MS_PER_MINUTE;
+const OBSERVATION_SLACK_MS: u64 = 1000;
+const MAX_LEASE_MS: u32 = 60_000;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Signals {
+    pub track_zero: Option<bool>,
+    /// One timestamped edge, not a sampled high level.
+    pub index_edge: bool,
+    pub generation: Option<u64>,
+    pub writable_media: bool,
+    pub physical_wp: Option<bool>,
+    pub board_enable: bool,
+    pub policy_allows: bool,
+    pub preservation: bool,
+    pub owner_confirmed: bool,
+    pub fault: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Motor {
+    #[default]
+    Off,
+    Queued,
+    Starting,
+    Settling,
+    Ready,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fault {
+    Sensor,
+    Travel,
+    Timeout,
+    Mechanism,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Denied {
+    InvalidUnit,
+    Unsafe,
+    Busy,
+    Unavailable,
+    Bounds,
+    Clock,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Access {
+    Read,
+    Write,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Ticket {
+    role: usize,
+    serial: u64,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Motion {
+    pub home: Outcome,
+    pub rotation: Outcome,
+    pub fault: Option<Fault>,
+    pub cylinder: Option<u16>,
+    pub steps: u32,
+    pub starts: u32,
+    pub motor: Motor,
+    pub spin_up_ms: Option<u64>,
+    pub period_ms: Option<u64>,
+    pub jitter_ms: Option<u64>,
+}
+impl Motion {
+    pub fn read(&self, attribute: crate::health::Attribute) -> crate::health::Reading {
+        use crate::health::{Attribute, Reading};
+        match attribute {
+            Attribute::Rpm => self.rpm(),
+            Attribute::IndexJitterUs => self.jitter_ms.and_then(|ms| ms.checked_mul(1000)),
+            Attribute::SpinUpMs => self.spin_up_ms,
+            _ => None,
+        }
+        .map_or(Reading::Unavailable, Reading::Derived)
+    }
+    pub fn rpm(&self) -> Option<u64> {
+        MS_PER_MINUTE.checked_div(self.period_ms?)
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+struct Drive {
+    motion: Motion,
+    deadline: u64,
+    started: u64,
+    last_edge: Option<u64>,
+    min_period: u64,
+    max_period: u64,
+}
+impl Drive {
+    fn index(&mut self, now: u64, from_start: bool) {
+        if let Some(previous) = self.last_edge {
+            let period = now - previous;
+            if period == 0 {
+                return;
+            }
+            self.min_period = self.min_period.min(period);
+            self.max_period = self.max_period.max(period);
+            if self.motion.period_ms.is_some() {
+                self.motion.jitter_ms = Some(self.max_period - self.min_period);
+            }
+            self.motion.period_ms = Some(period);
+        } else {
+            // First edge of a continuous selection. Earlier samples (even
+            // from POST on the same motor) are not part of this window.
+            self.min_period = u64::MAX;
+            self.max_period = 0;
+            self.motion.period_ms = None;
+            self.motion.jitter_ms = None;
+            if from_start {
+                self.motion.spin_up_ms.get_or_insert(now - self.started);
+            }
+        }
+        self.last_edge = Some(now);
+    }
+    fn stop(&mut self) {
+        self.motion.motor = Motor::Off;
+        self.last_edge = None;
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Job {
+    Home {
+        left: u16,
+        due: u64,
+    },
+    Spin,
+    Index {
+        until: u64,
+    },
+    Seek {
+        target: u16,
+        due: u64,
+    },
+    Transfer {
+        ticket: Ticket,
+        access: Access,
+        generation: u64,
+        until: u64,
+    },
+}
+
+pub struct Controller<const UNITS: usize> {
+    profiles: [Option<Profile>; UNITS],
+    drives: [Drive; UNITS],
+    signals: [Signals; UNITS],
+    checks: Checks,
+    now: u64,
+    next_start: u64,
+    first_waiter: usize,
+    motion_timeout: u64,
+    post: Option<usize>,
+    job: Option<(usize, Job)>,
+    serial: u64,
+    clock_failed: bool,
+}
+
+impl<const UNITS: usize> Controller<UNITS> {
+    /// Array indices are logical roles. The fixture supplies physical capacity.
+    pub fn new(
+        profiles: [Option<Profile>; UNITS],
+        capacity: usize,
+        checks: Checks,
+    ) -> Result<Self, Invalid> {
+        if UNITS == 0 || capacity == 0 {
+            return Err(Invalid::Topology);
+        }
+        for (role, profile) in profiles.iter().enumerate() {
+            if let Some(profile) = profile
+                && (profile.unit >= capacity
+                    || profiles[..role]
+                        .iter()
+                        .flatten()
+                        .any(|other| other.unit == profile.unit))
+            {
+                return Err(Invalid::Topology);
+            }
+        }
+        Ok(Self {
+            profiles,
+            drives: [Drive::default(); UNITS],
+            signals: [Signals::default(); UNITS],
+            checks,
+            now: 0,
+            next_start: 0,
+            first_waiter: 0,
+            motion_timeout: 0,
+            post: Some(0),
+            job: None,
+            serial: 0,
+            clock_failed: false,
+        })
+    }
+    pub fn post_pending(&self) -> bool {
+        self.post.is_some()
+    }
+    pub fn selected_unit(&self) -> Option<usize> {
+        self.profiles[self.job?.0].map(Profile::unit)
+    }
+    pub fn motion(&self, role: usize) -> Option<Motion> {
+        self.drives.get(role).map(|drive| drive.motion)
+    }
+    pub fn diagnostics(&self) -> Checks {
+        self.checks
+    }
+    pub fn volatile_only(&self) -> bool {
+        !self.checks.durable()
+    }
+    pub fn write_gate(&self) -> bool {
+        matches!(
+            self.job,
+            Some((
+                _,
+                Job::Transfer {
+                    access: Access::Write,
+                    ..
+                }
+            ))
+        )
+    }
+    fn eligible(&self, role: usize) -> Result<Profile, Denied> {
+        let profile = self
+            .profiles
+            .get(role)
+            .copied()
+            .flatten()
+            .ok_or(Denied::InvalidUnit)?;
+        if self.clock_failed || !self.checks.safe_to_move() || !profile.tested() {
+            return Err(Denied::Unsafe);
+        }
+        if self.drives[role].motion.fault.is_some() || self.signals[role].fault {
+            return Err(Denied::Unavailable);
+        }
+        Ok(profile)
+    }
+    fn permitted(&self, role: usize, access: Access, generation: u64) -> bool {
+        let Ok(profile) = self.eligible(role) else {
+            return false;
+        };
+        let signal = self.signals[role];
+        let motion = self.drives[role].motion;
+        motion.motor == Motor::Ready
+            && motion.cylinder.is_some()
+            && signal.track_zero == Some(motion.cylinder == Some(0))
+            && signal.generation == Some(generation)
+            && signal.owner_confirmed
+            && (access == Access::Read
+                || (profile.write_capable()
+                    && self.checks.durable()
+                    && signal.physical_wp == Some(false)
+                    && signal.board_enable
+                    && signal.policy_allows
+                    && signal.writable_media
+                    && !signal.preservation))
+    }
+    pub fn request_motor(&mut self, role: usize) -> Result<(), Denied> {
+        self.eligible(role)?;
+        if self.post_pending() {
+            return Err(Denied::Busy);
+        }
+        let state = &mut self.drives[role].motion.motor;
+        if *state == Motor::Off {
+            *state = Motor::Queued;
+        }
+        Ok(())
+    }
+    /// Explicit bounded recovery after cancellation. No implicit POST on
+    /// ordinary reset. A quarantined unit cannot use this to clear its fault.
+    pub fn home(&mut self, role: usize) -> Result<(), Denied> {
+        let profile = self.eligible(role)?;
+        if self.job.is_some() || self.post_pending() {
+            return Err(Denied::Busy);
+        }
+        self.drives[role].motion.cylinder = None;
+        self.start_home(role, profile);
+        Ok(())
+    }
+    fn start_home(&mut self, role: usize, profile: Profile) {
+        self.motion_timeout = self.now + motion_budget(profile);
+        self.job = Some((
+            role,
+            Job::Home {
+                left: profile.spec.cylinders - 1,
+                due: self.now,
+            },
+        ));
+    }
+    pub fn seek(&mut self, role: usize, target: u16) -> Result<(), Denied> {
+        let profile = self.eligible(role)?;
+        if target >= profile.spec.cylinders {
+            return Err(Denied::Bounds);
+        }
+        if self.job.is_some() || self.post_pending() {
+            return Err(Denied::Busy);
+        }
+        let motion = self.drives[role].motion;
+        if motion.motor != Motor::Ready || motion.cylinder.is_none() {
+            return Err(Denied::Unavailable);
+        }
+        self.motion_timeout = self.now + motion_budget(profile);
+        self.job = Some((
+            role,
+            Job::Seek {
+                target,
+                due: self.now,
+            },
+        ));
+        Ok(())
+    }
+    pub fn begin(
+        &mut self,
+        role: usize,
+        access: Access,
+        generation: u64,
+        duration_ms: u32,
+    ) -> Result<Ticket, Denied> {
+        self.eligible(role)?;
+        if self.job.is_some() || self.post_pending() {
+            return Err(Denied::Busy);
+        }
+        if !(1..=MAX_LEASE_MS).contains(&duration_ms) {
+            return Err(Denied::Bounds);
+        }
+        if !self.permitted(role, access, generation) {
+            return Err(Denied::Unsafe);
+        }
+        self.serial = self.serial.checked_add(1).ok_or(Denied::Unavailable)?;
+        let ticket = Ticket {
+            role,
+            serial: self.serial,
+        };
+        self.job = Some((
+            role,
+            Job::Transfer {
+                ticket,
+                access,
+                generation,
+                until: self.now + u64::from(duration_ms),
+            },
+        ));
+        Ok(ticket)
+    }
+    /// Retires only a simulated lease. Never signals physical data durability.
+    pub fn finish(&mut self, ticket: Ticket) -> bool {
+        if !matches!(self.job,Some((_,Job::Transfer{ticket:active,..})) if active==ticket) {
+            return false;
+        }
+        self.release(ticket.role);
+        true
+    }
+    fn release(&mut self, role: usize) {
+        self.drives[role].last_edge = None;
+        self.job = None;
+        if let Some(profile) = self.profiles[role] {
+            self.drives[role].deadline = self.now + u64::from(profile.spec.idle_ms);
+        }
+    }
+    fn advance_post(&mut self, role: usize) {
+        self.post = (role + 1 < UNITS).then_some(role + 1);
+        self.job = None;
+    }
+    pub fn cancel(&mut self, role: usize) {
+        if role >= UNITS {
+            return;
+        }
+        if let Some((active, job)) = self.job
+            && active == role
+        {
+            if matches!(job, Job::Seek { .. } | Job::Home { .. }) {
+                self.drives[role].motion.cylinder = None;
+            }
+            self.job = None;
+        }
+        self.drives[role].stop();
+        if self.post == Some(role) {
+            self.advance_post(role);
+        }
+    }
+    fn fail(&mut self, role: usize, fault: Fault) {
+        self.cancel(role);
+        let motion = &mut self.drives[role].motion;
+        motion.fault = Some(fault);
+        motion.cylinder = None;
+        if motion.home != Outcome::Pass {
+            motion.home = Outcome::Fail;
+        }
+    }
+    /// Preserve the start exclusion deadline and ticket counter across stops.
+    pub fn reset(&mut self) {
+        self.post = None;
+        for role in 0..UNITS {
+            self.cancel(role);
+        }
+    }
+    pub fn fresh_attach(&mut self) {
+        self.reset();
+        self.post = Some(0);
+        for drive in &mut self.drives {
+            drive.motion = Motion {
+                starts: drive.motion.starts,
+                steps: drive.motion.steps,
+                ..Motion::default()
+            };
+        }
+    }
+
+    /// Signals are supplied in logical role order after the fixture maps pins.
+    /// One turn issues at most one virtual step. Never catch up in a burst.
+    pub fn tick(
+        &mut self,
+        now_ms: u64,
+        checks: Checks,
+        signals: [Signals; UNITS],
+    ) -> Result<(), Denied> {
+        if self.clock_failed || now_ms < self.now || now_ms > u64::MAX - CLOCK_MARGIN_MS {
+            self.reset();
+            self.clock_failed = true;
+            self.checks.clock = Outcome::Fail;
+            return Err(Denied::Clock);
+        }
+        self.now = now_ms;
+        self.checks = checks;
+        self.signals = signals;
+        if !checks.safe_to_move() {
+            self.reset();
+            return Err(Denied::Unsafe);
+        }
+        for role in 0..UNITS {
+            let Some(profile) = self.profiles[role] else {
+                continue;
+            };
+            if self.signals[role].fault {
+                self.fail(role, Fault::Mechanism);
+                continue;
+            }
+            let selected = self.job.is_some_and(|(owner, _)| owner == role);
+            let drive = &mut self.drives[role];
+            if selected
+                && !matches!(self.job, Some((_, Job::Index{until})) if now_ms > until)
+                && self.signals[role].index_edge
+                && matches!(
+                    drive.motion.motor,
+                    Motor::Starting | Motor::Settling | Motor::Ready
+                )
+            {
+                drive.index(
+                    now_ms,
+                    matches!(self.job, Some((_, Job::Spin | Job::Index { .. }))),
+                );
+            }
+            if now_ms < drive.deadline {
+                continue;
+            }
+            match drive.motion.motor {
+                Motor::Starting => {
+                    drive.motion.motor = Motor::Settling;
+                    drive.deadline = now_ms + u64::from(profile.spec.settle_ms);
+                    self.next_start = self.next_start.max(drive.deadline);
+                }
+                Motor::Settling => {
+                    // Discard accelerating periods before sampling steady rotation.
+                    drive.last_edge = None;
+                    drive.motion.period_ms = None;
+                    drive.motion.jitter_ms = None;
+                    drive.min_period = u64::MAX;
+                    drive.max_period = 0;
+                    drive.motion.motor = Motor::Ready;
+                    drive.deadline = now_ms + u64::from(profile.spec.idle_ms);
+                }
+                Motor::Ready if !selected => drive.stop(),
+                _ => {}
+            }
+        }
+        if let Some(role) = self.post
+            && self.job.is_none()
+        {
+            if let Ok(profile) = self.eligible(role) {
+                self.start_home(role, profile);
+            } else {
+                if self.profiles[role].is_some() && self.drives[role].motion.fault.is_none() {
+                    self.drives[role].motion.home = Outcome::Unavailable;
+                }
+                self.advance_post(role);
+            }
+        }
+        if let Some((role, job)) = self.job {
+            match job {
+                Job::Transfer {
+                    access,
+                    generation,
+                    until,
+                    ..
+                } => {
+                    if now_ms >= until || !self.permitted(role, access, generation) {
+                        self.release(role);
+                    }
+                }
+                _ => self.motion_turn(role, job),
+            }
+        }
+        if now_ms >= self.next_start
+            && !self
+                .drives
+                .iter()
+                .any(|drive| matches!(drive.motion.motor, Motor::Starting | Motor::Settling))
+            && let Some(role) = (self.first_waiter..UNITS)
+                .chain(0..self.first_waiter)
+                .find(|&role| self.drives[role].motion.motor == Motor::Queued)
+            && let Ok(profile) = self.eligible(role)
+        {
+            let drive = &mut self.drives[role];
+            self.first_waiter = (role + 1) % UNITS;
+            drive.started = now_ms;
+            drive.deadline = now_ms + u64::from(profile.spec.spin_ms);
+            drive.motion.motor = Motor::Starting;
+            drive.motion.starts = drive.motion.starts.saturating_add(1);
+            drive.motion.spin_up_ms = None;
+            drive.motion.period_ms = None;
+            drive.motion.jitter_ms = None;
+            drive.min_period = u64::MAX;
+            drive.max_period = 0;
+            let exclusion = (u64::from(profile.spec.spin_ms) + u64::from(profile.spec.settle_ms))
+                .max(u64::from(profile.spec.start_gap_ms));
+            self.next_start = now_ms + exclusion;
+        }
+        Ok(())
+    }
+
+    fn motion_turn(&mut self, role: usize, job: Job) {
+        if matches!(job, Job::Home { .. } | Job::Seek { .. }) && self.now >= self.motion_timeout {
+            self.fail(role, Fault::Timeout);
+            return;
+        }
+        let Ok(profile) = self.eligible(role) else {
+            self.fail(role, Fault::Mechanism);
+            return;
+        };
+        let spec = profile.spec;
+        let drive = &mut self.drives[role];
+        match job {
+            Job::Home { left, due } if self.now >= due => match self.signals[role].track_zero {
+                Some(true) => {
+                    drive.motion.home = Outcome::Pass;
+                    drive.motion.cylinder = Some(0);
+                    if self.post.is_some() {
+                        drive.motion.motor = Motor::Queued;
+                        self.job = Some((role, Job::Spin));
+                    } else {
+                        // Hold ownership through head settling and recheck TRACK0.
+                        self.job = Some((
+                            role,
+                            Job::Seek {
+                                target: 0,
+                                due: self.now + u64::from(spec.settle_ms),
+                            },
+                        ));
+                    }
+                }
+                Some(false) if left > 0 => {
+                    drive.motion.steps = drive.motion.steps.saturating_add(1);
+                    self.job = Some((
+                        role,
+                        Job::Home {
+                            left: left - 1,
+                            due: self.now + u64::from(spec.step_ms),
+                        },
+                    ));
+                }
+                Some(false) => self.fail(role, Fault::Travel),
+                None => self.fail(role, Fault::Sensor),
+            },
+            Job::Spin if drive.motion.motor == Motor::Ready => {
+                self.job = Some((
+                    role,
+                    Job::Index {
+                        until: self.now + u64::from(spec.index_timeout_ms),
+                    },
+                ));
+            }
+            Job::Index { until } if drive.motion.period_ms.is_some() || self.now >= until => {
+                drive.motion.rotation = if let Some(period) = drive.motion.period_ms {
+                    if (period * u64::from(spec.rpm)).abs_diff(MS_PER_MINUTE) <= u64::from(spec.rpm)
+                    {
+                        Outcome::Pass
+                    } else {
+                        Outcome::Warning
+                    }
+                } else {
+                    Outcome::Unavailable
+                };
+                drive.deadline = self.now + u64::from(spec.idle_ms);
+                drive.last_edge = None;
+                self.advance_post(role);
+            }
+            Job::Seek { target, due } if self.now >= due => {
+                let Some(current) = drive.motion.cylinder else {
+                    self.fail(role, Fault::Sensor);
+                    return;
+                };
+                if self.signals[role].track_zero != Some(current == 0) {
+                    self.fail(role, Fault::Sensor);
+                } else if current == target {
+                    self.release(role);
+                } else {
+                    let next = if target < current {
+                        current - 1
+                    } else {
+                        current + 1
+                    };
+                    drive.motion.cylinder = Some(next);
+                    drive.motion.steps = drive.motion.steps.saturating_add(1);
+                    let delay = if next == target {
+                        spec.settle_ms.max(spec.step_ms)
+                    } else {
+                        spec.step_ms
+                    };
+                    self.job = Some((
+                        role,
+                        Job::Seek {
+                            target,
+                            due: self.now + u64::from(delay),
+                        },
+                    ));
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn motion_budget(profile: Profile) -> u64 {
+    let spec = profile.spec;
+    u64::from(spec.cylinders) * u64::from(spec.step_ms)
+        + u64::from(spec.settle_ms)
+        + OBSERVATION_SLACK_MS
+}

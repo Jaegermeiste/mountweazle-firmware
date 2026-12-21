@@ -47,3 +47,46 @@ a later dev push until it runs again.
 Use [hardware constraints](../HARDWARE.md), [telemetry](../TELEMETRY.md)
 and [acceptance criteria](../REQUIREMENTS.md). Host tests cannot establish
 signal behavior, current, safe timings or actual hardware capabilities.
+
+## Simulation evidence
+
+Run from the repository root with the quality toolchains used in
+[CI](../../../.github/workflows/quality.yml).
+
+```sh
+for mode in check coverage valgrind; do
+    bash mountweazle/quality/rust.sh "$mode" drive-sim || exit 1
+done
+# With the extended workflow's nightly and Miri environment
+for mode in branches miri asan; do
+    bash mountweazle/quality/rust.sh "$mode" drive-sim || exit 1
+done
+```
+
+The isolated [model](../../../mountweazle/crates/drive-sim/) uses the M1
+settings parser through a one-way local dependency. It has no production
+caller. A test harness supplies the mechanism envelope, profile evidence,
+time, switch states and sensor observations. The bench fixture supplies
+synthetic limits only. A simulated permission cannot authorize real motion.
+
+| Work | Local regression evidence | Still open |
+|---|---|---|
+| #30 | Bind aliases to tested envelopes, reject invalid topology and changed or excessive settings | Validate each mechanism and wiring profile |
+| #31 | Serialize motor starts across 288 interleavings, preserve exclusion on cancellation, grant the waiting peer, home after interruption, bound seek and settle | Measure startup current, step cadence, sensor polarity and real-time scheduling |
+| #32 | Deny and revoke simulated write permission on lost prerequisites, isolate faults, reject stale acknowledgements and fail closed on clock exhaustion | Confirm electrical inhibition, actual fault paths and independent read safety |
+| #33 | Check ordered POST, unsupported sensors, index loss, timestamp order, redaction and mechanism history across media | Validate sensor fidelity, durable reporting, resets and actual diagnostics |
+
+An index test exposed an old POST interval contaminating a new run. The
+model now restarts sampling and reports 3 ms jitter for 200 and 203 ms
+intervals even after a previous 167 ms interval. Retain the regression.
+
+All 18 tests passed locally. Separate LLVM reports cover 633/647 lines,
+63/63 functions and 213/246 nightly branches. Preserve the reviewed
+defensive paths in the coverage gate. No M1 coverage credit comes from
+this crate. Valgrind, Miri, AddressSanitizer and the Thumb build passed.
+
+Rust 1.100.1 release constants from core::mem::size_of on thumbv7em-none-eabi
+give 472 bytes for Controller<2>, 656 for Controller<3>, 64 for Timeline,
+80 for History and 96 for Stamp. Reproduce by returning each size from
+an exported test function and inspecting the emitted LLVM IR. Stack peaks,
+firmware placement and hardware resource margins remain unmeasured here.

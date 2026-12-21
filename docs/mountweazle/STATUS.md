@@ -1284,3 +1284,10 @@ For #29 the [Windows comparison](engineering/M1_DIRECT_IDENTITY.md#cross-experim
 checks four experimental pairs together. The host simulations leave real
 interrupt timing, DTR behavior, persistence and Windows bindings open.
 No change to M1 acceptance or authority for hardware work.
+
+### M2 simulation branch only
+
+M1 remains the priority and #11 remains open. The isolated
+[drive model and host evidence](engineering/M2_SIMULATION.md) advance
+#30–33 under #4. CI checks dev ancestry on simulation pushes. Integration,
+physical validation and milestone acceptance remain pending. M5 is deferred.
