@@ -65,6 +65,33 @@ pub enum Attribute {
     IndexJitterUs,
     SpinUpMs,
     MotorRuntimeMs,
+    MediaSamples,
+    MediaFailures,
+}
+
+impl Attribute {
+    /// Local model identifiers and units only. Do not serialize enum ordinals.
+    pub const fn metadata(self) -> (&'static str, &'static str) {
+        use Attribute::*;
+        match self {
+            ResetCause => ("controller.reset_cause", "code"),
+            IdlePermille => ("controller.idle", "permille"),
+            StackPeakBytes => ("controller.stack_peak", "bytes"),
+            DmaErrors => ("controller.dma_errors", "count"),
+            UsbErrors => ("controller.usb_errors", "count"),
+            ClockHz => ("controller.clock", "Hz"),
+            FlashErases => ("controller.flash_erases", "count"),
+            TemperatureMilliC => ("controller.temperature", "m°C"),
+            SupplyMv => ("controller.supply", "mV"),
+            MotorCurrentMa => ("mechanism.motor_current", "mA"),
+            Rpm => ("mechanism.speed", "rpm"),
+            IndexJitterUs => ("mechanism.index_jitter", "µs"),
+            SpinUpMs => ("mechanism.spin_up", "ms"),
+            MotorRuntimeMs => ("mechanism.motor_runtime", "ms"),
+            MediaSamples => ("media.samples", "count"),
+            MediaFailures => ("media.failures", "count"),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -119,10 +146,18 @@ pub struct Privacy {
     pub media_session: bool,
 }
 
+/// Original driverless time observation. No host identifier is stored.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HostAnchor {
+    pub uptime_ms: u64,
+    pub utc_ms: u64,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct Stamp {
     pub sequence: u64,
     pub uptime_ms: u64,
+    pub host_anchor: Option<HostAnchor>,
     pub host_utc_ms: Option<u64>,
     pub boot: u64,
     pub attach: u64,
@@ -136,32 +171,44 @@ pub struct Timeline {
     origin: Option<(u64, u64)>,
     last_ms: u64,
     sequence: u64,
-    anchor: Option<(u64, u64)>,
+    anchor: Option<HostAnchor>,
 }
 impl Timeline {
-    /// One per boot. Host UTC may move backwards without changing event order.
-    pub fn synchronize(&mut self, now_ms: u64, host_utc_ms: u64) -> bool {
-        if now_ms < self.last_ms {
+    fn accepts(&self, now_ms: u64, id: Identity) -> bool {
+        now_ms >= self.last_ms
+            && self
+                .origin
+                .is_none_or(|prior| prior == (id.controller, id.boot))
+    }
+
+    /// Bind even a pre-first-event synchronization to this controller boot.
+    /// None withdraws time without changing any previously returned stamp.
+    pub fn synchronize(&mut self, now_ms: u64, id: Identity, host_utc_ms: Option<u64>) -> bool {
+        if !self.accepts(now_ms, id) {
             return false;
         }
+        self.origin = Some((id.controller, id.boot));
         self.last_ms = now_ms;
-        self.anchor = Some((now_ms, host_utc_ms));
+        self.anchor = host_utc_ms.map(|utc_ms| HostAnchor {
+            uptime_ms: now_ms,
+            utc_ms,
+        });
         true
     }
     pub fn stamp(&mut self, now_ms: u64, id: Identity, privacy: Privacy) -> Option<Stamp> {
-        let origin = (id.controller, id.boot);
-        if now_ms < self.last_ms || self.origin.is_some_and(|prior| prior != origin) {
+        if !self.accepts(now_ms, id) {
             return None;
         }
         self.sequence = self.sequence.checked_add(1)?;
-        self.origin = Some(origin);
+        self.origin = Some((id.controller, id.boot));
         self.last_ms = now_ms;
         Some(Stamp {
             sequence: self.sequence,
             uptime_ms: now_ms,
+            host_anchor: self.anchor,
             host_utc_ms: self
                 .anchor
-                .and_then(|(base, utc)| utc.checked_add(now_ms - base)),
+                .and_then(|anchor| anchor.utc_ms.checked_add(now_ms - anchor.uptime_ms)),
             boot: id.boot,
             attach: id.attach,
             controller: privacy.controller.then_some(id.controller),
@@ -221,6 +268,15 @@ impl History {
         (self.session_samples, self.session_failures)
     }
 
+    /// No active disk is different from a disk with zero failures.
+    pub fn read(&self, attribute: Attribute) -> Reading {
+        match (self.id.media_session, attribute) {
+            (Some(_), Attribute::MediaSamples) => Reading::Derived(self.session_samples.into()),
+            (Some(_), Attribute::MediaFailures) => Reading::Derived(self.session_failures.into()),
+            _ => Reading::Unavailable,
+        }
+    }
+
     pub fn begin_observation(&self) -> ObservationTicket {
         ObservationTicket {
             id: self.id,
@@ -246,7 +302,7 @@ impl History {
         self.samples = self.samples.saturating_add(1);
         if failed {
             self.failures = self.failures.saturating_add(1);
-            if let Some(key) = confirmed_medium {
+            if let Some(key) = self.id.media_session.and(confirmed_medium) {
                 self.multiple |= *self.first_failed_medium.get_or_insert(key) != key;
             }
         }

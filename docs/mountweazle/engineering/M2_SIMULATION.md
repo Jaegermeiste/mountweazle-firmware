@@ -453,3 +453,116 @@ queue module. Offline Thumb size is 32 bytes per queue including the
 No heap, production linkage or new dependency. Actual timer programming,
 lost interrupts, concurrent ISR access and electrical timing still need
 separate validation.
+
+## Safety polling and evidence boundaries
+
+Local work on [d312252](https://github.com/Jaegermeiste/mountweazle-firmware/commit/d312252).
+The five hosted runs and four clean CodeQL categories apply to that parent.
+The following observations come from local simulation only. No production
+scheduler, motor, pin, watchdog, persistent schema or USB behavior changed.
+
+### Findings and regression cases
+
+- A fresh speed sample on the first turn after a stall could bridge a gap
+  in an active write. Check the prior sample at the new time before accepting
+  a replacement. At expiry or later retire the lease, including its ticket.
+  Just before expiry continuous evidence may refresh it. A write now names
+  its intended generation, geometry, cylinder and head. Test both valid heads
+  against the wrong request and matching but physically inadmissible pairs.
+- A missing wake no longer requires a second interrupt. MotionQueue::poll
+  reconciles one foreground turn against the current controller job, then
+  rearms from that job. A stale or absent slot cannot cause catch-up pulses.
+  Controller::poll_safety accepts role-ordered observations separately.
+  It accounts elapsed motor time, can stop work and enforce deadlines,
+  but never energizes, issues STEP or completes a successful home.
+- Two failing fixtures showed that TRACK0 seen only during a stall could
+  be followed by another inward pulse, and that temporary loss during
+  confirmation could be hidden by a later good sample. Exhaust inward
+  travel on positive observation. Quarantine the selected mechanism on
+  loss during confirmation, POST spin or INDEX. Retain the other drive.
+  A clock regression still inhibits both, even after fresh attach.
+- Bind the M1 assembled settings candidate directly. Recheck both connectors
+  against current limits and exact instance evidence before returning the pair.
+  Test swapped connectors, a shared profile, B override, swapped evidence,
+  absent B and tightened B limits. The typed fixture catalog is external to
+  user settings. This adds no new user-adjustable fields or real drive defaults.
+- Two unassociated failure keys previously produced MultipleMediaFailures
+  with no media session. Retain mechanism counts but exclude those keys from
+  correlation. Media readings are unavailable without a session. The local
+  attribute names and units distinguish controller, mechanism and media.
+  They do not assign persistent or wire IDs. Host sync carries its original
+  uptime and UTC pair, bound to one controller boot before the first event.
+  Withdrawing sync or correcting UTC leaves earlier stamps unchanged.
+  Overflow leaves projected UTC unavailable. Sequence orders equal times.
+
+See [motion and settings cases](../../../mountweazle/crates/drive-sim/tests/simulation.rs)
+and [health cases](../../../mountweazle/crates/drive-sim/tests/health.rs).
+Tests supply qualified logical samples. Real debounce, multiplexing and
+sampling latency remain unknown. If both callers stop, the model cannot
+remove power or measure time. A target needs an independently demonstrated
+safe shutdown path. No synthetic polling interval is a hardware guarantee.
+
+### M2 evidence and open gates
+
+These rows cover the 19 M2 entries in [traceability](../TRACEABILITY.csv).
+All remain open for integration or qualification. Use ADR-002/005/009/015/016/017
+as mapped under Work boundaries. M1 exit precedes production integration.
+
+| Issue and requirement | Host evidence | Still needed |
+|---|---|---|
+| #30 MW-SYS-02 | Swapped units, duplicate and out-of-capacity rejection, third role | EXP-09 actual V4.1 connector map |
+| #30 MW-DRV-02 | Queued starts, delayed settling, reset, runtime and idle | EXP-11 motor traces and inrush separation |
+| #30 MW-DRV-03 | Ordered POST, absent INDEX, interrupted phases, peer progress | EXP-10 cold attach vs reset/resume under external power |
+| #30 MW-DRV-04 | Stuck inputs, limited travel, delayed wakes, transient TRACK0 | EXP-11 qualified STEP, settling and home bounds |
+| #30 MW-DRV-05 | Synthetic period, jitter, lost edge and unstable speed | EXP-09/11 measured INDEX and actual RPM mode |
+| #30 MW-DRV-06 | Ticket cancellation, queue loss, shutdown and selection | Target arbitration, ISR ordering and select traces |
+| #31 MW-SYS-03 | OS-independent no_std logic and Thumb build | M1 adapter boundary and actual host integration |
+| #31 MW-DRV-01 | Synthetic catalog, custom timing, exact instance evidence | Qualified built-ins and calibrated capabilities per revision |
+| #31 MW-CFG-04 | Assembled profiles, bounds, overflow and topology rejection | Recheck active configuration at production activation |
+| #32 MW-HW-02 | Requested vs observed target, permission expiry and reset | Pin polarity, independent write inhibit and later authorized sacrificial tests |
+| #32 MW-LOG-04 | Volatile degradation with safe reads | Integrated journal failure and restart traces |
+| #32 MW-REL-01 | Controller fault matrix and per-unit containment | Coupled target failures and worst-case shutdown latency |
+| #33 MW-HW-03 | Missing measurements stay unavailable | EXP-11 actual available sensors and limitations |
+| #33 MW-LOG-03 | Ordered boot-scoped anchors and UTC withdrawal | Driverless time source and persisted reboot evidence |
+| #33 MW-HLT-01 | Independent controller verdicts and mechanism quarantine | Measured startup checks and boot fault injection |
+| #33 MW-HLT-02 | Direct, derived and unavailable readings with units | Target counters, calibration and overhead |
+| #33 MW-HLT-03 | Local names, configurable minimum evidence, correlation | Measured thresholds and integrated export schema |
+| #33 MW-HLT-04 | Replacement, stale result rejection and session reset | Persistent instance retention and power-loss evidence |
+| #33 MW-SEC-02 | Independent identifier suppression, internal keys withheld | Review actual diagnostic exports and outbound interfaces |
+
+For [EXP-09 through EXP-11](../VALIDATION_BACKLOG.md) record board and drive
+revisions, power and jumper configuration, connector order, trace clock and
+signal polarity. Compare startup, cancellation and delayed service against
+the same logical cases. Capture both motor lines, select, STEP, TRACK0,
+INDEX, WP and write gate together where available. Stop on unexpected
+motion, overlapping startup or unsafe gate state. Preserve raw observations
+separately from derived timing. SWD can inspect controller state but cannot
+measure inrush or establish external signal timing. No physical test is
+authorized by this plan. Media detection and probe policy remain M3.
+
+### Local measurements
+
+All 78 tests passed in debug, release, Miri and AddressSanitizer. LLVM recorded
+1,033/1,041 lines, 329/346 branches and 106/106 functions. The same six
+reviewed source locations moved. Neither the eight missed lines nor the
+17 missed branch outcomes increased. Valgrind returned zero errors and
+no definite or indirect leaks. It flags a possible 64-byte allocation in
+Rust test-thread initialization. Local CodeQL extraction covered 75 Rust
+files with no warnings. Hosted analysis of this patch is pending.
+
+Offline Thumb release sizes in bytes, using the size_of method above:
+
+| Type | Parent | Local |
+|---|---:|---:|
+| Controller (two roles) | 664 | 656 |
+| Controller (three roles) | 936 | 928 |
+| MotionQueue | 32 | 32 |
+| Timeline | 64 | 64 |
+| History | 96 | 96 |
+| Stamp | 96 | 120 |
+| HealthSnapshot | 120 | 144 |
+
+The controller stores the target once. Each exported stamp carries the
+optional synchronization anchor. A snapshot includes that stamp, so do
+not add the two increases together. No firmware RAM or flash allocation
+follows from these model layouts.

@@ -18,7 +18,7 @@ fn truthful_order_survives_clock_adjustment_attach_and_reset() {
         (first.controller, first.mechanism, first.media_session),
         (None, None, None)
     );
-    assert!(clock.synchronize(20, 5000));
+    assert!(clock.synchronize(20, ID, Some(5000)));
     let full = Privacy {
         controller: true,
         mechanism: true,
@@ -30,8 +30,8 @@ fn truthful_order_survives_clock_adjustment_attach_and_reset() {
         (Some(1), Some(4), Some(5))
     );
     assert_eq!(timed.host_utc_ms, Some(5010));
-    assert!(!clock.synchronize(29, 4000));
-    assert!(clock.synchronize(30, 4000));
+    assert!(!clock.synchronize(29, ID, Some(4000)));
+    assert!(clock.synchronize(30, ID, Some(4000)));
     let earlier = clock
         .stamp(30, Identity { attach: 6, ..ID }, hidden)
         .unwrap();
@@ -40,7 +40,7 @@ fn truthful_order_survives_clock_adjustment_attach_and_reset() {
         (3, 6, Some(4000))
     );
     assert!(clock.stamp(29, ID, hidden).is_none());
-    assert!(clock.synchronize(31, u64::MAX));
+    assert!(clock.synchronize(31, ID, Some(u64::MAX)));
     assert_eq!(clock.stamp(32, ID, hidden).unwrap().host_utc_ms, None);
     let next = Identity { boot: 3, ..ID };
     assert!(clock.stamp(33, next, hidden).is_none());
@@ -253,4 +253,95 @@ fn peer_and_pre_reset_observations_cannot_modify_current_statistics() {
     assert_eq!(history.counts(), (0, 0));
     assert!(history.record(history.begin_observation(), false, None));
     assert_eq!(history.session_counts(), (1, 0));
+}
+
+#[test]
+fn synchronization_before_first_event_is_scoped_and_withdrawable() {
+    let mut clock = Timeline::default();
+    let hidden = Privacy::default();
+    assert!(clock.synchronize(4, ID, Some(90)));
+    for foreign in [
+        Identity {
+            controller: 7,
+            ..ID
+        },
+        Identity { boot: 8, ..ID },
+    ] {
+        assert!(!clock.synchronize(10, foreign, None));
+        assert!(clock.stamp(10, foreign, hidden).is_none());
+    }
+    let old = clock.stamp(6, ID, hidden).unwrap();
+    assert_eq!(old.host_utc_ms, Some(92));
+    assert!(clock.synchronize(6, ID, None));
+    let new = clock.stamp(6, ID, hidden).unwrap();
+    assert_eq!(new.sequence, old.sequence + 1);
+    assert_eq!((new.host_anchor, new.host_utc_ms), (None, None));
+    assert_eq!(
+        old.host_anchor,
+        Some(HostAnchor {
+            uptime_ms: 4,
+            utc_ms: 90
+        })
+    );
+}
+
+#[test]
+fn unassociated_failures_cannot_suggest_multiple_failed_disks() {
+    let mut history = History::new(Identity {
+        media_session: None,
+        ..ID
+    });
+    for key in [1, 2] {
+        assert!(history.record(history.begin_observation(), true, Some(key)));
+    }
+    assert_eq!(history.counts(), (2, 2));
+    assert_eq!(history.trend(2, 2), Trend::Marginal);
+    history.new_session(ID).unwrap();
+    assert!(history.record(history.begin_observation(), true, Some(3)));
+    assert_eq!(history.trend(2, 2), Trend::Marginal);
+}
+
+#[test]
+fn local_metric_names_are_distinct_and_media_counts_follow_session_lifetime() {
+    use Attribute::*;
+    let mut names = std::collections::BTreeSet::new();
+    for attribute in [
+        ResetCause,
+        IdlePermille,
+        StackPeakBytes,
+        DmaErrors,
+        UsbErrors,
+        ClockHz,
+        FlashErases,
+        TemperatureMilliC,
+        SupplyMv,
+        MotorCurrentMa,
+        Rpm,
+        IndexJitterUs,
+        SpinUpMs,
+        MotorRuntimeMs,
+        MediaSamples,
+        MediaFailures,
+    ] {
+        let (name, unit) = attribute.metadata();
+        assert!(names.insert(name));
+        assert!(!unit.is_empty());
+    }
+    assert_eq!(IndexJitterUs.metadata(), ("mechanism.index_jitter", "µs"));
+    let mut history = History::new(ID);
+    assert_eq!(history.read(MediaFailures), Reading::Derived(0));
+    for failed in [true, false] {
+        assert!(history.record(history.begin_observation(), failed, None));
+    }
+    assert_eq!(history.read(MediaSamples), Reading::Derived(2));
+    assert_eq!(history.read(MediaFailures), Reading::Derived(1));
+    assert_eq!(history.read(ClockHz), Reading::Unavailable);
+    history
+        .new_session(Identity {
+            media_session: None,
+            ..ID
+        })
+        .unwrap();
+    assert_eq!(history.read(MediaFailures), Reading::Unavailable);
+    assert_eq!(history.read(MediaSamples), Reading::Unavailable);
 }

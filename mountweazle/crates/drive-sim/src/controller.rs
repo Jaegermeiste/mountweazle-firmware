@@ -82,7 +82,7 @@ pub enum Denied {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Access {
     Read,
-    Write,
+    Write(WriteTarget),
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Ticket {
@@ -232,7 +232,6 @@ enum Job {
     },
     Transfer {
         ticket: Ticket,
-        target: Option<WriteTarget>,
         access: Access,
         generation: u64,
         until: u64,
@@ -314,7 +313,7 @@ impl<const UNITS: usize> Controller<UNITS> {
             Some((
                 _,
                 Job::Transfer {
-                    access: Access::Write,
+                    access: Access::Write(_),
                     ..
                 }
             ))
@@ -354,7 +353,9 @@ impl<const UNITS: usize> Controller<UNITS> {
                     && signal.policy_allows
                     && signal.writable_media
                     && signal.write_sample.is_some_and(|sample| {
-                        self.drives[role].accepts_sample(sample, profile, generation, self.now)
+                        access == Access::Write(sample.target)
+                            && self.drives[role]
+                                .accepts_sample(sample, profile, generation, self.now)
                     })
                     && !signal.preservation))
     }
@@ -390,7 +391,9 @@ impl<const UNITS: usize> Controller<UNITS> {
     }
     fn start_home(&mut self, role: usize, profile: Profile) {
         self.motion_timeout = self.now + motion_budget(profile);
-        self.drives[role].motion.home = Outcome::Skipped;
+        let drive = &mut self.drives[role];
+        drive.next_step_ms = drive.next_step_ms.max(self.now);
+        drive.motion.home = Outcome::Skipped;
         self.job = Some((role, Job::Home));
     }
     pub fn seek(&mut self, role: usize, target: u16) -> Result<MotionTicket, Denied> {
@@ -433,7 +436,7 @@ impl<const UNITS: usize> Controller<UNITS> {
             return None;
         }
         let due_ms = match job {
-            Job::Home => self.drives[role].next_step_ms.max(self.now),
+            Job::Home => self.drives[role].next_step_ms,
             Job::ConfirmHome { due } | Job::Seek { due, .. } => due,
             _ => return None,
         };
@@ -497,7 +500,6 @@ impl<const UNITS: usize> Controller<UNITS> {
             role,
             Job::Transfer {
                 ticket,
-                target: self.signals[role].write_sample.map(|sample| sample.target),
                 access,
                 generation,
                 until: self.now + u64::from(duration_ms),
@@ -620,7 +622,28 @@ impl<const UNITS: usize> Controller<UNITS> {
         &mut self,
         now_ms: u64,
         checks: Checks,
+        signals: [Signals; UNITS],
+    ) -> Result<(), Denied> {
+        self.observe(now_ms, checks, signals, true)
+    }
+
+    /// Independent simulated safety turn. May stop or revoke, never
+    /// starts a motor, issues STEP, confirms position or advances POST jobs.
+    pub fn poll_safety(
+        &mut self,
+        now_ms: u64,
+        checks: Checks,
+        signals: [Signals; UNITS],
+    ) -> Result<(), Denied> {
+        self.observe(now_ms, checks, signals, false)
+    }
+
+    fn observe(
+        &mut self,
+        now_ms: u64,
+        checks: Checks,
         mut signals: [Signals; UNITS],
+        foreground: bool,
     ) -> Result<(), Denied> {
         if self.clock_failed {
             self.reset();
@@ -634,6 +657,21 @@ impl<const UNITS: usize> Controller<UNITS> {
             return Err(Denied::Clock);
         }
         let elapsed = now_ms - self.now;
+        self.now = now_ms;
+        // A later observation can authorize a new lease, but cannot fill
+        // a gap in the evidence for an outstanding write.
+        if let Some((
+            role,
+            Job::Transfer {
+                access: access @ Access::Write(_),
+                generation,
+                ..
+            },
+        )) = self.job
+            && !self.permitted(role, access, generation)
+        {
+            self.release(role);
+        }
         for ((drive, previous), current) in
             self.drives.iter_mut().zip(self.signals).zip(&mut signals)
         {
@@ -667,7 +705,6 @@ impl<const UNITS: usize> Controller<UNITS> {
                 drive.motion.rotation = Outcome::Unavailable;
             }
         }
-        self.now = now_ms;
         self.checks = checks;
         self.signals = signals;
         if !checks.safe_to_move() {
@@ -690,6 +727,21 @@ impl<const UNITS: usize> Controller<UNITS> {
                 continue;
             }
             let selected = self.job.is_some_and(|(owner, _)| owner == role);
+            // Even a safety-only observation can exhaust inward travel.
+            // It cannot assign position or finish a pending home.
+            if matches!(self.job, Some((owner, Job::Home)) if owner == role)
+                && self.signals[role].track_zero == Some(true)
+            {
+                self.drives[role].inward_left = 0;
+            }
+            // Require continuous home confirmation during explicit settling
+            // and while POST keeps this drive selected for spin and INDEX.
+            if matches!(self.job, Some((owner, Job::ConfirmHome { .. } | Job::Spin | Job::Index { .. })) if owner == role)
+                && self.signals[role].track_zero != Some(true)
+            {
+                self.fail(role, Fault::Sensor);
+                continue;
+            }
             let drive = &mut self.drives[role];
             if selected
                 && match self.job {
@@ -718,12 +770,12 @@ impl<const UNITS: usize> Controller<UNITS> {
                 continue;
             }
             match drive.motion.motor {
-                Motor::Starting => {
+                Motor::Starting if foreground => {
                     drive.motion.motor = Motor::Settling;
                     drive.deadline = now_ms + u64::from(profile.spec.settle_ms);
                     self.next_start = self.next_start.max(drive.deadline);
                 }
-                Motor::Settling => {
+                Motor::Settling if foreground => {
                     // Discard accelerating periods before sampling steady rotation.
                     drive.last_edge = None;
                     drive.motion.period_ms = None;
@@ -738,7 +790,8 @@ impl<const UNITS: usize> Controller<UNITS> {
                 _ => {}
             }
         }
-        if let Some(role) = self.post
+        if foreground
+            && let Some(role) = self.post
             && self.job.is_none()
         {
             if let Ok(profile) = self.eligible(role) {
@@ -753,25 +806,26 @@ impl<const UNITS: usize> Controller<UNITS> {
         if let Some((role, job)) = self.job {
             match job {
                 Job::Transfer {
-                    target,
                     access,
                     generation,
                     until,
                     ..
                 } => {
-                    if now_ms >= until
-                        || !self.permitted(role, access, generation)
-                        || (access == Access::Write
-                            && target
-                                != self.signals[role].write_sample.map(|sample| sample.target))
-                    {
+                    if now_ms >= until || !self.permitted(role, access, generation) {
                         self.release(role);
                     }
                 }
-                _ => self.motion_turn(role, job),
+                Job::Home | Job::ConfirmHome { .. } | Job::Seek { .. }
+                    if now_ms >= self.motion_timeout =>
+                {
+                    self.fail(role, Fault::Timeout)
+                }
+                _ if foreground => self.motion_turn(role, job),
+                _ => {}
             }
         }
-        if now_ms >= self.next_start
+        if foreground
+            && now_ms >= self.next_start
             && !self
                 .drives
                 .iter()
@@ -800,12 +854,6 @@ impl<const UNITS: usize> Controller<UNITS> {
     }
 
     fn motion_turn(&mut self, role: usize, job: Job) {
-        if matches!(job, Job::Home | Job::ConfirmHome { .. } | Job::Seek { .. })
-            && self.now >= self.motion_timeout
-        {
-            self.fail(role, Fault::Timeout);
-            return;
-        }
         let Ok(profile) = self.eligible(role) else {
             self.fail(role, Fault::Mechanism);
             return;
@@ -838,14 +886,10 @@ impl<const UNITS: usize> Controller<UNITS> {
                 None => self.fail(role, Fault::Sensor),
             },
             Job::ConfirmHome { due } if self.now >= due => {
-                if self.signals[role].track_zero == Some(true) {
-                    drive.motion.home = Outcome::Pass;
-                    drive.motion.cylinder = Some(0);
-                    drive.evidence_since = self.now;
-                    self.release(role);
-                } else {
-                    self.fail(role, Fault::Sensor);
-                }
+                drive.motion.home = Outcome::Pass;
+                drive.motion.cylinder = Some(0);
+                drive.evidence_since = self.now;
+                self.release(role);
             }
             Job::Spin if drive.motion.motor == Motor::Ready => {
                 self.job = Some((

@@ -139,6 +139,19 @@ pub fn configured_pair(
     limits: [Option<Envelope>; 2],
     tested: [Option<FixtureEvidence<'_>>; 2],
 ) -> Result<[Option<Profile>; 2], Invalid> {
+    let ranges = limits.map(|entry| entry.map(|limit| limit.min_settle_ms..=limit.max_settle_ms));
+    let settings = settings::validate(bytes, &ranges).map_err(|_| Invalid::Settings)?;
+    bind_candidate(&settings, catalog, limits, tested)
+}
+
+/// Recheck the entire assembled or recovered snapshot against today's physical
+/// limits and instance evidence before returning either logical drive.
+pub fn bind_candidate(
+    settings: &settings::Candidate<'_>,
+    catalog: &[(&str, Mechanism)],
+    limits: [Option<Envelope>; 2],
+    tested: [Option<FixtureEvidence<'_>>; 2],
+) -> Result<[Option<Profile>; 2], Invalid> {
     if catalog.len() > MAX_CATALOG
         || catalog.iter().enumerate().any(|(index, (name, _))| {
             name.is_empty()
@@ -149,8 +162,6 @@ pub fn configured_pair(
     {
         return Err(Invalid::Profile);
     }
-    let ranges = limits.map(|entry| entry.map(|limit| limit.min_settle_ms..=limit.max_settle_ms));
-    let settings = settings::validate(bytes, &ranges).map_err(|_| Invalid::Settings)?;
     let mut result = [None; 2];
     for (role, drive) in settings.drives().iter().enumerate() {
         if let Some(drive) = drive {

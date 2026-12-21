@@ -70,3 +70,40 @@ impl MotionQueue {
         Ok(Dispatch::Stale)
     }
 }
+
+/// How one ordinary foreground turn found its timer. Independent safety
+/// checks still run even when no motion has been requested.
+#[derive(Debug, PartialEq, Eq)]
+#[must_use]
+pub enum Poll {
+    Regular,
+    Due,
+    Recovered,
+}
+
+impl MotionQueue {
+    /// Periodic foreground fallback, including when no interrupt arrived.
+    /// Reconcile from the controller after one turn, even after a stall.
+    pub fn poll<const UNITS: usize>(
+        &mut self,
+        controller: &mut Controller<UNITS>,
+        now_ms: u64,
+        checks: Checks,
+        signals: [Signals; UNITS],
+    ) -> Result<Poll, Denied> {
+        let queued = self.pending.take();
+        let result = match controller.motion_wake() {
+            Some(wake) if now_ms >= wake.due_ms() => {
+                if queued == Some(wake) {
+                    Poll::Due
+                } else {
+                    Poll::Recovered
+                }
+            }
+            _ => Poll::Regular,
+        };
+        controller.tick(now_ms, checks, signals)?;
+        self.pending = controller.motion_wake();
+        Ok(result)
+    }
+}

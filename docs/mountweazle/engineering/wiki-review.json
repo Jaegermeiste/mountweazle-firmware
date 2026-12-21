@@ -1,10 +1,10 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-21 · #53 reviewed Hardware setup and What you can do today. Simulated timer delivery changes no user steps or supported hardware.",
+  "review": "2026-12-21 · #53 reviewed Hardware setup and What you can do today. Safety polling, profile binding, health and time evidence affect host simulation only. No user setup, firmware or wiring changes.",
   "reviewed": {
     "artwork": "9cff511c5195b2dc1b2ac4808b24562f3fbedac7dc6d5f64b9c4b35ebe09d124",
-    "engineering": "02bdea524598a7cde26974054fdbd969515b36cbb7c589c2ff056c8864daa85c",
-    "firmware": "52162099c706bb1f8e4e0cc7e32b7ea3ceac44e728d8bd6cb0fb18281d1f3623",
+    "engineering": "40912ab6b7a64c573392bf1c841731f6b8fb2d26ac8fb847840b132af8d87faf",
+    "firmware": "6dd60c3ca593727b38adccc4a909c197071340c952f9c4f0d800ce8dae742d15",
     "project and support": "63e389664356dbd80e2c5a9f2fcc76ab0a3afc604166aa66c11a64f52c2f651a",
     "tools and delivery": "77122ddc86c4bd6bf41a6234fb9835af10b184e4bd7b48365a024ae3cc00e44c",
     "wiki": "bad6d1cb54ab87137fdfea3f6ec16ee50ce7c0b7"

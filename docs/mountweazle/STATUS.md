@@ -1364,3 +1364,12 @@ Local [bounded timer tests](engineering/M2_SIMULATION.md#bounded-motion-timer-de
 for #30 and #32 cover full-slot collisions, duplicate events and stale
 delivery across reset. All 64 native tests passed. The 32-byte queue is
 simulation-only. M1 exit and hardware validation remain open.
+
+### M2 safety polling and evidence boundaries on d312252
+
+[Local simulation results and remaining gates](engineering/M2_SIMULATION.md#safety-polling-and-evidence-boundaries)
+cover #30–33. All 78 native tests passed. Regressions include write
+authorization gaps, transient TRACK0 loss and false cross-disk attribution.
+The simulation also consumes assembled M1 settings and tracks UTC source
+anchors. M1 exit, measured mechanism limits and physical validation remain
+open. No milestone or requirement was closed.

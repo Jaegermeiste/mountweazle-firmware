@@ -37,6 +37,7 @@ const TARGET: WriteTarget = WriteTarget {
     cylinder: 0,
     head: 0,
 };
+const WRITE: Access = Access::Write(TARGET);
 const SAMPLE: WriteSample = WriteSample {
     target: TARGET,
     period_ms: 200,
@@ -382,14 +383,14 @@ fn every_missing_write_condition_denies_and_revokes() {
     ];
     for blocked in inhibitors {
         let mut sim = ready();
-        let write = sim.begin(0, Access::Write, 7, 50).unwrap();
+        let write = sim.begin(0, WRITE, 7, 50).unwrap();
         assert!(sim.write_gate());
         assert_eq!(sim.selected_unit(), Some(1));
         assert_eq!(sim.begin(1, Access::Read, 7, 1), Err(Denied::Busy));
         sim.tick(2026, GOOD, [blocked, SIGNAL]).unwrap();
         assert!(!sim.write_gate());
         assert_eq!(sim.selected_unit(), None);
-        assert!(sim.begin(0, Access::Write, 7, 1).is_err());
+        assert!(sim.begin(0, WRITE, 7, 1).is_err());
         let other = sim.begin(1, Access::Read, 7, 50).unwrap();
         assert!(!sim.finish(write));
         assert_eq!(sim.selected_unit(), Some(0));
@@ -422,7 +423,7 @@ fn controller_degradation_and_clock_exhaustion_fail_closed() {
         },
     ] {
         let mut sim = ready();
-        sim.begin(0, Access::Write, 7, 2).unwrap();
+        sim.begin(0, WRITE, 7, 2).unwrap();
         assert_eq!(sim.tick(2026, checks, [SIGNAL; 2]), Err(Denied::Unsafe));
         assert_eq!(sim.diagnostics(), checks);
         assert_eq!(sim.selected_unit(), None);
@@ -431,7 +432,7 @@ fn controller_degradation_and_clock_exhaustion_fail_closed() {
     }
     for time in [2024, u64::MAX] {
         let mut sim = ready();
-        sim.begin(0, Access::Write, 7, 10).unwrap();
+        sim.begin(0, WRITE, 7, 10).unwrap();
         assert_eq!(sim.tick(time, GOOD, [SIGNAL; 2]), Err(Denied::Clock));
         assert!(!sim.write_gate());
         sim.fresh_attach();
@@ -443,11 +444,11 @@ fn controller_degradation_and_clock_exhaustion_fail_closed() {
         journal: Outcome::Fail,
         ..GOOD
     };
-    sim.begin(0, Access::Write, 7, 10).unwrap();
+    sim.begin(0, WRITE, 7, 10).unwrap();
     sim.tick(2026, degraded, [SIGNAL; 2]).unwrap();
     assert!(sim.volatile_only());
     assert!(!sim.write_gate());
-    assert_eq!(sim.begin(0, Access::Write, 7, 10), Err(Denied::Unsafe));
+    assert_eq!(sim.begin(0, WRITE, 7, 10), Err(Denied::Unsafe));
     let read = sim.begin(0, Access::Read, 7, 10).unwrap();
     assert!(sim.finish(read));
 }
@@ -456,15 +457,12 @@ fn controller_degradation_and_clock_exhaustion_fail_closed() {
 fn expiration_cancel_reset_and_late_ack_are_independent() {
     let mut sim = ready();
     for interval in [0, u32::MAX] {
-        assert_eq!(
-            sim.begin(0, Access::Write, 7, interval),
-            Err(Denied::Bounds)
-        );
+        assert_eq!(sim.begin(0, WRITE, 7, interval), Err(Denied::Bounds));
     }
-    let expired = sim.begin(0, Access::Write, 7, 10).unwrap();
+    let expired = sim.begin(0, WRITE, 7, 10).unwrap();
     sim.tick(2035, GOOD, [SIGNAL; 2]).unwrap();
     assert!(!sim.write_gate());
-    let cancelled = sim.begin(0, Access::Write, 7, 10).unwrap();
+    let cancelled = sim.begin(0, WRITE, 7, 10).unwrap();
     assert!(!sim.finish(expired));
     sim.cancel(1);
     assert!(sim.write_gate());
@@ -475,9 +473,9 @@ fn expiration_cancel_reset_and_late_ack_are_independent() {
     for time in [2100, 2600, 2612] {
         sim.tick(time, GOOD, [SIGNAL; 2]).unwrap();
     }
-    assert_eq!(sim.begin(0, Access::Write, 7, 10), Err(Denied::Unsafe));
+    assert_eq!(sim.begin(0, WRITE, 7, 10), Err(Denied::Unsafe));
     sim.tick(2812, GOOD, [sample_at(2812), SIGNAL]).unwrap();
-    let old = sim.begin(0, Access::Write, 7, 10).unwrap();
+    let old = sim.begin(0, WRITE, 7, 10).unwrap();
     sim.reset();
     assert!(!sim.write_gate());
     assert!(!sim.finish(old));
@@ -510,7 +508,7 @@ fn index_first_edge_period_jitter_and_wrong_speed() {
         assert_eq!(state.period_ms, Some(period));
         assert_eq!(state.rotation, expected);
         assert_eq!(state.rpm(), Some(60000 / period));
-        assert_eq!(sim.begin(0, Access::Write, 7, 50), Err(Denied::Unsafe));
+        assert_eq!(sim.begin(0, WRITE, 7, 50), Err(Denied::Unsafe));
         let read = sim.begin(0, Access::Read, 7, 1000).unwrap();
         for time in [800, 800, 1000, 1203] {
             sim.tick(time, GOOD, [edge]).unwrap();
@@ -635,7 +633,7 @@ fn missing_index_or_gap_cannot_invent_spinup_or_current() {
     assert_eq!(motion.read(Attribute::SpinUpMs), Reading::Unavailable);
     assert_eq!(motion.read(Attribute::MotorCurrentMa), Reading::Unavailable);
     assert!(sim.finish(read));
-    assert_eq!(sim.begin(1, Access::Write, 8, 10), Err(Denied::Unsafe));
+    assert_eq!(sim.begin(1, WRITE, 8, 10), Err(Denied::Unsafe));
 }
 
 #[test]
@@ -673,7 +671,7 @@ fn read_only_override_cannot_grant_write_and_config_is_bounded() {
     for time in [1, 501, 513] {
         sim.tick(time, GOOD, [SIGNAL; 2]).unwrap();
     }
-    assert_eq!(sim.begin(0, Access::Write, 7, 50), Err(Denied::Unsafe));
+    assert_eq!(sim.begin(0, WRITE, 7, 50), Err(Denied::Unsafe));
     assert_eq!(sim.seek(0, 5), Err(Denied::Unavailable));
 }
 
@@ -688,8 +686,8 @@ fn connector_order_controls_selection_write_protection_and_removal() {
     for now in [0, 500, 512, 1012, 1013, 1513, 1525, 2025] {
         sim.tick_units(now, GOOD, &connectors).unwrap();
     }
-    assert_eq!(sim.begin(1, Access::Write, 7, 10), Err(Denied::Unsafe));
-    let ticket = sim.begin(0, Access::Write, 7, 10).unwrap();
+    assert_eq!(sim.begin(1, WRITE, 7, 10), Err(Denied::Unsafe));
+    let ticket = sim.begin(0, WRITE, 7, 10).unwrap();
     assert_eq!(sim.selected_unit(), Some(1));
     sim.tick_units(2026, GOOD, &connectors[..1]).unwrap();
     assert!(!sim.write_gate());
@@ -750,7 +748,7 @@ fn double_step_translation_checks_the_whole_medium_and_never_enables_writes() {
         ..SIGNAL
     };
     sim.tick(2026, GOOD, [observation, SIGNAL]).unwrap();
-    assert_eq!(sim.begin(0, Access::Write, 7, 10), Err(Denied::Unsafe));
+    assert_eq!(sim.begin(0, WRITE, 7, 10), Err(Denied::Unsafe));
     let read = sim.begin(0, Access::Read, 7, 10).unwrap();
     assert!(sim.finish(read));
 }
@@ -791,7 +789,7 @@ fn qualification_is_bound_to_generation_track_side_geometry_and_speed() {
         }),
     ] {
         let mut sim = ready();
-        let ticket = sim.begin(0, Access::Write, 7, 50).unwrap();
+        let ticket = sim.begin(0, WRITE, 7, 50).unwrap();
         sim.tick(
             2026,
             GOOD,
@@ -806,10 +804,10 @@ fn qualification_is_bound_to_generation_track_side_geometry_and_speed() {
         .unwrap();
         assert!(!sim.write_gate());
         assert!(!sim.finish(ticket));
-        assert_eq!(sim.begin(0, Access::Write, 7, 50), Err(Denied::Unsafe));
+        assert_eq!(sim.begin(0, WRITE, 7, 50), Err(Denied::Unsafe));
     }
     let mut sim = ready();
-    let ticket = sim.begin(0, Access::Write, 7, 50).unwrap();
+    let ticket = sim.begin(0, WRITE, 7, 50).unwrap();
     let mut sample = WriteSample {
         period_ms: 201,
         ..SAMPLE
@@ -842,7 +840,7 @@ fn qualification_is_bound_to_generation_track_side_geometry_and_speed() {
     .unwrap();
     assert!(!sim.finish(ticket));
     assert!(!sim.write_gate());
-    let new_side = sim.begin(0, Access::Write, 7, 50).unwrap();
+    let new_side = sim.begin(0, Access::Write(sample.target), 7, 50).unwrap();
     assert!(sim.finish(new_side));
 }
 
@@ -853,7 +851,7 @@ fn actual_index_disagreement_revokes_write_and_does_not_cross_generations() {
         index_edge: true,
         ..SIGNAL
     };
-    let write = sim.begin(0, Access::Write, 7, 1000).unwrap();
+    let write = sim.begin(0, WRITE, 7, 1000).unwrap();
     sim.tick(2100, GOOD, [edge, SIGNAL]).unwrap();
     sim.tick(2267, GOOD, [edge, SIGNAL]).unwrap();
     assert_eq!(sim.motion(0).unwrap().period_ms, Some(167));
@@ -865,7 +863,7 @@ fn actual_index_disagreement_revokes_write_and_does_not_cross_generations() {
     };
     sim.tick(2300, GOOD, [replaced, SIGNAL]).unwrap();
     assert_eq!(sim.motion(0).unwrap().rpm(), None);
-    assert_eq!(sim.begin(0, Access::Write, 8, 100), Err(Denied::Unsafe));
+    assert_eq!(sim.begin(0, WRITE, 8, 100), Err(Denied::Unsafe));
     let read = sim.begin(0, Access::Read, 8, 1000).unwrap();
     sim.tick(2400, GOOD, [replaced, SIGNAL]).unwrap();
     assert_eq!(sim.motion(0).unwrap().rpm(), None);
@@ -908,7 +906,7 @@ fn sample_at(observed_ms: u64) -> Signals {
 fn speed_evidence_expires_and_must_be_wholly_after_motion_or_replacement() {
     let mut sim = ready();
     let expiry = SAMPLE.observed_ms + u64::from(BENCH.index_timeout_ms);
-    let lease = sim.begin(0, Access::Write, 7, 1000).unwrap();
+    let lease = sim.begin(0, WRITE, 7, 1000).unwrap();
     sim.tick(expiry - 1, GOOD, [SIGNAL; 2]).unwrap();
     assert!(sim.write_gate());
     sim.tick(expiry, GOOD, [SIGNAL; 2]).unwrap();
@@ -916,17 +914,17 @@ fn speed_evidence_expires_and_must_be_wholly_after_motion_or_replacement() {
     assert!(!sim.finish(lease));
     for time in [0, expiry + 1, u64::MAX] {
         sim.tick(expiry, GOOD, [sample_at(time), SIGNAL]).unwrap();
-        assert_eq!(sim.begin(0, Access::Write, 7, 1), Err(Denied::Unsafe));
+        assert_eq!(sim.begin(0, WRITE, 7, 1), Err(Denied::Unsafe));
     }
     sim.seek(0, 0).unwrap();
     sim.tick(expiry, GOOD, [SIGNAL; 2]).unwrap();
     let first_valid = expiry + u64::from(SAMPLE.period_ms);
     sim.tick(first_valid, GOOD, [sample_at(first_valid - 1), SIGNAL])
         .unwrap();
-    assert_eq!(sim.begin(0, Access::Write, 7, 1), Err(Denied::Unsafe));
+    assert_eq!(sim.begin(0, WRITE, 7, 1), Err(Denied::Unsafe));
     sim.tick(first_valid, GOOD, [sample_at(first_valid), SIGNAL])
         .unwrap();
-    let active = sim.begin(0, Access::Write, 7, 10).unwrap();
+    let active = sim.begin(0, WRITE, 7, 10).unwrap();
     let new_medium = Signals {
         generation: Some(8),
         write_sample: Some(WriteSample {
@@ -942,7 +940,18 @@ fn speed_evidence_expires_and_must_be_wholly_after_motion_or_replacement() {
     sim.tick(first_valid + 1, GOOD, [new_medium, SIGNAL])
         .unwrap();
     assert!(!sim.finish(active));
-    assert_eq!(sim.begin(0, Access::Write, 8, 1), Err(Denied::Unsafe));
+    assert_eq!(
+        sim.begin(
+            0,
+            Access::Write(WriteTarget {
+                generation: 8,
+                ..TARGET
+            }),
+            8,
+            1
+        ),
+        Err(Denied::Unsafe)
+    );
 }
 
 #[test]
@@ -1037,7 +1046,7 @@ fn recovery_requires_stable_track_zero_through_settling() {
         sim.home(0).unwrap();
         sim.tick(2026, GOOD, [SIGNAL; 2]).unwrap();
         assert_ne!(sim.motion(0).unwrap().home, Outcome::Pass);
-        assert_eq!(sim.begin(0, Access::Write, 7, 10), Err(Denied::Busy));
+        assert_eq!(sim.begin(0, WRITE, 7, 10), Err(Denied::Busy));
         let check = Signals {
             track_zero: sensor,
             ..SIGNAL
@@ -1122,7 +1131,7 @@ fn reset_during_track_zero_confirmation_never_grants_position_or_write_access() 
     assert_eq!(state.motor, Motor::Ready);
     assert_eq!(state.cylinder, None);
     assert_ne!(state.home, Outcome::Pass);
-    assert_eq!(sim.begin(0, Access::Write, 7, 10), Err(Denied::Unsafe));
+    assert_eq!(sim.begin(0, WRITE, 7, 10), Err(Denied::Unsafe));
     assert_eq!(sim.begin(0, Access::Read, 7, 10), Err(Denied::Unsafe));
     assert!(!sim.write_gate());
 }
@@ -1158,9 +1167,7 @@ fn stale_generation_cannot_rearm_either_connector_after_uncertainty() {
             let mut sim = ready();
             let mut units = [Some(SIGNAL); 2];
             let connector = 1 - role;
-            let write = sim
-                .begin(role, Access::Write, TARGET.generation, 500)
-                .unwrap();
+            let write = sim.begin(role, WRITE, TARGET.generation, 500).unwrap();
             let changed_ms = SAMPLE.observed_ms + 1;
             units[connector] = Some(Signals {
                 generation: interruption,
@@ -1168,9 +1175,7 @@ fn stale_generation_cannot_rearm_either_connector_after_uncertainty() {
             });
             sim.tick_units(changed_ms, GOOD, &units).unwrap();
             assert!(!sim.write_gate());
-            let peer = sim
-                .begin(1 - role, Access::Write, TARGET.generation, 500)
-                .unwrap();
+            let peer = sim.begin(1 - role, WRITE, TARGET.generation, 500).unwrap();
             assert!(!sim.finish(write));
             assert!(sim.finish(peer));
             let replay_ms = changed_ms + 1;
@@ -1190,7 +1195,7 @@ fn stale_generation_cannot_rearm_either_connector_after_uncertainty() {
             });
             sim.tick_units(observed_ms, GOOD, &units).unwrap();
             assert_eq!(
-                sim.begin(role, Access::Write, TARGET.generation, 100),
+                sim.begin(role, WRITE, TARGET.generation, 100),
                 Err(Denied::Unsafe)
             );
             let generation = TARGET.generation + 2;
@@ -1209,7 +1214,15 @@ fn stale_generation_cannot_rearm_either_connector_after_uncertainty() {
             units[connector] = Some(replacement);
             sim.tick_units(observed_ms, GOOD, &units).unwrap();
             assert_eq!(
-                sim.begin(role, Access::Write, generation, 100),
+                sim.begin(
+                    role,
+                    Access::Write(WriteTarget {
+                        generation,
+                        ..TARGET
+                    }),
+                    generation,
+                    100
+                ),
                 Err(Denied::Unsafe)
             );
             let fresh_ms = observed_ms + u64::from(SAMPLE.period_ms);
@@ -1221,7 +1234,17 @@ fn stale_generation_cannot_rearm_either_connector_after_uncertainty() {
                 .unwrap()
                 .observed_ms = fresh_ms;
             sim.tick_units(fresh_ms, GOOD, &units).unwrap();
-            let fresh = sim.begin(role, Access::Write, generation, 100).unwrap();
+            let fresh = sim
+                .begin(
+                    role,
+                    Access::Write(WriteTarget {
+                        generation,
+                        ..TARGET
+                    }),
+                    generation,
+                    100,
+                )
+                .unwrap();
             assert!(!sim.finish(write));
             assert!(sim.finish(fresh));
         }
@@ -1276,7 +1299,7 @@ fn every_short_connector_history_requires_continuous_write_permission() {
         for schedule in 0..OBSERVATIONS.len().pow(TURNS) {
             let mut sim = ready();
             let ticket = sim
-                .begin(role, Access::Write, TARGET.generation, TURNS + 1)
+                .begin(role, WRITE, TARGET.generation, TURNS + 1)
                 .unwrap();
             let mut active = true;
             let mut remaining = schedule;
@@ -1295,9 +1318,7 @@ fn every_short_connector_history_requires_continuous_write_permission() {
                 );
             }
             assert_eq!(sim.finish(ticket), active);
-            let peer = sim
-                .begin(1 - role, Access::Write, TARGET.generation, 1)
-                .unwrap();
+            let peer = sim.begin(1 - role, WRITE, TARGET.generation, 1).unwrap();
             assert!(!sim.finish(ticket));
             assert!(sim.finish(peer));
         }
@@ -1314,7 +1335,7 @@ fn controller_shutdown_preserves_concurrent_unit_quarantine_without_replay() {
         let mut sim = ready();
         let peer = 1 - role;
         let pending = sim
-            .begin(role, Access::Write, TARGET.generation, SAMPLE.period_ms)
+            .begin(role, WRITE, TARGET.generation, SAMPLE.period_ms)
             .unwrap();
         let mut signals = [SIGNAL; 2];
         signals[role].fault = true;
@@ -1488,7 +1509,7 @@ fn active_transfer_checks_preserve_safe_reads_but_never_replay_writes() {
                     let checks = controller_checks(inputs, journal);
                     let mut sim = ready();
                     let pending = sim
-                        .begin(role, Access::Write, TARGET.generation, SAMPLE.period_ms)
+                        .begin(role, WRITE, TARGET.generation, SAMPLE.period_ms)
                         .unwrap();
                     let now = SAMPLE.observed_ms + 1;
                     let result = sim.tick(now, checks, [SIGNAL; 2]);
@@ -1846,7 +1867,7 @@ fn revoked_seek_stops_before_next_pulse_and_never_replays() {
         assert_eq!(sim.selected_unit(), None);
         assert_eq!(sim.seek(role, 0), Err(Denied::Unsafe));
         let peer = sim
-            .begin(1 - role, Access::Write, TARGET.generation, SAMPLE.period_ms)
+            .begin(1 - role, WRITE, TARGET.generation, SAMPLE.period_ms)
             .unwrap();
         sim.tick(due + 1, GOOD, [SIGNAL; 2]).unwrap();
         assert_eq!(sim.motion(role).unwrap().motor, Motor::Off);
@@ -1859,7 +1880,7 @@ fn delayed_cancel_cannot_stop_post_or_a_new_lease_on_the_same_role() {
     for role in 0..2 {
         let mut sim = ready();
         let old = sim
-            .begin(role, Access::Write, TARGET.generation, SAMPLE.period_ms)
+            .begin(role, WRITE, TARGET.generation, SAMPLE.period_ms)
             .unwrap();
         sim.fresh_attach();
         let start = SAMPLE.observed_ms + START_GAP_MS;
@@ -1877,7 +1898,7 @@ fn delayed_cancel_cannot_stop_post_or_a_new_lease_on_the_same_role() {
         assert!(!sim.post_pending());
         sim.tick(now, GOOD, [sample_at(now); 2]).unwrap();
         let new = sim
-            .begin(role, Access::Write, TARGET.generation, SAMPLE.period_ms)
+            .begin(role, WRITE, TARGET.generation, SAMPLE.period_ms)
             .unwrap();
         assert!(!sim.cancel_transfer(old));
         assert!(sim.write_gate());
@@ -2024,7 +2045,7 @@ fn delayed_motion_callbacks_cannot_cross_reset_post_or_an_active_write() {
         }
         sim.tick(now, GOOD, [sample_at(now); 2]).unwrap();
         let write = sim
-            .begin(role, Access::Write, TARGET.generation, SAMPLE.period_ms)
+            .begin(role, WRITE, TARGET.generation, SAMPLE.period_ms)
             .unwrap();
         ignored_wake(&mut sim, wake, u64::MAX);
         assert!(!sim.cancel_motion(request));
@@ -2301,5 +2322,336 @@ fn reordered_timer_bursts_keep_only_the_live_turn_after_reset() {
         assert!(!sim.cancel_motion(home));
         assert_eq!(sim.motion(role).unwrap().cylinder, None);
         assert!(!sim.write_gate());
+    }
+}
+
+#[test]
+fn new_speed_sample_cannot_bridge_an_expired_write_observation() {
+    let expiry = SAMPLE.observed_ms + u64::from(BENCH.index_timeout_ms);
+    for now in [expiry - 1, expiry, expiry + 1] {
+        let mut sim = ready();
+        let lease = sim
+            .begin(0, WRITE, TARGET.generation, BENCH.index_timeout_ms * 2)
+            .unwrap();
+        sim.tick(now, GOOD, [sample_at(now), SIGNAL]).unwrap();
+        assert_eq!(sim.write_gate(), now < expiry);
+        assert_eq!(sim.finish(lease), now < expiry);
+    }
+}
+
+#[test]
+fn lost_timer_foreground_poll_rearms_once_without_burst() {
+    for role in 0..2 {
+        let mut sim = ready();
+        let mut queue = MotionQueue::default();
+        let request = sim.seek(role, 2).unwrap();
+        let first = sim.motion_wake().unwrap();
+        let late = first.due_ms() + u64::from(BENCH.step_ms) * 5;
+        sim.poll_safety(late, GOOD, [SIGNAL; 2]).unwrap();
+        assert_eq!(sim.motion(role).unwrap().steps, 0);
+        assert_eq!(
+            queue.poll(&mut sim, late, GOOD, [SIGNAL; 2]),
+            Ok(Poll::Recovered)
+        );
+        assert_eq!(sim.motion(role).unwrap().steps, 1);
+        let next = sim.motion_wake().unwrap();
+        assert_eq!(queue.enqueue(first), Enqueue::IgnoredOlder);
+        let away = Signals {
+            track_zero: Some(false),
+            ..SIGNAL
+        };
+        assert_eq!(
+            queue.poll(&mut sim, next.due_ms() - 1, GOOD, [away; 2]),
+            Ok(Poll::Regular)
+        );
+        assert_eq!(
+            queue.poll(&mut sim, next.due_ms(), GOOD, [away; 2]),
+            Ok(Poll::Due)
+        );
+        let settle = sim.motion_wake().unwrap();
+        sim.poll_safety(settle.due_ms(), GOOD, [away; 2]).unwrap();
+        assert_eq!(sim.selected_unit(), Some(1 - role));
+        assert_eq!(
+            queue.poll(&mut sim, settle.due_ms(), GOOD, [away; 2]),
+            Ok(Poll::Due)
+        );
+        assert!(!sim.cancel_motion(request));
+        assert_eq!(sim.motion(role).unwrap().steps, 2);
+        assert_eq!(sim.selected_unit(), None);
+    }
+}
+
+#[test]
+fn independent_safety_turn_revokes_during_stall_without_starting_work() {
+    let mut sim = pair();
+    sim.poll_safety(0, GOOD, [SIGNAL; 2]).unwrap();
+    assert_eq!(sim.selected_unit(), None);
+    sim.tick(0, GOOD, [SIGNAL; 2]).unwrap();
+    sim.poll_safety(SPIN_MS, GOOD, [SIGNAL; 2]).unwrap();
+    assert_eq!(sim.motion(0).unwrap().motor, Motor::Starting);
+    sim.tick(SPIN_MS, GOOD, [SIGNAL; 2]).unwrap();
+    sim.poll_safety(SETTLED_MS, GOOD, [SIGNAL; 2]).unwrap();
+    assert_eq!(sim.motion(0).unwrap().motor, Motor::Settling);
+
+    for role in 0..2 {
+        for inhibit in [
+            Signals {
+                physical_wp: Some(true),
+                ..SIGNAL
+            },
+            NO_OWNER,
+            Signals {
+                generation: None,
+                ..SIGNAL
+            },
+        ] {
+            let mut sim = ready();
+            let lease = sim
+                .begin(role, WRITE, TARGET.generation, SAMPLE.period_ms)
+                .unwrap();
+            let mut inputs = [SIGNAL; 2];
+            inputs[role] = inhibit;
+            sim.poll_safety(SAMPLE.observed_ms + 1, GOOD, inputs)
+                .unwrap();
+            assert!(!sim.write_gate());
+            sim.tick(SAMPLE.observed_ms + 2, GOOD, [SIGNAL; 2]).unwrap();
+            assert!(!sim.finish(lease));
+            let peer = sim
+                .begin(1 - role, Access::Read, TARGET.generation, SAMPLE.period_ms)
+                .unwrap();
+            assert!(sim.finish(peer));
+        }
+    }
+}
+
+#[test]
+fn safety_timeout_and_shutdown_retire_pending_timers() {
+    let mut sim = ready();
+    let mut queue = MotionQueue::default();
+    let home = sim.home(0).unwrap();
+    let wake = sim.motion_wake().unwrap();
+    assert_eq!(queue.enqueue(wake), Enqueue::Queued);
+    sim.poll_safety(wake.due_ms() + 1, GOOD, [SIGNAL; 2])
+        .unwrap();
+    assert_eq!(sim.motion_wake(), Some(wake));
+    let late = wake.due_ms() + u64::from(BENCH.idle_ms);
+    sim.poll_safety(late, GOOD, [SIGNAL; 2]).unwrap();
+    assert_eq!(sim.motion(0).unwrap().fault, Some(Fault::Timeout));
+    assert_eq!(sim.motion(0).unwrap().steps, 0);
+    assert!(!sim.cancel_motion(home));
+    let failed = Checks {
+        clock: Outcome::Fail,
+        ..GOOD
+    };
+    assert_eq!(
+        queue.poll(&mut sim, late, failed, [SIGNAL; 2]),
+        Err(Denied::Unsafe)
+    );
+    assert_eq!(
+        queue.dispatch(&mut sim, late, || panic!("stale turn")),
+        Ok(Dispatch::Empty)
+    );
+}
+
+#[test]
+fn assembled_pair_rechecks_both_connectors_before_admission() {
+    use mountweazle_core::snapshot::{File, ProfileFile, assemble};
+    let file = |bytes| File { revision: 7, bytes };
+    let mut scratch = [0; 512];
+    let settings = assemble(7,file(b"[system]\nschema_version=1\n[drive_a]\nphysical_unit=1\ninstance_id=first\nprofile=lab\n[drive_b]\nphysical_unit=0\ninstance_id=second\nprofile=lab\n[drive_b.overrides]\nhead_settle_ms=15"),
+        &[ProfileFile{name:"lab",file:file(b"head_settle_ms=12")}], &mut scratch,&[Some(8..=20),Some(8..=20)]).unwrap();
+    let catalog = [("lab", MECHANISM)];
+    let evidence = [
+        Some(FixtureEvidence {
+            instance: "second",
+            mechanism: Mechanism {
+                settle_ms: 15,
+                ..MECHANISM
+            },
+        }),
+        Some(FixtureEvidence {
+            instance: "first",
+            mechanism: MECHANISM,
+        }),
+    ];
+    let bind = |limit, records| bind_candidate(&settings, &catalog, [limit, Some(LIMIT)], records);
+    let pair = bind(Some(LIMIT), evidence).unwrap().map(Option::unwrap);
+    assert_eq!(pair.map(Profile::unit), [1, 0]);
+    assert_eq!(pair.map(|profile| profile.declared().settle_ms), [12, 15]);
+    assert!(pair.iter().all(|profile| profile.write_capable()));
+    assert!(
+        bind(Some(LIMIT), [evidence[1], evidence[0]])
+            .unwrap()
+            .iter()
+            .flatten()
+            .all(|profile| !profile.tested())
+    );
+    assert_eq!(bind(None, evidence), Err(Invalid::Topology));
+    assert_eq!(
+        bind(
+            Some(Envelope {
+                max_settle_ms: 14,
+                ..LIMIT
+            }),
+            evidence
+        ),
+        Err(Invalid::Timing)
+    );
+}
+
+#[test]
+fn intended_side_must_match_the_observation_even_when_both_are_valid() {
+    let other = WriteTarget { head: 1, ..TARGET };
+    for role in 0..2 {
+        let mut sim = ready();
+        assert_eq!(
+            sim.begin(role, Access::Write(other), TARGET.generation, 10),
+            Err(Denied::Unsafe)
+        );
+        let mut signals = [SIGNAL; 2];
+        signals[role].write_sample = Some(WriteSample {
+            target: other,
+            ..SAMPLE
+        });
+        sim.poll_safety(SAMPLE.observed_ms, GOOD, signals).unwrap();
+        assert_eq!(
+            sim.begin(role, WRITE, TARGET.generation, 10),
+            Err(Denied::Unsafe)
+        );
+        let ticket = sim
+            .begin(role, Access::Write(other), TARGET.generation, 10)
+            .unwrap();
+        sim.poll_safety(SAMPLE.observed_ms, GOOD, [SIGNAL; 2])
+            .unwrap();
+        assert!(!sim.write_gate());
+        assert!(!sim.finish(ticket));
+    }
+}
+
+#[test]
+fn losing_home_during_post_spin_or_index_quarantines_only_the_selected_drive() {
+    for phase in POST_PHASES
+        .into_iter()
+        .filter(|phase| *phase != PostPhase::Homing)
+    {
+        for role in 0..2 {
+            for track_zero in [None, Some(false)] {
+                let (mut sim, now) = interrupt_at(role, phase);
+                let mut signals = [INDEX_EDGE; 2];
+                signals[role].track_zero = track_zero;
+                sim.poll_safety(now + 1, GOOD, signals).unwrap();
+                let state = sim.motion(role).unwrap();
+                assert_eq!(state.fault, Some(Fault::Sensor));
+                assert_eq!((state.cylinder, state.motor), (None, Motor::Off));
+                assert_eq!(sim.motion(1 - role).unwrap().fault, None);
+                assert_eq!(sim.selected_unit(), None);
+                assert!(!sim.write_gate());
+            }
+        }
+    }
+}
+
+#[test]
+fn matching_request_and_sensor_cannot_override_the_physical_envelope() {
+    for target in [
+        WriteTarget {
+            generation: TARGET.generation + 1,
+            ..TARGET
+        },
+        WriteTarget {
+            media: Recording {
+                double_step: true,
+                cylinders: MEDIA.cylinders / 2,
+                ..MEDIA
+            },
+            ..TARGET
+        },
+        WriteTarget {
+            cylinder: 1,
+            ..TARGET
+        },
+        WriteTarget {
+            head: MEDIA.heads,
+            ..TARGET
+        },
+    ] {
+        let mut sim = ready();
+        let signal = Signals {
+            write_sample: Some(WriteSample { target, ..SAMPLE }),
+            ..SIGNAL
+        };
+        sim.tick(SAMPLE.observed_ms, GOOD, [signal; 2]).unwrap();
+        assert_eq!(
+            sim.begin(0, Access::Write(target), TARGET.generation, 10),
+            Err(Denied::Unsafe)
+        );
+        assert!(!sim.write_gate());
+    }
+}
+
+#[test]
+fn early_poll_during_home_confirmation_and_clock_loss_never_grant_motion() {
+    for role in 0..2 {
+        let mut sim = ready();
+        let request = sim.home(role).unwrap();
+        sim.tick(SAMPLE.observed_ms, GOOD, [SIGNAL; 2]).unwrap();
+        let confirmation = sim.motion_wake().unwrap();
+        let mut queue = MotionQueue::default();
+        let early = confirmation.due_ms() - 1;
+        assert_eq!(
+            queue.poll(&mut sim, early, GOOD, [SIGNAL; 2]),
+            Ok(Poll::Regular)
+        );
+        assert_eq!(sim.motion_wake(), Some(confirmation));
+        assert_eq!(
+            sim.poll_safety(early - 1, GOOD, [SIGNAL; 2]),
+            Err(Denied::Clock)
+        );
+        assert!(!sim.cancel_motion(request));
+        sim.fresh_attach();
+        assert_eq!(sim.request_motor(role), Err(Denied::Unsafe));
+        assert_eq!(
+            queue.poll(&mut sim, confirmation.due_ms(), GOOD, [SIGNAL; 2]),
+            Err(Denied::Clock)
+        );
+        assert!(!sim.write_gate());
+    }
+}
+
+#[test]
+fn transient_loss_of_home_during_settling_cannot_be_hidden_by_a_later_sample() {
+    for role in 0..2 {
+        for track_zero in [None, Some(false)] {
+            let mut sim = ready();
+            sim.home(role).unwrap();
+            sim.tick(SAMPLE.observed_ms, GOOD, [SIGNAL; 2]).unwrap();
+            let confirm = sim.motion_wake().unwrap();
+            let mut signals = [SIGNAL; 2];
+            signals[role].track_zero = track_zero;
+            sim.poll_safety(confirm.due_ms() - 1, GOOD, signals)
+                .unwrap();
+            sim.tick(confirm.due_ms(), GOOD, [SIGNAL; 2]).unwrap();
+            let motion = sim.motion(role).unwrap();
+            assert_eq!(motion.fault, Some(Fault::Sensor));
+            assert_eq!(motion.cylinder, None);
+            assert_eq!(motion.home, Outcome::Fail);
+        }
+    }
+}
+
+#[test]
+fn observed_home_during_stall_exhausts_inward_travel_even_if_signal_then_drops() {
+    for role in 0..2 {
+        let (mut sim, now) = interrupt_at(role, PostPhase::Homing);
+        let due = now + u64::from(BENCH.step_ms);
+        sim.poll_safety(due, GOOD, [SIGNAL; 2]).unwrap();
+        let away = Signals {
+            track_zero: Some(false),
+            ..SIGNAL
+        };
+        sim.tick(due + 1, GOOD, [away; 2]).unwrap();
+        let motion = sim.motion(role).unwrap();
+        assert_eq!(motion.steps, 1);
+        assert_eq!(motion.fault, Some(Fault::Travel));
     }
 }
