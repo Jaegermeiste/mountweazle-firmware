@@ -69,19 +69,40 @@ def read_pairs(pairs):
     return result, min(times[0]), max(times[1])
 
 
+def controller_consistent(samples):
+    # The collector stops at the specified physical USB parent. Intermediate
+    # function nodes can legitimately differ. Equality cannot prove ancestry.
+    signatures = set()
+    for sample in samples:
+        root = sample["Observation"]["Nodes"][-1]
+        attributes = binding(root)
+        hardware, compatible = identifiers(root)
+        if not all(attributes) or not any(value.strip() for value in hardware):
+            return False
+        signatures.add((attributes, hardware, compatible))
+    return len(signatures) == 1
+
+
 def review_roles(samples):
-    # Identical device descriptors are legitimate. If the time also matches,
-    # schema 1 cannot distinguish a copy from independent observations.
+    # No trusted role to break a tie. Flag the entire affected phase.
+    groups = zip(*samples.values(), strict=True)
+    controller_review = [
+        phase for phase, group in zip(PHASES, groups, strict=True)
+        if not controller_consistent(group)
+    ]
     reports = {}
     for role, pair in samples.items():
         report = review(*pair, role)
+        # Identical descriptors are legitimate. A matching time too could
+        # indicate a copy instead of an independent observation.
         coincident = any(
             utc_key(sample["ObservedUtc"]) == utc_key(peer["ObservedUtc"])
             and sample["Observation"] == peer["Observation"]
             for other, other_pair in samples.items() if role != other
             for sample, peer in zip(pair, other_pair, strict=True))
         report["coincident_observation"] = coincident
-        report["needs_review"] |= coincident
+        report["controller_review_phases"] = controller_review
+        report["needs_review"] |= coincident or bool(controller_review)
         reports[role] = report
     return reports
 
@@ -115,6 +136,7 @@ def review_series(directory, roles):
             baseline = review(anchor, before, role)
             result[f"{event}/{role}"] = {
                 "coincident_observation": pair["coincident_observation"],
+                "controller_review_phases": pair["controller_review_phases"],
                 "pair_needs_review": pair["needs_review"],
                 "same_binding_as_reconnect": baseline["same_binding_chain"],
                 "same_ids_as_reconnect": baseline["same_identifier_chain"],

@@ -41,6 +41,42 @@ class RepeatIdentity(CaptureFixture):
         report = self.run_check(self.args, 0)
         self.assertEqual(set(report), set(repeat_identity.ROLES))
 
+    def test_stable_pairs_with_conflicting_controller_evidence(self):
+        for field, value in (("Hardware", ["PRIVATE-other"]), ("Compatible", ["PRIVATE-id"]),
+                             ("Service", "PRIVATE-service"), ("Driver", "PRIVATE-version")):
+            for name in self.args[4:6]:
+                path = Path(name)
+                sample = json.loads(path.read_text())
+                root = capture("GenDisk")["Observation"]["Nodes"][-1]
+                sample["Observation"]["Nodes"][-1] = root
+                root[field] = value
+                path.write_text(json.dumps(sample))
+            report = self.run_check(self.args, 1)
+            for row in report.values():
+                self.assertTrue(row["same_binding_chain"] and row["same_identifier_chain"])
+                self.assertEqual(row["controller_review_phases"], ["before", "after"])
+                self.assertTrue(row["needs_review"])
+
+    def test_missing_controller_evidence_even_on_single_role(self):
+        for field, value in (("Hardware", [None, " "]), ("Class", None),
+                             ("Driver", ""), ("Service", " ")):
+            for name in self.args[1:3]:
+                sample = capture("USBSTOR\\GenSFloppy")
+                sample["ObservedUtc"] = json.loads(Path(name).read_text())["ObservedUtc"]
+                sample["Observation"]["Nodes"][-1][field] = value
+                Path(name).write_text(json.dumps(sample))
+            self.run_check(self.args[:3], 1)
+
+    def test_only_compare_terminal_parent_across_roles(self):
+        for name in self.args[4:6]:
+            path = Path(name)
+            sample = json.loads(path.read_text())
+            nodes = sample["Observation"]["Nodes"]
+            nodes.insert(1, dict(nodes[0], Hardware=["PRIVATE-function"]))
+            nodes[-1].update(Service="private", Compatible=["usb-private"])
+            path.write_text(json.dumps(sample))
+        self.run_check(self.args, 0)
+
     def test_seventh_decimal_preserves_capture_order(self):
         paths = [Path(name) for name in self.args[1:3]]
         def stamp(path, fraction):
@@ -119,6 +155,17 @@ class IdentitySeries(CaptureFixture):
                     sample["Observation"]["Nodes"][0]["Hardware"].append(role)
                     (folder / f"{role}-{name}.json").write_text(json.dumps(sample))
 
+    def test_parent_conflict_is_local_to_affected_event(self):
+        path = self.root / "restart/diagnostics-after.json"
+        sample = json.loads(path.read_text())
+        sample["Observation"]["Nodes"][-1]["Hardware"] = ["PRIVATE-other"]
+        path.write_text(json.dumps(sample), encoding="utf-16")
+        report = self.run_check(self.series, 1)
+        for key, row in report.items():
+            affected = key.startswith("restart/")
+            self.assertEqual(row["controller_review_phases"], ["after"] if affected else [])
+            self.assertEqual(row["needs_review"], affected)
+
     def test_complete_series_and_single_role(self):
         report = self.run_check(self.series, 0)
         self.assertEqual(len(report), 12)
@@ -133,7 +180,8 @@ class IdentitySeries(CaptureFixture):
                 path = self.root / "restart" / f"drive_b-{phase}.json"
                 originals[path] = path.read_text()
                 sample = json.loads(originals[path])
-                sample["Observation"]["Nodes"][1][field] = value
+                # Only the leaf is role-specific. The USB controller is shared.
+                sample["Observation"]["Nodes"][0][field] = value
                 path.write_text(json.dumps(sample))
             report = self.run_check(self.series, 1)
             changed = report["restart/drive_b"]
@@ -143,6 +191,17 @@ class IdentitySeries(CaptureFixture):
                              ["restart/drive_b"])
             for path, original in originals.items():
                 path.write_text(original)
+
+    def test_shared_parent_change_between_experiments(self):
+        for path in (self.root / "restart").glob("*.json"):
+            sample = json.loads(path.read_text())
+            sample["Observation"]["Nodes"][-1]["Driver"] = "PRIVATE-version"
+            path.write_text(json.dumps(sample))
+        report = self.run_check(self.series, 1)
+        for key, row in report.items():
+            self.assertFalse(row["pair_needs_review"])
+            self.assertEqual(row["needs_review"], key.startswith("restart/"))
+            self.assertEqual(row["same_binding_as_reconnect"], not key.startswith("restart/"))
 
     def test_duplicate_after_capture_marks_both_roles_in_one_event(self):
         folder = self.root / "resume"
