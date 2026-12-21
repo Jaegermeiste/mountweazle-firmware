@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Boundary outcomes shared by the M1 synthetic controller and host fixtures.
+#[path = "support/attempt.rs"]
+mod attempt;
+use attempt::next_attempt;
 use core::num::NonZeroU32;
 use mountweazle_core::{
     bot::HostTransfer,
@@ -246,7 +249,7 @@ fn exhausted_generation_and_torn_confirmation_cannot_provision_receipts() {
     struct Source;
     impl DeviceSource for Source {
         fn take_pair(&mut self) -> Option<[[u8; 16]; 2]> {
-            Some([[1; 16], [2; 16]])
+            Some([next_attempt(), next_attempt()])
         }
     }
     let empty: Bank = [[0xff; PAGE_BYTES]; 3];
