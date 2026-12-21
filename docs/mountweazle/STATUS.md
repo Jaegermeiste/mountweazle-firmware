@@ -1285,6 +1285,14 @@ checks four experimental pairs together. The host simulations leave real
 interrupt timing, DTR behavior, persistence and Windows bindings open.
 No change to M1 acceptance or authority for hardware work.
 
+### M1 host-only terminal stop regression on d1f5fa7
+
+Both dev and the synchronized M2 branch passed all seven hosted workflows
+each. [Dev CodeQL](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50712052680)
+extracted all 68 Rust files without errors. The subsequent local
+[stopped-bank regression](engineering/M1_IRQ_COVERAGE.md#stopped-cdc-receive-bank-after-an-odd-packet-count)
+covers #25/#27. Real endpoint stop timing and Windows binding remain open.
+
 ### M2 simulation branch only
 
 M1 remains the priority and #11 remains open. The isolated

@@ -2,7 +2,7 @@
 //! Host model only. RESET takes precedence at every serialization boundary.
 use super::{
     Banks, RX_CAPACITY,
-    foreground::{Bank, Plans, Snapshot, service},
+    foreground::{Bank, Plans, Snapshot, service, stopped_out},
 };
 use mountweazle_core::{
     composite::{Composite, Drained, Idle},
@@ -110,6 +110,22 @@ impl Fixture {
                 u32::from(pair[0]) | u32::from(*pair.get(1).unwrap_or(&0)) << 8;
         }
         self.banks.words[OUT_COUNT] = RX_CAPACITY | bytes.len() as u32;
+    }
+    // A quiet register alone cannot prove that the callback queue is empty.
+    fn retire_out(&mut self, ticket: Rx) -> bool {
+        if self.rx.armed != Some(ticket) || self.rx.captured.is_some() {
+            return false;
+        }
+        let quiet = stopped_out(&self.banks.words, self.rx.register);
+        if self
+            .owner
+            .diagnostics()
+            .is_some_and(|port| port.retire_closed_out(ticket, quiet))
+        {
+            self.rx.armed = None;
+            return true;
+        }
+        false
     }
     fn plan(&mut self, time: u64) -> Plans {
         let snapshot = Snapshot {
@@ -342,39 +358,59 @@ fn terminal_reopen_retires_only_the_reply_already_in_packet_memory() {
 fn dtr_close_with_empty_out_bank_or_racing_packet_preserves_next_status() {
     use mountweazle_core::composite::Reply;
     let dtr = |value| [0x21, 0x22, value, 0, 0, 0, 0, 0];
-    for raced in [false, true] {
-        let mut usb = Fixture::start();
-        assert_eq!(usb.log.setup(&mut usb.owner, dtr(1)), Reply::Ack);
-        let old = usb.rx.armed.unwrap();
-        if raced {
-            usb.command(b"RECOVER\n");
-        }
-        assert_eq!(usb.log.setup(&mut usb.owner, dtr(0)), Reply::Ack);
-        // Model a confirmed VALID -> NAK stop only if the host didn't win.
-        // A pending correct-transfer interrupt owns the normal discard path.
-        if !raced {
-            usb.rx.register &= !(usb.rx.ctr >> 3);
-        }
-        let quiet = usb.rx.register == 0x2002 && usb.rx.captured.is_none();
-        let retired = usb
-            .owner
-            .diagnostics()
-            .unwrap()
-            .retire_closed_out(old, quiet);
-        assert_eq!(retired, !raced);
-        if retired {
-            usb.rx.armed = None;
-        } else {
+    #[derive(Clone, Copy, PartialEq)]
+    enum Arrival {
+        Quiet,
+        Pending,
+        Captured,
+    }
+    for prior_packets in 0..=2 {
+        for arrival in [Arrival::Quiet, Arrival::Pending, Arrival::Captured] {
+            let mut usb = Fixture::start();
+            assert_eq!(usb.log.setup(&mut usb.owner, dtr(1)), Reply::Ack);
+            let mut transport = Transport::default();
+            let pending = usb.banks.queue_read(&mut usb.owner, &mut transport, false);
+            assert!(usb.banks.stage(&mut usb.owner, pending));
+            // Exercise both RX toggle states without creating a response.
+            for _ in 0..prior_packets {
+                usb.command(b"");
+                usb.rx.irq();
+                usb.turn(0);
+            }
+            let old = usb.rx.armed.unwrap();
+            if arrival != Arrival::Quiet {
+                usb.command(b"RECOVER\n");
+                if arrival == Arrival::Captured {
+                    usb.rx.irq();
+                }
+            }
+            assert_eq!(usb.log.setup(&mut usb.owner, dtr(0)), Reply::Ack);
+            assert!(!usb.retire_out(old));
+            if arrival == Arrival::Quiet {
+                // Model a confirmed stop. No live toggle-write sequence implied.
+                usb.rx.register &= !(usb.rx.ctr >> 3);
+                let address = usb.banks.words[OUT_COUNT - 1];
+                usb.banks.words[OUT_COUNT - 1] = IN_OFFSET as u32;
+                assert!(!usb.retire_out(old));
+                usb.banks.words[OUT_COUNT - 1] = address;
+                assert!(usb.retire_out(old));
+                assert!(!usb.retire_out(old));
+            } else {
+                usb.rx.irq();
+                assert!(!usb.retire_out(old));
+            }
+            assert_eq!(usb.log.setup(&mut usb.owner, dtr(1)), Reply::Ack);
+            usb.turn(1);
+            assert!(usb.tx.armed.is_none());
+            assert_ne!(usb.rx.armed.unwrap(), old);
+            assert!(!usb.retire_out(old));
+            usb.command(b"STATUS\n");
             usb.rx.irq();
+            usb.turn(2);
+            assert_eq!(usb.output(), b"journal pending\r\n");
+            assert!(!usb.owner.diagnostics().unwrap().take_recovery_request());
+            usb.banks.host_ack();
+            assert!(usb.banks.ack(&mut usb.owner, &mut transport, pending));
         }
-        assert_eq!(usb.log.setup(&mut usb.owner, dtr(1)), Reply::Ack);
-        usb.turn(1);
-        assert!(usb.tx.armed.is_none());
-        assert_ne!(usb.rx.armed.unwrap(), old);
-        usb.command(b"STATUS\n");
-        usb.rx.irq();
-        usb.turn(2);
-        assert_eq!(usb.output(), b"journal pending\r\n");
-        assert!(!usb.owner.diagnostics().unwrap().take_recovery_request());
     }
 }

@@ -116,3 +116,26 @@ bytes and 21,984/22,112 static SRAM bytes. Unlinked paths may cost more in
 a complete target image. Reviewed ticket ownership, stale ACK rejection,
 PMA separation and recovery boundaries. No new dependencies, drive access,
 flash operations or changes to legacy transport.
+
+## Stopped CDC receive bank after an odd packet count
+
+Local #25/#27 host evidence on d1f5fa7, MW-USB-03, MW-LOG-01 and
+MW-SEC-01. The old close fixture accepted only a literal register value.
+After one completed packet the simulated DTOG bit changed and the fixture
+incorrectly retained a quiet ticket. The regression failed before the fix.
+
+The host now checks ownership and captured callbacks separately, then uses
+the configuration C planner to validate the stopped bank, descriptor and
+endpoint. It discards the returned write plan. No register is written.
+Three preceding packet counts crossed with quiet, pending and captured
+completion states exercised nine cases. A misdirected descriptor blocked
+retirement. Stale tickets failed, a late RECOVER did not run, the first
+STATUS after reopen succeeded and the outstanding BOT read completed.
+
+All nine mixed bridge tests passed under the host runner and Memcheck.
+Both that binary and an empty libtest control reported zero errors and the
+same possible 64-byte thread allocation. The frozen harness check passed.
+Logs are in .session/m1-638/. Only test code changed. No target size impact.
+A real endpoint stop must still be demonstrated with readback and reset
+serialization on the bench. Masking interrupts alone cannot prevent the
+peripheral completing a transfer during a toggle write.
