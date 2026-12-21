@@ -1,6 +1,6 @@
 # Status and evidence ledger
 
-Updated 2026-12-15. Requirements Baseline 1.0 was approved 2026-12-10. The owner accepted the M0 software feasibility gate. M1 host-side transport work has started. The GitHub M0 milestone is closed with all eight items complete. Thirteen open destination issues retain the outstanding qualification work. [Closeout and verification checklists](https://github.com/Jaegermeiste/mountweazle-firmware/issues/2#issuecomment-7712565279) User-reported stock flux reads on GW A/B remain preliminary.
+Updated 2026-12-21. Requirements Baseline 1.0 was approved 2026-12-10. The owner accepted the M0 software feasibility gate. M1 host-side transport work has started. The GitHub M0 milestone is closed with all eight items complete. Thirteen open destination issues retain the outstanding qualification work. [Closeout and verification checklists](https://github.com/Jaegermeiste/mountweazle-firmware/issues/2#issuecomment-7712565279) User-reported stock flux reads on GW A/B remain preliminary.
 
 ## M0 — Baseline and feasibility
 
@@ -11,6 +11,8 @@ The [formal M0 assessment](engineering/M0_EXECUTION.md) records the individual g
 The installed MCU marking establishes 256 KiB nominal flash. The owner approved the 2 KiB update guard and verified-backup recovery policy with an explicitly confirmed factory reset fallback. The [layout and host checks](engineering/FLASH_UPDATE_ENVELOPE.md#approved-layout-and-host-acceptance) document the tested erase boundaries and settings recovery cases. The hosted M0 workflow passed the recovery, persistence and mixed-link checks at development head `fdd3604`. [Owner acceptance](https://github.com/Jaegermeiste/mountweazle-firmware/issues/10#issuecomment-7710516860) · [Hosted check](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/49367443253) Runtime stack, timing, Windows identity and physical recovery remain unqualified. The saved stock capture identifies the development MCU, SRAM and USB personality under firmware 1.6.
 
 ## M1 — Transport and early observability
+
+2026-12-21 · #11/#25. [Isolated SWD validation](engineering/STOCK_BENCH.md#qualified-sram-handoff-and-packet-memory) passed thread entry, upper 64 KiB SRAM, CPU access to 512/1,280 bytes of USB packet memory and return to stock. Live USB transfers and host qualification remain open.
 
 Issue #24 starts with a bounded command block wrapper decoder in the [host-testable Rust core](../../mountweazle/crates/core/src/bot.rs). It checks framing and wrapper fields, preserves the opaque tag, and borrows the declared CDB slice. The follow-up below adds software phase ordering and reset recovery. Subclass semantics, SCSI dispatch and endpoint I/O remain pending. This increment adds no linked firmware or hardware behavior. MW-USB-01, MW-SCSI-01, MW-SEC-01; ADR-004/018. The pinned USB MSC BOT 1.0 reference, sections 5.1 and 6.2, supplied the field and framing rules. [Reference library](REFERENCES.md)
 

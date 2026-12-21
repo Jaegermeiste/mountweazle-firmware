@@ -1,6 +1,8 @@
 # AT32F403A USBFS packet memory feasibility
 
-M0 investigation EXP-19, 2026-12-12. Checkout `mountweazle-dev@6f91b83`; stock build baseline `e6396e9`. **512 bytes is the reset mapping, not the silicon maximum.** Raising the allocation limit alone would leave both stock CPU pointers in the wrong window. All three expanded budgets below are design limits. Only stock build equivalence, host arithmetic and compilation of the isolated probe have been verified. No peripheral, timing or Windows results have been measured for the probe.
+M0 investigation EXP-19, 2026-12-12. Checkout `mountweazle-dev@6f91b83`; stock build baseline `e6396e9`. **512 bytes is the reset mapping, not the silicon maximum.** Raising the allocation limit alone would leave both stock CPU pointers in the wrong window. All three expanded budgets below are design limits. At M0, only stock build equivalence, host arithmetic and compilation of the isolated probe had been verified. No peripheral, timing or Windows measurements were available at M0.
+
+M1 [physical pattern tests](STOCK_BENCH.md#qualified-sram-handoff-and-packet-memory) passed for 512 and 1,280 logical bytes on one V4.1 with USB held in reset and both CAN clocks off. Keep the production default unchanged pending live USB tests. The intermediate capacities remain unmeasured.
 
 ## Primary evidence and applicability
 

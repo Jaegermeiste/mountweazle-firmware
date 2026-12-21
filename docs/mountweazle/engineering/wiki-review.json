@@ -1,9 +1,9 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-21 · #52 reviewed What you can do today. Offline USB parent consistency checks change no device behavior or user instructions.",
+  "review": "2026-12-21 · #52 reviewed Hardware setup and What you can do today. Stock backups, forced recovery evidence and isolated SRAM and PMA validation add no end-user steps or released features.",
   "reviewed": {
     "artwork": "9cff511c5195b2dc1b2ac4808b24562f3fbedac7dc6d5f64b9c4b35ebe09d124",
-    "engineering": "12b3002b83e7bf6342e887cf815ad8711de76e71a7f3407346bedb3ab9730600",
+    "engineering": "bc8a5c9be035607bce5177726b159fa62e61919ba71b57133488640b67d1b66f",
     "firmware": "b04f99ee82d8d92ea8663235ee2a12567cdc736c96b9c13c92bc3d1a250dbecf",
     "project and support": "76e72be3b459ba0846b48d7b4358cb75a757422faa8cce8e6febf3dc725d450c",
     "tools and delivery": "1d3db6be32eb9d8784e1dc1bec8899523459bf9a10337743f2e8df92133dd18e",

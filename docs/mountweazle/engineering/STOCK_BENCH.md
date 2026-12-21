@@ -98,3 +98,172 @@ Local follow-up on `21c5e8b`, #26 and #27, MW-ENG-03/06, MW-DIAG-01 and MW-LOG-0
 | Upper storage bytes | 8,192 | 8,192 |
 
 The target-sized storage handle costs eight bytes, freeing 8,184 lower bytes in each link at a 16-byte flash increase versus the prior arena probe. The target storage size and ring extent are checked in the link experiment. Ordinary release dependencies still exceed the flash guard at 53,324 / 54,944 bytes. Both 65-test profiles, formatting, warnings-denied Clippy, Cortex-M4 builds, mixed harness and link guards passed using the preceding reproduction procedure. These are host and link measurements. The target still needs an exclusive platform mapping, DMA exclusion, measured stack margin and physical verification before use.
+
+## Independent SWD recovery evidence
+
+2026-12-21 · development base e34172c · #11, #25, #45 · MW-ENG-06,
+MW-REL-02, MW-USB-03, MW-SEC-01. The owner confirmed harness continuity
+and isolation, measured 3.290 V at the standalone debugger and 3.303 V at
+the target and used independent supplies. Only GND, SWCLK and SWDIO were
+connected. Drives isolated, write enable open. No probe power injection.
+
+Windows DAPLink 0259 HID reported SWD, four 64-byte packets and protocol
+2.1.0. The WebUSB interface exposed no bulk endpoints. Two separate host
+processes opened the probe at a requested 100 kHz and independently confirmed
+DPIDR 0x2BA01477, AP IDR 0x24770011, CPUID 0x410FC241 and DEBUG_IDCODE
+0x70050242. The density register confirmed 256 KiB. FLASH_USD 0x03FFFFFC
+showed no FAP or USD error. EOPB0 read 0x01FE before and after each read.
+The low byte selects 224 KiB in stock c839984. Stock startup's option
+programming branch requires a different configured capacity.
+
+Each acquisition read 0x08000000 through 0x0803FFFF inclusive. A used
+ascending 1 KiB windows with up to 15 words per TransferBlock. B reversed
+window order and used up to 13 single-word reads per Transfer request.
+Both completed, flushed and reread the output before disconnect. Same
+probe and target, separate sessions. No target halt or reset for these reads.
+
+The [offline checker](check_stock_backups.py) and full comparison matched
+all 262,144 bytes. Both files matched the pinned official 1.6 combined
+AT32F4 HEX expanded with erased padding. The model 4 UPD payloads agreed
+at 0x08000000 (9,504 bootloader bytes) and 0x08004000 (16,216 application
+bytes). All 236,424 remaining bytes were 0xFF. Both Windows and WSL
+verified the private manifest. Main flash excludes system ROM, option bytes
+and SRAM. Keep dumps, identifiers and transcripts outside version control.
+Neither a restore nor an interrupted update was attempted.
+
+### Volatile rehearsal preparation (#11, #25, #45)
+
+Offline only. The private M1-volatile-20261221 replay kit contains source,
+linker script, build recipe, disassembly, model, logs and checksums. Two
+Arm GCC 14.2.1 builds produced the same 1,068-byte image, SHA-256
+`3a25831a068110cb3ab639920e90cda176d06d5f821fa4fbf41ed90e056b8cb0`.
+It has no stock startup or flash load segment. Never install it as firmware.
+
+With drives and target USB disconnected, the proposed test temporarily
+takes over the idle stock ring area at 0x20024000, places results at
+0x20026000 and checks a stack sentinel at 0x20027000. It overwrites the
+upper 64 KiB at 0x20028000 with two complementary address patterns and
+reads each in reverse. With USB held in reset and CAN clocks off it checks
+512 and 1,280 logical PMA bytes in turn, restores CRM_MISC1 and rechecks
+the upper SRAM. A clean run must return through reset to stock.
+
+Six emulator cases covered nominal execution, CAN enabled, DMA active,
+a stuck expansion bit, PMA aliasing and a damaged stack sentinel. Nine
+mock debugger cases covered success, DMA, CAN, unknown mask, unexpected
+vector base, corrupted upload, error result, timeout and failed stock
+return. All produced expected outcomes. Simulation does not establish
+physical memory capacity, SWD reliability, USB traffic or reset recovery.
+
+### Stock 1.6 forced recovery rehearsal on V4.1
+
+With drives and debugger disconnected, the operator changed the TXO–RXI
+jumper between power cycles. Windows matched the same board on COM3 both
+times. One GET_INFO per boot returned model 4, submodel 2, MCU 7 and
+224 KiB SRAM. Stock c839984 uses the frequency field for bootloader flags.
+
+| Jumper | Version | Main | Flags or sample frequency | CPU | USB buffer |
+|---|---|---|---|---|---|
+| Fitted | 1.6 | 0 | Bit 0 set (jumper entry) | 144 MHz | 0 KiB |
+| Removed | 1.6 | 1 | 72 MHz | 216 MHz | 128 KiB |
+
+Forced entry and normal application return passed. No updater, flash
+write or drive operation was involved. Restore after corruption,
+interrupted programming and MountWeazle rollback remain untested.
+
+### SWD entry stopped before the SRAM and USB tests (#11, #25)
+
+The V4.1 had external power, isolated drives and no target USB connection.
+Preflight matched the stock application vector base, expected CPU, mask
+code 2, EOPB0 0x01FE, CRM_MISC1 0x02000000 and APB1 clocks 0x00800009.
+DMA was idle and CAN clocks off. Both uploads of the image above matched
+on readback. That proves SWD access to the upload area only.
+
+1. The first resume stopped in the shared exception breakpoint. The first
+   diagnostic script shadowed its disconnect function after reading the
+   registers. A follow-up inspection completed disconnect. The operator
+   cold restarted the board. Stock VTOR and running state returned.
+2. A wider preflight stopped on an additional enabled bank. Stock c839984
+   identifies IRQ 19 (USB high priority), 40 (index) and 50 (TIM5).
+   The revised loader required those exact enables, disabled them while
+   halted and verified zero in all three banks before resume. Fourteen
+   mock cases passed. The target still stopped in the exception handler
+   with enables zero. The simulator does not model this handoff.
+
+Both stops showed PC 0x2002426C, xPSR 0x01000042 (exception 66, IRQ 50),
+IABR1 0x00040000, stacked PC 0x20024270 (entry), stacked xPSR 0x01000000,
+zero CFSR and HFSR, intact sentinel, unchanged CRM_MISC1 and seven zero
+result words. PRIMASK read back as set during setup. The cause of the
+interrupt despite masking remains unresolved. Do not infer a capacity
+failure or successful memory test. No upper 64 KiB pattern, timing,
+default PMA or expanded PMA result was obtained.
+
+Do not repeat either loader unchanged. First isolate the transition with
+a minimal SRAM entry breakpoint distinct from the exception handler.
+Capture pending, enabled and active state before and after halt and before
+resume. Require thread mode and a verified return to stock before retrying
+the memory fixture. No flash or option programming or media operations.
+
+After the second cold restart the read-only preflight transcript matched
+the previous full stock preflight byte for byte. VTOR was 0x08004000,
+the core was running with debug disabled and the interrupt enables were
+0x00080000, 0x00040100 and zero. This check did not compare flash contents.
+An offline 520-byte diagnostic with separate entry and exception breakpoints
+reached the expected destinations in two direct emulator starts. No hardware
+execution of that diagnostic or emulation of interrupt delivery took place.
+
+### Qualified SRAM handoff and packet memory
+
+2026-12-21, #11 and #25, checkout `e34172c`. The owner authorized the
+520-byte entry diagnostic, Timer 5 investigation and conditional memory
+retry. Same isolated V4.1, mask code 2, stock 1.6. The previous two stops
+remain part of the record. The following sequence supersedes their loaders.
+
+**Interrupt evidence.** The final entry run showed TMR5 CTRL1 0x40D
+at halt with no pending request. After upload it was 0x40C with overflow
+set, ISPR1 0x40000 and ICSR 0xC42000. The memory run already showed
+that state at the halt sample. Disabling the timer source, clearing its
+flag and pending request, disabling IRQs 19/40/50 and setting PRIMASK
+left ICSR 0x842000 (exception 66 still indicated for resume). The first
+guard stopped before execution. A separate inspection confirmed this
+state. Setting DHCSR.C_MASKINTS while halted cleared the indication.
+This resolves the observed handoff on this board. It does not establish
+a silicon defect or a general requirement for production firmware.
+
+**Qualified procedure.** Require the stock preflight, inactive DMA,
+CAN clocks off and exact stock interrupt enables. Halt in stock thread
+mode. Verify every uploaded word. Quiesce TMR5 at 0x40000C00 above,
+install the isolated stack and vectors and check all interrupt banks.
+Change C_MASKINTS only with C_HALT set before and during the change.
+Require zero ICSR, no active or pending interrupts and checked register
+readback before releasing halt with masking retained. Require the expected
+breakpoint in thread mode and intact guard. Clear C_MASKINTS while still
+halted, request system reset and verify stock VTOR, running core, debug
+disabled, option, clocks, Timer 5 and IRQ enables. Stop on anomalous state.
+
+The diagnostic SHA-256 was
+`04a05ab1a7efab10e7ab9fde6c491d8932c08ddb50fdd945cd2fee7361bc9e7d`.
+It stopped at 0x20024200 with xPSR 0x01000000, distinct from exception
+stop 0x20024204. Early reset checks saw only IRQ 40. The loader had left
+the access port in halfword mode after reading EOPB0. A longer wait did
+not help. Restore and check 32-bit access before reading the NVIC.
+Both old mocks with width tracking reproduced the error. Both corrected
+loaders passed 17 simulated cases each and their live reset checks.
+
+**Physical result.** The unchanged 1,068-byte fixture returned token
+0x4D573031 at PC 0x2002426C, xPSR 0x61000000. Two complementary indexed
+patterns were written forward and checked in reverse in each region.
+
+| Region | Observed result |
+|---|---|
+| 0x20028000–0x20037FFF | 65,536 bytes passed, including a final recheck after PMA. SRAM phase delta 182,272 raw SysTick ticks. |
+| Default USB memory at 0x40006000 | 256 logical halfwords passed (512 bytes). |
+| Expanded USB memory at 0x40007800 | 640 logical halfwords passed (1,280 bytes), last slot 0x400081FC. |
+
+CRM_MISC1 read 0x02000000 → 0x03000000 → 0x02000000. USB stayed in
+reset during the PMA checks. CPU access used 32-bit slots with low
+16-bit comparisons. After reset the independent stock preflight
+transcript matched the initial one byte for byte. The private
+M1-volatile-20261221/Qualified archive holds stage logs, sequence extracts
+and checksums. No flash or option programming, target USB traffic or
+drive operations. Still open are USB-engine access, endpoint isolation,
+sustained transfers, composite binding, CAN sharing and runtime headroom.
