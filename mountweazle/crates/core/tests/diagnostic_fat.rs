@@ -801,3 +801,137 @@ fn windows_coalesced_access_dates_never_change_generated_entries() {
     assert_eq!(volume.write(ROOT, &proposed), Err(Error::Protected));
     assert_eq!(read(&volume, ROOT), stored);
 }
+
+#[test]
+fn frozen_windows_index_is_removed_only_when_isolated_and_complete() {
+    use mountweazle_core::diagnostic_fat::Workspace;
+    const ENTRY: usize = diagnostic_root::ENTRY_BYTES;
+    const FIRST: usize = EXTRA_ENTRY;
+    const SHORT: usize = FIRST + 2 * ENTRY;
+    const DIR_LBA: u32 = 11;
+    // Independently constructed UTF-16 entries with observed alias checksums.
+    fn names(bytes: &mut [u8], text: &str, checksum: u8) {
+        let mut chars = text
+            .encode_utf16()
+            .chain([0])
+            .chain(std::iter::repeat(u16::MAX));
+        for (slot, ordinal) in [(1, 1), (0, 0x42)] {
+            let entry = &mut bytes[slot * ENTRY..];
+            entry[0] = ordinal;
+            entry[11] = 15;
+            entry[13] = checksum;
+            for offset in [1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30] {
+                entry[offset..offset + 2].copy_from_slice(&chars.next().unwrap().to_le_bytes());
+            }
+        }
+    }
+    let mut memory = Workspace::empty();
+    let mut volume = Volume::new(b"status", b"active", &mut memory).unwrap();
+    let clean: Vec<_> = (0..SECTORS).map(|lba| read(&volume, lba)).collect();
+    assert_eq!(
+        volume.normalize_editor_stage(&[b"CONFIG  INI", b"COMMAND INI"]),
+        Ok(false)
+    );
+    let mut unknown = read(&volume, 2);
+    file(&mut unknown[FIRST..], b"OTHER   TXT", 0, 0);
+    volume.write(2, &unknown).unwrap();
+    assert_eq!(
+        volume.normalize_editor_stage(&[b"CONFIG  INI", b"COMMAND INI"]),
+        Err(Error::Corrupt)
+    );
+    assert_eq!(read(&volume, 2), unknown);
+    unknown[FIRST] = 0xe5;
+    volume.write(2, &unknown).unwrap();
+    volume.write(8, &[0x33; 512]).unwrap();
+    assert_eq!(
+        volume.normalize_editor_stage(&[b"CONFIG  INI", b"COMMAND INI"]),
+        Ok(false)
+    );
+    assert_eq!(read(&volume, 8), [0; 512]);
+    assert_eq!(&read(&volume, 2)[FIRST + 1..FIRST + ENTRY], &[0; ENTRY - 1]);
+    volume.regenerate();
+    let mut fat = read(&volume, 1);
+    for cluster in 10..=12 {
+        fat12(&mut fat, cluster, 0xfff);
+    }
+    let mut root = read(&volume, 2);
+    names(&mut root[FIRST..], "System Volume Information", 0x72);
+    file(&mut root[SHORT..], b"SYSTEM~1   ", 10, 0);
+    root[SHORT + 11] = 0x16;
+    let mut directory = [0; 512];
+    for (slot, name, cluster) in [(0, b".          ", 10), (1, b"..         ", 0)] {
+        file(&mut directory[slot * ENTRY..], name, cluster, 0);
+        directory[slot * ENTRY + 11] = 16;
+    }
+    names(&mut directory[2 * ENTRY..], "IndexerVolumeGuid", 0xff);
+    file(&mut directory[4 * ENTRY..], b"INDEXE~1   ", 11, 76);
+    names(&mut directory[5 * ENTRY..], "WPSettings.dat", 0xce);
+    file(&mut directory[7 * ENTRY..], b"WPSETT~1DAT", 12, 12);
+    for lba in [DIR_LBA + 1, DIR_LBA + 2] {
+        volume.write(lba, &[0x77; 512]).unwrap();
+    }
+    for (lba, offset, value) in [
+        (2, FIRST + 13, 0),
+        (2, FIRST + 1, 0),
+        (2, SHORT + 26, 2),
+        (2, SHORT + ENTRY, 1),
+        (DIR_LBA, 26, 11),
+        (DIR_LBA, 2 * ENTRY + 11, 0),
+        (DIR_LBA, 4 * ENTRY + 26, 10),
+        (DIR_LBA, 7 * ENTRY + 26, 15),
+        (DIR_LBA, 8 * ENTRY, 1),
+        (1, 15, 0),
+        (2, CONFIG_ENTRY + 26, 11),
+    ] {
+        for (sector, mut bytes) in [(1, fat), (2, root), (DIR_LBA, directory)] {
+            if sector == lba {
+                bytes[offset] = value;
+                if offset == CONFIG_ENTRY + 26 {
+                    bytes[CONFIG_ENTRY + 28] = 1;
+                }
+            }
+            volume.write(sector, &bytes).unwrap();
+        }
+        let before: Vec<_> = (0..SECTORS).map(|sector| read(&volume, sector)).collect();
+        assert_eq!(
+            volume.normalize_editor_stage(&[b"CONFIG  INI", b"COMMAND INI"]),
+            Err(Error::Corrupt)
+        );
+        for sector in 0..SECTORS {
+            assert_eq!(read(&volume, sector), before[sector as usize]);
+        }
+    }
+    volume.write(2, &root).unwrap();
+    assert_eq!(
+        volume.normalize_editor_stage(&[b"CONFIG  INI", b"COMMAND INI"]),
+        Ok(true)
+    );
+    for sector in 0..SECTORS {
+        assert_eq!(read(&volume, sector), clean[sector as usize]);
+    }
+}
+
+#[test]
+fn editor_seal_excludes_slack_and_unreachable_directory_bytes() {
+    let mut memory = mountweazle_core::diagnostic_fat::Workspace::empty();
+    let mut volume = Volume::new(b"", b"", &mut memory).unwrap();
+    let mut root = read(&volume, 2);
+    file(&mut root[CONFIG_ENTRY..], b"CONFIG  INI", 7, 513);
+    root[500] = 0x77;
+    volume.write(2, &root).unwrap();
+    let mut fat = read(&volume, 1);
+    fat12(&mut fat, 7, 12);
+    fat12(&mut fat, 12, 0xfff);
+    volume.write(1, &fat).unwrap();
+    volume.write(8, &[0x11; 512]).unwrap();
+    volume.write(13, &[0x22; 512]).unwrap();
+    assert_eq!(
+        volume.normalize_editor_stage(&[b"CONFIG  INI", b"COMMAND INI"]),
+        Ok(false)
+    );
+    assert_eq!(read(&volume, 2)[500], 0);
+    assert_eq!(read(&volume, 8), [0x11; 512]);
+    let last = read(&volume, 13);
+    assert_eq!(last[0], 0x22);
+    assert_eq!(&last[1..], &[0; 511]);
+}

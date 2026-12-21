@@ -186,3 +186,59 @@ byte boundaries model interruptions, without claiming actual erase order,
 programming granularity or brownout behavior on silicon. All four focused
 tests passed. The full host run passed 373 test executions, with 99.43%
 core line coverage. No shipping firmware or linker settings changed.
+
+## Frozen editor replay
+
+2026-12-21 · #26 / #28 · MW-DIAG-03/04, MW-SEC-01, ADR-011.
+The host-only diagnostic_partition example at 6341f38 plus this change
+accepts the editor scenario. Supply the same synthetic GPT identifiers
+and letter policy as the original valid image. Feed exactly ten 512-byte
+partition-relative sectors in order (1, 2, 8 through 15) from a frozen
+fixture on stdin. Never select a physical disk. The output is a synthetic
+4 MiB image on stdout. Reproduce the automated cases with:
+
+```sh
+cd mountweazle/crates/core
+cargo test --frozen --example diagnostic_partition
+cargo test --frozen --test diagnostic_fat
+```
+
+The replay checks protected sectors before import, normalizes the frozen
+copy, verifies a replacement bank before and after its commit marker,
+mounts generation 2 into fresh memory and validates the separate config
+and profile. The [Notepad capture](STOCK_BENCH.md#explorer-and-notepad-cold-replay)
+produced a 5 ms candidate. Against the original 4 MiB image only the
+edited digit and ten timestamp bytes differed. The final local replay
+matched the Windows-tested recovered image byte for byte (SHA-256
+`6e71a09bd6d9b87d70fc00c3792ee848baac50f044f2df07fc4209c6ad73c599`).
+
+The fixture admits CONFIG.INI, BENCH.INI and COMMAND.INI as staged files.
+It never dispatches a command. Scratch writes are bounded during editing.
+Unknown live entries reject sealing. The only subdirectory exception
+matches the observed terminal Windows directory, its two dot entries,
+IndexerVolumeGuid and WPSettings.dat, including short aliases, long names,
+checksums, attributes, sizes and three distinct single-cluster chains.
+After temporarily excluding those allocations the remaining chains must
+validate. On failure the original links and directory remain intact.
+On success the helper clears unused clusters, deleted names, trailing
+directory bytes and file slack. Nothing is discarded on a live mount.
+The helper currently runs only on the isolated replay path.
+
+The Linux host suite passed 381 test executions with 99.45% core line
+coverage. Regressions include protected writes, malformed names, shared
+clusters, invalid parents, unknown files and noncontiguous file tails.
+These cases do not establish general FAT or editor compatibility.
+
+### Metadata compatibility experiments
+
+Keep placeholders experimental. Compare an empty prebuilt directory,
+matching synthetic children and bounded disposable writes against this
+baseline. Record host retries, write errors, free clusters, rename/save,
+safe eject and hashes. A zero-length file cannot represent a directory.
+Windows [does not honor the read-only attribute for directories](https://learn.microsoft.com/en-us/windows/desktop/FileIO/file-attribute-constants).
+Controller protection must account for mixed updates within one sector.
+Collect disposable captures before adding rules for Thumbs.db,
+[Finder metadata](https://support.apple.com/en-lamr/102064) or
+[desktop trash](https://specifications.freedesktop.org/trash/latest/).
+Do not silently discard unknown user files or generalize this behavior
+to floppy data.

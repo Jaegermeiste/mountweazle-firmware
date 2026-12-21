@@ -12,6 +12,8 @@ The installed MCU marking establishes 256 KiB nominal flash. The owner approved 
 
 ## M1 — Transport and early observability
 
+2026-12-21 · #26/#28. [Explorer and Notepad](engineering/STOCK_BENCH.md#explorer-and-notepad-cold-replay) and [host Rust replay](engineering/M1_DIAGNOSTIC_INTEGRATION.md#frozen-editor-replay) preserved the edited RAM profile through a separate read-only Windows mount. The active profile was unchanged. Autonomous device recovery remains open.
+
 2026-12-21 · #26/#11 · T-DIAG-04. [Interrupted replacement](engineering/M1_DIAGNOSTIC_INTEGRATION.md#interrupted-regeneration-and-replacement) passed 6,147 simulated restarts. [SRAM FAT repair](engineering/STOCK_BENCH.md#synthetic-fat-repair-and-windows-remount) passed two Windows mounts after four injected self-loops. Integrated persistent recovery remains open.
 
 2026-12-21 · #26/#11. [T-DIAG-04 host regeneration](engineering/M1_DIAGNOSTIC_INTEGRATION.md#cold-regeneration-after-fat-corruption) passed for sealed FAT damage, fallback and total staging loss. Independent settings and telemetry survived. Physical persistence and Windows recovery remain open.

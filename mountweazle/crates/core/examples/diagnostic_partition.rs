@@ -10,7 +10,7 @@ use mountweazle_core::{
 };
 use std::{
     env,
-    io::{self, Write},
+    io::{self, Read, Write},
 };
 fn wire_guid(arg: Option<String>) -> Result<[u8; 16], String> {
     let arg = arg.ok_or("missing GPT identifier")?;
@@ -151,6 +151,54 @@ fn journal_reports<'a>(stats: &'a mut Sector, log: &'a mut Sector) -> (&'a [u8],
     panic!("synthetic journal did not drain");
 }
 
+// Capture order is the FAT, root and eight staging sectors of this fixture.
+// Read from a bounded stream only. The generated reports and active settings
+// always come from independent sources. There is no activation or dispatch.
+const STAGE_LBAS: [u32; 10] = [1, 2, 8, 9, 10, 11, 12, 13, 14, 15];
+fn save_editor_stage(
+    mut input: impl Read,
+    volume: &mut Volume<'_>,
+    prior: &Bank,
+) -> io::Result<Bank> {
+    let invalid = |reason| io::Error::new(io::ErrorKind::InvalidData, reason);
+    let mut sectors = [[0; size_of::<Sector>()]; STAGE_LBAS.len()];
+    input.read_exact(sectors.as_flattened_mut())?;
+    if input.read(&mut [0])? != 0 {
+        return Err(invalid("unexpected trailing data"));
+    }
+    for (lba, sector) in STAGE_LBAS.into_iter().zip(&sectors) {
+        volume
+            .check_write(lba, sector)
+            .map_err(|_| invalid("protected metadata"))?;
+    }
+    for (lba, sector) in STAGE_LBAS.into_iter().zip(&sectors) {
+        volume
+            .write(lba, sector)
+            .map_err(|_| invalid("sector write"))?;
+    }
+    volume
+        .normalize_editor_stage(&[b"CONFIG  INI", b"BENCH   INI", b"COMMAND INI"])
+        .map_err(|_| invalid("invalid editor directory"))?;
+    let mut image = EMPTY;
+    let plan = diagnostic_store::replacement(
+        volume,
+        [prior, &EMPTY],
+        Some(STAGING_GENERATION),
+        &mut image,
+    )
+    .map_err(|_| invalid("staging replacement"))?;
+    let mut committed = EMPTY;
+    committed
+        .as_flattened_mut()
+        .copy_from_slice(plan.prepared());
+    plan.verify_before_marker(committed.as_flattened())
+        .map_err(|_| invalid("body readback"))?;
+    committed.as_flattened_mut()[size_of::<Bank>() - MARKER_BYTES..].fill(0);
+    plan.verify_after_marker(committed.as_flattened())
+        .map_err(|_| invalid("marker readback"))?;
+    Ok(committed)
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = env::args().skip(1);
     let disk = wire_guid(args.next())?;
@@ -162,8 +210,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let layout = Layout::new(disk, partition, auto).map_err(|_| "invalid GPT IDs")?;
     let mut workspace = Workspace::empty();
-    let scenario = match args.next().as_deref() {
-        None | Some("valid") => Scenario::Valid,
+    let mode = args.next();
+    let scenario = match mode.as_deref() {
+        None | Some("valid" | "editor") => Scenario::Valid,
         Some("rejected") => Scenario::Rejected,
         Some("broken-chain") => Scenario::BrokenChain,
         Some("lost-seal") => Scenario::LostSeal,
@@ -244,6 +293,40 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         volume.staged_file(b"SUBMIT  BIN", &mut []),
         Err(mountweazle_core::diagnostic_fat::Error::Missing)
     );
+    let mut cold_workspace = Workspace::empty();
+    let volume = if mode.as_deref() == Some("editor") {
+        let saved = save_editor_stage(io::stdin().lock(), &mut volume, &bank)?;
+        let mut cold = Volume::with_reports(status, ACTIVE, reports, &mut cold_workspace).unwrap();
+        let generation = STAGING_GENERATION + 1;
+        let banks = [&bank, &saved];
+        if controller_log.mount(&mut cold, banks) != Ok(Mount::Restored(generation)) {
+            return Err("editor stage did not survive cold mount".into());
+        }
+        if cold.staged_file(b"SUBMIT  BIN", &mut [])
+            != Err(mountweazle_core::diagnostic_fat::Error::Missing)
+        {
+            return Err("unexpected submission".into());
+        }
+        let mut assembled = [0; MAX_PAYLOAD];
+        let candidate = snapshot::from_staging(
+            banks,
+            generation,
+            &["bench"],
+            &limits,
+            &mut Workspace::empty(),
+            &mut [0; MAX_PAYLOAD],
+            &mut assembled,
+        )
+        .map_err(|_| "invalid editor snapshot")?;
+        let drive = candidate.drives()[0].ok_or("missing drive A")?;
+        eprintln!(
+            "restored generation {generation}, candidate settle {} ms, active unchanged",
+            drive.head_settle_ms
+        );
+        cold
+    } else {
+        volume
+    };
     let mut sector = [0; size_of::<Sector>()];
     let mut stream = io::stdout().lock();
     for lba in 0..DISK_SECTORS {
@@ -251,4 +334,63 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         stream.write_all(&sector)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod editor_tests {
+    use super::*;
+
+    #[test]
+    fn incomplete_or_protected_snapshot_never_changes_staging() {
+        let mut memory = Workspace::empty();
+        let mut volume = Volume::new(b"status", ACTIVE, &mut memory).unwrap();
+        let mut input = [[0; size_of::<Sector>()]; STAGE_LBAS.len()];
+        for (lba, sector) in STAGE_LBAS.into_iter().zip(&mut input) {
+            volume.read(lba, sector).unwrap();
+        }
+        let original = input;
+        let bank = saved_files(Scenario::Valid);
+        let bytes = input.as_flattened();
+        let mut extra = bytes.to_vec();
+        extra.push(0);
+        for invalid in [&bytes[..bytes.len() - 1], extra.as_slice()] {
+            assert!(save_editor_stage(invalid, &mut volume, &bank).is_err());
+        }
+        input[0][11] ^= 1; // writable FAT byte precedes protected root
+        input[1][0] ^= 1;
+        assert!(save_editor_stage(input.as_flattened(), &mut volume, &bank).is_err());
+        for (lba, expected) in STAGE_LBAS.into_iter().zip(original) {
+            let mut after = [0; size_of::<Sector>()];
+            volume.read(lba, &mut after).unwrap();
+            assert_eq!(after, expected);
+        }
+    }
+
+    #[test]
+    fn profile_edit_survives_new_workspace_without_activation() {
+        let bank = saved_files(Scenario::Valid);
+        let mut memory = Workspace::empty();
+        let mut volume = Volume::new(b"status", ACTIVE, &mut memory).unwrap();
+        diagnostic_store::restore(&mut volume, [&bank, &EMPTY]).unwrap();
+        let mut input = [[0; size_of::<Sector>()]; STAGE_LBAS.len()];
+        for (lba, sector) in STAGE_LBAS.into_iter().zip(&mut input) {
+            volume.read(lba, sector).unwrap();
+        }
+        let profile = &mut input[3];
+        let edited = b"head_settle_ms=5\n";
+        assert_eq!(&profile[..edited.len()], b"head_settle_ms=4\n");
+        profile[..edited.len()].copy_from_slice(edited);
+        let saved = save_editor_stage(input.as_flattened(), &mut volume, &bank).unwrap();
+        let mut fresh = Workspace::empty();
+        let mut cold = Volume::new(b"status", ACTIVE, &mut fresh).unwrap();
+        assert_eq!(
+            diagnostic_store::recover_mount(&mut cold, [&bank, &saved]),
+            Ok(Mount::Restored(2))
+        );
+        let mut bytes = [0; size_of::<Sector>()];
+        let size = cold.staged_file(b"BENCH   INI", &mut bytes).unwrap();
+        assert_eq!(&bytes[..size], edited);
+        cold.read(4, &mut bytes).unwrap();
+        assert_eq!(&bytes[..ACTIVE.len()], ACTIVE);
+    }
 }

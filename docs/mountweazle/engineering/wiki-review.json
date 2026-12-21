@@ -1,10 +1,10 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-21 · #52 reviewed What you can do today and Getting help. Private read-only FAT repair trials add no released setup or recovery steps. Explain staging loss and retained settings at integration.",
+  "review": "2026-12-21 · #52 reviewed What you can do today and Getting help. The private Notepad fixture and editor replay add no released setup steps. Document save versus activation, scratch limits and recovery at integration.",
   "reviewed": {
     "artwork": "9cff511c5195b2dc1b2ac4808b24562f3fbedac7dc6d5f64b9c4b35ebe09d124",
-    "engineering": "ce741d20b66a462727d50cd86f3d21fcf987f669963d2f2868f193f2ffee82ba",
-    "firmware": "7934941694b7e63c6e74c7de2e8bb4d1dae44621b71ffe1ea7daf026e9cca0fa",
+    "engineering": "96c096973a58f3ea38909e5efdf6a75f3e93fabc3ac64dd57c5ca3a7d6520e15",
+    "firmware": "7897c3a888444b33906ffdea005624ecb9a8d46b3ba0302f762c63e834af4128",
     "project and support": "09d2e2ddd77740a37a3a810b9654b7604cafec28c58893ee38a920264df5bb1f",
     "tools and delivery": "854a5a0e1d6c10235420cb225d2cd4e7704e3491a010b899b6b6a2425b28cda2",
     "wiki": "bad6d1cb54ab87137fdfea3f6ec16ee50ce7c0b7"

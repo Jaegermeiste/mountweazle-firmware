@@ -589,3 +589,41 @@ harness injects a known fault and does not qualify automatic diagnosis of
 arbitrary damage, persistent journal recovery or physical power loss.
 Private evidence and SHA256SUMS are in M1-volatile-20261221/Diagnostic-Repair
 outside Git. No flash writes, option changes or physical media operations.
+
+## Explorer and Notepad cold replay
+
+2026-12-21 · #26 / #11 · T-DIAG-03/04, MW-CFG-01, ADR-011, MW-SEC-01.
+On the isolated V4.1 with external power, SWD and no drives, Windows 11
+mounted the opt-in private 1209:0001 fixed GPT disk as MOUNTWEAZLE on H:
+with COM5. Windows Notepad 11.2609.11.0 opened BENCH.INI through Explorer.
+The operator changed only head_settle_ms from 4 to 5 in the disposable
+profile, saved with Ctrl+S and closed both windows. All 14 hashes matched
+the expected snapshot, including the 17-byte edited file. The fixture
+reported zero rejected writes. The first safe eject returned 23 with veto
+type zero. No cause was established. A normal retry succeeded without
+forcing removal.
+
+After unplugging GW USB, two bounded SWD reads of the ten RAM staging
+sectors agreed. The original Rust cold mount rejected the Windows-created
+System Volume Information directory. The [frozen editor replay](M1_DIAGNOSTIC_INTEGRATION.md#frozen-editor-replay)
+recovered the captured profile after excluding verified transient metadata.
+The independent active profile remained at 3 ms. No setting was applied.
+
+After reset to stock, a separate read-only SRAM image presented the
+recovered disk. Windows again mounted H: with COM5. All 14 hashes matched
+the saved view and 91 of 91 reads completed. Safe eject succeeded.
+SWD verified the image and reset to the stock vector table. A separate
+stock preflight confirmed the running core with debug disabled.
+No flash, option-byte or drive operations.
+
+| Private SRAM image | Bytes | SHA-256 |
+|---|---:|---|
+| Writable | 7480 | `8c4df349e4015c4a3e26adddf6f7a21451178cdba6c580155c44394d88492028` |
+| Recovered, read-only | 6768 | `19fc0686ea4a8d158df871880a0bf13e7afe2b3782fd821cbd916274d1a41224` |
+
+Both passed ARM emulation and 16 loader mocks each. The private archive
+M1-volatile-20261221/Diagnostic-Notepad includes host-specific metadata.
+Keep it outside Git. The device supplied RAM storage and USB transport.
+The host ran Rust reconstruction between images. This establishes one
+Windows editor path. Autonomous board recovery, unexpected removal,
+additional editors, other operating systems and flash durability remain open.
