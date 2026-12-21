@@ -376,3 +376,41 @@ The private replay archive is under M1-volatile-20261221/Private-USB.
 The build guard rejected the private flag on stock and distribution
 targets. Ordinary production and debug archives each passed ZIP integrity
 checks and contained no private image or matching test descriptor.
+
+## Read-only synthetic MSC over USB
+
+2026-12-21 · #11, #24–26 · MW-USB-01/03/05, MW-SCSI-01, MW-DIAG-02/05.
+Private bench fixture based on af6f2d2, shared test ID only. The V4.1
+ran entirely from SRAM with drives disconnected. One removable diagnostic
+LUN served the Rust diagnostic_partition letterless fixture from sparse
+data. No physical drive code, persistent settings or writable filesystem.
+
+- The 1,501-byte encoding reconstructed all 8,192 × 512 bytes. Disk SHA-256
+  `782d422562f0e5c0db8a0b2ff539ba93b06c276320eb3cca41978430d0e679b6`.
+  The independent rebuild matched the 7,784-byte image (408 bytes spare)
+  `ecb8974e39e95d7195c4f8b5960ccbbf1fc37f636c90368b28b0efc2dcb964c8`.
+  ARM emulation covered interleaved CDC, multiblock and last-sector reads,
+  malformed CBW, range, rejected OUT and reset. The 1,112-byte stack
+  watermark applies only to that simulation.
+- Windows bound usbccgp, usbser (COM5) and USBSTOR. Matched parent,
+  disk and partition GUIDs, capacity and read-only state before reading
+  by volume GUID. Five root files and nine REPORTS files matched lengths
+  and hashes. All 13 CDC echoes matched (3,170 bytes) with storage present.
+  A live snapshot showed 131 READ(10) commands, 1,451 blocks requested,
+  131 read status wrappers and zero OUT rejections. No live write test.
+  Counters cannot establish full BOT recovery or simultaneous throughput.
+- **Default letterless check failed.** Windows assigned H: to the 26-sector
+  FAT partition at LBA 2048. Get-Partition returned a null NoDefaultDriveLetter
+  value. IOCTL_VOLUME_GET_GPT_ATTRIBUTES on the mounted volume returned
+  0x8000000000000000, matching the disk image. The earlier [virtual disk
+  test](M1_DIAGNOSTIC_INTEGRATION.md) had no default letter. Keep T-DIAG-02
+  open. Compare removable and fixed inquiry presentations in isolation
+  with fresh identities, unchanged bit 63 and controlled mount history.
+  Check opt-in separately. Do not mask the discrepancy by removing letters
+  or changing host policy. The cause remains unknown.
+- Windows accepted parent eject without veto. After USB removal the
+  running image matched, with two resets, one configuration and 750
+  status wrappers. SWD system reset restored stock vectors and running
+  core with debug disabled. Independent stock preflight matched byte for
+  byte. No flash or option programming. Private logs and offline replay
+  are under M1-volatile-20261221/Synthetic-MSC outside Git.

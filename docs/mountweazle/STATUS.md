@@ -12,6 +12,8 @@ The installed MCU marking establishes 256 KiB nominal flash. The owner approved 
 
 ## M1 — Transport and early observability
 
+2026-12-21 · #11/#24–26. [Live synthetic USB storage](engineering/STOCK_BENCH.md#read-only-synthetic-msc-over-usb) passed read-only Windows checks for 14 files and 13 CDC echoes. Windows assigned H: despite GPT bit 63. Default letterless operation remains unresolved (T-DIAG-02). Stock state verified after eject. Production identity, transport recovery, writable configuration and multi-LUN behavior remain open.
+
 2026-12-21 · #25. [Disconnected USB endpoint rehearsal](engineering/STOCK_BENCH.md#disconnected-usb-endpoint-rehearsal) passed C → E → C with 464/720/464 logical bytes used. The PID request and live USB qualification remain open.
 
 2026-12-21 · #11/#25. [Isolated SWD validation](engineering/STOCK_BENCH.md#qualified-sram-handoff-and-packet-memory) passed thread entry, upper 64 KiB SRAM, CPU access to 512/1,280 bytes of USB packet memory and return to stock. Live USB transfers and host qualification remain open.
