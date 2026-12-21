@@ -288,3 +288,42 @@ the limits. Thumb controller sizes remain 664/936 bytes for two/three
 roles. The model consumes verdicts supplied by the test harness. Actual
 layout validation, safe electrical state, INDEX sensing, controller recovery
 and physical write protection still need target evidence. No gate closed.
+
+## Interrupted mechanism POST
+
+Local work on `1137b76` for #30, #32 and #33 under ADR-017, MW-DRV-02/03/04/06,
+MW-HLT-01 and MW-SEC-01. The preceding controller changes passed
+[CI](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50743087227),
+[host quality](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50743087124),
+[ARM linkage](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50743087041),
+[guide review](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50743087040)
+and [CodeQL](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50743086410).
+
+The original model erased a drive fault on USB reattachment. The regression
+first failed during drive A homing. A new attachment to the same simulated
+mechanism now keeps its quarantine. A fresh attachment provides no evidence
+that the drive has been repaired. Explicit fault clearance after maintenance
+is outside this simulation.
+
+Run the drive-sim checks above. The fixture interrupts each swapped role
+after an inward homing step, while queued for motor startup, during spin-up,
+during settling, while waiting for INDEX and after the first steady edge.
+Cancelling A before its first turn isolates B. A prior motor start followed
+by reattachment produces the queued case. Six phases across two roles and
+five interruption paths give 60 scenarios.
+
+| Interruption | Recovery checked |
+|---|---|
+| Bus reset | Stop both motors, release selection, discard delayed edges and wait for explicit homing. |
+| Controller memory failure | Restored checks never replay POST. Reconfirm TRACK0 after settling. |
+| Repeated local cancel | Advance only once, allow the remaining role to complete, then explicitly rehome. |
+| Genuine fresh attachment | Restart A then B, honor the previous startup exclusion and require two new steady edges per role. |
+| Drive fault then reattachment | Keep the faulted unit stopped, allow its peer to finish POST and serve a simulated read. |
+
+All 49 native tests passed. LLVM measured 819/827 lines, 281/300 branches
+and 88/88 functions. The same six source lines remain under review. Reduce
+the controller branch miss limit from 21 to 19. Thumb sizes remain 664/936
+bytes for two/three roles. No production linkage. The fixture supplies the
+event type. EXP-10 and EXP-11 still require evidence of actual attachment
+detection, motor timing, selection and electrical safety. M1 #11 remains
+the prerequisite for integration.

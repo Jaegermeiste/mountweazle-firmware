@@ -1515,3 +1515,232 @@ fn missing_unconfigured_connector_does_not_create_a_phantom_fault() {
     assert_eq!(sim.motion(1).unwrap().fault, None);
     assert_eq!(sim.selected_unit(), None);
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PostPhase {
+    Homing,
+    Queued,
+    Starting,
+    Settling,
+    AwaitingIndex,
+    FirstEdge,
+}
+
+const POST_PHASES: [PostPhase; 6] = [
+    PostPhase::Homing,
+    PostPhase::Queued,
+    PostPhase::Starting,
+    PostPhase::Settling,
+    PostPhase::AwaitingIndex,
+    PostPhase::FirstEdge,
+];
+
+const SPIN_MS: u64 = BENCH.spin_ms as u64;
+const SETTLED_MS: u64 = SPIN_MS + BENCH.settle_ms as u64;
+const START_GAP_MS: u64 = BENCH.start_gap_ms as u64;
+const INDEX_EDGE: Signals = Signals {
+    index_edge: true,
+    ..SIGNAL
+};
+
+// Keep the swapped connectors. For B, finish A by cancellation before
+// the first turn. A warm restart creates the queued-start interval.
+fn interrupt_at(role: usize, phase: PostPhase) -> (Controller<2>, u64) {
+    let mut sim = pair();
+    if phase == PostPhase::Queued {
+        sim.tick(0, GOOD, [SIGNAL; 2]).unwrap();
+        sim.fresh_attach();
+    }
+    if role == 1 {
+        sim.cancel(0);
+    }
+    let mut signals = [SIGNAL; 2];
+    if phase == PostPhase::Homing {
+        signals[role].track_zero = Some(false);
+    }
+    sim.tick(0, GOOD, signals).unwrap();
+    let (now, motor) = match phase {
+        PostPhase::Homing => (0, Motor::Off),
+        PostPhase::Queued => (0, Motor::Queued),
+        PostPhase::Starting => (0, Motor::Starting),
+        PostPhase::Settling | PostPhase::AwaitingIndex | PostPhase::FirstEdge => {
+            sim.tick(SPIN_MS, GOOD, signals).unwrap();
+            if phase == PostPhase::Settling {
+                (SPIN_MS, Motor::Settling)
+            } else {
+                sim.tick(SETTLED_MS, GOOD, signals).unwrap();
+                if phase == PostPhase::FirstEdge {
+                    sim.tick(SETTLED_MS + 1, GOOD, [INDEX_EDGE; 2]).unwrap();
+                    (SETTLED_MS + 1, Motor::Ready)
+                } else {
+                    (SETTLED_MS, Motor::Ready)
+                }
+            }
+        }
+    };
+    assert!(sim.post_pending());
+    assert_eq!(sim.selected_unit(), Some(1 - role));
+    let state = sim.motion(role).unwrap();
+    assert_eq!(state.motor, motor);
+    assert_eq!(state.steps, u32::from(phase == PostPhase::Homing));
+    assert_eq!(state.period_ms, None);
+    assert!(!sim.write_gate());
+    (sim, now)
+}
+
+#[test]
+fn interrupted_post_does_not_restart_on_bus_reset_or_controller_recovery() {
+    for phase in POST_PHASES {
+        for role in 0..2 {
+            for shutdown in [false, true] {
+                let (mut sim, now) = interrupt_at(role, phase);
+                let before = sim.motion(role).unwrap();
+                if shutdown {
+                    let failed = Checks {
+                        memory: Outcome::Fail,
+                        ..GOOD
+                    };
+                    assert_eq!(sim.tick(now, failed, [SIGNAL; 2]), Err(Denied::Unsafe));
+                } else {
+                    sim.reset();
+                }
+                let recovery = now + START_GAP_MS;
+                sim.tick(recovery, GOOD, [INDEX_EDGE; 2]).unwrap();
+                assert!(!sim.post_pending());
+                assert_eq!(sim.selected_unit(), None);
+                assert!(!sim.write_gate());
+                let stopped = sim.motion(role).unwrap();
+                assert_eq!(stopped.motor, Motor::Off);
+                assert_eq!(
+                    (stopped.starts, stopped.steps),
+                    (before.starts, before.steps)
+                );
+                assert_eq!(stopped.period_ms, None);
+                sim.home(role).unwrap();
+                sim.tick(recovery, GOOD, [SIGNAL; 2]).unwrap();
+                assert_eq!(sim.motion(role).unwrap().cylinder, None);
+                sim.tick(recovery + u64::from(BENCH.settle_ms), GOOD, [SIGNAL; 2])
+                    .unwrap();
+                assert_eq!(sim.motion(role).unwrap().cylinder, Some(0));
+                assert_eq!(sim.selected_unit(), None);
+                assert_eq!(sim.motion(role).unwrap().motor, Motor::Off);
+            }
+        }
+    }
+}
+
+#[test]
+fn fresh_attach_restarts_in_order_without_inheriting_partial_rotation() {
+    for phase in POST_PHASES {
+        for role in 0..2 {
+            let (mut sim, now) = interrupt_at(role, phase);
+            sim.fresh_attach();
+            assert_eq!(sim.selected_unit(), None);
+            let earliest = if phase == PostPhase::Homing {
+                u64::from(BENCH.step_ms)
+            } else {
+                START_GAP_MS
+            };
+            sim.tick(now, GOOD, [INDEX_EDGE; 2]).unwrap();
+            assert_eq!(sim.selected_unit(), Some(1));
+            if phase != PostPhase::Homing {
+                sim.tick(earliest - 1, GOOD, [SIGNAL; 2]).unwrap();
+                assert_eq!(sim.motion(0).unwrap().motor, Motor::Queued);
+            }
+            for current in 0..2 {
+                let start =
+                    earliest + current as u64 * (SETTLED_MS + u64::from(SAMPLE.period_ms) + 2);
+                for offset in [0, SPIN_MS, SETTLED_MS] {
+                    sim.tick(start + offset, GOOD, [SIGNAL; 2]).unwrap();
+                    assert_eq!(sim.selected_unit(), Some(1 - current));
+                    assert!(!sim.write_gate());
+                }
+                let first = start + SETTLED_MS + 1;
+                sim.tick(first, GOOD, [INDEX_EDGE; 2]).unwrap();
+                assert_eq!(sim.motion(current).unwrap().rpm(), None);
+                sim.tick(first + u64::from(SAMPLE.period_ms), GOOD, [INDEX_EDGE; 2])
+                    .unwrap();
+                assert_eq!(sim.motion(current).unwrap().rotation, Outcome::Pass);
+            }
+            assert!(!sim.post_pending());
+            assert_eq!(sim.selected_unit(), None);
+        }
+    }
+}
+
+#[test]
+fn interrupted_unit_stays_quarantined_across_reattach_while_peer_completes_post() {
+    for phase in POST_PHASES {
+        for role in 0..2 {
+            let (mut sim, now) = interrupt_at(role, phase);
+            let mut signals = [SIGNAL; 2];
+            signals[role].fault = true;
+            sim.tick(now, GOOD, signals).unwrap();
+            assert_eq!(sim.motion(role).unwrap().fault, Some(Fault::Mechanism));
+            let starts = sim.motion(role).unwrap().starts;
+            sim.fresh_attach();
+            sim.tick(now, GOOD, [SIGNAL; 2]).unwrap();
+            assert_eq!(
+                sim.motion(role).unwrap().fault,
+                Some(Fault::Mechanism),
+                "{role} {phase:?}"
+            );
+            let peer = 1 - role;
+            let start = now + START_GAP_MS;
+            for offset in [
+                0,
+                SPIN_MS,
+                SETTLED_MS,
+                SETTLED_MS + u64::from(BENCH.index_timeout_ms),
+            ] {
+                sim.tick(start + offset, GOOD, [SIGNAL; 2]).unwrap();
+                assert_ne!(sim.selected_unit(), Some(1 - role));
+                assert!(!sim.write_gate());
+            }
+            let end = start + SETTLED_MS + u64::from(BENCH.index_timeout_ms) + 1;
+            sim.tick(end, GOOD, [SIGNAL; 2]).unwrap();
+            assert!(!sim.post_pending());
+            assert_eq!(sim.motion(role).unwrap().starts, starts);
+            assert_eq!(sim.request_motor(role), Err(Denied::Unavailable));
+            let read = sim
+                .begin(peer, Access::Read, TARGET.generation, SAMPLE.period_ms)
+                .unwrap();
+            assert!(sim.finish(read));
+        }
+    }
+}
+
+#[test]
+fn local_post_cancel_advances_once_and_allows_explicit_recovery() {
+    for phase in POST_PHASES {
+        for role in 0..2 {
+            let (mut sim, now) = interrupt_at(role, phase);
+            sim.cancel(role);
+            sim.cancel(role);
+            assert_eq!(sim.post_pending(), role == 0);
+            assert_eq!(sim.selected_unit(), None);
+            assert_eq!(sim.motion(role).unwrap().motor, Motor::Off);
+            assert_eq!(sim.motion(role).unwrap().fault, None);
+            let peer_start = now + START_GAP_MS;
+            let peer_end = SETTLED_MS + u64::from(BENCH.index_timeout_ms);
+            for offset in [0, SPIN_MS, SETTLED_MS, peer_end] {
+                sim.tick(peer_start + offset, GOOD, [SIGNAL; 2]).unwrap();
+                assert_ne!(sim.selected_unit(), Some(1 - role));
+                assert!(!sim.write_gate());
+            }
+            assert!(!sim.post_pending());
+            if role == 0 {
+                assert_eq!(sim.motion(1).unwrap().home, Outcome::Pass);
+                assert_eq!(sim.motion(1).unwrap().starts, 1);
+            }
+            let home = peer_start + peer_end + 1;
+            sim.home(role).unwrap();
+            sim.tick(home, GOOD, [SIGNAL; 2]).unwrap();
+            assert_eq!(sim.motion(role).unwrap().cylinder, None);
+            sim.tick(home + u64::from(BENCH.settle_ms), GOOD, [SIGNAL; 2])
+                .unwrap();
+            assert_eq!(sim.motion(role).unwrap().cylinder, Some(0));
+            assert_eq!(sim.selected_unit(), None);
+        }
+    }
+}

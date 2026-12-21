@@ -1337,3 +1337,9 @@ Local [controller fault tests](engineering/M2_SIMULATION.md#controller-post-comb
 for #30, #32 and #33 passed 45 native tests, including 390,625 startup
 combinations. Three regressions now cover concurrent unit quarantine,
 clock fault diagnostics and absent-media INDEX pulses. M1 #11 remains open.
+
+### M2 interrupted mechanism POST on 1137b76
+
+Local [phase interruption tests](engineering/M2_SIMULATION.md#interrupted-mechanism-post)
+for #30, #32 and #33 cover 60 scenarios. USB reattachment now retains a
+simulated drive fault. All 49 native tests passed. No hardware gate changed.

@@ -492,6 +492,8 @@ impl<const UNITS: usize> Controller<UNITS> {
         self.post = Some(0);
         for drive in &mut self.drives {
             drive.motion = Motion {
+                // USB attachment is no evidence of mechanism repair.
+                fault: drive.motion.fault,
                 starts: drive.motion.starts,
                 runtime_ms: drive.motion.runtime_ms,
                 steps: drive.motion.steps,
