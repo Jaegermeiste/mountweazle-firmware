@@ -47,6 +47,17 @@ fn plan<T>(words: &Pma, bank: &Option<Bank<T>>, endpoint: u8) -> Result<u16, Err
     }
 }
 
+// A host fixture supplies an already serialized post-stop readback. Reuse
+// the exact configuration C validator, but never apply its re-arm plan.
+#[cfg(test)]
+pub(super) fn stopped_out(words: &Pma, register: u16) -> bool {
+    let observed = Bank {
+        register,
+        state: Stopped::<Rx>::Idle,
+    };
+    plan(words, &Some(observed), CDC_OUT).is_ok()
+}
+
 pub fn service<
     const CRITICAL: usize,
     const ROUTINE: usize,
