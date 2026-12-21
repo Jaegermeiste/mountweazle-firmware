@@ -1,12 +1,12 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-21 · #52 reviewed What you can do today and Getting help. Disposable VHD experiments change no shipped behavior. Explain available space and temporary editor files when the diagnostic volume ships.",
+  "review": "2026-12-21 · #52 reviewed What you can do today and Getting help. Sparse VHD and icon experiments affect no shipped drive or setup steps.",
   "reviewed": {
     "artwork": "9cff511c5195b2dc1b2ac4808b24562f3fbedac7dc6d5f64b9c4b35ebe09d124",
-    "engineering": "5c97fb0375bdce6aee0cc06ead4106170c74ad6eba42982e8f6bf0cbb2623d41",
+    "engineering": "21ffbda2b2cacc4ff131a8df81db563c9492afd448077af40f0ee7b67d347da0",
     "firmware": "7897c3a888444b33906ffdea005624ecb9a8d46b3ba0302f762c63e834af4128",
     "project and support": "09d2e2ddd77740a37a3a810b9654b7604cafec28c58893ee38a920264df5bb1f",
-    "tools and delivery": "f02cbd608290f5096ef197ea5153b341099b8ee5d8929bdc0b73da7eaee5530c",
+    "tools and delivery": "2c8911cb7da8400458afd93a0fd603e7b1249cf75351baba0a5c240faab1bca0",
     "wiki": "bad6d1cb54ab87137fdfea3f6ec16ee50ce7c0b7"
   },
   "media": {

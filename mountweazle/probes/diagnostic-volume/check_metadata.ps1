@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Explicit opt-in only. No physical disk selection, formatting or forced removal.
-param([Parameter(Mandatory)][string]$Directory,
+param([switch]$Sparse,
+      [Parameter(Mandatory)][string]$Directory,
       [Parameter(Mandatory)][string]$ManifestHash,
       [Parameter(Mandatory)][switch]$Disposable)
 $ErrorActionPreference = 'Stop'
@@ -9,16 +10,22 @@ if (!$Disposable -or (Get-FileHash -LiteralPath $manifest).Hash -ne $ManifestHas
     throw 'Require generated cases and pinned manifest'
 }
 $cases = Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json
-if ($cases.Count -ne 5 -or ($cases.case -join ',') -cne 'scratch,directory,empty,synthetic,readonly') {throw 'Case mismatch'}
+$names = if ($Sparse) { 'plain,icon,declared,large' } else { 'scratch,directory,empty,synthetic,readonly' }
+if (($cases.case -join ',') -cne $names -or $cases.Count -ne $names.Split(',').Count) {throw 'Case mismatch'}
+$mounted = @()
+try {
 foreach ($case in $cases) {
     $dir = Join-Path $Directory $case.case
     $path = Join-Path $dir 'trial.vhd'
     $expected = $case.sha
-    foreach ($pass in 1,2) {
+    $length = if ($Sparse) { [int]$case.sectors * 512 } else { 13312 }
+    $passes = if ($Sparse) { 1 } else { 1,2 }
+    foreach ($pass in $passes) {
         $copy = Join-Path $dir "after-$pass.vhd"
         if ((Test-Path -LiteralPath $copy) -or (Get-Item -LiteralPath $path).Length -ne (4MB+512) -or
             (Get-FileHash -LiteralPath $path).Hash -ne $expected) {throw 'Require fresh, matching VHD'}
         Write-Output "$($case.case) pass $pass"
+        if ((Get-DiskImage -ImagePath $path).Attached) {throw 'Already attached'}
         $image = Mount-DiskImage -ImagePath $path -StorageType VHD -Access ReadWrite -PassThru
         try {
             $disk = $image | Get-Disk
@@ -27,12 +34,26 @@ foreach ($case in $cases) {
                 throw 'Unexpected virtual disk'
             }
             $part = @($disk | Get-Partition | Where-Object { [guid]$_.Guid -eq [guid]$case.part })
-            if ($part.Count -ne 1 -or $part[0].Offset -ne 1MB -or $part[0].Size -ne 13312 -or
+            if ($part.Count -ne 1 -or $part[0].Offset -ne 1MB -or $part[0].Size -ne $length -or
                 [guid]$part[0].GptType -ne [guid]'ebd0a0a2-b9e5-4433-87c0-68b6b72699c7') {throw 'Partition mismatch'}
             $volume = $part[0] | Get-Volume
             if (@($volume).Count -ne 1 -or $volume.FileSystemLabel -cne 'MOUNTWEAZLE' -or
                 $volume.FileSystem -ne 'FAT' -or $volume.Path -notmatch '^\\\\\?\\Volume\{[0-9a-fA-F-]+\}\\$') {
                 throw 'Unexpected volume'
+            }
+            if ($Sparse) {
+                $temp = $volume.Path + 'MWTEMP.TMP'
+                $payload = [Text.Encoding]::ASCII.GetBytes(('x' * 4096))
+                $file = [IO.File]::Open($temp, 'CreateNew', 'Write', 'None')
+                try {
+                    $file.Write($payload, 0, $payload.Length)
+                    $file.Flush($true)
+                } finally { $file.Dispose() }
+                if ([Convert]::ToBase64String([IO.File]::ReadAllBytes($temp)) -cne
+                    [Convert]::ToBase64String($payload)) {throw 'Scratch mismatch'}
+                $mounted += $path
+                Write-Output "$($case.case) $($volume.DriveLetter) verified scratch"
+                continue
             }
             $profile = $volume.Path + 'BENCH.INI'
             $original = [Text.Encoding]::ASCII.GetBytes("head_settle_ms=4`n")
@@ -51,11 +72,29 @@ foreach ($case in $cases) {
                 [Convert]::ToBase64String($edited)) {throw 'Edit mismatch'}
             Write-Output "Verified $($volume.FileSystemLabel) profile"
         } finally {
-            Dismount-DiskImage -ImagePath $path | Out-Null
+            if ($path -notin $mounted) { Dismount-DiskImage -ImagePath $path | Out-Null }
         }
         if ((Get-DiskImage -ImagePath $path).Attached) {throw 'Still attached'}
         [IO.File]::Copy($path, $copy, $false)
         $expected = (Get-FileHash -LiteralPath $copy).Hash
         Write-Output 'Detached and captured'
     }
+}
+if ($Sparse) {
+    Write-Output 'Ready for visual inspection'
+    foreach ($second in 1..150) {
+        if (Test-Path -LiteralPath (Join-Path $Directory 'done')) { break }
+        Start-Sleep -Seconds 1
+    }
+}
+} finally {
+    $failures = @()
+    foreach ($path in $mounted) {
+        try {
+            Dismount-DiskImage -ImagePath $path | Out-Null
+            if ((Get-DiskImage -ImagePath $path).Attached) {throw 'Still attached'}
+            Write-Output "Detached $path"
+        } catch { $failures += $path }
+    }
+    if ($failures.Count) {throw "Check detach for $failures"}
 }

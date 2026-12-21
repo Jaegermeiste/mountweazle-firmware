@@ -37,6 +37,7 @@ jobs:
           exec > >(tee "$MW_OUT/stable.log") 2>&1
           q=mountweazle/quality
           shellcheck "$q"/*.sh
+          python3 -B -W error -m unittest discover -s mountweazle/probes/diagnostic-volume
           bash "$q/rust.sh" check
           for mode in check sanitize coverage fuzz; do
             bash "$q/host.sh" "$mode"
