@@ -131,3 +131,38 @@ of line reduced the noncompact s debug PMA comparison from 49,344 to
 Keep the compact path for further integration. The noncompact z debug
 comparison still requires the existing growth link (50,052 bytes).
 No linker limit or coverage threshold changed.
+
+## Cold regeneration after FAT corruption
+
+2026-12-21 · #26, #11 · MW-DIAG-04 / T-DIAG-04, ADR-011, MW-SEC-01.
+The offline regression suite exercises the production Rust recovery
+functions at 0af803b with fresh host objects representing cold starts.
+Run from the repository root with Rust 1.100.1:
+
+```sh
+cargo test --manifest-path mountweazle/crates/core/Cargo.toml --frozen --test m1_boundaries regeneration
+```
+
+| Injected state | Observed result |
+|---|---|
+| Valid seal, broken CONFIG.INI chain (free, protected status, loop, cross-link to COMMAND.INI, unterminated, protected directory, reserved, bad or premature end), or a separate orphan allocation | All ten mounts returned RebuiltDirectory(1) and emitted DirectoryRebuilt once. |
+| Generation 2 sealed with a loop, generation 1 still readable | RebuiltDirectory(2). The previous command stayed absent. |
+| Newer FAT damaged after sealing | Selected the valid generation 1 bank and recovered the exact 513-byte staged file. |
+| Both FAT checksums invalid | RebuiltAfterLoss with one StagingLost event. The model explicitly supplied erased staging banks for the next save. |
+
+Each rebuild matched all 26 sectors of a newly generated volume, cleared
+CONFIG.INI and COMMAND.INI, then survived a verified replacement and second
+cold mount. Independent settings generation 42 and event page generation 19
+remained byte-identical. The parser recovered the configured drive, and
+ACTIVE.INI and EVENTS.LOG matched the original settings and decoded history.
+Host sector writes reached only disposable staging. Recovery emitted a
+runtime event and performed no command submission.
+
+All three tests passed in debug, release and Valgrind 3.26.0. Memcheck
+reported zero errors and no definite or indirect leaks. The single 64-byte
+possible loss in Rust thread initialization matched a one-test control.
+The full suite recorded 371 test executions and 99.43% core line coverage.
+Only tests and evidence changed, so firmware budgets remain unchanged.
+These checks model independent stores and reset. Physical erase isolation,
+power interruption, persistent event delivery and Windows remount after
+corruption remain unqualified. Keep #26 open.

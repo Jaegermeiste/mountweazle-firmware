@@ -12,6 +12,8 @@ The installed MCU marking establishes 256 KiB nominal flash. The owner approved 
 
 ## M1 — Transport and early observability
 
+2026-12-21 · #26/#11. [T-DIAG-04 host regeneration](engineering/M1_DIAGNOSTIC_INTEGRATION.md#cold-regeneration-after-fat-corruption) passed for sealed FAT damage, fallback and total staging loss. Independent settings and telemetry survived. Physical persistence and Windows recovery remain open.
+
 2026-12-21 · #11/#24–28. [Disabled-LUN recovery and Windows saves](engineering/STOCK_BENCH.md#disabled-storage-recovery-and-disposable-windows-saves) passed in private SRAM fixtures. All three T-DIAG-02 behaviors have single-host evidence. [Policy persistence](engineering/M1_DIAGNOSTIC_INTEGRATION.md#attachment-policy-and-protected-metadata) passed simulated slot interruptions. Integrated firmware, GUI editor, corruption recovery and physical durability remain open.
 
 2026-12-21 · #11/#24–26. [Windows USB reconnect](engineering/STOCK_BENCH.md#diagnostic-usb-reconnection-and-automatic-letters) passed for the read-only diagnostic fixture. MOUNTWEAZLE stayed letterless by default and received H: twice with opt-in. All eight hosted VHD cases passed. T-DIAG-02 remains open for integrated configuration and disabled-LUN recovery.

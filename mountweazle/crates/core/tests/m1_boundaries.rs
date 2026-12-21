@@ -311,3 +311,210 @@ fn diagnostic_media_are_fixed_and_floppy_media_are_removable() {
         assert_eq!(reply[1] & REMOVABLE_MEDIA_BIT != 0, removable);
     }
 }
+
+// T-DIAG-04. Keep valid settings and a committed journal outside both staging
+// banks. Reconstruct the controller and every exported sector on cold attach.
+mod regeneration {
+    use super::*;
+    use diagnostic_fat::{Reports, SECTORS, Sector};
+
+    const ERASED: Bank = [[0xff; PAGE_BYTES]; 3];
+    const SETTINGS: &[u8] = b"[system]\nschema_version=1\n[drive_a]\nphysical_unit=0\nprofile=bench\ninstance_id=test-a\n[profile.bench]\nhead_settle_ms=12\n";
+    const LIMITS: settings::Limits = [Some(8..=20), None];
+    const FAT: u32 = 1;
+    const ROOT: u32 = 2;
+    const CONFIG_START: u32 = 8;
+    const EVENTS_INDEX: usize = 5;
+    const EVENTS_SECTOR: u32 = 23;
+    const ACTIVE_SECTOR: u32 = 4;
+
+    fn independent_records() -> [[u8; PAGE_BYTES]; 2] {
+        let mut active = [0xff; PAGE_BYTES];
+        settings::validate(SETTINGS, &LIMITS)
+            .unwrap()
+            .prepare(&mut active, 42)
+            .unwrap();
+        seal(&mut active);
+        let mut queue = Queue::<1>::default();
+        assert!(queue.push(events::Event {
+            kind: Kind::UsbControllerFault,
+            boot_id: 6,
+            sequence: 17,
+            uptime_us: 12345,
+        }));
+        let mut batch = [0; events::EVENT_BYTES];
+        assert_eq!(events::encode_batch(&queue, &mut batch), 1);
+        let mut journal = [0xff; PAGE_BYTES];
+        record::prepare(&mut journal, Store::Events, 19, &batch).unwrap();
+        seal(&mut journal);
+        [active, journal]
+    }
+
+    fn sector(volume: &Volume<'_>, lba: u32) -> Sector {
+        let mut bytes = [0; 512];
+        volume.read(lba, &mut bytes).unwrap();
+        bytes
+    }
+
+    fn commit(volume: &Volume<'_>, prior: &Bank, expected: Option<u32>) -> Bank {
+        let mut image = ERASED;
+        diagnostic_store::prepare(volume, [prior, &ERASED], expected, &mut image).unwrap();
+        let mut saved = image;
+        diagnostic_store::verify(&image, &saved, false).unwrap();
+        seal(saved.last_mut().unwrap());
+        diagnostic_store::verify(&image, &saved, true).unwrap();
+        saved
+    }
+
+    fn staged(next_cluster: u16, orphan: bool) -> Bank {
+        let mut memory = Workspace::empty();
+        let mut volume = Volume::new(b"old", b"old", &mut memory).unwrap();
+        let mut fat = sector(&volume, FAT);
+        // FAT12 odd entry 7 shares its low byte with protected cluster 6.
+        fat[10] = (fat[10] & 0x0f) | ((next_cluster as u8) << 4);
+        fat[11] = (next_cluster >> 4) as u8;
+        fat[12..15].fill(0xff); // clusters 8 and 9 end their chains
+        if orphan {
+            // Mark unreferenced cluster 10 allocated without touching 11.
+            fat[15] = 0xff;
+            fat[16] |= 0x0f;
+        }
+        volume.write(FAT, &fat).unwrap();
+        let mut root = sector(&volume, ROOT);
+        for (entry, cluster, size) in [(CONFIG_ENTRY, 7, 513_u32), (COMMAND_ENTRY, 9, 1)] {
+            root[entry + 26] = cluster;
+            root[entry + 28..entry + 32].copy_from_slice(&size.to_le_bytes());
+        }
+        volume.write(ROOT, &root).unwrap();
+        for offset in 0..3 {
+            volume
+                .write(CONFIG_START + offset, &[0x41 + offset as u8; 512])
+                .unwrap();
+        }
+        commit(&volume, &ERASED, None)
+    }
+
+    fn check_rebuild(banks: [&Bank; 2], expected: Mount, reason: Kind) {
+        let records = independent_records();
+        let before = records;
+        let [active, journal] = &records;
+        let blank = [0xff; PAGE_BYTES];
+        let payload = record::latest_settings(active, &blank)
+            .unwrap()
+            .unwrap()
+            .payload;
+        let mut output = [0; 512];
+        let history = events::page_report(journal, &mut output).unwrap();
+        let mut reports = Reports::default();
+        reports.files[EVENTS_INDEX] = history;
+        let mut memory = Workspace::empty();
+        let mut volume = Volume::with_reports(b"current", payload, reports, &mut memory).unwrap();
+        let pristine: Vec<_> = (0..SECTORS).map(|lba| sector(&volume, lba)).collect();
+        let mut log = ControllerLog::new(
+            7,
+            JournalPools::<2, 4, 8, PAGE_BYTES>::new(NonZeroU32::MIN, 1).unwrap(),
+        );
+        let mounted = log.mount(&mut volume, banks).unwrap();
+        assert_eq!(mounted, expected);
+        assert_eq!(log.runtime.pop().unwrap().kind, reason);
+        assert!(log.runtime.pop().is_none());
+        assert_eq!(volume.candidate(&mut []), Ok(0));
+        assert_eq!(volume.staged_file(b"COMMAND INI", &mut []), Ok(0));
+        assert_eq!(&sector(&volume, ACTIVE_SECTOR)[..SETTINGS.len()], SETTINGS);
+        assert_eq!(&sector(&volume, EVENTS_SECTOR)[..history.len()], history);
+        for lba in 0..SECTORS {
+            assert_eq!(sector(&volume, lba), pristine[lba as usize], "sector {lba}");
+        }
+
+        // After total loss only, model explicit reinitialization of staging.
+        let (prior, generation) = match mounted {
+            Mount::RebuiltDirectory(generation) => (banks[0], Some(generation)),
+            Mount::RebuiltAfterLoss => (&ERASED, None),
+            _ => unreachable!(),
+        };
+        let replacement = commit(&volume, prior, generation);
+        let mut fresh = Workspace::empty();
+        let mut again = Volume::with_reports(b"current", payload, reports, &mut fresh).unwrap();
+        assert_eq!(
+            diagnostic_store::recover_mount(&mut again, [prior, &replacement]),
+            Ok(Mount::Restored(generation.unwrap_or(0) + 1))
+        );
+        for lba in 0..SECTORS {
+            assert_eq!(sector(&again, lba), pristine[lba as usize]);
+        }
+        assert_eq!(records, before);
+        let (generation, settings) = settings::recover(active, &blank, &LIMITS).unwrap().unwrap();
+        assert_eq!(generation, 42);
+        assert_eq!(settings.drives()[0].as_ref().unwrap().instance, "test-a");
+        assert_eq!(
+            events::page_report(journal, &mut [0; 512]).unwrap(),
+            history
+        );
+    }
+
+    #[test]
+    fn sealed_chain_damage_rebuilds_without_replaying_staged_files() {
+        // Free, protected, self-loop, cross-link, unterminated, protected directory,
+        // reserved, bad cluster and premature end-of-chain respectively.
+        for next in [0, 2, 7, 9, 14, 15, 0xff0, 0xff7, 0xfff] {
+            check_rebuild(
+                [&staged(next, false), &ERASED],
+                Mount::RebuiltDirectory(1),
+                Kind::DirectoryRebuilt,
+            );
+        }
+        check_rebuild(
+            [&staged(8, true), &ERASED],
+            Mount::RebuiltDirectory(1),
+            Kind::DirectoryRebuilt,
+        );
+    }
+
+    #[test]
+    fn newer_sealed_corruption_does_not_resurrect_an_older_command() {
+        let older = staged(8, false);
+        let broken = staged(7, false);
+        let mut memory = Workspace::empty();
+        let mut volume = Volume::new(b"", b"", &mut memory).unwrap();
+        // Import the stage directly to model a save interrupted between host
+        // sector updates. Only a cold mount validates the finished chain.
+        assert_eq!(
+            diagnostic_store::restore(&mut volume, [&broken, &ERASED]),
+            Ok(Some(1))
+        );
+        let newer = commit(&volume, &older, Some(1));
+        check_rebuild(
+            [&newer, &older],
+            Mount::RebuiltDirectory(2),
+            Kind::DirectoryRebuilt,
+        );
+    }
+
+    #[test]
+    fn damaged_pages_fall_back_then_rebuild_when_neither_copy_survives() {
+        let good = staged(8, false);
+        let mut memory = Workspace::empty();
+        let mut volume = Volume::new(b"", b"", &mut memory).unwrap();
+        assert_eq!(
+            diagnostic_store::recover_mount(&mut volume, [&good, &ERASED]),
+            Ok(Mount::Restored(1))
+        );
+        let mut candidate = [0; 513];
+        assert_eq!(volume.candidate(&mut candidate), Ok(candidate.len()));
+        assert_eq!(candidate[512], b'B');
+        let mut newer = commit(&volume, &good, Some(1));
+        newer[0][11] ^= 1;
+        let mut cold = Workspace::empty();
+        let mut fallback = Volume::new(b"", b"", &mut cold).unwrap();
+        assert_eq!(
+            diagnostic_store::recover_mount(&mut fallback, [&good, &newer]),
+            Ok(Mount::Restored(1))
+        );
+        let mut restored = [0; 513];
+        assert_eq!(fallback.candidate(&mut restored), Ok(restored.len()));
+        assert_eq!(restored, candidate);
+        let mut older = good;
+        older[0][10] ^= 0x10;
+        check_rebuild([&older, &newer], Mount::RebuiltAfterLoss, Kind::StagingLost);
+    }
+}
