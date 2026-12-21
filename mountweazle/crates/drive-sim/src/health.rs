@@ -176,15 +176,28 @@ pub enum Trend {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct History {
     id: Identity,
+    epoch: u64,
+    session_samples: u32,
+    session_failures: u32,
     samples: u32,
     failures: u32,
     first_failed_medium: Option<u64>,
     multiple: bool,
 }
+/// Capture when dispatching work. Consumed by completion, never exported.
+#[must_use]
+pub struct ObservationTicket {
+    id: Identity,
+    epoch: u64,
+}
+
 impl History {
     pub fn new(id: Identity) -> Self {
         Self {
             id,
+            epoch: 0,
+            session_samples: 0,
+            session_failures: 0,
             samples: 0,
             failures: 0,
             first_failed_medium: None,
@@ -197,9 +210,33 @@ impl History {
     pub fn identity(&self) -> Identity {
         self.id
     }
+    /// Counts since the last identity transition or explicit statistics reset.
+    pub fn session_counts(&self) -> (u32, u32) {
+        (self.session_samples, self.session_failures)
+    }
+
+    pub fn begin_observation(&self) -> ObservationTicket {
+        ObservationTicket {
+            id: self.id,
+            epoch: self.epoch,
+        }
+    }
+
+    /// Reject delayed results before updating either scope or correlation.
     /// Caller retains the prior snapshot. Distinct sessions alone do not
     /// establish distinct disks. Only confirmed media keys count here.
-    pub fn record(&mut self, failed: bool, confirmed_medium: Option<u64>) {
+    #[must_use]
+    pub fn record(
+        &mut self,
+        ticket: ObservationTicket,
+        failed: bool,
+        confirmed_medium: Option<u64>,
+    ) -> bool {
+        if ticket.id != self.id || ticket.epoch != self.epoch {
+            return false;
+        }
+        self.session_samples = self.session_samples.saturating_add(1);
+        self.session_failures = self.session_failures.saturating_add(u32::from(failed));
         self.samples = self.samples.saturating_add(1);
         if failed {
             self.failures = self.failures.saturating_add(1);
@@ -207,6 +244,7 @@ impl History {
                 self.multiple |= *self.first_failed_medium.get_or_insert(key) != key;
             }
         }
+        true
     }
     pub fn trend(&self, min_samples: u32, min_failures: u32) -> Trend {
         if min_samples == 0 || min_failures == 0 || self.samples < min_samples {
@@ -223,16 +261,28 @@ impl History {
         if next.controller != self.id.controller || next == self.id {
             return None;
         }
-        let prior = *self;
-        if next.mechanism != self.id.mechanism {
-            *self = Self::new(next);
-        } else {
-            self.id = next;
-        }
-        Some(prior)
+        self.transition(next, next.mechanism != self.id.mechanism)
     }
-    pub fn reset_stats(&mut self) -> Self {
-        core::mem::replace(self, Self::new(self.id))
+
+    pub fn reset_stats(&mut self) -> Option<Self> {
+        self.transition(self.id, true)
+    }
+
+    fn transition(&mut self, next: Identity, clear_mechanism: bool) -> Option<Self> {
+        let epoch = self.epoch.checked_add(1)?;
+        let prior = *self;
+        *self = Self {
+            id: next,
+            epoch,
+            session_samples: 0,
+            session_failures: 0,
+            ..if clear_mechanism {
+                Self::new(next)
+            } else {
+                prior
+            }
+        };
+        Some(prior)
     }
 }
 
@@ -243,6 +293,8 @@ pub struct HealthSnapshot {
     pub stamp: Stamp,
     pub samples: u32,
     pub failures: u32,
+    pub session_samples: u32,
+    pub session_failures: u32,
     pub trend: Trend,
 }
 
@@ -261,7 +313,30 @@ impl History {
             stamp: timeline.stamp(now_ms, self.id, privacy)?,
             samples: self.samples,
             failures: self.failures,
+            session_samples: self.session_samples,
+            session_failures: self.session_failures,
             trend: self.trend(min_samples, min_failures),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exhausted_epoch_cannot_wrap_or_discard_history() {
+        let mut history = History::new(Identity {
+            controller: 1,
+            boot: 2,
+            attach: 3,
+            mechanism: 4,
+            media_session: None,
+        });
+        history.epoch = u64::MAX;
+        assert!(history.record(history.begin_observation(), true, None));
+        let before = history;
+        assert_eq!(history.reset_stats(), None);
+        assert_eq!(history, before);
     }
 }

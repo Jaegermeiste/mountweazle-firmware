@@ -93,9 +93,9 @@ fn controller_distinguishes_derived_direct_and_unsupported_observations() {
 #[test]
 fn mechanism_history_distinguishes_sessions_from_distinct_media() {
     let mut history = History::new(ID);
-    history.record(false, None);
+    assert!(history.record(history.begin_observation(), false, None));
     assert_eq!(history.trend(2, 2), Trend::Unknown);
-    history.record(true, Some(7));
+    assert!(history.record(history.begin_observation(), true, Some(7)));
     assert_eq!(history.trend(2, 2), Trend::Normal);
     let later = Identity {
         media_session: Some(6),
@@ -103,10 +103,10 @@ fn mechanism_history_distinguishes_sessions_from_distinct_media() {
     };
     let original = history.new_session(later).unwrap();
     assert_eq!(original.identity(), ID);
-    history.record(true, Some(7));
-    history.record(true, None);
+    assert!(history.record(history.begin_observation(), true, Some(7)));
+    assert!(history.record(history.begin_observation(), true, None));
     assert_eq!(history.trend(2, 2), Trend::Marginal);
-    history.record(true, Some(8));
+    assert!(history.record(history.begin_observation(), true, Some(8)));
     assert_eq!(history.trend(2, 2), Trend::MultipleMediaFailures);
     assert_eq!(history.trend(0, 2), Trend::Unknown);
     assert!(history.new_session(later).is_none());
@@ -127,8 +127,8 @@ fn mechanism_history_distinguishes_sessions_from_distinct_media() {
     assert_eq!(previous.identity(), later);
     assert_eq!(previous.counts(), (5, 4));
     assert_eq!(history.counts(), (0, 0));
-    history.record(false, None);
-    assert_eq!(history.reset_stats().counts(), (1, 0));
+    assert!(history.record(history.begin_observation(), false, None));
+    assert_eq!(history.reset_stats().unwrap().counts(), (1, 0));
     assert_eq!(history.identity(), replacement);
     assert_eq!(history.counts(), (0, 0));
 }
@@ -137,7 +137,7 @@ fn mechanism_history_distinguishes_sessions_from_distinct_media() {
 fn snapshot_preserves_provenance_and_redacts_each_identifier_independently() {
     let mut clock = Timeline::default();
     let mut history = History::new(ID);
-    history.record(true, Some(981234));
+    assert!(history.record(history.begin_observation(), true, Some(981234)));
     assert_eq!(history.trend(1, 0), Trend::Unknown);
     let prior = history
         .new_session(Identity {
@@ -185,4 +185,72 @@ fn snapshot_preserves_provenance_and_redacts_each_identifier_independently() {
             .snapshot(&mut clock, 11, Privacy::default(), 1, 1)
             .is_none()
     );
+}
+
+#[test]
+fn delayed_results_cannot_cross_lifetimes_or_corrupt_failure_correlation() {
+    for next in [
+        Identity {
+            boot: ID.boot + 1,
+            ..ID
+        },
+        Identity {
+            attach: ID.attach + 1,
+            ..ID
+        },
+        Identity {
+            media_session: None,
+            ..ID
+        },
+        Identity {
+            mechanism: ID.mechanism + 1,
+            ..ID
+        },
+    ] {
+        let mut history = History::new(ID);
+        assert!(history.record(history.begin_observation(), true, Some(7)));
+        let delayed = history.begin_observation();
+        let archived = history.new_session(next).unwrap();
+        assert_eq!(archived.session_counts(), (1, 1));
+        let retained = u32::from(next.mechanism == ID.mechanism);
+        assert_eq!(history.counts(), (retained, retained));
+        assert_eq!(history.session_counts(), (0, 0));
+        let mut timeline = Timeline::default();
+        let snapshot = history
+            .snapshot(&mut timeline, 0, Privacy::default(), 1, 1)
+            .unwrap();
+        assert_eq!(
+            (snapshot.session_samples, snapshot.session_failures),
+            (0, 0)
+        );
+        assert_eq!((snapshot.samples, snapshot.failures), (retained, retained));
+        history.new_session(ID).unwrap();
+        let before = history;
+        assert!(!history.record(delayed, true, Some(8)));
+        assert_eq!(history, before);
+        assert!(history.record(history.begin_observation(), true, Some(7)));
+        assert_eq!(history.trend(1, 1), Trend::Marginal);
+        assert_eq!(history.session_counts(), (1, 1));
+    }
+}
+
+#[test]
+fn peer_and_pre_reset_observations_cannot_modify_current_statistics() {
+    let peer = History::new(Identity {
+        mechanism: ID.mechanism + 1,
+        ..ID
+    });
+    let mut history = History::new(ID);
+    assert!(!history.record(peer.begin_observation(), true, Some(1)));
+    let old = history.begin_observation();
+    let pending = history.begin_observation();
+    assert!(history.new_session(ID).is_none());
+    assert!(history.record(pending, false, None));
+    let archived = history.reset_stats().unwrap();
+    assert_eq!(archived.session_counts(), (1, 0));
+    assert!(!history.record(old, true, Some(2)));
+    assert_eq!(history.session_counts(), (0, 0));
+    assert_eq!(history.counts(), (0, 0));
+    assert!(history.record(history.begin_observation(), false, None));
+    assert_eq!(history.session_counts(), (1, 0));
 }

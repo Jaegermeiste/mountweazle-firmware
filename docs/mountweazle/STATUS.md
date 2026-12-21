@@ -1324,3 +1324,9 @@ M1 still gates integration and physical validation remains open.
 Local [replacement and signal simulations](engineering/M2_SIMULATION.md#replacement-evidence-and-signal-continuity)
 for #30–33 passed 36 tests including 512 short connector histories.
 M1 #11 still gates integration. No hardware qualification or gate changes.
+
+### M2 health accounting on 0cce26f
+
+Local [health observation tests](engineering/M2_SIMULATION.md#health-observations-across-session-boundaries)
+for #33 exercise delayed results and separate session counts from mechanism
+totals. All 39 simulator tests passed. M1 #11 and hardware gates remain open.

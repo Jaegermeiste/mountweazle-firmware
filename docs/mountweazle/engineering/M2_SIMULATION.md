@@ -210,3 +210,37 @@ the controller miss limits from 10/27 to 8/21. Thumb type sizes for two
 and three roles rose from 616/864 to 664/936 bytes (+24 bytes per role).
 These are offline model sizes. No production SRAM is allocated. Bench
 timing, physical sensing and write protection remain unverified.
+
+## Health observations across session boundaries
+
+Local work on `0cce26f` for [#33](https://github.com/Jaegermeiste/mountweazle-firmware/issues/33),
+MW-HLT-03/04, T-HLT-03/04 and MW-SEC-01. The old model recorded a result
+against whichever history was current at completion. A delayed failure
+could therefore be attributed to another mechanism or affect correlation
+after a statistics reset.
+
+Capture an observation ticket at dispatch and consume it at completion.
+A mismatched identity or history revision returns false before any counter
+or confirmed-medium key changes. Even returning to the original identity
+cannot restore a prior ticket. Revision exhaustion rejects the transition
+and preserves the archive candidate. Callers must handle a rejected
+transition before dispatching work under a different identity.
+
+Snapshots now distinguish current-session sample and failure counts from
+mechanism totals. Boot, attach and media changes clear the session counts.
+Replacement and explicit statistics reset also clear mechanism totals and
+correlation. The caller retains the prior history with its original identity.
+Trends use mechanism totals. Session changes alone never prove distinct disks.
+
+The fixture assumes one authoritative live history per instance, distinct
+mechanism IDs and no pending callbacks carried into a reconstructed history.
+Tickets are local ownership checks. They confer no drive access and are
+excluded from snapshots. Persistence, real reset behavior, task dispatch
+and user-facing reporting remain unqualified.
+
+Run the drive-sim checks above. The new tests cover peer mix-ups, returning
+to an earlier identity, interrupted observations across reset, preservation
+of archived counts and revision exhaustion. LLVM measured 801/809 lines,
+273/294 branches and 87/87 functions. The simulator's Thumb History grew
+from 80 to 96 bytes. ObservationTicket is 56 bytes and HealthSnapshot is
+120 bytes. Controller sizes remain 664/936 bytes. No target linkage.
