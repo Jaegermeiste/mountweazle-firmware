@@ -58,6 +58,7 @@ pub enum Attribute {
     Rpm,
     IndexJitterUs,
     SpinUpMs,
+    MotorRuntimeMs,
 }
 
 #[derive(Default)]
@@ -232,5 +233,35 @@ impl History {
     }
     pub fn reset_stats(&mut self) -> Self {
         core::mem::replace(self, Self::new(self.id))
+    }
+}
+
+/// Public projection of one mechanism history. Internal correlation keys
+/// and raw identities never leave History through this interface.
+#[derive(Debug, PartialEq, Eq)]
+pub struct HealthSnapshot {
+    pub stamp: Stamp,
+    pub samples: u32,
+    pub failures: u32,
+    pub trend: Trend,
+}
+
+impl History {
+    /// Bind the timestamp to the recorded instance, even when returning an
+    /// archived history after replacement. No caller-supplied identity.
+    pub fn snapshot(
+        &self,
+        timeline: &mut Timeline,
+        now_ms: u64,
+        privacy: Privacy,
+        min_samples: u32,
+        min_failures: u32,
+    ) -> Option<HealthSnapshot> {
+        Some(HealthSnapshot {
+            stamp: timeline.stamp(now_ms, self.id, privacy)?,
+            samples: self.samples,
+            failures: self.failures,
+            trend: self.trend(min_samples, min_failures),
+        })
     }
 }

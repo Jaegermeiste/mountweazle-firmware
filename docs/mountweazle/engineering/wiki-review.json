@@ -1,10 +1,10 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-21 · #52 and #53 reviewed Hardware setup and What you can do today. Host CDC close regression and drive simulation leave end-user behavior unchanged.",
+  "review": "2026-12-21 · #52 and #53 reviewed Hardware setup and What you can do today. CDC close tests and connector mapping, double stepping, write observations and health are simulation-only. Keep bench validation open.",
   "reviewed": {
     "artwork": "9cff511c5195b2dc1b2ac4808b24562f3fbedac7dc6d5f64b9c4b35ebe09d124",
-    "engineering": "1c257b130768d05496de1fc0d583286bf9cfcfcbf0af218e0c2bebd6925c43a7",
-    "firmware": "e51f9ecbb415bce64b78f70fb33d37501a05b1c22564a70b7a5b5da44331f4e9",
+    "engineering": "eeee4dc7f700dcea62713221989066146984aee0bfb1033b7a64077aa50f10b9",
+    "firmware": "c5c8231dc0d5c1aed85234fff2e676814d68e188c7adbdee4b308bd558765bc7",
     "project and support": "5bb4afa86833a2bdbbb8311b1c0649a25ddae7aee3af6a2416f412a31d2d7dd7",
     "tools and delivery": "77122ddc86c4bd6bf41a6234fb9835af10b184e4bd7b48365a024ae3cc00e44c",
     "wiki": "bad6d1cb54ab87137fdfea3f6ec16ee50ce7c0b7"

@@ -90,3 +90,50 @@ give 472 bytes for Controller<2>, 656 for Controller<3>, 64 for Timeline,
 80 for History and 96 for Stamp. Reproduce by returning each size from
 an exported test function and inspecting the emitted LLVM IR. Stack peaks,
 firmware placement and hardware resource margins remain unmeasured here.
+
+## Connector order, write observations and health snapshots
+
+Local simulation on 0caae76 after M1 development d1f5fa7. The same scope,
+ADRs and requirement mappings above apply. Reproduce with the six quality
+modes above. The fixture supplies trusted facts for each virtual connector.
+No new timing limits, profile keys or hardware claims are ratified here.
+
+- #30 and #31. `tick_units` maps connector-order observations through each
+  profile. Swapped units, sparse maps and a disappearing unit exercise
+  isolation. Losing the selected connector drops its lease while the
+  protected peer remains readable. `physical_track` checks the last track
+  for reachability before mapping any track, including arithmetic overflow.
+  In the 40-on-80 example, cylinder 39 maps to 78. Double stepping remains
+  read-only in the model per [hardware guidance](../HARDWARE.md).
+- #32. In addition to the existing gates, each simulated write needs a
+  target and a trusted, timestamped period observation. It must span one
+  whole revolution since settling or the last generation change, whichever
+  is later. Reject future timestamps, age at or beyond the profile index
+  timeout, wrong generation, unsupported geometry, position mismatch and
+  contrary live index evidence. The existing one-millisecond quantization
+  allowance is synthetic. A target change including a side change revokes
+  the lease even if the replacement would independently qualify. Enforcement
+  is discrete at admission and on each tick. A live interlock and its
+  worst-case reaction time remain unverified.
+- #33. Elapsed simulated motor time counts starting, settling and ready
+  intervals through the next observed turn, including delays. Queued and
+  stopped intervals contribute nothing. Reset and reattach preserve totals.
+  Generation changes break index windows. A snapshot takes identity from
+  the originating history and redacts controller, mechanism and media
+  identifiers independently. All eight combinations were tested across a
+  replacement. Internal correlation keys stay out of the projection.
+  No persistent store or external diagnostic schema was added.
+
+All 25 tests passed locally, including Valgrind, AddressSanitizer and Miri.
+Stable and nightly coverage give 733/743 lines and 251/278 branches.
+All 76 functions ran. Profile and health have zero missed lines or branch
+outcomes. The controller limit tightened to ten missed lines and 27 missed
+outcomes. The same six listing entries remain under review at their new
+locations. These cover defensive eligibility and position rechecks and
+the optional profile path on release.
+
+Using the same Thumb layout measurement as above, two roles grew from
+472 to 584 bytes and three from 656 to 816. This includes per-role write
+observations, runtime and a bound target. The model remains outside both
+production and debug firmware. Hardware timing, write protection, actual
+motor operation, physical media and milestone acceptance remain open.

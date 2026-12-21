@@ -24,7 +24,24 @@ const GOOD: Checks = Checks {
     journal: Outcome::Pass,
     transport: Outcome::Pass,
 };
+const MEDIA: Recording = Recording {
+    cylinders: BENCH.cylinders,
+    heads: BENCH.heads,
+    double_step: false,
+};
+const TARGET: WriteTarget = WriteTarget {
+    generation: 7,
+    media: MEDIA,
+    cylinder: 0,
+    head: 0,
+};
+const SAMPLE: WriteSample = WriteSample {
+    target: TARGET,
+    period_ms: 200,
+    observed_ms: 2025,
+};
 const SIGNAL: Signals = Signals {
+    write_sample: Some(SAMPLE),
     track_zero: Some(true),
     index_edge: false,
     generation: Some(7),
@@ -63,6 +80,7 @@ fn existing_settings_bind_to_physical_envelopes_and_exact_evidence() {
     let custom = load(&CONFIG.replace("12", "16")).unwrap()[0].unwrap();
     assert_eq!(custom.declared().settle_ms, 16);
     assert!(!custom.tested());
+    assert!(!custom.write_capable());
     let mut unknown = Controller::new([Some(custom)], 2, GOOD).unwrap();
     unknown.tick(0, GOOD, [SIGNAL]).unwrap();
     assert_eq!(unknown.motion(0).unwrap().home, Outcome::Unavailable);
@@ -76,6 +94,7 @@ fn existing_settings_bind_to_physical_envelopes_and_exact_evidence() {
     );
     for invalid in [
         &[][..],
+        &[("", BENCH)],
         &[("LAB", BENCH), ("lab", BENCH)],
         &[("lab", BENCH); 9],
     ] {
@@ -417,6 +436,8 @@ fn expiration_cancel_reset_and_late_ack_are_independent() {
     for time in [2100, 2600, 2612] {
         sim.tick(time, GOOD, [SIGNAL; 2]).unwrap();
     }
+    assert_eq!(sim.begin(0, Access::Write, 7, 10), Err(Denied::Unsafe));
+    sim.tick(2812, GOOD, [sample_at(2812), SIGNAL]).unwrap();
     let old = sim.begin(0, Access::Write, 7, 10).unwrap();
     sim.reset();
     assert!(!sim.write_gate());
@@ -613,4 +634,272 @@ fn read_only_override_cannot_grant_write_and_config_is_bounded() {
     }
     assert_eq!(sim.begin(0, Access::Write, 7, 50), Err(Denied::Unsafe));
     assert_eq!(sim.seek(0, 5), Err(Denied::Unavailable));
+}
+
+#[test]
+fn connector_order_controls_selection_write_protection_and_removal() {
+    let mut sim = pair(); // Logical A is wired to unit 1.
+    let protected = Signals {
+        physical_wp: Some(true),
+        ..SIGNAL
+    };
+    let connectors = [Some(protected), Some(SIGNAL)];
+    for now in [0, 500, 512, 1012, 1013, 1513, 1525, 2025] {
+        sim.tick_units(now, GOOD, &connectors).unwrap();
+    }
+    assert_eq!(sim.begin(1, Access::Write, 7, 10), Err(Denied::Unsafe));
+    let ticket = sim.begin(0, Access::Write, 7, 10).unwrap();
+    assert_eq!(sim.selected_unit(), Some(1));
+    sim.tick_units(2026, GOOD, &connectors[..1]).unwrap();
+    assert!(!sim.write_gate());
+    assert!(!sim.finish(ticket));
+    assert_eq!(sim.motion(0).unwrap().fault, Some(Fault::Mechanism));
+    let read = sim.begin(1, Access::Read, 7, 10).unwrap();
+    sim.tick_units(2027, GOOD, &[Some(protected), None])
+        .unwrap();
+    assert!(sim.finish(read));
+    let mut sparse = Controller::new([None, tested(2)], 3, GOOD).unwrap();
+    sparse
+        .tick_units(0, GOOD, &[None, None, Some(SIGNAL)])
+        .unwrap();
+    sparse
+        .tick_units(1, GOOD, &[None, None, Some(SIGNAL)])
+        .unwrap();
+    assert_eq!(sparse.selected_unit(), Some(2));
+}
+
+#[test]
+fn double_step_translation_checks_the_whole_medium_and_never_enables_writes() {
+    let profile = tested(1).unwrap();
+    let narrow = Recording {
+        cylinders: 40,
+        double_step: true,
+        ..MEDIA
+    };
+    assert_eq!(profile.physical_track(narrow, 39, 1), Some(78));
+    assert_eq!(profile.physical_track(narrow, 40, 1), None);
+    assert_eq!(profile.physical_track(narrow, 0, 2), None);
+    for media in [
+        Recording {
+            cylinders: 0,
+            ..narrow
+        },
+        Recording {
+            cylinders: 41,
+            ..narrow
+        },
+        Recording {
+            cylinders: u16::MAX,
+            ..narrow
+        },
+        Recording { heads: 0, ..narrow },
+        Recording { heads: 3, ..narrow },
+    ] {
+        assert_eq!(profile.physical_track(media, 0, 0), None);
+    }
+    let mut sim = ready();
+    let observation = Signals {
+        write_sample: Some(WriteSample {
+            target: WriteTarget {
+                media: narrow,
+                ..TARGET
+            },
+            ..SAMPLE
+        }),
+        ..SIGNAL
+    };
+    sim.tick(2026, GOOD, [observation, SIGNAL]).unwrap();
+    assert_eq!(sim.begin(0, Access::Write, 7, 10), Err(Denied::Unsafe));
+    let read = sim.begin(0, Access::Read, 7, 10).unwrap();
+    assert!(sim.finish(read));
+}
+
+#[test]
+fn qualification_is_bound_to_generation_track_side_geometry_and_speed() {
+    for sample in [
+        None,
+        Some(WriteSample {
+            period_ms: 0,
+            ..SAMPLE
+        }),
+        Some(WriteSample {
+            period_ms: 167,
+            ..SAMPLE
+        }),
+        Some(WriteSample {
+            period_ms: u32::MAX,
+            ..SAMPLE
+        }),
+        Some(WriteSample {
+            target: WriteTarget {
+                generation: 8,
+                ..TARGET
+            },
+            ..SAMPLE
+        }),
+        Some(WriteSample {
+            target: WriteTarget {
+                cylinder: 1,
+                ..TARGET
+            },
+            ..SAMPLE
+        }),
+        Some(WriteSample {
+            target: WriteTarget { head: 2, ..TARGET },
+            ..SAMPLE
+        }),
+    ] {
+        let mut sim = ready();
+        let ticket = sim.begin(0, Access::Write, 7, 50).unwrap();
+        sim.tick(
+            2026,
+            GOOD,
+            [
+                Signals {
+                    write_sample: sample,
+                    ..SIGNAL
+                },
+                SIGNAL,
+            ],
+        )
+        .unwrap();
+        assert!(!sim.write_gate());
+        assert!(!sim.finish(ticket));
+        assert_eq!(sim.begin(0, Access::Write, 7, 50), Err(Denied::Unsafe));
+    }
+    let mut sim = ready();
+    let ticket = sim.begin(0, Access::Write, 7, 50).unwrap();
+    let mut sample = WriteSample {
+        period_ms: 201,
+        ..SAMPLE
+    };
+    sim.tick(
+        2026,
+        GOOD,
+        [
+            Signals {
+                write_sample: Some(sample),
+                ..SIGNAL
+            },
+            SIGNAL,
+        ],
+    )
+    .unwrap();
+    assert!(sim.write_gate());
+    sample.target.head = 1;
+    sim.tick(
+        2027,
+        GOOD,
+        [
+            Signals {
+                write_sample: Some(sample),
+                ..SIGNAL
+            },
+            SIGNAL,
+        ],
+    )
+    .unwrap();
+    assert!(!sim.finish(ticket));
+    assert!(!sim.write_gate());
+    let new_side = sim.begin(0, Access::Write, 7, 50).unwrap();
+    assert!(sim.finish(new_side));
+}
+
+#[test]
+fn actual_index_disagreement_revokes_write_and_does_not_cross_generations() {
+    let mut sim = ready();
+    let edge = Signals {
+        index_edge: true,
+        ..SIGNAL
+    };
+    let write = sim.begin(0, Access::Write, 7, 1000).unwrap();
+    sim.tick(2100, GOOD, [edge, SIGNAL]).unwrap();
+    sim.tick(2267, GOOD, [edge, SIGNAL]).unwrap();
+    assert_eq!(sim.motion(0).unwrap().period_ms, Some(167));
+    assert!(!sim.write_gate());
+    assert!(!sim.finish(write));
+    let replaced = Signals {
+        generation: Some(8),
+        ..edge
+    };
+    sim.tick(2300, GOOD, [replaced, SIGNAL]).unwrap();
+    assert_eq!(sim.motion(0).unwrap().rpm(), None);
+    assert_eq!(sim.begin(0, Access::Write, 8, 100), Err(Denied::Unsafe));
+    let read = sim.begin(0, Access::Read, 8, 1000).unwrap();
+    sim.tick(2400, GOOD, [replaced, SIGNAL]).unwrap();
+    assert_eq!(sim.motion(0).unwrap().rpm(), None);
+    sim.tick(2600, GOOD, [replaced, SIGNAL]).unwrap();
+    assert_eq!(sim.motion(0).unwrap().rpm(), Some(300));
+    assert!(sim.finish(read));
+}
+
+#[test]
+fn motor_runtime_counts_only_energized_intervals_across_reset_and_attach() {
+    let mut sim = ready();
+    let elapsed =
+        |sim: &Controller<2>, role| sim.motion(role).unwrap().read(Attribute::MotorRuntimeMs);
+    assert_eq!(elapsed(&sim, 0), Reading::Derived(2025));
+    assert_eq!(elapsed(&sim, 1), Reading::Derived(1012));
+    sim.reset();
+    sim.request_motor(0).unwrap();
+    sim.request_motor(1).unwrap();
+    sim.tick(3000, GOOD, [SIGNAL; 2]).unwrap();
+    sim.tick(3200, GOOD, [SIGNAL; 2]).unwrap();
+    assert_eq!(elapsed(&sim, 0), Reading::Derived(2225));
+    assert_eq!(elapsed(&sim, 1), Reading::Derived(1012));
+    sim.fresh_attach();
+    sim.tick(4500, GOOD, [SIGNAL; 2]).unwrap();
+    assert_eq!(elapsed(&sim, 0), Reading::Derived(2225));
+    assert_eq!(elapsed(&sim, 1), Reading::Derived(1012));
+}
+
+fn sample_at(observed_ms: u64) -> Signals {
+    Signals {
+        write_sample: Some(WriteSample {
+            observed_ms,
+            ..SAMPLE
+        }),
+        ..SIGNAL
+    }
+}
+
+#[test]
+fn speed_evidence_expires_and_must_be_wholly_after_motion_or_replacement() {
+    let mut sim = ready();
+    let expiry = SAMPLE.observed_ms + u64::from(BENCH.index_timeout_ms);
+    let lease = sim.begin(0, Access::Write, 7, 1000).unwrap();
+    sim.tick(expiry - 1, GOOD, [SIGNAL; 2]).unwrap();
+    assert!(sim.write_gate());
+    sim.tick(expiry, GOOD, [SIGNAL; 2]).unwrap();
+    assert!(!sim.write_gate());
+    assert!(!sim.finish(lease));
+    for time in [0, expiry + 1, u64::MAX] {
+        sim.tick(expiry, GOOD, [sample_at(time), SIGNAL]).unwrap();
+        assert_eq!(sim.begin(0, Access::Write, 7, 1), Err(Denied::Unsafe));
+    }
+    sim.seek(0, 0).unwrap();
+    sim.tick(expiry, GOOD, [SIGNAL; 2]).unwrap();
+    let first_valid = expiry + u64::from(SAMPLE.period_ms);
+    sim.tick(first_valid, GOOD, [sample_at(first_valid - 1), SIGNAL])
+        .unwrap();
+    assert_eq!(sim.begin(0, Access::Write, 7, 1), Err(Denied::Unsafe));
+    sim.tick(first_valid, GOOD, [sample_at(first_valid), SIGNAL])
+        .unwrap();
+    let active = sim.begin(0, Access::Write, 7, 10).unwrap();
+    let new_medium = Signals {
+        generation: Some(8),
+        write_sample: Some(WriteSample {
+            target: WriteTarget {
+                generation: 8,
+                ..TARGET
+            },
+            observed_ms: first_valid,
+            ..SAMPLE
+        }),
+        ..SIGNAL
+    };
+    sim.tick(first_valid + 1, GOOD, [new_medium, SIGNAL])
+        .unwrap();
+    assert!(!sim.finish(active));
+    assert_eq!(sim.begin(0, Access::Write, 8, 1), Err(Denied::Unsafe));
 }

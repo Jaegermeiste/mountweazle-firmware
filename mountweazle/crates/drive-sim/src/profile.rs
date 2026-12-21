@@ -167,3 +167,26 @@ pub fn configured_pair(
     }
     Ok(result)
 }
+
+/// Synthetic media geometry, independent of the validated mechanism and filesystem.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Recording {
+    pub cylinders: u16,
+    pub heads: u8,
+    pub double_step: bool,
+}
+
+impl Profile {
+    /// Check the entire geometry before translating even the first track.
+    pub fn physical_track(self, media: Recording, cylinder: u16, head: u8) -> Option<u16> {
+        let stride = if media.double_step { 2 } else { 1 };
+        if cylinder >= media.cylinders
+            || head >= media.heads
+            || media.heads > self.spec.heads
+            || (media.cylinders - 1).checked_mul(stride)? >= self.spec.cylinders
+        {
+            return None;
+        }
+        Some(cylinder * stride)
+    }
+}

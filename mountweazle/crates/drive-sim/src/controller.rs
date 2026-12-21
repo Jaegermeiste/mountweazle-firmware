@@ -3,7 +3,7 @@
 //! milliseconds. The model can never select, move or write a real mechanism.
 use crate::{
     health::{Checks, Outcome},
-    profile::{Invalid, Profile},
+    profile::{Invalid, Profile, Recording},
 };
 
 const MS_PER_MINUTE: u64 = 60_000;
@@ -12,8 +12,33 @@ const CLOCK_MARGIN_MS: u64 = (u16::MAX as u64 + 3) * MS_PER_MINUTE;
 const OBSERVATION_SLACK_MS: u64 = 1000;
 const MAX_LEASE_MS: u32 = 60_000;
 
+/// A synthetic observation for a single physical write target. Speed can
+/// vary within the fixture tolerance, but a lease cannot switch tracks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WriteTarget {
+    pub generation: u64,
+    pub media: Recording,
+    pub cylinder: u16,
+    pub head: u8,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WriteSample {
+    pub target: WriteTarget,
+    pub period_ms: u32,
+    pub observed_ms: u64,
+}
+
+// One virtual millisecond of quantization, not a drive tolerance.
+fn nominal(period_ms: u64, rpm: u16) -> bool {
+    let rpm = u64::from(rpm);
+    period_ms > 0 && period_ms.saturating_mul(rpm).abs_diff(MS_PER_MINUTE) <= rpm
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Signals {
+    /// Current trusted fixture observation. Missing evidence disables writing.
+    pub write_sample: Option<WriteSample>,
     pub track_zero: Option<bool>,
     /// One timestamped edge, not a sampled high level.
     pub index_edge: bool,
@@ -71,6 +96,7 @@ pub struct Motion {
     pub cylinder: Option<u16>,
     pub steps: u32,
     pub starts: u32,
+    pub runtime_ms: u64,
     pub motor: Motor,
     pub spin_up_ms: Option<u64>,
     pub period_ms: Option<u64>,
@@ -80,6 +106,7 @@ impl Motion {
     pub fn read(&self, attribute: crate::health::Attribute) -> crate::health::Reading {
         use crate::health::{Attribute, Reading};
         match attribute {
+            Attribute::MotorRuntimeMs => Some(self.runtime_ms),
             Attribute::Rpm => self.rpm(),
             Attribute::IndexJitterUs => self.jitter_ms.and_then(|ms| ms.checked_mul(1000)),
             Attribute::SpinUpMs => self.spin_up_ms,
@@ -97,11 +124,38 @@ struct Drive {
     motion: Motion,
     deadline: u64,
     started: u64,
+    evidence_since: u64,
     last_edge: Option<u64>,
     min_period: u64,
     max_period: u64,
 }
 impl Drive {
+    fn accepts_sample(
+        &self,
+        sample: WriteSample,
+        profile: Profile,
+        generation: u64,
+        now: u64,
+    ) -> bool {
+        let target = sample.target;
+        let period = u64::from(sample.period_ms);
+        target.generation == generation
+            && !target.media.double_step
+            && profile.physical_track(target.media, target.cylinder, target.head)
+                == self.motion.cylinder
+            && nominal(period, profile.spec.rpm)
+            && sample
+                .observed_ms
+                .checked_sub(period)
+                .is_some_and(|start| start >= self.evidence_since)
+            && now
+                .checked_sub(sample.observed_ms)
+                .is_some_and(|age| age < u64::from(profile.spec.index_timeout_ms))
+            && self
+                .motion
+                .period_ms
+                .is_none_or(|measured| nominal(measured, profile.spec.rpm))
+    }
     fn index(&mut self, now: u64, from_start: bool) {
         if let Some(previous) = self.last_edge {
             let period = now - previous;
@@ -149,6 +203,7 @@ enum Job {
     },
     Transfer {
         ticket: Ticket,
+        target: Option<WriteTarget>,
         access: Access,
         generation: u64,
         until: u64,
@@ -266,6 +321,9 @@ impl<const UNITS: usize> Controller<UNITS> {
                     && signal.board_enable
                     && signal.policy_allows
                     && signal.writable_media
+                    && signal.write_sample.is_some_and(|sample| {
+                        self.drives[role].accepts_sample(sample, profile, generation, self.now)
+                    })
                     && !signal.preservation))
     }
     pub fn request_motor(&mut self, role: usize) -> Result<(), Denied> {
@@ -348,6 +406,7 @@ impl<const UNITS: usize> Controller<UNITS> {
             role,
             Job::Transfer {
                 ticket,
+                target: self.signals[role].write_sample.map(|sample| sample.target),
                 access,
                 generation,
                 until: self.now + u64::from(duration_ms),
@@ -413,10 +472,30 @@ impl<const UNITS: usize> Controller<UNITS> {
         for drive in &mut self.drives {
             drive.motion = Motion {
                 starts: drive.motion.starts,
+                runtime_ms: drive.motion.runtime_ms,
                 steps: drive.motion.steps,
                 ..Motion::default()
             };
         }
+    }
+
+    /// Route virtual connector observations through the configured unit map.
+    /// A missing configured unit is a local fault, never an alias for unit zero.
+    pub fn tick_units(
+        &mut self,
+        now_ms: u64,
+        checks: Checks,
+        units: &[Option<Signals>],
+    ) -> Result<(), Denied> {
+        let mapped = self.profiles.map(|profile| {
+            profile
+                .and_then(|profile| units.get(profile.unit()).copied().flatten())
+                .unwrap_or(Signals {
+                    fault: true,
+                    ..Signals::default()
+                })
+        });
+        self.tick(now_ms, checks, mapped)
     }
 
     /// Signals are supplied in logical role order after the fixture maps pins.
@@ -432,6 +511,23 @@ impl<const UNITS: usize> Controller<UNITS> {
             self.clock_failed = true;
             self.checks.clock = Outcome::Fail;
             return Err(Denied::Clock);
+        }
+        let elapsed = now_ms - self.now;
+        for ((drive, previous), current) in self.drives.iter_mut().zip(self.signals).zip(signals) {
+            if matches!(
+                drive.motion.motor,
+                Motor::Starting | Motor::Settling | Motor::Ready
+            ) {
+                drive.motion.runtime_ms = drive.motion.runtime_ms.saturating_add(elapsed);
+            }
+            if previous.generation != current.generation {
+                drive.evidence_since = now_ms;
+                drive.last_edge = None;
+                drive.motion.period_ms = None;
+                drive.motion.jitter_ms = None;
+                drive.motion.spin_up_ms = None;
+                drive.motion.rotation = Outcome::Unavailable;
+            }
         }
         self.now = now_ms;
         self.checks = checks;
@@ -480,6 +576,7 @@ impl<const UNITS: usize> Controller<UNITS> {
                     drive.min_period = u64::MAX;
                     drive.max_period = 0;
                     drive.motion.motor = Motor::Ready;
+                    drive.evidence_since = now_ms;
                     drive.deadline = now_ms + u64::from(profile.spec.idle_ms);
                 }
                 Motor::Ready if !selected => drive.stop(),
@@ -501,12 +598,18 @@ impl<const UNITS: usize> Controller<UNITS> {
         if let Some((role, job)) = self.job {
             match job {
                 Job::Transfer {
+                    target,
                     access,
                     generation,
                     until,
                     ..
                 } => {
-                    if now_ms >= until || !self.permitted(role, access, generation) {
+                    if now_ms >= until
+                        || !self.permitted(role, access, generation)
+                        || (access == Access::Write
+                            && target
+                                != self.signals[role].write_sample.map(|sample| sample.target))
+                    {
                         self.release(role);
                     }
                 }
@@ -594,8 +697,7 @@ impl<const UNITS: usize> Controller<UNITS> {
             }
             Job::Index { until } if drive.motion.period_ms.is_some() || self.now >= until => {
                 drive.motion.rotation = if let Some(period) = drive.motion.period_ms {
-                    if (period * u64::from(spec.rpm)).abs_diff(MS_PER_MINUTE) <= u64::from(spec.rpm)
-                    {
+                    if nominal(period, spec.rpm) {
                         Outcome::Pass
                     } else {
                         Outcome::Warning
@@ -615,6 +717,7 @@ impl<const UNITS: usize> Controller<UNITS> {
                 if self.signals[role].track_zero != Some(current == 0) {
                     self.fail(role, Fault::Sensor);
                 } else if current == target {
+                    drive.evidence_since = self.now;
                     self.release(role);
                 } else {
                     let next = if target < current {

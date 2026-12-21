@@ -45,14 +45,14 @@ REVIEWED = {
 
 # M2 is checked independently. The release guard and defensive exits
 # are reviewed in M2_SIMULATION.md. No exception carries over from M1.
-SIM_LIMITS = {"controller.rs": (14, 30), "profile.rs": (0, 2), "health.rs": (0, 1)}
+SIM_LIMITS = {"controller.rs": (10, 27)}
 SIM_REVIEWED = {
-    ("controller.rs", 253, "return false;"),
-    ("controller.rs", 371, "}"),
-    ("controller.rs", 550, "self.fail(role, Fault::Mechanism);"),
-    ("controller.rs", 551, "return;"),
-    ("controller.rs", 612, "self.fail(role, Fault::Sensor);"),
-    ("controller.rs", 613, "return;"),
+    ("controller.rs", 308, "return false;"),
+    ("controller.rs", 430, "}"),
+    ("controller.rs", 653, "self.fail(role, Fault::Mechanism);"),
+    ("controller.rs", 654, "return;"),
+    ("controller.rs", 714, "self.fail(role, Fault::Sensor);"),
+    ("controller.rs", 715, "return;"),
 }
 
 

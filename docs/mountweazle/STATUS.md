@@ -1299,3 +1299,9 @@ M1 remains the priority and #11 remains open. The isolated
 [drive model and host evidence](engineering/M2_SIMULATION.md) advance
 #30–33 under #4. CI checks dev ancestry on simulation pushes. Integration,
 physical validation and milestone acceptance remain pending. M5 is deferred.
+
+### M2 simulation follow-up on 0caae76
+
+Local [connector and write evidence](engineering/M2_SIMULATION.md#connector-order-write-observations-and-health-snapshots)
+for #30–33 passed 25 tests. Model-only coverage reached 98.65% lines
+and 90.29% branch outcomes. M1 remains the integration prerequisite.

@@ -132,3 +132,57 @@ fn mechanism_history_distinguishes_sessions_from_distinct_media() {
     assert_eq!(history.identity(), replacement);
     assert_eq!(history.counts(), (0, 0));
 }
+
+#[test]
+fn snapshot_preserves_provenance_and_redacts_each_identifier_independently() {
+    let mut clock = Timeline::default();
+    let mut history = History::new(ID);
+    history.record(true, Some(981234));
+    assert_eq!(history.trend(1, 0), Trend::Unknown);
+    let prior = history
+        .new_session(Identity {
+            mechanism: 9,
+            media_session: None,
+            ..ID
+        })
+        .unwrap();
+    for controller in [false, true] {
+        for mechanism in [false, true] {
+            for media_session in [false, true] {
+                let privacy = Privacy {
+                    controller,
+                    mechanism,
+                    media_session,
+                };
+                let old = prior.snapshot(&mut clock, 10, privacy, 1, 1).unwrap();
+                assert_eq!(old.stamp.controller, controller.then_some(ID.controller));
+                assert_eq!(old.stamp.mechanism, mechanism.then_some(ID.mechanism));
+                assert_eq!(old.stamp.media_session, media_session.then_some(5));
+                assert_eq!(
+                    (old.samples, old.failures, old.trend),
+                    (1, 1, Trend::Marginal)
+                );
+                assert!(!format!("{old:?}").contains("981234"));
+                let current = history.snapshot(&mut clock, 10, privacy, 1, 1).unwrap();
+                assert_eq!(current.stamp.mechanism, mechanism.then_some(9));
+                assert_eq!(current.stamp.media_session, None);
+                assert_eq!(
+                    (current.samples, current.failures, current.trend),
+                    (0, 0, Trend::Unknown)
+                );
+                assert_eq!(current.stamp.sequence, old.stamp.sequence + 1);
+            }
+        }
+    }
+    assert!(
+        history
+            .snapshot(&mut clock, 9, Privacy::default(), 1, 1)
+            .is_none()
+    );
+    let other = History::new(Identity { boot: 100, ..ID });
+    assert!(
+        other
+            .snapshot(&mut clock, 11, Privacy::default(), 1, 1)
+            .is_none()
+    );
+}
