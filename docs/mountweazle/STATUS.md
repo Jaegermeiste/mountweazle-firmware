@@ -12,6 +12,8 @@ The installed MCU marking establishes 256 KiB nominal flash. The owner approved 
 
 ## M1 — Transport and early observability
 
+2026-12-21 · #26 · [32-entry root and controller icon](engineering/M1_SPARSE_VOLUME.md#expanded-root-and-controller-icon). Twelve detached synthetic captures passed host projection into Rust staging. Indexed board selected for evaluation. Firmware and Windows USB qualification remain open.
+
 2026-12-21 · #26 · [Sparse staging and Shell icons](engineering/M1_SPARSE_VOLUME.md). Four expanded Windows VHDs retained a 4 KiB temporary file alongside indexing. Overlay replay only. Firmware layout, letter policy and acceptance gates unchanged.
 
 2026-12-21 · #26 · [Windows metadata comparison](engineering/M1_OS_METADATA.md). Twenty VHD mounts passed the profile check. The frozen Rust editor replay accepted 7 of 20 snapshots, including all four unseeded controls. Additional metadata layouts and low-space editor saves remain open.

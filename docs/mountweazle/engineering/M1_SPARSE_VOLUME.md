@@ -119,3 +119,98 @@ all four detachments before running `python3 -B sparse_replay.py "$trial"`.
 The replay checks changed sectors, scratch chains and quotas. It models
 final differences only, without simulating write order or FAT acceptance.
 Private capture directory C:\MountWeazle\DiskImages\M1-sparse-3d2a903.
+
+## Expanded root and controller icon
+
+2026-12-21 · #26 · EXP-07 · T-DIAG-03/04 · MW-SEC-01. Host experiments
+against 687de49. All five workflows on that revision passed. All four
+CodeQL uploads had zero results. New experiments await separate review.
+
+### Expanded layout
+
+Increase BPB root capacity to 32 records. The root now spans relative
+sectors 2–3. Cluster numbers stay stable. Move data by one sector.
+The base partition takes 43 sectors. Writable pages include FAT, two
+root sectors, 9–16 and 27–42. Static assets start at 43. The largest
+overlay requires 27 pages (13,824 bytes), or 27,648 bytes for two
+before maps and other arena clients. Each observed delta used 15 pages
+(7,680 bytes). No on-target allocation or flash fit inferred.
+
+Three series of four Windows VHDs each passed creation, flush and readback
+of a 4 KiB temporary file and a 17-byte BENCH.INI edit. Windows allocated
+slots 12–20 for the long temporary name and its short alias. Eleven slots
+and ten clusters remained free. The directory crossed the old boundary.
+Both indexing child orders occurred. All twelve images detached cleanly.
+
+The host adapter checks the exact synthetic trace shape including long
+names and checksums, ownership, protected data, FAT and quota boundaries.
+It ignores the contents of two opaque indexing files after accounting for
+their allocated clusters. It copies only the verified profile sector into
+the original clean staging layout. The existing Rust editor path restored
+generation 2 on cold mount in all twelve cases, assembled a 5 ms candidate
+and left the active settings unchanged. The temporary file and OS data
+never enter the bank. Eleven separate mutations of FAT, static entries,
+name slots, profile, directory, temporary data and assets were rejected
+in the detached indexed case. Other traces require separate investigation.
+
+This is a fixture-specific bridge. Production still needs a bounded Rust
+implementation, in-flight write checks, rename and interruption coverage,
+durability, target RAM and stack measurements, and USB remount tests.
+Do not use this offline projection to import user volumes.
+
+### Visual decision
+
+The controller and orange gear distinguish settings from a floppy drive.
+The owner selected the indexed version after comparing sharpness in
+Explorer. The [master](../../../mountweazle/brand/MountWeazle-Controller-Settings.png)
+is generated artwork based on the project V4.1 guide. Only small encoded
+frames would be embedded. The master and alternative art are host assets.
+
+| Observed letter in final run | Frames in pixels | ICO bytes | Assessment |
+|---|---|---:|---|
+| H | 16, 32 | 2,984 | Blurry at tile size |
+| I | 16, 32, 48 | 6,991 | Sharp |
+| L | 16, 32, 48, 64 | 13,112 | Sharp |
+| M | 16, 32, 48, 64 indexed | 3,767 | Selected |
+
+The initial icon path AUTORUN.ICO yielded stale L and M tiles even
+though Shell pixel checks matched at 16 and 32. Fresh VHDs with distinct
+8.3 filenames displayed correctly on the same letters. Caching is a
+hypothesis. Use MWCTRL05.ICO for the selected bytes and change the name
+when artwork changes. Never ask users to clear caches or change policy.
+The only INF directive is icon=MWCTRL05.ICO. Enforce immutable mappings
+for both files. The selected FAT partition is 52 sectors (26 KiB).
+
+### Single pixel bank
+
+The indexed PNG frames occupy 447, 708, 1,044 and 1,498 bytes respectively.
+The probe stores 3,697 bytes once. ICO adds 70 header bytes and matches
+the on-volume icon exactly. [GNOME GVfs](https://github.com/GNOME/gvfs/blob/master/common/gvfsmountinfo.c)
+may use that ICO directly. The optional 48 px PNG view needs no additional
+pixel storage. The experimental ICNS view uses the 16, 32 and 64 px
+[PNG chunk types](https://github.com/fiahfy/icns) and 32 header bytes,
+2,685 bytes total. Exhaustive single-sector reads at every byte offset
+matched the assembled views. Each exposed file still requires independent
+FAT allocation and directory entries. Never cross-link chains. Neither
+Mac nor Linux views were added to the Windows volumes. Finder flag support,
+indexed decoding, Linux file manager behavior and high DPI remain open.
+
+### Repeat the comparison
+
+Follow the original VHD safeguards above with fresh directories. Use
+`--wide` with `-Sparse -Wide` for the versioned artwork run or
+`--tiles` with `-Sparse -Tiles` for the sharpness run. The latter
+uses only the checked-in frames. Use the matching manifest hash. After
+verified detach run from the probe directory with the same release
+diagnostic_partition executable used by image.py.
+
+```sh
+python3 -B -W error -m unittest discover
+python3 -B wide_replay.py "$trial" "$executable"
+```
+
+Private evidence resides under C:\MountWeazle\DiskImages in
+M1-root32-687de49-board and its -v1 and -tiles siblings. The initial
+unversioned run is historical. The small frames were exported via
+GdkPixbuf HYPER. The indexed set uses libimagequant with a 48-color
+limit per frame. No new dependency is required to replay those assets.

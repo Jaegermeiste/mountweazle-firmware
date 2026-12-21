@@ -11,12 +11,13 @@ MUTABLE = (1, 2, *WRITABLE)  # FAT, root, data. Metadata remains untrusted.
 
 
 class Overlay:
-    def __init__(self, original):
+    def __init__(self, original, *, wide=False):
+        self.mutable = (1, 2, 3, *(index + 1 for index in WRITABLE)) if wide else MUTABLE
         self.original = original
         self.pages = {}
 
     def write(self, index, payload):
-        if index not in MUTABLE or len(payload) != SECTOR:
+        if index not in self.mutable or len(payload) != SECTOR:
             raise ValueError("outside writable sectors")
         if payload == sector(self.original, index):
             self.pages.pop(index, None)

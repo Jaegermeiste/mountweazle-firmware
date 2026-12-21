@@ -19,8 +19,9 @@ ICON_INFO = b"[autorun]\r\nicon=AUTORUN.ICO\r\n"
 CASES = ("plain", "icon", "declared", "large")
 
 
-def icon(folder, large):
-    sizes = (16, 32, 48, 256) if large else (16, 32, 48)
+def icon(folder, large=False, *, sizes=None):
+    if sizes is None:
+        sizes = (16, 32, 48, 256) if large else (16, 32, 48)
     header = bytearray(struct.pack("<HHH", 0, 1, len(sizes)))
     pixels = bytearray()
     for size in sizes:
@@ -33,19 +34,27 @@ def icon(folder, large):
     return header + pixels
 
 
-def expand(raw, assets):
+def expand(raw, assets, *, wide=False):
     boot = sector(raw, 0)
     if (struct.unpack_from("<H", boot, 19)[0] != ORIGINAL or
             any(sector(raw, 2)[7 * 32:]) or any(raw[BASE + ORIGINAL * SECTOR:BASE + 340 * SECTOR])):
         raise ValueError("unexpected base layout")
-    end = FIRST_STATIC
+    if wide:
+        # One more root sector. Keep cluster numbers and all internal links.
+        if struct.unpack_from("<H", boot, 17)[0] != 16:
+            raise ValueError("unexpected root")
+        struct.pack_into("<H", boot, 17, 32)
+        for index in reversed(range(3, ORIGINAL)):
+            sector(raw, index + 1)[:] = sector(raw, index)
+        sector(raw, 3)[:] = bytes(SECTOR)
+    end = FIRST_STATIC + int(wide)
     for slot, (alias, data) in enumerate(assets, 7):
         count = (len(data) + SECTOR - 1) // SECTOR
         if not count or end + count > 340:
             raise ValueError("single FAT12 sector exceeded")
-        entry(sector(raw, 2), slot, alias, 0x07, end - 1, len(data))
+        entry(sector(raw, 2), slot, alias, 0x07, end - 1 - int(wide), len(data))
         for index in range(count):
-            cluster = end + index - 1
+            cluster = end + index - 1 - int(wide)
             link(raw, cluster, cluster + 1 if index + 1 < count else 0xfff)
             sector(raw, end + index)[:] = data[index * SECTOR:(index + 1) * SECTOR].ljust(SECTOR, b"\0")
         end += count
@@ -61,19 +70,38 @@ def expand(raw, assets):
     return end
 
 
-def create(folder, pngs):
+ICON_NAMES = {"opaque": b"MWBASE01", "transparent": b"MWLOGO01",
+              "gear": b"MWGEAR01", "board": b"MWCTRL01"}
+WIDE_CASES = tuple(ICON_NAMES)
+
+
+TILES = {"small": (16, 32), "tile": (16, 32, 48),
+         "full": (16, 32, 48, 64), "indexed": (16, 32, 48, 64)}
+
+
+def create(folder, pngs, *, wide=False, tiles=False):
     folder.mkdir(exist_ok=False)
     rows = []
-    for case in CASES:
+    series = TILES if tiles else WIDE_CASES if wide else CASES
+    for case in series:
         target = folder / case
         image.create(target, True)
         raw = bytearray((target / "diagnostic.vhd").read_bytes())
         assets = []
-        if case != "plain":
+        if wide:
+            frames = pngs if case == "opaque" else Path(__file__).parent / "icons" / case
+            if tiles:
+                frames = frames.parent / ("indexed" if case == "indexed" else "board")
+                name = f"MWCTRL{list(TILES).index(case)+2:02}".encode("ascii")
+            else:
+                name = ICON_NAMES[case]
+            assets = [(name + b"ICO", icon(frames, sizes=TILES.get(case, (16, 32)))),
+                      (b"AUTORUN INF", ICON_INFO.replace(b"AUTORUN.", name + b"."))]
+        elif case != "plain":
             assets.append((b"AUTORUN ICO", icon(pngs, case == "large")))
         if case in ("declared", "large"):
             assets.append((b"AUTORUN INF", ICON_INFO))
-        length = expand(raw, assets)
+        length = expand(raw, assets, wide=wide)
         disk = target / "expanded.raw"
         with disk.open("xb") as stream:
             stream.write(raw[:-SECTOR])
@@ -92,5 +120,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
     parser.add_argument("pngs", type=Path)
+    parser.add_argument("--wide", action="store_true")
+    parser.add_argument("--tiles", action="store_true")
     args = parser.parse_args()
-    create(args.directory, args.pngs)
+    create(args.directory, args.pngs, wide=args.wide or args.tiles, tiles=args.tiles)

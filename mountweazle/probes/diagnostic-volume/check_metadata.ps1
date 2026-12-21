@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Explicit opt-in only. No physical disk selection, formatting or forced removal.
-param([switch]$Sparse,
+param([switch]$Sparse, [switch]$Wide, [switch]$Tiles,
       [Parameter(Mandatory)][string]$Directory,
       [Parameter(Mandatory)][string]$ManifestHash,
       [Parameter(Mandatory)][switch]$Disposable)
@@ -10,7 +10,9 @@ if (!$Disposable -or (Get-FileHash -LiteralPath $manifest).Hash -ne $ManifestHas
     throw 'Require generated cases and pinned manifest'
 }
 $cases = Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json
-$names = if ($Sparse) { 'plain,icon,declared,large' } else { 'scratch,directory,empty,synthetic,readonly' }
+if ($Tiles) { $Wide = $true }
+if ($Wide -and !$Sparse) {throw 'Wide requires Sparse'}
+$names = if ($Tiles) { 'small,tile,full,indexed' } elseif ($Wide) { 'opaque,transparent,gear,board' } elseif ($Sparse) { 'plain,icon,declared,large' } else { 'scratch,directory,empty,synthetic,readonly' }
 if (($cases.case -join ',') -cne $names -or $cases.Count -ne $names.Split(',').Count) {throw 'Case mismatch'}
 $mounted = @()
 try {
@@ -43,6 +45,9 @@ foreach ($case in $cases) {
             }
             if ($Sparse) {
                 $temp = $volume.Path + 'MWTEMP.TMP'
+                if ($Wide) {
+                    $temp = $volume.Path + 'MountWeazle diagnostic editor temporary replacement file for testing a second directory sector.tmp'
+                }
                 $payload = [Text.Encoding]::ASCII.GetBytes(('x' * 4096))
                 $file = [IO.File]::Open($temp, 'CreateNew', 'Write', 'None')
                 try {
@@ -51,6 +56,17 @@ foreach ($case in $cases) {
                 } finally { $file.Dispose() }
                 if ([Convert]::ToBase64String([IO.File]::ReadAllBytes($temp)) -cne
                     [Convert]::ToBase64String($payload)) {throw 'Scratch mismatch'}
+                if ($Wide) {
+                    $bench = $volume.Path + 'BENCH.INI'
+                    if ([IO.File]::ReadAllText($bench) -cne "head_settle_ms=4`n") {throw 'Wrong profile'}
+                    $bytes = [Text.Encoding]::ASCII.GetBytes("head_settle_ms=5`n")
+                    $editor = [IO.File]::Open($bench, 'Open', 'Write', 'None')
+                    try {
+                        $editor.Write($bytes, 0, $bytes.Length)
+                        $editor.Flush($true)
+                    } finally { $editor.Dispose() }
+                    if ([IO.File]::ReadAllText($bench) -cne "head_settle_ms=5`n") {throw 'Wrong edit'}
+                }
                 $mounted += $path
                 Write-Output "$($case.case) $($volume.DriveLetter) verified scratch"
                 continue
