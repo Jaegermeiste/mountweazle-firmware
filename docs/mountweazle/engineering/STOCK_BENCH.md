@@ -544,3 +544,48 @@ production integration and power-loss durability remain open.
 Private logs, fixtures and SHA256SUMS are held outside Git under
 M1-volatile-20261221/Diagnostic-Policy. No flash, option-byte or drive
 operations were performed.
+
+## Synthetic FAT repair and Windows remount
+
+2026-12-21 · M1 #26 / #11, MW-DIAG-04, T-DIAG-04, ADR-011, MW-SEC-01.
+The externally powered V4.1 ran a private 1209:0001 read-only composite
+fixture from SRAM with SWD connected, drives disconnected and USB power
+and write-enable jumpers open. The earlier isolated preflight stopped
+before loading because it expected IRQ bank 0 to be empty. The qualified
+USB-aware preflight matched the known stock mask (0x80000, 0x40100, 0)
+and Timer 5 state before loading and after restoration.
+
+The fixture used 6,980 of 8,192 bytes, SHA-256
+`c97a3ed510e1c948994cab9f43c68f0694e2ae69bcfc86db2fef616eacd61cb6`.
+All 16 loader mocks passed. ARM emulation checked the guard, write
+protection, transport reset and two complete 26-sector comparisons with
+the original disk. The 1,072-byte stack watermark is emulator-only.
+
+On each USB reset the private C harness injected a cluster 7 self-loop
+into its 512-byte SRAM FAT for CONFIG.INI, checked the link, regenerated
+the FAT from the immutable synthetic snapshot, and verified the end
+marker before endpoint setup. USB reads of the FAT used the repaired
+RAM sector. Other sectors including ACTIVE.INI and EVENTS.LOG came from
+the immutable snapshot. The host could not write to this volume.
+
+| Windows 11 observation | First attach | After safe eject and reconnect |
+|---|---:|---:|
+| Cumulative resets / repairs | 2 / 2 | 4 / 4 |
+| Last damaged / restored link | 7 / 4095 | 7 / 4095 |
+| Cumulative READ(10) completions / requests | 73 / 73 | 146 / 146 |
+| Cumulative blocks requested | 906 | 1812 |
+| Matching file hashes per mount | 14 | 14 |
+
+Both observations were identical for usbccgp, usbser COM5, USBSTOR,
+4 MiB read-only GPT, bit 63 and letterless FAT MOUNTWEAZLE. Both parent
+ejections succeeded without veto. After final unplug SWD verified the
+running image and reset to stock. The stock vector table, running core,
+disabled debug and a separate stock preflight were confirmed.
+
+The board test demonstrates bounded reconstruction before Windows mount.
+The [interruption tests](M1_DIAGNOSTIC_INTEGRATION.md#interrupted-regeneration-and-replacement)
+exercise the general Rust staging recovery path separately. The private
+harness injects a known fault and does not qualify automatic diagnosis of
+arbitrary damage, persistent journal recovery or physical power loss.
+Private evidence and SHA256SUMS are in M1-volatile-20261221/Diagnostic-Repair
+outside Git. No flash writes, option changes or physical media operations.

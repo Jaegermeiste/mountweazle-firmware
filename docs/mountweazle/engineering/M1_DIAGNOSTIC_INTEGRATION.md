@@ -166,3 +166,23 @@ Only tests and evidence changed, so firmware budgets remain unchanged.
 These checks model independent stores and reset. Physical erase isolation,
 power interruption, persistent event delivery and Windows remount after
 corruption remain unqualified. Keep #26 open.
+
+## Interrupted regeneration and replacement
+
+2026-12-21 · #26 / #11, MW-DIAG-04, T-DIAG-04, ADR-011, MW-SEC-01.
+Host extension to the regeneration suite above, based on d607dd7.
+A sealed generation 2 with a FAT loop superseded readable generation 1
+containing a staged command. The harness rebuilt the volume and simulated
+writing generation 3 into the inactive generation 1 bank, erasing its
+seal page first. It recreated the mount after each of three page erases,
+6,142 body bytes and two marker bytes (6,147 checks). The torn marker
+failed independent readback. Only the final byte made generation 3
+selectable. Every preceding mount rebuilt from generation 2.
+
+Every restart compared all 26 sectors with the clean volume, including
+settings and event history, and checked both input files were empty.
+The independent records matched their original committed bytes. These
+byte boundaries model interruptions, without claiming actual erase order,
+programming granularity or brownout behavior on silicon. All four focused
+tests passed. The full host run passed 373 test executions, with 99.43%
+core line coverage. No shipping firmware or linker settings changed.

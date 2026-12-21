@@ -1,9 +1,9 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-21 · #52 reviewed What you can do today and Getting help. Offline FAT regeneration tests leave released setup unchanged. Explain staging loss, RECOVER and durable settings when available.",
+  "review": "2026-12-21 · #52 reviewed What you can do today and Getting help. Private read-only FAT repair trials add no released setup or recovery steps. Explain staging loss and retained settings at integration.",
   "reviewed": {
     "artwork": "9cff511c5195b2dc1b2ac4808b24562f3fbedac7dc6d5f64b9c4b35ebe09d124",
-    "engineering": "62a5232698c8c032c4badf5a214c5f96f443303bb8fc48237cf0bc3954a103b0",
+    "engineering": "ce741d20b66a462727d50cd86f3d21fcf987f669963d2f2868f193f2ffee82ba",
     "firmware": "7934941694b7e63c6e74c7de2e8bb4d1dae44621b71ffe1ea7daf026e9cca0fa",
     "project and support": "09d2e2ddd77740a37a3a810b9654b7604cafec28c58893ee38a920264df5bb1f",
     "tools and delivery": "854a5a0e1d6c10235420cb225d2cd4e7704e3491a010b899b6b6a2425b28cda2",

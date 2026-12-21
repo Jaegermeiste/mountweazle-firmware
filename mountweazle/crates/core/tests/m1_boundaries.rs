@@ -517,4 +517,72 @@ mod regeneration {
         older[0][10] ^= 0x10;
         check_rebuild([&older, &newer], Mount::RebuiltAfterLoss, Kind::StagingLost);
     }
+
+    #[test]
+    fn interrupted_repair_never_selects_partial_or_superseded_staging() {
+        // Repair generation 2 into the inactive bank containing old commands.
+        let mut target = staged(8, false);
+        let broken = staged(7, false);
+        let mut memory = Workspace::empty();
+        let mut source = Volume::new(b"", b"", &mut memory).unwrap();
+        diagnostic_store::restore(&mut source, [&broken, &ERASED]).unwrap();
+        let damaged = commit(&source, &target, Some(1));
+        let records = independent_records();
+        let [active, journal] = &records;
+        let mut output = [0; 512];
+        let mut reports = Reports::default();
+        reports.files[EVENTS_INDEX] = events::page_report(journal, &mut output).unwrap();
+        let payload = record::latest_settings(active, &ERASED[0])
+            .unwrap()
+            .unwrap()
+            .payload;
+        let mut workspace = Workspace::empty();
+        let mut clean = Volume::with_reports(b"reset", payload, reports, &mut workspace).unwrap();
+        assert_eq!(
+            diagnostic_store::recover_mount(&mut clean, [&damaged, &target]),
+            Ok(Mount::RebuiltDirectory(2))
+        );
+        let mut image = ERASED;
+        assert_eq!(
+            diagnostic_store::prepare(&clean, [&damaged, &target], Some(2), &mut image),
+            Ok((1, 3))
+        );
+        let restart = |inactive: &Bank, expected: Mount| {
+            let mut cold = Workspace::empty();
+            let mut mounted = Volume::with_reports(b"reset", payload, reports, &mut cold).unwrap();
+            assert_eq!(
+                diagnostic_store::recover_mount(&mut mounted, [&damaged, inactive]),
+                Ok(expected)
+            );
+            assert_eq!(mounted.candidate(&mut []), Ok(0));
+            assert_eq!(mounted.staged_file(b"COMMAND INI", &mut []), Ok(0));
+            for lba in 0..SECTORS {
+                assert_eq!(sector(&mounted, lba), sector(&clean, lba), "sector {lba}");
+            }
+        };
+        // Invalidate the old seal first. Page boundaries model completed erases.
+        for page in [2, 0, 1] {
+            target[page].fill(0xff);
+            restart(&target, Mount::RebuiltDirectory(2));
+        }
+        let marker = image.as_flattened().len() - MARKER_BYTES;
+        for (offset, byte) in image.as_flattened()[..marker].iter().enumerate() {
+            target.as_flattened_mut()[offset] = *byte;
+            restart(&target, Mount::RebuiltDirectory(2));
+        }
+        diagnostic_store::verify(&image, &target, false).unwrap();
+        for offset in marker..image.as_flattened().len() {
+            target.as_flattened_mut()[offset] = 0;
+            if offset + 1 < image.as_flattened().len() {
+                assert_eq!(
+                    diagnostic_store::verify(&image, &target, true),
+                    Err(diagnostic_store::Error::Readback)
+                );
+                restart(&target, Mount::RebuiltDirectory(2));
+            }
+        }
+        diagnostic_store::verify(&image, &target, true).unwrap();
+        restart(&target, Mount::Restored(3));
+        assert_eq!(records, independent_records());
+    }
 }
