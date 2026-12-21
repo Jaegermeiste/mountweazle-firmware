@@ -5,7 +5,7 @@
 | EXP-01 | Pin stable upstream tag/SHA vs master; exact stock toolchain, source paths, license and command inventory | M0 |
 | EXP-02 | Actual V4.1 MCU/flash/SRAM, app and packer/bootloader limits, erase map, persistent-region survival, recovery path | M0 |
 | EXP-03 | C/Rust ABI/linkage, staticlib sections, panic/reset safety, memory/stack/timing; no change to selected hybrid policy without approval | M0 |
-| EXP-04 | Endpoint/USB RAM capacity for BOT+CDC, class dispatch and separate legacy channel, stable identifiers | M1 |
+| EXP-04 | Endpoint/USB RAM capacity for BOT+CDC, class dispatch and separate Flux mode channel, stable identifiers | M1 |
 | EXP-05 | Actual Windows GenSFloppy vs GenDisk binding and UFI/SCSI/CBI/BOT combinations, format track semantics and capacity handling; [paired Windows observations](engineering/M1_DIRECT_IDENTITY.md), reference drive optional | M1 |
 | EXP-06 | Multi-LUN driver classification and A/B assignment, diagnostic GPT/FAT fixed disk NO_DRIVE_LETTER and user recovery across OSes | M1 |
 | EXP-07 | Diagnostic snapshot coherence, writable FAT staging and editor temp/rename, durable ACK, corruption recovery and flash budgets | M1 |
@@ -32,7 +32,7 @@ Proposed additions from the [external UFI review](EXTERNAL_UFI_REVIEW.md#test-in
 
 ## Proposed media trust validation
 
-**EXP-23 · M1, M3 and later regressions.** [Untrusted floppy data and controller isolation](engineering/MEDIA_TRUST.md) tracks T-SEC-01 across diagnostic separation, native decoding, passive metadata, memory protection feasibility and legacy safety. Review the boundary before M3 integration. No physical result or architecture change is implied.
+**EXP-23 · M1, M3 and later regressions.** [Untrusted floppy data and controller isolation](engineering/MEDIA_TRUST.md) tracks T-SEC-01 across diagnostic separation, native decoding, passive metadata, memory protection feasibility and Flux mode safety. Review the boundary before M3 integration. No physical result or architecture change is implied.
 
 The [M0 assessment](engineering/M0_EXECUTION.md) records the pinned host/firmware command inventory, repeat stock builds and mixed-link proof. EXP-02 has a saved board-family/SRAM capture, official rollback artifact and packer/bootloader analysis. Exact installed flash density, persistence placement and physical recovery remain open. EXP-03 has passed host and ARM link checks; production fault handling, stack high-water and runtime timing remain open. The [variant and endpoint budget](engineering/M0_RESOURCE_BUDGET.md) supports EXP-19. EXP-04–08 still require the appropriate M1 tests.
 

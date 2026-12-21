@@ -60,4 +60,4 @@ Lifecycle: STAGED → VALIDATING → AWAITING_CONFIRMATION (if applicable) → Q
 | erase/format maintenance, write-based scan, FS repair | destructive; explicit exact confirmation, physical safety; write-based scan/FS repair deferred |
 | advanced reconstruction | RO archival future; explicit, labeled output |
 
-Native host format/write is ordinary host storage operation under write policies, not mandatory file-command confirmation on each SCSI write. Explicit destructive maintenance is separate. Legacy commands retain compatibility subject to safety and documented policy, not arbitrary new host shim.
+In Mount mode, host formatting or writing is ordinary host storage operation under write policies, not mandatory file-command confirmation on each SCSI write. Explicit destructive maintenance is separate. Flux mode commands retain compatibility subject to safety and documented policy, not arbitrary new host shim.

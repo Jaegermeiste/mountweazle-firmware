@@ -3,7 +3,14 @@
 **Requirements Baseline 1.0 — approved December 10, 2026**  
 *From flux to filesystem.*
 
-MountWeazle is an independent open-source extension of Greaseweazle firmware. It adds native removable floppy storage, intelligent media/drive management, diagnostics, live driverless maintenance and preservation while retaining upstream raw flux access. V4.1 and Windows 11 are the primary V1 targets. Linux/macOS are intended future formally supported targets.
+MountWeazle is an independent open-source extension of Greaseweazle firmware. It targets native removable floppy storage, intelligent media/drive management, diagnostics, live driverless maintenance and preservation while retaining upstream raw flux access. V4.1 and Windows 11 are the primary V1 targets. Linux/macOS are intended future formally supported targets.
+
+## Firmware modes
+
+**Mount mode** is the planned cold-start default for operating-system storage.
+**Flux mode** is the explicitly selected mode for Greaseweazle tools.
+In ADR-001 and MW-LEG-02 the earlier names Native and Legacy refer to Mount and Flux respectively.
+See [safe mode transitions](ARCHITECTURE.md#state-and-mode-transitions).
 
 ## Install into the fork
 Extract the archive into a temporary directory. Copy `AGENTS.md` and `docs/mountweazle/` into the **root of the firmware fork**, reviewing any existing AGENTS.md before merging. Do not overwrite upstream README/license. Open that root in Codex under WSL. No firmware source or executable binary is included. The package is not a firmware release.

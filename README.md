@@ -18,11 +18,18 @@ MountWeazle is currently under active development. The upstream Greaseweazle fir
 
 MountWeazle-specific native storage functionality has not yet been implemented or qualified. This repository should not currently be considered production-ready firmware.
 
+## Planned firmware modes
+
+- **Mount mode** is the planned default at power-on. Windows handles files and folders through its built-in storage drivers.
+- **Flux mode** gives Greaseweazle tools exclusive drive access for raw flux capture and playback. The host must safely release the affected volumes before switching.
+
+Neither mode is qualified for use on physical disks yet.
+
 ## Project Objectives
 
 - **Native operating system integration:** Present physical floppy disk drives through standard USB storage protocols, leveraging existing operating system drivers.
 - **Traditional floppy disk access:** Target conventional drive-letter assignments, removable-media behavior, and native read, write, and format operations.
-- **Full Greaseweazle compatibility:** Preserve upstream raw-flux functionality through an explicitly selectable legacy operating mode.
+- **Full Greaseweazle compatibility:** Preserve upstream raw-flux functionality in explicitly selected Flux mode.
 - **Data integrity and preservation:** Protect aging magnetic media through physical write-through, configurable readback verification, bounded error recovery, and preservation policies.
 - **Hardware extensibility:** Support multiple physical drive mechanisms through configurable hardware and media profiles.
 - **Comprehensive diagnostics:** Provide controller, mechanism, and media health monitoring, structured persistent logging, and performance telemetry.
@@ -42,7 +49,7 @@ MountWeazle-specific native storage functionality has not yet been implemented o
 | Native disk formatting | V1 |
 | Verified physical write-through | V1 |
 | Configurable caching and recovery | V1 |
-| Legacy Greaseweazle command compatibility | V1 |
+| Greaseweazle command compatibility in Flux mode | V1 |
 | BIOS-style power-on self-test | V1 |
 | Serialized motor startup | V1 |
 | Software write protection and preservation mode | V1 |
@@ -69,7 +76,7 @@ The architecture separates:
 - Logical block mapping and caching
 - Drive and media management
 - Recording formats and codecs
-- Native and legacy operating modes
+- Mount and Flux modes
 - Data integrity and physical safety enforcement
 - Configuration and maintenance
 - Diagnostics, health monitoring, and event logging
