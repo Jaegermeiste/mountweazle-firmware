@@ -137,3 +137,40 @@ Using the same Thumb layout measurement as above, two roles grew from
 observations, runtime and a bound target. The model remains outside both
 production and debug firmware. Hardware timing, write protection, actual
 motor operation, physical media and milestone acceptance remain open.
+
+## Interrupted motion and bounded recovery
+
+Local follow-up on 09b7144 for #30–33, MW-DRV-01/04/06, MW-HW-02,
+MW-REL-01 and MW-HLT-01 under ADR-002/005/017. The virtual drive now owns
+the next allowed STEP time and its remaining inward travel. Previously a
+cancel followed by another home could issue two pulses at one instant.
+Resetting and retrying against a stuck-low TRACK0 could also exceed the
+79-step cap of the synthetic 80-cylinder profile. Both failures were
+reproduced before changing the model.
+
+- Start with at most cylinders minus one inward steps. A commanded seek
+  updates the bound to the simulated destination of each individual step.
+  Homing consumes it one step at a time. Allow a final TRACK0 observation
+  at zero budget. Otherwise quarantine only that drive for excess travel.
+- Keep the deadline and travel bound across cancel, reset and fresh attach
+  to the same simulated mechanism. Preserve the longer final settling delay.
+  A replacement mechanism starts with a separate fixture. This model cannot
+  infer actual head position from pulses or preserve RAM through power loss.
+- On explicit recovery, keep position unknown until TRACK0 is rechecked
+  after settling. A missing or contradictory signal fails recovery. A reset
+  during confirmation releases selection and leaves reads and writes denied.
+  Startup POST retains its original initial TRACK0 check and spin sequence.
+
+The seven added regressions include three interruption paths at three step
+intervals, repeated resets, a one-step reversal, peer access after failure,
+sensor changes during settling, last-step arrival on 1/2/40/80 cylinders
+and reset during confirmation. The previous long-stall test now uses a
+fresh controller since reattaching the exhausted drive must not restore
+its budget. All 32 tests passed including Valgrind, ASan and Miri. LLVM
+reported 736/746 lines, 255/282 branches and 79/79 functions. Only the
+locations of the six reviewed lines changed. Miss limits remain unchanged.
+
+Thumb type measurements for two and three roles rose from 584/816 to
+616/864 bytes respectively. No target linkage. Reproduce with the quality
+commands above. The physical STEP waveform, sensor settling, fault response
+and continuity through actual resets require separate bench validation.

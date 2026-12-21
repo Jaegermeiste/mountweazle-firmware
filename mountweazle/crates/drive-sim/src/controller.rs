@@ -125,6 +125,10 @@ struct Drive {
     deadline: u64,
     started: u64,
     evidence_since: u64,
+    // Belong to the mechanism, not a cancellable command. A reset cannot
+    // undo a pulse, shorten the next interval or grant more inward travel.
+    next_step_ms: u64,
+    inward_left: u16,
     last_edge: Option<u64>,
     min_period: u64,
     max_period: u64,
@@ -181,6 +185,11 @@ impl Drive {
         }
         self.last_edge = Some(now);
     }
+    fn step(&mut self, now: u64, delay_ms: u32, inward_left: u16) {
+        self.motion.steps = self.motion.steps.saturating_add(1);
+        self.next_step_ms = now + u64::from(delay_ms);
+        self.inward_left = inward_left;
+    }
     fn stop(&mut self) {
         self.motion.motor = Motor::Off;
         self.last_edge = None;
@@ -189,8 +198,8 @@ impl Drive {
 
 #[derive(Clone, Copy)]
 enum Job {
-    Home {
-        left: u16,
+    Home,
+    ConfirmHome {
         due: u64,
     },
     Spin,
@@ -248,7 +257,10 @@ impl<const UNITS: usize> Controller<UNITS> {
         }
         Ok(Self {
             profiles,
-            drives: [Drive::default(); UNITS],
+            drives: profiles.map(|profile| Drive {
+                inward_left: profile.map_or(0, |profile| profile.spec.cylinders - 1),
+                ..Drive::default()
+            }),
             signals: [Signals::default(); UNITS],
             checks,
             now: 0,
@@ -350,13 +362,8 @@ impl<const UNITS: usize> Controller<UNITS> {
     }
     fn start_home(&mut self, role: usize, profile: Profile) {
         self.motion_timeout = self.now + motion_budget(profile);
-        self.job = Some((
-            role,
-            Job::Home {
-                left: profile.spec.cylinders - 1,
-                due: self.now,
-            },
-        ));
+        self.drives[role].motion.home = Outcome::Skipped;
+        self.job = Some((role, Job::Home));
     }
     pub fn seek(&mut self, role: usize, target: u16) -> Result<(), Denied> {
         let profile = self.eligible(role)?;
@@ -440,7 +447,7 @@ impl<const UNITS: usize> Controller<UNITS> {
         if let Some((active, job)) = self.job
             && active == role
         {
-            if matches!(job, Job::Seek { .. } | Job::Home { .. }) {
+            if matches!(job, Job::Seek { .. } | Job::Home) {
                 self.drives[role].motion.cylinder = None;
             }
             self.job = None;
@@ -645,7 +652,9 @@ impl<const UNITS: usize> Controller<UNITS> {
     }
 
     fn motion_turn(&mut self, role: usize, job: Job) {
-        if matches!(job, Job::Home { .. } | Job::Seek { .. }) && self.now >= self.motion_timeout {
+        if matches!(job, Job::Home | Job::ConfirmHome { .. } | Job::Seek { .. })
+            && self.now >= self.motion_timeout
+        {
             self.fail(role, Fault::Timeout);
             return;
         }
@@ -656,37 +665,40 @@ impl<const UNITS: usize> Controller<UNITS> {
         let spec = profile.spec;
         let drive = &mut self.drives[role];
         match job {
-            Job::Home { left, due } if self.now >= due => match self.signals[role].track_zero {
+            Job::Home if self.now >= drive.next_step_ms => match self.signals[role].track_zero {
                 Some(true) => {
-                    drive.motion.home = Outcome::Pass;
-                    drive.motion.cylinder = Some(0);
+                    drive.inward_left = 0;
                     if self.post.is_some() {
+                        drive.motion.home = Outcome::Pass;
+                        drive.motion.cylinder = Some(0);
                         drive.motion.motor = Motor::Queued;
                         self.job = Some((role, Job::Spin));
                     } else {
                         // Hold ownership through head settling and recheck TRACK0.
                         self.job = Some((
                             role,
-                            Job::Seek {
-                                target: 0,
+                            Job::ConfirmHome {
                                 due: self.now + u64::from(spec.settle_ms),
                             },
                         ));
                     }
                 }
-                Some(false) if left > 0 => {
-                    drive.motion.steps = drive.motion.steps.saturating_add(1);
-                    self.job = Some((
-                        role,
-                        Job::Home {
-                            left: left - 1,
-                            due: self.now + u64::from(spec.step_ms),
-                        },
-                    ));
+                Some(false) if drive.inward_left > 0 => {
+                    drive.step(self.now, spec.step_ms, drive.inward_left - 1);
                 }
                 Some(false) => self.fail(role, Fault::Travel),
                 None => self.fail(role, Fault::Sensor),
             },
+            Job::ConfirmHome { due } if self.now >= due => {
+                if self.signals[role].track_zero == Some(true) {
+                    drive.motion.home = Outcome::Pass;
+                    drive.motion.cylinder = Some(0);
+                    drive.evidence_since = self.now;
+                    self.release(role);
+                } else {
+                    self.fail(role, Fault::Sensor);
+                }
+            }
             Job::Spin if drive.motion.motor == Motor::Ready => {
                 self.job = Some((
                     role,
@@ -726,17 +738,17 @@ impl<const UNITS: usize> Controller<UNITS> {
                         current + 1
                     };
                     drive.motion.cylinder = Some(next);
-                    drive.motion.steps = drive.motion.steps.saturating_add(1);
                     let delay = if next == target {
                         spec.settle_ms.max(spec.step_ms)
                     } else {
                         spec.step_ms
                     };
+                    drive.step(self.now, delay, next);
                     self.job = Some((
                         role,
                         Job::Seek {
                             target,
-                            due: self.now + u64::from(delay),
+                            due: drive.next_step_ms,
                         },
                     ));
                 }

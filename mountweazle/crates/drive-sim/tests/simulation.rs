@@ -219,9 +219,14 @@ fn bounded_home_stuck_sensor_and_slow_scheduler_isolate_failure() {
     assert!(sim.finish(read));
     sim.fresh_attach();
     sim.tick(1400, GOOD, [low, SIGNAL]).unwrap();
+    // Reattachment to the same mechanism cannot renew exhausted travel.
+    assert_eq!(sim.motion(0).unwrap().fault, Some(Fault::Travel));
+    assert_eq!(sim.motion(0).unwrap().steps, 79);
+    let mut sim = pair();
+    sim.tick(1400, GOOD, [low, SIGNAL]).unwrap();
     sim.tick(5000, GOOD, [low, SIGNAL]).unwrap();
     assert_eq!(sim.motion(0).unwrap().fault, Some(Fault::Timeout));
-    assert_eq!(sim.motion(0).unwrap().steps, 80);
+    assert_eq!(sim.motion(0).unwrap().steps, 1);
     sim.tick(5001, GOOD, [Signals::default(); 2]).unwrap();
     assert_eq!(sim.motion(1).unwrap().fault, Some(Fault::Sensor));
 }
@@ -902,4 +907,186 @@ fn speed_evidence_expires_and_must_be_wholly_after_motion_or_replacement() {
         .unwrap();
     assert!(!sim.finish(active));
     assert_eq!(sim.begin(0, Access::Write, 8, 1), Err(Denied::Unsafe));
+}
+
+#[test]
+fn repeated_rehoming_cannot_bypass_profile_step_spacing() {
+    let away = Signals {
+        track_zero: Some(false),
+        ..SIGNAL
+    };
+    for step_ms in [LIMIT.min_step_ms, BENCH.settle_ms + 1, 60_000] {
+        let spec = Mechanism { step_ms, ..BENCH };
+        let profile = Profile::checked(0, spec, LIMIT, Some(spec)).unwrap();
+        let interval = u64::from(step_ms);
+        for interruption in 0..3 {
+            let mut sim = Controller::new([Some(profile)], 1, GOOD).unwrap();
+            sim.tick(0, GOOD, [away]).unwrap();
+            match interruption {
+                0 => {
+                    sim.cancel(0);
+                    sim.home(0).unwrap();
+                }
+                1 => {
+                    sim.reset();
+                    sim.home(0).unwrap();
+                }
+                _ => sim.fresh_attach(),
+            }
+            for time in [0, interval - 1] {
+                sim.tick(time, GOOD, [away]).unwrap();
+                assert_eq!(sim.motion(0).unwrap().steps, 1);
+            }
+            sim.tick(interval, GOOD, [away]).unwrap();
+            assert_eq!(sim.motion(0).unwrap().steps, 2);
+        }
+    }
+}
+
+#[test]
+fn repeated_abort_does_not_refill_inward_travel() {
+    let away = Signals {
+        track_zero: Some(false),
+        ..SIGNAL
+    };
+    let mut sim = pair();
+    let travel = u64::from(BENCH.cylinders - 1);
+    for pulse in 0..=travel {
+        if pulse != 0 {
+            sim.reset();
+            sim.home(0).unwrap();
+        }
+        sim.tick(pulse * u64::from(BENCH.step_ms), GOOD, [away, SIGNAL])
+            .unwrap();
+    }
+    let state = sim.motion(0).unwrap();
+    assert_eq!(u64::from(state.steps), travel);
+    assert_eq!(state.fault, Some(Fault::Travel));
+    assert_eq!(sim.selected_unit(), None);
+    assert!(!sim.write_gate());
+    assert_eq!(sim.home(0), Err(Denied::Unavailable));
+    sim.home(1).unwrap();
+    sim.tick(400, GOOD, [away, SIGNAL]).unwrap();
+    sim.tick(400 + u64::from(BENCH.settle_ms), GOOD, [away, SIGNAL])
+        .unwrap();
+    assert_eq!(sim.motion(1).unwrap().home, Outcome::Pass);
+}
+
+#[test]
+fn abort_after_outward_step_does_not_authorize_a_full_stroke() {
+    let mut sim = ready();
+    let away = Signals {
+        track_zero: Some(false),
+        ..SIGNAL
+    };
+    sim.seek(0, 10).unwrap();
+    sim.tick(2026, GOOD, [SIGNAL; 2]).unwrap();
+    sim.cancel(0);
+    sim.home(0).unwrap();
+    sim.tick(2027, GOOD, [away, SIGNAL]).unwrap();
+    assert_eq!(sim.motion(0).unwrap().steps, 1);
+    sim.tick(2030, GOOD, [away, SIGNAL]).unwrap();
+    sim.tick(2034, GOOD, [away, SIGNAL]).unwrap();
+    let state = sim.motion(0).unwrap();
+    assert_eq!(state.steps, 2);
+    assert_eq!(state.fault, Some(Fault::Travel));
+    assert_eq!(state.home, Outcome::Fail);
+    assert!(!sim.write_gate());
+}
+
+#[test]
+fn recovery_requires_stable_track_zero_through_settling() {
+    for sensor in [Some(false), None, Some(true)] {
+        let mut sim = ready();
+        sim.home(0).unwrap();
+        sim.tick(2026, GOOD, [SIGNAL; 2]).unwrap();
+        assert_ne!(sim.motion(0).unwrap().home, Outcome::Pass);
+        assert_eq!(sim.begin(0, Access::Write, 7, 10), Err(Denied::Busy));
+        let check = Signals {
+            track_zero: sensor,
+            ..SIGNAL
+        };
+        sim.tick(2026 + u64::from(BENCH.settle_ms), GOOD, [check, SIGNAL])
+            .unwrap();
+        let state = sim.motion(0).unwrap();
+        if sensor == Some(true) {
+            assert_eq!(state.home, Outcome::Pass);
+            assert_eq!(state.cylinder, Some(0));
+        } else {
+            assert_eq!(state.home, Outcome::Fail);
+            assert_eq!(state.fault, Some(Fault::Sensor));
+            assert_eq!(state.cylinder, None);
+        }
+        assert_eq!(state.steps, 0);
+        assert!(!sim.write_gate());
+    }
+}
+
+#[test]
+fn cancelled_last_step_preserves_the_longer_settling_interval() {
+    let mut sim = ready();
+    let away = Signals {
+        track_zero: Some(false),
+        ..SIGNAL
+    };
+    sim.seek(0, 1).unwrap();
+    let start = 2026;
+    sim.tick(start, GOOD, [SIGNAL; 2]).unwrap();
+    sim.reset();
+    sim.home(0).unwrap();
+    let due = start + u64::from(BENCH.settle_ms);
+    sim.tick(due - 1, GOOD, [away, SIGNAL]).unwrap();
+    assert_eq!(sim.motion(0).unwrap().steps, 1);
+    sim.tick(due, GOOD, [away, SIGNAL]).unwrap();
+    assert_eq!(sim.motion(0).unwrap().steps, 2);
+    sim.tick(due + u64::from(BENCH.step_ms), GOOD, [SIGNAL; 2])
+        .unwrap();
+    assert_eq!(sim.motion(0).unwrap().fault, None);
+}
+
+#[test]
+fn travel_exhaustion_still_permits_a_track_zero_observation_on_the_last_step() {
+    for cylinders in [1, 2, 40, 80] {
+        let spec = Mechanism { cylinders, ..BENCH };
+        let profile = Profile::checked(0, spec, LIMIT, Some(spec)).unwrap();
+        let mut sim = Controller::new([Some(profile)], 1, GOOD).unwrap();
+        let interval = u64::from(spec.step_ms);
+        let travel = u64::from(cylinders - 1);
+        let away = Signals {
+            track_zero: Some(false),
+            ..SIGNAL
+        };
+        for pulse in 0..travel {
+            sim.tick(pulse * interval, GOOD, [away]).unwrap();
+            sim.fresh_attach();
+        }
+        let arrived = travel * interval;
+        sim.tick(arrived, GOOD, [SIGNAL]).unwrap();
+        let state = sim.motion(0).unwrap();
+        assert_eq!(u64::from(state.steps), travel);
+        assert_eq!(state.home, Outcome::Pass);
+        assert_eq!(state.fault, None);
+        assert_eq!(state.cylinder, Some(0));
+        assert_eq!(state.motor, Motor::Starting);
+    }
+}
+
+#[test]
+fn reset_during_track_zero_confirmation_never_grants_position_or_write_access() {
+    let mut sim = ready();
+    sim.home(0).unwrap();
+    sim.tick(2026, GOOD, [SIGNAL; 2]).unwrap();
+    assert_eq!(sim.motion(0).unwrap().cylinder, None);
+    sim.reset();
+    sim.request_motor(0).unwrap();
+    for now in [2100, 2600, 2612, 2812] {
+        sim.tick(now, GOOD, [sample_at(2812), SIGNAL]).unwrap();
+    }
+    let state = sim.motion(0).unwrap();
+    assert_eq!(state.motor, Motor::Ready);
+    assert_eq!(state.cylinder, None);
+    assert_ne!(state.home, Outcome::Pass);
+    assert_eq!(sim.begin(0, Access::Write, 7, 10), Err(Denied::Unsafe));
+    assert_eq!(sim.begin(0, Access::Read, 7, 10), Err(Denied::Unsafe));
+    assert!(!sim.write_gate());
 }

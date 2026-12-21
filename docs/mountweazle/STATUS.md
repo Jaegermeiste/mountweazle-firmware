@@ -1312,3 +1312,9 @@ physical validation and milestone acceptance remain pending. M5 is deferred.
 Local [connector and write evidence](engineering/M2_SIMULATION.md#connector-order-write-observations-and-health-snapshots)
 for #30–33 passed 25 tests. Model-only coverage reached 98.65% lines
 and 90.29% branch outcomes. M1 remains the integration prerequisite.
+
+### M2 bounded motion follow-up on 09b7144
+
+The local [interrupted motion tests](engineering/M2_SIMULATION.md#interrupted-motion-and-bounded-recovery)
+exercise #30–33 without physical signals. All 32 simulator tests passed.
+M1 still gates integration and physical validation remains open.
