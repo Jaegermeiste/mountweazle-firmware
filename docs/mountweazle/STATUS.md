@@ -1270,3 +1270,17 @@ The [local M1 follow-up](engineering/M1_IRQ_COVERAGE.md) adds reset and
 completion simulations, synthetic volume reconstruction and core regression
 checks. Host results reached 99.41% lines and 90.80% measured branch outcomes.
 M1 remains open pending hardware and Windows evidence. No device operations.
+
+### M1 terminal sessions and identity comparisons · 2026-12-21 UTC
+
+Development base `059270c` passed seven hosted workflows and all four
+managed analyses. [PID request 1457](https://github.com/pidcodes/pidcodes.github.com/pull/1457)
+still requires maintainer review. Both checks succeeded and the default
+registry tree had no 4D57 entry. Keep the native USB identity unassigned.
+
+Local work for #25/#27 corrected queued replies across terminal close and
+exercised [stopped receive ownership](engineering/M1_IRQ_COVERAGE.md#terminal-close-and-reopen--2026-12-21).
+For #29 the [Windows comparison](engineering/M1_DIRECT_IDENTITY.md#cross-experiment-review--2026-12-21)
+checks four experimental pairs together. The host simulations leave real
+interrupt timing, DTR behavior, persistence and Windows bindings open.
+No change to M1 acceptance or authority for hardware work.

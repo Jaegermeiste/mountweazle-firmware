@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Compare private Windows observations by logical role across two enumerations."""
+"""Compare private Windows observations by logical role across enumerations."""
 import argparse
 from datetime import datetime
 import json
@@ -9,6 +9,8 @@ import sys
 from compare_identity import BINDING_FIELDS, compare, load
 
 ROLES = ("drive_a", "drive_b", "diagnostics")
+EVENTS = ("reconnect", "reset", "restart", "resume")
+PHASES = ("before", "after")
 
 
 def binding(node):
@@ -45,7 +47,7 @@ def review(before, after, role):
     return report
 
 
-def review_pairs(pairs):
+def read_pairs(pairs):
     # The operator maps each role from the bus trace. Schema 1 deliberately
     # omits instance paths, so this cannot establish unique physical ancestry.
     seen = []
@@ -63,25 +65,73 @@ def review_pairs(pairs):
             times[phase].append(datetime.fromisoformat(
                 sample["ObservedUtc"].replace("Z", "+00:00")))
             samples.append(sample)
-        result[role] = review(*samples, role)
+        result[role] = samples
     if len(builds) != 1 or max(times[0]) >= min(times[1]):
         raise ValueError("inconsistent sessions")
+    return result, min(times[0]), max(times[1])
+
+
+def review_pairs(pairs):
+    samples, _, _ = read_pairs(pairs)
+    return {role: review(*pair, role) for role, pair in samples.items()}
+
+
+def review_series(directory, roles):
+    """One fixed layout and descriptor variant, with independent event pairs."""
+    if not roles or len(set(roles)) != len(roles) or not set(roles) <= set(ROLES):
+        raise ValueError("invalid roles")
+    reference = {}
+    windows = []
+    result = {}
+    for event in EVENTS:
+        paths = {role: [directory / event / f"{role}-{phase}.json" for phase in PHASES]
+                 for role in roles}
+        samples, start, end = read_pairs(paths)
+        # Reusing any capture across events, even a renamed copy, overlaps
+        # these closed intervals. The order of the experiments is free.
+        if any(start <= finish and begin <= end for begin, finish in windows):
+            raise ValueError("overlapping experiments")
+        windows.append((start, end))
+        for role, (before, after) in samples.items():
+            anchor = reference.setdefault(role, before)
+            if anchor["WindowsBuild"] != before["WindowsBuild"]:
+                raise ValueError("inconsistent build")
+            pair = review(before, after, role)
+            baseline = review(anchor, before, role)
+            result[f"{event}/{role}"] = {
+                "pair_needs_review": pair["needs_review"],
+                "same_binding_as_reconnect": baseline["same_binding_chain"],
+                "same_ids_as_reconnect": baseline["same_identifier_chain"],
+                "needs_review": pair["needs_review"] or baseline["needs_review"],
+            }
     return result
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("--series", type=Path, action="append",
+                        help="private folder of four independent event pairs")
+    parser.add_argument("--roles", nargs="+", choices=ROLES, action="append",
+                        help="expected roles for --series")
     for role in ROLES:
         parser.add_argument("--" + role.replace("_", "-"), nargs=2, type=Path,
                             metavar=("BEFORE", "AFTER"), action="append")
     args = vars(parser.parse_args(argv))
+    directories = args.pop("series") or []
+    expected = args.pop("roles") or []
     roles = {role: values for role, values in args.items() if values}
-    if not roles or any(len(values) != 1 for values in roles.values()):
+    if directories or expected:
+        if len(directories) != 1 or len(expected) != 1 or roles:
+            parser.error("Supply --series and --roles once each without individual pairs")
+    elif not roles or any(len(values) != 1 for values in roles.values()):
         parser.error("Supply each observed role once with two reports")
     try:
-        result = review_pairs({role: values[0] for role, values in roles.items()})
+        if directories:
+            result = review_series(directories[0], expected[0])
+        else:
+            result = review_pairs({role: values[0] for role, values in roles.items()})
     except (OSError, ValueError, TypeError, AttributeError, RecursionError):
-        print("Check distinct schema-1 files, common build and session order privately.",
+        print("Check expected roles, distinct schema-1 files, common build and session times privately.",
               file=sys.stderr)
         return 2
     print(json.dumps(result, sort_keys=True))

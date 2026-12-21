@@ -89,3 +89,45 @@ Codex reviewed usb-lifetime, usb-packet-capacity and media-authority. The
 reordered slot map is confined to a fresh host fixture with bounded roles.
 Evidence in ignored `.session/m1-direct/`. Hosted results for the preceding
 commit do not cover these changes. No supported user-facing behavior changed.
+
+## Cross-experiment review · 2026-12-21
+
+For #29, MW-USB-02 and T-USB-02 amendment 1, compare the same logical
+roles across experiments as well as within each pair. A driver can change
+between experiments even if each before/after comparison passes.
+
+Use a private folder per Windows build, controller, firmware, descriptor
+variant, host port, topology, layout and letter-availability case. Within it
+use four folders named `reconnect`, `reset`, `restart` and `resume`.
+For each selected role put the two original schema-1 reports in each folder,
+for example `reset/drive_a-before.json` and `reset/drive_a-after.json`.
+Select roles from the intended experiment, never from which files survived.
+For a diagnostics-only run select just `diagnostics`.
+
+```sh
+python3 -B docs/mountweazle/engineering/repeat_identity.py \
+    --series "$PRIVATE_SERIES" --roles drive_a drive_b diagnostics
+```
+
+This offline command reads only the requested files. It expects 8 captures
+per role, up to 24. The four experiments can occur in any order. Each must
+have a separate time window, with all before captures preceding every after
+capture. Use the original pair command for partial evidence or overlapping
+experiments. Keep timestamps as recorded.
+
+- Exit 0 means the selected pairs passed the existing screens and every
+  before capture matched that role's pre-reconnect identifiers and binding.
+- Exit 1 identifies event/role combinations to inspect. A changed binding
+  or identifier chain can affect several rows if the reference changed.
+  Use individual pair review to investigate. Never infer which observation
+  is correct from the number of matching rows.
+- Exit 2 indicates invalid inputs, including missing files or a mixed build.
+  The output omits paths, identifiers and driver values for capture errors.
+
+The checker cannot establish that the reported event occurred, verify
+physical ancestry, detect relabelled or edited evidence, or certify letter
+assignment. Confirm those independently. Safe removal, cold attach and
+actual Windows formatting remain distinct [host checks](../USB_HOST.md).
+Six new synthetic cases cover single and composite series, role isolation,
+pair and inter-experiment changes, UTF-16, incomplete or reused evidence,
+mixed arguments and build changes. No live Windows evidence was collected.

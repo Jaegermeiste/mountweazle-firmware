@@ -219,9 +219,11 @@ impl DiagnosticIo {
             self.port.extension_len = None;
             self.remainder = None;
             self.discard_rx = !self.rx.available();
-            if self.port.reply == Some(UNKNOWN) {
-                self.port.reply = None;
-            }
+            // A new terminal must not inherit an unsent reply. An IN bank
+            // already handed to USB still owns its ticket through ACK or reset.
+            self.port.reply = None;
+            self.port.recovery_requested =
+                self.recovery_acked || self.pending == Some(RECOVERY_REPLY);
         }
         reply
     }
@@ -244,6 +246,23 @@ impl DiagnosticIo {
         }
         self.rx.submit()
     }
+
+    /// Retire an OUT bank stopped by the adapter on DTR close. The caller
+    /// must serialize with reset and verify NAK, no pending completion and
+    /// no queued callback before declaring idle. Otherwise keep the ticket
+    /// for the ordinary late-packet discard path. Never synthesize an IN ACK.
+    pub fn retire_closed_out(
+        &mut self,
+        ticket: crate::completion::Ticket<CDC_OUT>,
+        idle: bool,
+    ) -> bool {
+        if !self.discard_rx || !self.rx.complete(ticket, idle) {
+            return false;
+        }
+        self.discard_rx = false;
+        true
+    }
+
     /// Accept one entire completed packet, including any suffix after LF.
     /// A stale ticket never consumes bytes. A malformed count invalidates
     /// the partial line through the next LF, preventing command splicing.

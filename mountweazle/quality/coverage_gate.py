@@ -19,7 +19,7 @@ LIMITS = {
     "flash_service.rs": (3, 3),
     "foreground.rs": (1, 1),
     "journal_pools.rs": (1, 7),
-    "native_usb.rs": (0, 11),
+    "native_usb.rs": (0, 10),
     "persistence.rs": (5, 10),
     "record.rs": (0, 2),
     "retained.rs": (0, 7),

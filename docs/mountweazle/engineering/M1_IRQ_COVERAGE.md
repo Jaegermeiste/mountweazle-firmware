@@ -71,3 +71,48 @@ No evidence here authorizes target access, firmware programming or media use.
 The next hardware input is identification of the disconnected probe and
 connector. Seek separate permission for read-only inspection. Preserve
 separate USB personalities as fallback. No M1 exit or release claim.
+
+## Terminal close and reopen · 2026-12-21
+
+Local follow-up to `059270c` for #25 and #27, MW-USB-03, MW-DIAG-05,
+MW-LOG-02, MW-TST-01 and ADR-015/019. The initial foreground regression
+failed when a parsed RECOVER was waiting for an IN slot. Dropping DTR,
+then reopening and polling an idle slot, transmitted the old response.
+The generic subscription close path had left STATUS and RECOVER queued.
+
+On a DTR falling edge, discard unsent replies, input suffixes, partial
+commands and the subscription. An IN packet already handed to USB retains
+its original ticket. A submitted recovery reply still requires its matching
+ACK. A previously acknowledged request survives once. A later queued
+command cannot inherit the ACK. The host can still see an already staged
+packet. A terminal that holds DTR high needs STOP to end the subscription.
+
+For an armed OUT bank the adapter has two paths under serialization with
+bus reset. Reset always takes priority.
+
+1. If a packet arrived or quiescence is uncertain, keep the old ticket.
+   Discard its eventual completion without parsing it. This conservative
+   path can discard the first new command if the old bank remains armed.
+2. After the controller has stopped reception, confirm NAK, no pending
+   transfer flag and no captured or queued callback. Only then call
+   `DiagnosticIo::retire_closed_out` with the original ticket and confirmed
+   idle state. Forget the ticket only on success. Resume normal foreground
+   planning with a stopped bank. Never infer idle from DTR alone.
+
+The host bridge exercised both orders of STATUS and RECOVER in one packet
+with BOT IN outstanding. It also modelled a quiet stop and a packet arriving
+during close. The next STATUS succeeded in both simulations. Only the model
+supplies the stop confirmation so far. On the target, verify endpoint stop
+and flag readback, reset precedence, delayed callbacks, first command after
+reopen and uninterrupted storage traffic before claiming live operation.
+
+Local results in `.session/m1-619/` include the failing regression, fixed
+suite, 175 Rust tests per profile, Clippy, ASan, Memcheck, 18 targeted Miri
+and TSan tests each, seed 619 million-case stress, nine host bridge tests
+under Memcheck and 49 engineering tests. Lines 3,704/3,726 (99.41%),
+branches 953/1,048 (90.94%). The native USB missed-branch ceiling decreased
+from 11 to 10. Production/debug growth probes remain 63,596/65,204 flash
+bytes and 21,984/22,112 static SRAM bytes. Unlinked paths may cost more in
+a complete target image. Reviewed ticket ownership, stale ACK rejection,
+PMA separation and recovery boundaries. No new dependencies, drive access,
+flash operations or changes to legacy transport.

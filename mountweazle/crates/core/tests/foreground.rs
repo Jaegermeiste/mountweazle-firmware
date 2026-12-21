@@ -166,3 +166,124 @@ fn recovery_requires_physical_ack_and_stops_further_output() {
     assert!(done.receive.is_none() && done.transmit.is_none());
     assert!(owner.diagnostics().unwrap().take_recovery_request());
 }
+
+#[test]
+fn terminal_close_discards_unsent_replies_but_preserves_submitted_recovery() {
+    use mountweazle_core::composite::Reply;
+    let dtr = |value| [0x21, 0x22, value, 0, 0, 0, 0, 0];
+    let idle = || Turn {
+        rx: Some(Idle),
+        tx: Some(Idle),
+    };
+    for command in [
+        b"RECOVER\n".as_slice(),
+        b"STATUS\n",
+        b"FOLLOW TRACE\n",
+        b"STATUS\nRECOVER\n",
+    ] {
+        let mut owner = Composite::default();
+        let mut log = logger();
+        assert!(log.configure(&mut owner, 0));
+        assert_eq!(log.setup(&mut owner, dtr(1)), Reply::Ack);
+        let ticket = poll(&mut owner, &mut log, 0, idle())
+            .unwrap()
+            .receive
+            .unwrap();
+        let queued = Turn {
+            rx: Some(Complete((ticket, command))),
+            tx: None,
+        };
+        assert!(
+            poll(&mut owner, &mut log, 1, queued)
+                .unwrap()
+                .transmit
+                .is_none()
+        );
+        assert_eq!(log.setup(&mut owner, dtr(0)), Reply::Ack);
+        assert_eq!(log.setup(&mut owner, dtr(1)), Reply::Ack);
+        let reopened = poll(&mut owner, &mut log, 2, idle()).unwrap();
+        assert!(reopened.transmit.is_none());
+        let current = reopened.receive.unwrap();
+        let fresh = Turn {
+            rx: Some(Complete((current, b"STATUS\n"))),
+            tx: Some(Idle),
+        };
+        let (ack, line) = poll(&mut owner, &mut log, 3, fresh)
+            .unwrap()
+            .transmit
+            .unwrap();
+        assert!(line.starts_with(b"journal "));
+        let port = owner.diagnostics().unwrap();
+        assert!(port.sent(ack));
+        assert!(!port.take_recovery_request());
+    }
+
+    for ack_first in [false, true] {
+        let mut owner = Composite::default();
+        let mut log = logger();
+        assert!(log.configure(&mut owner, 0));
+        log.setup(&mut owner, dtr(1));
+        let ticket = poll(&mut owner, &mut log, 0, idle())
+            .unwrap()
+            .receive
+            .unwrap();
+        let request = Turn {
+            rx: Some(Complete((ticket, b"RECOVER\nSTATUS\n"))),
+            tx: Some(Idle),
+        };
+        let (ack, line) = poll(&mut owner, &mut log, 1, request)
+            .unwrap()
+            .transmit
+            .unwrap();
+        assert!(line.starts_with(b"diagnostics requested"));
+        if ack_first {
+            assert!(owner.diagnostics().unwrap().sent(ack));
+        }
+        log.setup(&mut owner, dtr(0));
+        log.setup(&mut owner, dtr(1));
+        let port = owner.diagnostics().unwrap();
+        if !ack_first {
+            assert!(!port.take_recovery_request());
+            assert!(port.sent(ack));
+        }
+        assert!(port.take_recovery_request());
+        assert!(!port.take_recovery_request());
+        assert!(
+            poll(&mut owner, &mut log, 2, idle())
+                .unwrap()
+                .transmit
+                .is_none()
+        );
+    }
+}
+
+#[test]
+fn stopped_out_can_be_retired_once_without_losing_first_reopened_command() {
+    use mountweazle_core::{flash_service::State, native_usb::DiagnosticIo};
+    let mut port = DiagnosticIo::default();
+    let dtr = |value| [0x21, 0x22, value, 0, 0, 0, 0, 0];
+    port.control(dtr(1), &[]);
+    let fragment = port.arm_out().unwrap();
+    assert_eq!(port.received(fragment, b"RECO", State::Idle), Some(4));
+    let old = port.arm_out().unwrap();
+    assert!(!port.retire_closed_out(old, true));
+    port.control(dtr(0), &[]);
+    assert!(!port.retire_closed_out(old, false));
+    assert!(!port.retire_closed_out(fragment, true));
+    assert!(port.arm_out().is_none());
+    assert!(port.retire_closed_out(old, true));
+    assert!(!port.retire_closed_out(old, true));
+    port.control(dtr(1), &[]);
+    let current = port.arm_out().unwrap();
+    assert_eq!(port.received(old, b"VER\n", State::Idle), None);
+    assert_eq!(port.received(current, b"STATUS\n", State::Idle), Some(7));
+    let (ack, reply) = port.send().unwrap();
+    assert_eq!(reply, b"journal idle\r\n");
+    assert!(port.sent(ack));
+    assert!(!port.take_recovery_request());
+    let interrupted = port.arm_out().unwrap();
+    port.control(dtr(0), &[]);
+    port.begin_reset();
+    assert!(!port.retire_closed_out(interrupted, true));
+    assert!(port.drain_reset(true));
+}
