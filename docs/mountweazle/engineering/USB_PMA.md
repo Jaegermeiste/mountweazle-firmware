@@ -4,6 +4,8 @@ M0 investigation EXP-19, 2026-12-12. Checkout `mountweazle-dev@6f91b83`; stock b
 
 M1 [physical pattern tests](STOCK_BENCH.md#qualified-sram-handoff-and-packet-memory) passed for 512 and 1,280 logical bytes on one V4.1 with USB held in reset and both CAN clocks off. Keep the production default unchanged pending live USB tests. The intermediate capacities remain unmeasured.
 
+[Disconnected endpoint rehearsal](STOCK_BENCH.md#disconnected-usb-endpoint-rehearsal) passed C → E → C register and buffer-table readback with USB out of reset and addressing disabled. USB transactions remain untested.
+
 ## Primary evidence and applicability
 
 | Source observation | Engineering consequence |

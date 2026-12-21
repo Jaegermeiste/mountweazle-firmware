@@ -267,3 +267,42 @@ M1-volatile-20261221/Qualified archive holds stage logs, sequence extracts
 and checksums. No flash or option programming, target USB traffic or
 drive operations. Still open are USB-engine access, endpoint isolation,
 sustained transfers, composite binding, CAN sharing and runtime headroom.
+
+### Disconnected USB endpoint rehearsal
+
+2026-12-21 · #25 / #11, checkout `193c771`, stock V4.1 mask code 2.
+The target USB cable and drives remained disconnected. The owner approved
+the isolated experiment. [PID request 1457](https://github.com/pidcodes/pidcodes.github.com/pull/1457)
+was still open. No identity or device address was assigned.
+
+The qualified SWD handoff loaded a 1,404-byte raw image at 0x20024000
+(SHA-256 `aaea5a04e9e4aa25238ecddf432920e5a78829a624062f58e93612b9fe7aced8`).
+The fixture used the checkout's PMA allocator and USB register definitions.
+With CAN clocks off it asserted FRES before each mapping change, released
+FRES for configuration, left DADDR and BTABLE at zero and selected NAK on
+each configured direction. EP0 used two 64-byte slots, notification IN
+0x81 used 16 bytes and bulk 0x02/0x83/0x84/0x05 used 64-byte packets.
+The EP0 slots follow a 64-byte table. Bulk offsets are in endpoint order.
+
+| Pass | PMA bytes | Bulk banks per direction | Logical offsets | Used / free bytes |
+|---|---:|---:|---|---:|
+| C | 512 | 1 | 208, 272, 336, 400 | 464 / 48 |
+| E | 1,280 | 2 | 208, 336, 464, 592 | 720 / 560 |
+| C after reset | 512 | 1 | 208, 272, 336, 400 | 464 / 48 |
+
+Each pass checked all eight endpoint registers, all buffer-table entries
+and phase-specific patterns across the remainder of the selected window.
+The returned token was 0x4D573031, sizes 464/720/464, CRM_MISC1 0x02000000
+restored, PC 0x20024218 and xPSR 0x61000000. After system reset the
+independent stock SWD transcript matched the preflight byte for byte.
+No flash, option programming or media operations.
+
+The private M1-volatile-20261221/Endpoints archive contains source, recipe,
+sequence, logs and checksums. An independent rebuild matched. Eight ARM
+model cases checked the nominal sequence and failures involving CAN, DMA,
+stack guard, table corruption, aliasing, expansion and endpoint readback.
+The model implements endpoint status toggle writes. Seventeen loader
+simulations passed. This demonstrates CPU configuration and readback only.
+It leaves host bus reset, USB-engine access, actual bank switching, transfer
+integrity, throughput, enumeration and Windows binding open. Keep the
+production mapping unchanged.

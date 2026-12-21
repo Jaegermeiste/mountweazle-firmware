@@ -12,6 +12,8 @@ The installed MCU marking establishes 256 KiB nominal flash. The owner approved 
 
 ## M1 — Transport and early observability
 
+2026-12-21 · #25. [Disconnected USB endpoint rehearsal](engineering/STOCK_BENCH.md#disconnected-usb-endpoint-rehearsal) passed C → E → C with 464/720/464 logical bytes used. The PID request and live USB qualification remain open.
+
 2026-12-21 · #11/#25. [Isolated SWD validation](engineering/STOCK_BENCH.md#qualified-sram-handoff-and-packet-memory) passed thread entry, upper 64 KiB SRAM, CPU access to 512/1,280 bytes of USB packet memory and return to stock. Live USB transfers and host qualification remain open.
 
 Issue #24 starts with a bounded command block wrapper decoder in the [host-testable Rust core](../../mountweazle/crates/core/src/bot.rs). It checks framing and wrapper fields, preserves the opaque tag, and borrows the declared CDB slice. The follow-up below adds software phase ordering and reset recovery. Subclass semantics, SCSI dispatch and endpoint I/O remain pending. This increment adds no linked firmware or hardware behavior. MW-USB-01, MW-SCSI-01, MW-SEC-01; ADR-004/018. The pinned USB MSC BOT 1.0 reference, sections 5.1 and 6.2, supplied the field and framing rules. [Reference library](REFERENCES.md)
