@@ -71,8 +71,8 @@ synthetic limits only. A simulated permission cannot authorize real motion.
 
 | Work | Local regression evidence | Still open |
 |---|---|---|
-| #30 | Bind aliases to tested envelopes, reject invalid topology and changed or excessive settings | Validate each mechanism and wiring profile |
-| #31 | Serialize motor starts across 288 interleavings, preserve exclusion on cancellation, grant the waiting peer, home after interruption, bound seek and settle | Measure startup current, step cadence, sensor polarity and real-time scheduling |
+| #30 | Serialize motor starts across 288 interleavings, preserve exclusion on cancellation, grant the waiting peer, home after interruption, bound seek and settle | Measure startup current, step cadence, sensor polarity and real-time scheduling |
+| #31 | Bind aliases to tested envelopes, reject invalid topology and changed or excessive settings | Validate each mechanism and wiring profile |
 | #32 | Deny and revoke simulated write permission on lost prerequisites, isolate faults, reject stale acknowledgements and fail closed on clock exhaustion | Confirm electrical inhibition, actual fault paths and independent read safety |
 | #33 | Check ordered POST, unsupported sensors, index loss, timestamp order, redaction and mechanism history across media | Validate sensor fidelity, durable reporting, resets and actual diagnostics |
 

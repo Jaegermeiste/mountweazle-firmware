@@ -3,7 +3,7 @@
   "review": "2026-12-21 · #53 reviewed Hardware setup and What you can do today. M2 simulation and CI are host-only. They introduce no user-facing drive functions or validated timing. Document setup and POST after bench validation.",
   "reviewed": {
     "artwork": "9cff511c5195b2dc1b2ac4808b24562f3fbedac7dc6d5f64b9c4b35ebe09d124",
-    "engineering": "5b10fa17fe255166e9168a494a7d1edc570ebd3a83a9605d105637b66e4afcb7",
+    "engineering": "38f87257e437f41755aa0480e40a250732b196c0bd59e7b78bfa1e9ad60742e8",
     "firmware": "257f5cf36bbe3649254c3fbcc4afcdef2379d6841715fe6513a6660fc31203f0",
     "project and support": "5bb4afa86833a2bdbbb8311b1c0649a25ddae7aee3af6a2416f412a31d2d7dd7",
     "tools and delivery": "9c9385e46fd763756dcb76256f5e008fae72743737e95a5a0d5f6ab99d099037",
