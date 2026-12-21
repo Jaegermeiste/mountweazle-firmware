@@ -18,6 +18,7 @@ updates:
 
   - package-ecosystem: cargo
     directories:
+      - "/mountweazle"
       - "/mountweazle/crates/core"
       - "/mountweazle/probes/m0-link"
     target-branch: mountweazle-dev

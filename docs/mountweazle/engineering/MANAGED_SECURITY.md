@@ -122,3 +122,32 @@ missing-result behavior and owner approval before enabling. A generic
 successful job cannot enforce that threshold. Diff scope, Dependabot PR
 exceptions and existing default-branch alerts still require independent
 review. Keep direct development pushes available under existing protections.
+
+## Rust extraction coverage
+
+On each candidate inspect the managed Rust job log for the scanned count,
+extraction warnings and the totals with and without errors. Compare against
+`git ls-files '*.rs' | wc -l` on that revision. An upload with no alerts
+can still have incomplete macro expansion. Investigate missing modules
+and any extraction errors before claiming complete file coverage.
+
+[Standalone Cargo targets](../../../mountweazle/Cargo.toml) describe the
+probe and quality crate roots to the extractor. Keep the normal Rust, C
+planner and Kani drivers for execution. The manifest adds only the local
+core dependency. The stable quality check type-checks the examples and
+tests including the planner bridge. The Kani harness still requires its
+own driver. Keep new standalone Rust sources reachable from Cargo targets.
+
+To reproduce extraction in a clean checkout with the hosted CodeQL CLI
+version, choose a fresh database path outside the source tree and run
+`codeql database create "$database" --language=rust --source-root=.`.
+Check the diagnostics as well as the source inventory in the database
+archive. Keep databases and logs private. Local extraction alone gives
+no hosted query or alert disposition evidence.
+
+On dev baseline e90f7e9, CodeQL 2.27.7 reported nine files without a
+manifest and two failed assertion expansions in one host test. The test
+now uses a sibling Rust module with its original core test target retained.
+Local re-extraction included all 68 Rust files without warnings. The core
+coverage gate still measures the same 27 modules. The separate crash probe
+report measured 101/102 lines and 23/24 branches. No target code changed.

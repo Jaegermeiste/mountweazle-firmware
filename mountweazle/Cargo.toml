@@ -1,0 +1,55 @@
+# Standalone analysis targets for probes built by rustc and external harnesses.
+# Keep core and m0-link independent. No workspace or firmware linkage.
+[package]
+name = "mountweazle-harnesses"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+mountweazle-core = { path = "crates/core" }
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(crash_probe)", "cfg(device_recovery)"] }
+
+[features]
+# Kani provides its own driver and runtime via quality/prove.sh.
+kani-driver = []
+register-planner = []
+
+[[example]]
+name = "bot-proof"
+path = "quality/bot_proof.rs"
+crate-type = ["rlib"]
+required-features = ["kani-driver"]
+
+[[example]]
+name = "settings-fuzz"
+path = "quality/settings_fuzz.rs"
+crate-type = ["rlib"]
+
+[[example]]
+name = "capture"
+path = "probes/device-recovery/capture.rs"
+crate-type = ["rlib"]
+
+[[example]]
+name = "footprint"
+path = "probes/diagnostic-volume/footprint.rs"
+crate-type = ["rlib"]
+
+[[example]]
+name = "ep0"
+path = "probes/journal-sram/ep0.rs"
+crate-type = ["rlib"]
+
+[[test]]
+name = "crash_log"
+path = "probes/diagnostic-volume/crash_log.rs"
+
+# The register planner is linked by probes/journal-sram/probe_window.py.
+[[test]]
+name = "recovery"
+path = "probes/usb-pma/recovery.rs"
+required-features = ["register-planner"]

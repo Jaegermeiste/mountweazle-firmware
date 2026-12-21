@@ -61,6 +61,8 @@ if errors:
     raise SystemExit("\n".join(errors))
 PY
         cargo fmt -- --check
+        # Type-check the standalone analysis targets without linking the C planner.
+        cargo check --manifest-path ../../Cargo.toml --frozen --all-targets --features register-planner
         rustfmt --edition 2024 --check --config skip_children=true ../../quality/{bot_proof,settings_fuzz}.rs
         cargo clippy --frozen --all-targets -- -D warnings
         cargo test --frozen
@@ -148,6 +150,13 @@ PY
             fi
             report=core
             if [[ $mode == branches ]]; then report=branches; fi
+            # The crash integration test lives beside its standalone probe.
+            # Report that probe separately from the crate's own source.
+            if [[ ${PWD##*/} == core ]]; then
+                "$llvm/llvm-cov" report "${args[@]}" --include-filename-regex='/diagnostic-volume/crash[.]rs$' \
+                    | tee "$out/crash-$report-report.txt"
+            fi
+            args+=(--sources src/*.rs)
             "$llvm/llvm-cov" report "${args[@]}" | tee "$out/$report-report.txt"
             "$llvm/llvm-cov" show "${args[@]}" -show-branches=count > "$out/$report-lines.txt"
             python3 -B ../../quality/coverage_gate.py "$out" "$report" "$suite"

@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT
 //! Host checks for the opt-in crash probe. No board or persistence implied.
-#[path = "../../../probes/diagnostic-volume/crash.rs"]
 mod crash;
 use crash::{CrashLog, REPORT_BYTES};
 use mountweazle_core::diagnostic_fat::{Error, Reports, Sector, Volume, Workspace};
