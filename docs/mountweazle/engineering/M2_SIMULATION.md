@@ -174,3 +174,39 @@ Thumb type measurements for two and three roles rose from 584/816 to
 616/864 bytes respectively. No target linkage. Reproduce with the quality
 commands above. The physical STEP waveform, sensor settling, fault response
 and continuity through actual resets require separate bench validation.
+
+## Replacement evidence and signal continuity
+
+Local host model on `19efdca`, #30–33, ADR-017. Three regression cases
+failed before the fixes. Reproduce with the drive-sim quality commands above.
+
+* **Mechanism replacement** (MW-DRV-01, MW-HLT-04). Keeping a connector and
+  identical timing used to carry tested status to a different instance.
+  The configuration loader now matches the fixture's connector slot, exact
+  instance ID and effective mechanism. A replacement starts untested. The
+  trusted fixture must assign a new ID on replacement. This does not detect a
+  physical swap or authenticate an ID.
+* **Transfer isolation** (MW-DRV-06, MW-HW-02). A previously seen generation
+  could regain read access after a gap. Within one simulated controller,
+  each connector may repeat a continuous token. Missing or older observations
+  retire the current token. Recovery needs a strictly newer token without
+  wrap and writes need a fresh full rotation after the change. This is a
+  conservative fixture convention. Physical change detection and generation
+  production remain M3 work under MW-MED-02.
+* **Rotation evidence** (MW-DRV-03/05). A pulse exactly at transfer expiry
+  could supply a spurious 300 RPM reading. The transfer window now excludes
+  its deadline and requires the same generation. Insertion during startup
+  invalidates the start timestamp. Subsequent steady speed remains measurable.
+
+The schedule test enumerates four successive observations from healthy,
+unknown physical write protection, lost ownership and missing generation
+for each of the two swapped roles (512 histories). An interrupted write
+stays revoked and its delayed completion cannot end the peer's new transfer.
+Separate tests exercise token rollback, fresh evidence and the deadline.
+
+All 36 host tests passed. LLVM measured 753/761 lines, 269/290 branches and
+83/83 functions. The same six reviewed controller lines moved. Tighten
+the controller miss limits from 10/27 to 8/21. Thumb type sizes for two
+and three roles rose from 616/864 to 664/936 bytes (+24 bytes per role).
+These are offline model sizes. No production SRAM is allocated. Bench
+timing, physical sensing and write protection remain unverified.

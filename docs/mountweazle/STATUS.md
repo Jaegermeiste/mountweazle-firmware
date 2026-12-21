@@ -1318,3 +1318,9 @@ and 90.29% branch outcomes. M1 remains the integration prerequisite.
 The local [interrupted motion tests](engineering/M2_SIMULATION.md#interrupted-motion-and-bounded-recovery)
 exercise #30–33 without physical signals. All 32 simulator tests passed.
 M1 still gates integration and physical validation remains open.
+
+### M2 signal continuity on 19efdca
+
+Local [replacement and signal simulations](engineering/M2_SIMULATION.md#replacement-evidence-and-signal-continuity)
+for #30–33 passed 36 tests including 512 short connector histories.
+M1 #11 still gates integration. No hardware qualification or gate changes.

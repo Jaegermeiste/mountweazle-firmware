@@ -42,6 +42,7 @@ pub struct Signals {
     pub track_zero: Option<bool>,
     /// One timestamped edge, not a sampled high level.
     pub index_edge: bool,
+    /// Fixture tokens increase per connector. None retires the current token.
     pub generation: Option<u64>,
     pub writable_media: bool,
     pub physical_wp: Option<bool>,
@@ -123,8 +124,9 @@ impl Motion {
 struct Drive {
     motion: Motion,
     deadline: u64,
-    started: u64,
+    started: Option<u64>,
     evidence_since: u64,
+    highest_generation: Option<u64>,
     // Belong to the mechanism, not a cancellable command. A reset cannot
     // undo a pulse, shorten the next interval or grant more inward travel.
     next_step_ms: u64,
@@ -179,8 +181,8 @@ impl Drive {
             self.max_period = 0;
             self.motion.period_ms = None;
             self.motion.jitter_ms = None;
-            if from_start {
-                self.motion.spin_up_ms.get_or_insert(now - self.started);
+            if from_start && self.motion.spin_up_ms.is_none() {
+                self.motion.spin_up_ms = self.started.map(|start| now - start);
             }
         }
         self.last_edge = Some(now);
@@ -511,7 +513,7 @@ impl<const UNITS: usize> Controller<UNITS> {
         &mut self,
         now_ms: u64,
         checks: Checks,
-        signals: [Signals; UNITS],
+        mut signals: [Signals; UNITS],
     ) -> Result<(), Denied> {
         if self.clock_failed || now_ms < self.now || now_ms > u64::MAX - CLOCK_MARGIN_MS {
             self.reset();
@@ -520,15 +522,32 @@ impl<const UNITS: usize> Controller<UNITS> {
             return Err(Denied::Clock);
         }
         let elapsed = now_ms - self.now;
-        for ((drive, previous), current) in self.drives.iter_mut().zip(self.signals).zip(signals) {
+        for ((drive, previous), current) in
+            self.drives.iter_mut().zip(self.signals).zip(&mut signals)
+        {
             if matches!(
                 drive.motion.motor,
                 Motor::Starting | Motor::Settling | Motor::Ready
             ) {
                 drive.motion.runtime_ms = drive.motion.runtime_ms.saturating_add(elapsed);
             }
+            // A continuous observation may repeat. Once interrupted, require
+            // a newer fixture token, even across reset or fresh attach.
+            if let Some(token) = current.generation
+                && previous.generation != Some(token)
+            {
+                if drive
+                    .highest_generation
+                    .is_none_or(|highest| token > highest)
+                {
+                    drive.highest_generation = Some(token);
+                } else {
+                    current.generation = None;
+                }
+            }
             if previous.generation != current.generation {
                 drive.evidence_since = now_ms;
+                drive.started = None;
                 drive.last_edge = None;
                 drive.motion.period_ms = None;
                 drive.motion.jitter_ms = None;
@@ -554,7 +573,16 @@ impl<const UNITS: usize> Controller<UNITS> {
             let selected = self.job.is_some_and(|(owner, _)| owner == role);
             let drive = &mut self.drives[role];
             if selected
-                && !matches!(self.job, Some((_, Job::Index{until})) if now_ms > until)
+                && match self.job {
+                    Some((_, Job::Index { until })) => now_ms <= until,
+                    Some((
+                        _,
+                        Job::Transfer {
+                            until, generation, ..
+                        },
+                    )) => now_ms < until && self.signals[role].generation == Some(generation),
+                    _ => true,
+                }
                 && self.signals[role].index_edge
                 && matches!(
                     drive.motion.motor,
@@ -635,7 +663,7 @@ impl<const UNITS: usize> Controller<UNITS> {
         {
             let drive = &mut self.drives[role];
             self.first_waiter = (role + 1) % UNITS;
-            drive.started = now_ms;
+            drive.started = Some(now_ms);
             drive.deadline = now_ms + u64::from(profile.spec.spin_ms);
             drive.motion.motor = Motor::Starting;
             drive.motion.starts = drive.motion.starts.saturating_add(1);

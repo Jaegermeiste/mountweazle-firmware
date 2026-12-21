@@ -123,13 +123,21 @@ impl Profile {
     }
 }
 
+/// Indexed by physical connector. Replacement invalidates prior bench evidence
+/// even when every timing and geometry setting is identical.
+#[derive(Clone, Copy)]
+pub struct FixtureEvidence<'a> {
+    pub instance: &'a str,
+    pub mechanism: Mechanism,
+}
+
 /// The parser owns syntax and identity conflicts. The model binds the
 /// resolved profile name to a bounded typed catalog. No INI schema changes.
 pub fn configured_pair(
     bytes: &[u8],
     catalog: &[(&str, Mechanism)],
     limits: [Option<Envelope>; 2],
-    tested: [Option<Mechanism>; 2],
+    tested: [Option<FixtureEvidence<'_>>; 2],
 ) -> Result<[Option<Profile>; 2], Invalid> {
     if catalog.len() > MAX_CATALOG
         || catalog.iter().enumerate().any(|(index, (name, _))| {
@@ -161,7 +169,9 @@ pub fn configured_pair(
                 drive.unit,
                 spec,
                 limit,
-                tested[drive.unit],
+                tested[drive.unit]
+                    .filter(|record| record.instance == drive.instance)
+                    .map(|record| record.mechanism),
             )?);
         }
     }

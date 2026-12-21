@@ -69,7 +69,13 @@ fn existing_settings_bind_to_physical_envelopes_and_exact_evidence() {
             text.as_bytes(),
             &catalog,
             [None, Some(LIMIT)],
-            [None, Some(MECHANISM)],
+            [
+                None,
+                Some(FixtureEvidence {
+                    instance: "first",
+                    mechanism: MECHANISM,
+                }),
+            ],
         )
     };
     let [Some(profile), None] = load(CONFIG).unwrap() else {
@@ -77,6 +83,24 @@ fn existing_settings_bind_to_physical_envelopes_and_exact_evidence() {
     };
     assert_eq!(profile.unit(), 1);
     assert!(profile.write_capable());
+    let replacement = load(&CONFIG.replace("first", "second")).unwrap()[0].unwrap();
+    assert!(!replacement.tested());
+    assert!(!replacement.write_capable());
+    assert_eq!(
+        configured_pair(
+            CONFIG.as_bytes(),
+            &[(
+                "lab",
+                Mechanism {
+                    heads: 0,
+                    ..MECHANISM
+                }
+            )],
+            [Some(LIMIT); 2],
+            [None; 2]
+        ),
+        Err(Invalid::Capability)
+    );
     let custom = load(&CONFIG.replace("12", "16")).unwrap()[0].unwrap();
     assert_eq!(custom.declared().settle_ms, 16);
     assert!(!custom.tested());
@@ -1089,4 +1113,181 @@ fn reset_during_track_zero_confirmation_never_grants_position_or_write_access() 
     assert_eq!(sim.begin(0, Access::Write, 7, 10), Err(Denied::Unsafe));
     assert_eq!(sim.begin(0, Access::Read, 7, 10), Err(Denied::Unsafe));
     assert!(!sim.write_gate());
+}
+
+#[test]
+fn expired_transfers_cannot_supply_rotation_evidence() {
+    for elapsed_ms in [SAMPLE.period_ms, SAMPLE.period_ms + 1] {
+        let mut sim = ready();
+        let edge = Signals {
+            index_edge: true,
+            ..SIGNAL
+        };
+        let read = sim
+            .begin(0, Access::Read, TARGET.generation, elapsed_ms)
+            .unwrap();
+        sim.tick(SAMPLE.observed_ms, GOOD, [edge, SIGNAL]).unwrap();
+        sim.tick(
+            SAMPLE.observed_ms + u64::from(SAMPLE.period_ms),
+            GOOD,
+            [edge, SIGNAL],
+        )
+        .unwrap();
+        let valid = elapsed_ms > SAMPLE.period_ms;
+        assert_eq!(sim.motion(0).unwrap().rpm(), valid.then_some(300));
+        assert_eq!(sim.finish(read), valid);
+    }
+}
+
+#[test]
+fn stale_generation_cannot_rearm_either_connector_after_uncertainty() {
+    for role in 0..2 {
+        for interruption in [None, Some(TARGET.generation + 1)] {
+            let mut sim = ready();
+            let mut units = [Some(SIGNAL); 2];
+            let connector = 1 - role;
+            let write = sim
+                .begin(role, Access::Write, TARGET.generation, 500)
+                .unwrap();
+            let changed_ms = SAMPLE.observed_ms + 1;
+            units[connector] = Some(Signals {
+                generation: interruption,
+                ..SIGNAL
+            });
+            sim.tick_units(changed_ms, GOOD, &units).unwrap();
+            assert!(!sim.write_gate());
+            let peer = sim
+                .begin(1 - role, Access::Write, TARGET.generation, 500)
+                .unwrap();
+            assert!(!sim.finish(write));
+            assert!(sim.finish(peer));
+            let replay_ms = changed_ms + 1;
+            units[connector] = Some(SIGNAL);
+            sim.tick_units(replay_ms, GOOD, &units).unwrap();
+            assert_eq!(
+                sim.begin(role, Access::Read, TARGET.generation, 100),
+                Err(Denied::Unsafe)
+            );
+            let observed_ms = replay_ms + u64::from(SAMPLE.period_ms);
+            units[connector] = Some(Signals {
+                write_sample: Some(WriteSample {
+                    observed_ms,
+                    ..SAMPLE
+                }),
+                ..SIGNAL
+            });
+            sim.tick_units(observed_ms, GOOD, &units).unwrap();
+            assert_eq!(
+                sim.begin(role, Access::Write, TARGET.generation, 100),
+                Err(Denied::Unsafe)
+            );
+            let generation = TARGET.generation + 2;
+            let replacement = Signals {
+                generation: Some(generation),
+                write_sample: Some(WriteSample {
+                    target: WriteTarget {
+                        generation,
+                        ..TARGET
+                    },
+                    observed_ms,
+                    ..SAMPLE
+                }),
+                ..SIGNAL
+            };
+            units[connector] = Some(replacement);
+            sim.tick_units(observed_ms, GOOD, &units).unwrap();
+            assert_eq!(
+                sim.begin(role, Access::Write, generation, 100),
+                Err(Denied::Unsafe)
+            );
+            let fresh_ms = observed_ms + u64::from(SAMPLE.period_ms);
+            units[connector]
+                .as_mut()
+                .unwrap()
+                .write_sample
+                .as_mut()
+                .unwrap()
+                .observed_ms = fresh_ms;
+            sim.tick_units(fresh_ms, GOOD, &units).unwrap();
+            let fresh = sim.begin(role, Access::Write, generation, 100).unwrap();
+            assert!(!sim.finish(write));
+            assert!(sim.finish(fresh));
+        }
+    }
+}
+
+#[test]
+fn insertion_during_spin_cannot_claim_start_latency_but_can_measure_speed() {
+    let mut sim = pair();
+    sim.tick(0, GOOD, [SIGNAL; 2]).unwrap();
+    let edge = Signals {
+        generation: Some(TARGET.generation + 1),
+        index_edge: true,
+        ..SIGNAL
+    };
+    let settled_ms = u64::from(BENCH.spin_ms + BENCH.settle_ms);
+    for now in [
+        100,
+        u64::from(BENCH.spin_ms),
+        settled_ms,
+        settled_ms + 1,
+        settled_ms + 1 + u64::from(SAMPLE.period_ms),
+    ] {
+        sim.tick(now, GOOD, [edge, SIGNAL]).unwrap();
+    }
+    let motion = sim.motion(0).unwrap();
+    assert_eq!(motion.spin_up_ms, None);
+    assert_eq!(motion.rpm(), Some(u64::from(BENCH.rpm)));
+}
+
+#[test]
+fn every_short_connector_history_requires_continuous_write_permission() {
+    // Exhaust all four-turn schedules, including repeated and concurrent
+    // interruptions. Clearing an inhibit never resumes an old command.
+    const OBSERVATIONS: [Signals; 4] = [
+        SIGNAL,
+        Signals {
+            physical_wp: None,
+            ..SIGNAL
+        },
+        Signals {
+            owner_confirmed: false,
+            ..SIGNAL
+        },
+        Signals {
+            generation: None,
+            ..SIGNAL
+        },
+    ];
+    const TURNS: u32 = 4;
+    for role in 0..2 {
+        for schedule in 0..OBSERVATIONS.len().pow(TURNS) {
+            let mut sim = ready();
+            let ticket = sim
+                .begin(role, Access::Write, TARGET.generation, TURNS + 1)
+                .unwrap();
+            let mut active = true;
+            let mut remaining = schedule;
+            for turn in 1..=TURNS {
+                let observation = remaining % OBSERVATIONS.len();
+                remaining /= OBSERVATIONS.len();
+                let mut units = [Some(SIGNAL); 2];
+                units[1 - role] = Some(OBSERVATIONS[observation]);
+                active &= observation == 0;
+                sim.tick_units(SAMPLE.observed_ms + u64::from(turn), GOOD, &units)
+                    .unwrap();
+                assert_eq!(
+                    sim.write_gate(),
+                    active,
+                    "role {role}, schedule {schedule}, turn {turn}"
+                );
+            }
+            assert_eq!(sim.finish(ticket), active);
+            let peer = sim
+                .begin(1 - role, Access::Write, TARGET.generation, 1)
+                .unwrap();
+            assert!(!sim.finish(ticket));
+            assert!(sim.finish(peer));
+        }
+    }
 }
