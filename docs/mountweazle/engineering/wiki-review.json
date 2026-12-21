@@ -1,9 +1,9 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-21 · #52 reviewed What you can do today and Getting help. The guide describes diagnostics as planned. Private USB trials and the protected MOUNTWEAZLE label do not change released setup instructions. Recheck the displayed label and visibility at integration.",
+  "review": "2026-12-21 · #52 reviewed What you can do today and Getting help. Private read-only USB reconnect and hosted VHD trials change no released setup steps. Document letter policy and recovery when user configuration is available.",
   "reviewed": {
     "artwork": "9cff511c5195b2dc1b2ac4808b24562f3fbedac7dc6d5f64b9c4b35ebe09d124",
-    "engineering": "60555a3ff6fe3296489fce3b883a51bf82d49f54dbcca6399a634cab34ad715d",
+    "engineering": "0886fe20cbc03744ce3f2631dfc56ecec1296ae0dd762b3dbbf303a099a4a895",
     "firmware": "80d788c85ce4dfea100ea0cc5bd94d7d1a109090b479841c9b00e10622bf0a87",
     "project and support": "09d2e2ddd77740a37a3a810b9654b7604cafec28c58893ee38a920264df5bb1f",
     "tools and delivery": "854a5a0e1d6c10235420cb225d2cd4e7704e3491a010b899b6b6a2425b28cda2",

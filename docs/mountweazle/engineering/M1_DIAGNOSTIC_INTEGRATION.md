@@ -75,8 +75,9 @@ Offline verification covered both GPT policies with valid, rejected,
 broken-chain and lost-seal fixtures. Linux blkid reported MOUNTWEAZLE in
 both label fields on all eight. With the fixed trial GUIDs, comparison of
 all 4 MiB found only the inserted directory entry and shifted file entries.
-The Windows VHD check now requires the exact name. Windows display of
-the new label, live USB reconnection and macOS behavior remain unverified.
+The Windows VHD check now requires the exact name. See the [subsequent Windows
+USB trials](STOCK_BENCH.md#diagnostic-usb-reconnection-and-automatic-letters).
+macOS display remains unverified.
 
 The ARM emulator and retained-service link comparison against aee91e0
 passed. With size optimization s and compact memory helpers, production
@@ -85,3 +86,15 @@ bytes (+88 each). Static SRAM stayed at 19,880 and 20,008 bytes
 respectively. The noncompact z debug probe still exceeds the stock
 49,152-byte envelope (49,740 to 49,900 bytes) and uses the guarded
 growth link. These are linked probes, not deployable releases.
+
+## Hosted Windows label verification
+
+2026-12-21 · #26 · T-DIAG-02. The [Windows VHD job at 38964f0](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50890241059/job/157084340412)
+confirmed MOUNTWEAZLE in all eight attachments. Valid, rejected,
+broken-chain and lost-seal fixtures each stayed letterless by default
+and received E: with automatic assignment enabled. The earlier
+[588ccae job](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50889750053/job/157082631647)
+gave the same result. Dispatch m0-link.yml explicitly for this coverage.
+The push event skips the Windows job. The follow-up commit relocated
+the unchanged diagnostic FAT duplicate guard in the coverage review
+from line 368 to 399. All six runs on the corrected revision passed.

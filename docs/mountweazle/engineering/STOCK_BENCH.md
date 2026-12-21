@@ -456,3 +456,46 @@ still safely ejected the external device. This single host and order
 support a candidate default. Repeat with the integrated planner, test
 opt-in lettering, reconnection, multi-LUN release and disabled-LUN
 recovery before closing T-DIAG-02.
+
+## Diagnostic USB reconnection and automatic letters
+
+2026-12-21 · #11/#24–26 · MW-DIAG-02/05, MW-USB-01/03/05, MW-SCSI-01,
+T-DIAG-02 · 38964f0. Private 1209:0001 SRAM fixture on the isolated V4.1,
+one Windows 11 host, same port and cable. Fixed read-only diagnostic LUN
+with the Rust diagnostic_partition valid image. Fresh GPT disk and partition
+GUIDs per policy. FAT12 partition bytes identical across policies. No
+letter assignment commands, host policy changes or drive connections.
+
+For each policy, start from verified stock, load once, attach, check and
+safely eject the matched USB parent. Unplug and reconnect the data cable
+without cycling external power or reloading SRAM. Repeat the same checks
+and eject. After unplugging, verify the SRAM image and return to stock by
+SWD reset. Both independent post-reset transcripts matched preflight.
+
+| Windows observation | Default | Opt-in |
+|---|---|---|
+| Live GPT attributes, both attachments | 0x8000000000000000 | 0 |
+| NoDefaultDriveLetter | True | False |
+| Initial letter / reconnect | None / none | H: / H: |
+| SHA-256 matches via volume GUID | 14/14 twice | 14/14 twice |
+| USB configurations before / after reconnect | 1 / 2 | 1 / 2 |
+| Final READ(10) commands / read status wrappers | 147 / 147 | 190 / 190 |
+| Final blocks requested | 1,828 | 1,986 |
+
+All four observations matched the expected parent, USBSTOR child, disk
+and partition GUIDs, 4 MiB size, read-only FAT, MOUNTWEAZLE label and
+usbser COM5. All four parent ejections returned zero without veto.
+The assigned letter is host-selected. The test changed policy between
+two generated disks. It did not toggle settings on a mounted volume.
+
+| Policy | Private SRAM SHA-256 |
+|---|---|
+| Default | `d444c10c677db8caf2732a8aae9689836044f886dd75726ea9693da51d2c394a` |
+| Opt-in | `dd032bc7308e116a6380f30cf039a9b1daafd2290f022008ce7941d08bc332b6` |
+
+Each fixture used 7,800 of 8,192 image bytes and passed 16 loader mock
+cases. The 1,112-byte stack watermark is emulator-only. Private replay
+and logs are under M1-volatile-20261221/Diagnostic-Reconnect outside Git.
+No flash, option-byte or physical-media operations. This establishes
+orderly same-port reconnection on one host. Surprise removal, persisted
+policy changes, disabled-LUN recovery and multi-LUN operation remain open.

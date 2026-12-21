@@ -12,11 +12,13 @@ The installed MCU marking establishes 256 KiB nominal flash. The owner approved 
 
 ## M1 — Transport and early observability
 
-2026-12-21 · #26. The protected [MOUNTWEAZLE label](engineering/M1_DIAGNOSTIC_INTEGRATION.md#diagnostic-volume-label-and-usb-presentation) passed eight offline image checks. Windows display and integrated USB qualification remain open.
+2026-12-21 · #11/#24–26. [Windows USB reconnect](engineering/STOCK_BENCH.md#diagnostic-usb-reconnection-and-automatic-letters) passed for the read-only diagnostic fixture. MOUNTWEAZLE stayed letterless by default and received H: twice with opt-in. All eight hosted VHD cases passed. T-DIAG-02 remains open for integrated configuration and disabled-LUN recovery.
+
+2026-12-21 · #26. The protected [MOUNTWEAZLE label](engineering/M1_DIAGNOSTIC_INTEGRATION.md#diagnostic-volume-label-and-usb-presentation) passed eight offline image checks. The later Windows trials above cover display on the isolated fixture.
 
 2026-12-21 · #24–26. [Controlled USB comparison](engineering/STOCK_BENCH.md#diagnostic-removable-bit-comparison) reproduced H: with removable media and no letter with fixed media. Both passed all 14 file checks and safe eject. Retain the shared planner’s fixed diagnostic LUN and removable floppies. T-DIAG-02 remains open for integrated qualification.
 
-2026-12-21 · #11/#24–26. [Live synthetic USB storage](engineering/STOCK_BENCH.md#read-only-synthetic-msc-over-usb) passed read-only Windows checks for 14 files and 13 CDC echoes. Windows assigned H: despite GPT bit 63. Default letterless operation remains unresolved (T-DIAG-02). Stock state verified after eject. Production identity, transport recovery, writable configuration and multi-LUN behavior remain open.
+2026-12-21 · #11/#24–26. [Live synthetic USB storage](engineering/STOCK_BENCH.md#read-only-synthetic-msc-over-usb) passed read-only Windows checks for 14 files and 13 CDC echoes. Windows assigned H: despite GPT bit 63. See the fixed-media comparison and reconnect results above (T-DIAG-02). Stock state verified after eject. Production identity, transport recovery, writable configuration and multi-LUN behavior remain open.
 
 2026-12-21 · #25. [Disconnected USB endpoint rehearsal](engineering/STOCK_BENCH.md#disconnected-usb-endpoint-rehearsal) passed C → E → C with 464/720/464 logical bytes used. The PID request and live USB qualification remain open.
 
