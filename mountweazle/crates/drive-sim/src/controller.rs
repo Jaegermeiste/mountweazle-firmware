@@ -49,6 +49,7 @@ pub struct Signals {
     pub board_enable: bool,
     pub policy_allows: bool,
     pub preservation: bool,
+    /// Per-drive permission to operate, separate from shared bus selection.
     pub owner_confirmed: bool,
     pub fault: bool,
 }
@@ -340,11 +341,18 @@ impl<const UNITS: usize> Controller<UNITS> {
                     })
                     && !signal.preservation))
     }
-    pub fn request_motor(&mut self, role: usize) -> Result<(), Denied> {
-        self.eligible(role)?;
+    fn admit_request(&self, role: usize) -> Result<Profile, Denied> {
+        let profile = self.eligible(role)?;
         if self.post_pending() {
             return Err(Denied::Busy);
         }
+        if !self.signals[role].owner_confirmed {
+            return Err(Denied::Unsafe);
+        }
+        Ok(profile)
+    }
+    pub fn request_motor(&mut self, role: usize) -> Result<(), Denied> {
+        self.admit_request(role)?;
         let state = &mut self.drives[role].motion.motor;
         if *state == Motor::Off {
             *state = Motor::Queued;
@@ -354,8 +362,8 @@ impl<const UNITS: usize> Controller<UNITS> {
     /// Explicit bounded recovery after cancellation. No implicit POST on
     /// ordinary reset. A quarantined unit cannot use this to clear its fault.
     pub fn home(&mut self, role: usize) -> Result<(), Denied> {
-        let profile = self.eligible(role)?;
-        if self.job.is_some() || self.post_pending() {
+        let profile = self.admit_request(role)?;
+        if self.job.is_some() {
             return Err(Denied::Busy);
         }
         self.drives[role].motion.cylinder = None;
@@ -368,11 +376,11 @@ impl<const UNITS: usize> Controller<UNITS> {
         self.job = Some((role, Job::Home));
     }
     pub fn seek(&mut self, role: usize, target: u16) -> Result<(), Denied> {
-        let profile = self.eligible(role)?;
+        let profile = self.admit_request(role)?;
         if target >= profile.spec.cylinders {
             return Err(Denied::Bounds);
         }
-        if self.job.is_some() || self.post_pending() {
+        if self.job.is_some() {
             return Err(Denied::Busy);
         }
         let motion = self.drives[role].motion;
@@ -396,8 +404,8 @@ impl<const UNITS: usize> Controller<UNITS> {
         generation: u64,
         duration_ms: u32,
     ) -> Result<Ticket, Denied> {
-        self.eligible(role)?;
-        if self.job.is_some() || self.post_pending() {
+        self.admit_request(role)?;
+        if self.job.is_some() {
             return Err(Denied::Busy);
         }
         if !(1..=MAX_LEASE_MS).contains(&duration_ms) {
@@ -431,6 +439,16 @@ impl<const UNITS: usize> Controller<UNITS> {
         self.release(ticket.role);
         true
     }
+    /// Delayed cancellation must identify the exact transfer. A stale
+    /// callback cannot stop POST, a seek or a newer lease on the same role.
+    #[must_use]
+    pub fn cancel_transfer(&mut self, ticket: Ticket) -> bool {
+        if !self.finish(ticket) {
+            return false;
+        }
+        self.cancel(ticket.role);
+        true
+    }
     fn release(&mut self, role: usize) {
         self.drives[role].last_edge = None;
         self.job = None;
@@ -442,6 +460,7 @@ impl<const UNITS: usize> Controller<UNITS> {
         self.post = (role + 1 < UNITS).then_some(role + 1);
         self.job = None;
     }
+    /// Immediate role-wide stop only. Use cancel_transfer for callbacks.
     pub fn cancel(&mut self, role: usize) {
         if role >= UNITS {
             return;
@@ -587,6 +606,13 @@ impl<const UNITS: usize> Controller<UNITS> {
             };
             if self.signals[role].fault {
                 self.fail(role, Fault::Mechanism);
+                continue;
+            }
+            // Revoke before accepting INDEX, advancing a job or starting a
+            // queued motor. Another owner may have moved the head.
+            if !self.signals[role].owner_confirmed {
+                self.cancel(role);
+                self.drives[role].motion.cylinder = None;
                 continue;
             }
             let selected = self.job.is_some_and(|(owner, _)| owner == role);

@@ -327,3 +327,43 @@ bytes for two/three roles. No production linkage. The fixture supplies the
 event type. EXP-10 and EXP-11 still require evidence of actual attachment
 detection, motor timing, selection and electrical safety. M1 #11 remains
 the prerequisite for integration.
+
+## Drive ownership at POST handoff
+
+Local simulation on `8e65a4d` for #30 and #32 under ADR-017, MW-DRV-02/03/04/06,
+MW-HW-02 and MW-SEC-01. The preceding phase tests in `627eee5` and terminology
+in `ebb512c` were verified together on the M2 merge by
+[CI](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50744559373),
+[host quality](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50744559372),
+[ARM linkage](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50744559315),
+[guide review](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50744559421)
+and [CodeQL](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50744558659).
+
+The fixture's per-drive permission and the shared bus selection answer
+different questions. Both drives can have permission to operate while
+only one is selected. Before the fix, the simulator could emit a STEP
+on B after A completed POST without permission for B. Two more failing
+tests showed a second pulse after permission was lost during homing or
+seeking. A quiet bus between roles does not end POST.
+
+- Require an affirmative observation before accepting a motor, home,
+  seek or transfer request. On revocation, stop the affected role before
+  processing INDEX or moving the head. Discard position and queued starts.
+  Restoring permission does not replay work or establish position.
+- Use the exact transfer ticket for a delayed cancellation. A stale ticket
+  cannot stop POST, a replacement transfer on the same role or its peer.
+  Immediate role-wide cancellation remains available for shutdown. Tickets
+  are scoped to one controller lifetime. The fixture assumes no callbacks
+  survive destruction of the controller.
+- The missing TRACK0 fixture now supplies permission explicitly so it
+  still exercises the sensor fault. A separate test checks denial before
+  the first observation.
+
+Run the drive-sim commands above. Five added tests include both swapped
+roles at all six interrupted POST phases, the gap between A and B, a seek
+deadline, queued startup and delayed cancellation across reattachment.
+All 54 native tests passed. LLVM measured 838/846 lines, 282/300 branches
+and 90/90 functions. The same six reviewed source lines moved. The branch
+miss limit fell from 19 to 18. Thumb sizes remain 664/936 bytes for two
+and three roles. This model supplies synthetic permissions. It cannot prove
+host volume release, Mount/Flux transitions or electrical signal timing.

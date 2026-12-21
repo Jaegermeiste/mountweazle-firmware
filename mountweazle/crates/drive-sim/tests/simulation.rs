@@ -253,7 +253,15 @@ fn bounded_home_stuck_sensor_and_slow_scheduler_isolate_failure() {
     sim.tick(5000, GOOD, [low, SIGNAL]).unwrap();
     assert_eq!(sim.motion(0).unwrap().fault, Some(Fault::Timeout));
     assert_eq!(sim.motion(0).unwrap().steps, 1);
-    sim.tick(5001, GOOD, [Signals::default(); 2]).unwrap();
+    sim.tick(
+        5001,
+        GOOD,
+        [Signals {
+            track_zero: None,
+            ..SIGNAL
+        }; 2],
+    )
+    .unwrap();
     assert_eq!(sim.motion(1).unwrap().fault, Some(Fault::Sensor));
 }
 
@@ -659,6 +667,8 @@ fn read_only_override_cannot_grant_write_and_config_is_bounded() {
     sim.cancel(0);
     assert_eq!(sim.seek(1, 0), Err(Denied::Busy));
     sim.cancel(1);
+    assert_eq!(sim.request_motor(0), Err(Denied::Unsafe));
+    sim.tick(0, GOOD, [SIGNAL; 2]).unwrap();
     sim.request_motor(0).unwrap();
     for time in [1, 501, 513] {
         sim.tick(time, GOOD, [SIGNAL; 2]).unwrap();
@@ -1743,4 +1753,162 @@ fn local_post_cancel_advances_once_and_allows_explicit_recovery() {
             assert_eq!(sim.selected_unit(), None);
         }
     }
+}
+
+const NO_OWNER: Signals = Signals {
+    owner_confirmed: false,
+    ..SIGNAL
+};
+
+#[test]
+fn post_handoff_requires_ownership_even_when_first_drive_is_done() {
+    let mut sim = pair();
+    let handoff = SETTLED_MS + u64::from(BENCH.index_timeout_ms);
+    for now in [0, SPIN_MS, SETTLED_MS, handoff] {
+        sim.tick(now, GOOD, [SIGNAL; 2]).unwrap();
+    }
+    assert_eq!(sim.selected_unit(), None);
+    assert!(sim.post_pending());
+    assert_eq!(
+        sim.begin(0, Access::Read, TARGET.generation, 1),
+        Err(Denied::Busy)
+    );
+    let unowned = Signals {
+        track_zero: Some(false),
+        ..NO_OWNER
+    };
+    sim.tick(handoff + 1, GOOD, [SIGNAL, unowned]).unwrap();
+    assert_eq!(sim.motion(1).unwrap().steps, 0);
+    assert_eq!(sim.motion(1).unwrap().starts, 0);
+    assert_eq!(sim.selected_unit(), None);
+    assert!(!sim.post_pending());
+    assert_eq!(sim.home(1), Err(Denied::Unsafe));
+    assert_eq!(sim.request_motor(1), Err(Denied::Unsafe));
+    let read = sim
+        .begin(0, Access::Read, TARGET.generation, SAMPLE.period_ms)
+        .unwrap();
+    sim.tick(handoff + 2, GOOD, [SIGNAL; 2]).unwrap();
+    assert_eq!(sim.motion(1).unwrap().steps, 0);
+    assert_eq!(sim.motion(1).unwrap().starts, 0);
+    assert!(sim.finish(read));
+    sim.home(1).unwrap();
+    sim.tick(handoff + 3, GOOD, [SIGNAL; 2]).unwrap();
+    sim.tick(handoff + 3 + u64::from(BENCH.settle_ms), GOOD, [SIGNAL; 2])
+        .unwrap();
+    assert_eq!(sim.motion(1).unwrap().cylinder, Some(0));
+}
+
+#[test]
+fn losing_drive_authority_at_each_post_phase_releases_the_connector() {
+    for phase in POST_PHASES {
+        for role in 0..2 {
+            let (mut sim, now) = interrupt_at(role, phase);
+            let before = sim.motion(role).unwrap();
+            let mut units = [Some(SIGNAL); 2];
+            units[1 - role] = Some(Signals {
+                index_edge: true,
+                track_zero: Some(false),
+                ..NO_OWNER
+            });
+            let due = now + u64::from(BENCH.step_ms);
+            sim.tick_units(due, GOOD, &units).unwrap();
+            let after = sim.motion(role).unwrap();
+            assert_eq!(after.steps, before.steps, "{phase:?} role {role}");
+            assert_eq!(after.motor, Motor::Off);
+            assert_eq!(after.cylinder, None);
+            assert_eq!(after.fault, None);
+            assert_ne!(sim.selected_unit(), Some(1 - role));
+            assert!(!sim.write_gate());
+            sim.tick(due + START_GAP_MS, GOOD, [SIGNAL; 2]).unwrap();
+            assert_eq!(sim.motion(role).unwrap().starts, before.starts);
+            assert_eq!(sim.motion(role).unwrap().motor, Motor::Off);
+        }
+    }
+}
+
+#[test]
+fn revoked_seek_stops_before_next_pulse_and_never_replays() {
+    for role in 0..2 {
+        let mut sim = ready();
+        sim.seek(role, 2).unwrap();
+        sim.tick(SAMPLE.observed_ms, GOOD, [SIGNAL; 2]).unwrap();
+        let before = sim.motion(role).unwrap();
+        assert_eq!(before.steps, 1);
+        let due = SAMPLE.observed_ms + u64::from(BENCH.step_ms);
+        let mut signals = [SIGNAL; 2];
+        signals[role] = Signals {
+            track_zero: Some(false),
+            ..NO_OWNER
+        };
+        sim.tick(due, GOOD, signals).unwrap();
+        assert_eq!(sim.motion(role).unwrap().steps, before.steps);
+        assert_eq!(sim.motion(role).unwrap().cylinder, None);
+        assert_eq!(sim.selected_unit(), None);
+        assert_eq!(sim.seek(role, 0), Err(Denied::Unsafe));
+        let peer = sim
+            .begin(1 - role, Access::Write, TARGET.generation, SAMPLE.period_ms)
+            .unwrap();
+        sim.tick(due + 1, GOOD, [SIGNAL; 2]).unwrap();
+        assert_eq!(sim.motion(role).unwrap().motor, Motor::Off);
+        assert!(sim.finish(peer));
+    }
+}
+
+#[test]
+fn delayed_cancel_cannot_stop_post_or_a_new_lease_on_the_same_role() {
+    for role in 0..2 {
+        let mut sim = ready();
+        let old = sim
+            .begin(role, Access::Write, TARGET.generation, SAMPLE.period_ms)
+            .unwrap();
+        sim.fresh_attach();
+        let start = SAMPLE.observed_ms + START_GAP_MS;
+        let duration = SETTLED_MS + u64::from(BENCH.index_timeout_ms);
+        let mut now = start;
+        for current in 0..2 {
+            for offset in [0, SPIN_MS, SETTLED_MS, duration] {
+                now = start + current as u64 * (duration + 1) + offset;
+                sim.tick(now, GOOD, [SIGNAL; 2]).unwrap();
+                let selected = sim.selected_unit();
+                assert!(!sim.cancel_transfer(old));
+                assert_eq!(sim.selected_unit(), selected);
+            }
+        }
+        assert!(!sim.post_pending());
+        sim.tick(now, GOOD, [sample_at(now); 2]).unwrap();
+        let new = sim
+            .begin(role, Access::Write, TARGET.generation, SAMPLE.period_ms)
+            .unwrap();
+        assert!(!sim.cancel_transfer(old));
+        assert!(sim.write_gate());
+        assert_eq!(sim.selected_unit(), Some(1 - role));
+        assert!(sim.cancel_transfer(new));
+        assert!(!sim.write_gate());
+        assert_eq!(sim.selected_unit(), None);
+        assert_eq!(sim.motion(role).unwrap().motor, Motor::Off);
+        let peer = sim
+            .begin(1 - role, Access::Read, TARGET.generation, SAMPLE.period_ms)
+            .unwrap();
+        assert!(!sim.cancel_transfer(new));
+        assert!(!sim.finish(new));
+        assert!(sim.finish(peer));
+    }
+}
+
+#[test]
+fn lost_permission_removes_queued_motor_before_start_exclusion_expires() {
+    let mut sim = ready();
+    sim.reset();
+    sim.request_motor(0).unwrap();
+    sim.request_motor(1).unwrap();
+    let start = SAMPLE.observed_ms + START_GAP_MS;
+    sim.tick(start, GOOD, [SIGNAL; 2]).unwrap();
+    assert_eq!(sim.motion(1).unwrap().motor, Motor::Queued);
+    let before = sim.motion(1).unwrap().starts;
+    sim.tick(start + SPIN_MS, GOOD, [SIGNAL, NO_OWNER]).unwrap();
+    assert_eq!(sim.motion(1).unwrap().motor, Motor::Off);
+    sim.tick(start + SETTLED_MS, GOOD, [SIGNAL; 2]).unwrap();
+    sim.tick(start + START_GAP_MS, GOOD, [SIGNAL; 2]).unwrap();
+    assert_eq!(sim.motion(1).unwrap().starts, before);
+    assert_eq!(sim.motion(0).unwrap().motor, Motor::Ready);
 }

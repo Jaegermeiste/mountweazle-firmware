@@ -1343,3 +1343,10 @@ clock fault diagnostics and absent-media INDEX pulses. M1 #11 remains open.
 Local [phase interruption tests](engineering/M2_SIMULATION.md#interrupted-mechanism-post)
 for #30, #32 and #33 cover 60 scenarios. USB reattachment now retains a
 simulated drive fault. All 49 native tests passed. No hardware gate changed.
+
+### M2 drive ownership on 8e65a4d
+
+Local [handoff tests](engineering/M2_SIMULATION.md#drive-ownership-at-post-handoff)
+for #30 and #32 cover permission loss before simulated STEP, queued motor
+startup and delayed cancellation. All 54 native tests passed. M1 #11 and
+physical validation remain open.
