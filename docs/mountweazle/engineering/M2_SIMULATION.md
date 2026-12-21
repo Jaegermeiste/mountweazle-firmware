@@ -367,3 +367,47 @@ and 90/90 functions. The same six reviewed source lines moved. The branch
 miss limit fell from 19 to 18. Thumb sizes remain 664/936 bytes for two
 and three roles. This model supplies synthetic permissions. It cannot prove
 host volume release, Mount/Flux transitions or electrical signal timing.
+
+## Delayed motion callbacks and cancellation
+
+Local host simulation on `3b5f350` for #30 and #32, ADR-017, MW-DRV-04/06,
+MW-HW-02 and MW-SEC-01. The preceding ownership changes in `e0c3023` and
+dev traceability correction in `a9986e4` passed the combined
+[CI](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50749124918),
+[host quality](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50749124925),
+[ARM linkage](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50749124949),
+[guide review](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50749124875)
+and [CodeQL](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50749125456).
+
+Explicit home and seek requests now return a MotionTicket. The single
+selected job owns a checked serial until release. Transfers share the
+counter but use a distinct ticket type. Reset and fresh attachment never
+rewind the serial. Exhaustion denies issuance. The fixture assumes delayed
+events are drained before destroying or reconstructing a controller.
+
+- Schedule the MotionWake returned by motion_wake for its due time.
+  Each wake binds a request to one step or settling deadline. Internal
+  POST and transfer jobs have no motion wake.
+- Dispatch in the foreground using current monotonic time. Early or stale
+  wakes return false without sampling inputs or advancing time. A matching
+  wake samples current checks and connector observations once and runs one
+  ordinary turn. A true return reports dispatch only. Check motion and
+  fault state for the outcome. Continue independent safety polling.
+- Cancel by request ticket across steps. A cancelled seek leaves position
+  unknown and retains its mechanical delay. A delayed timer or cancel
+  cannot affect a replacement job even at the identical deadline.
+
+Run the drive-sim commands above. Six new tests cover early, late and
+duplicate wakes, cancellation in settling, resubmission, ordinary polling
+between callbacks, both swapped roles, stale events across reset and POST,
+peer isolation, a live write lease, permission loss, timeout, controller
+shutdown and serial exhaustion. The reusable callback test counts samples
+on accepted and rejected paths.
+
+All 60 native tests passed. LLVM measured 906/914 lines, 291/308 branches
+and 97/97 functions. The six reviewed source lines moved. Lower the
+controller branch miss ceiling from 18 to 17. Offline Thumb sizes remain
+664/936 bytes for two/three roles. A MotionTicket is 16 bytes and a
+MotionWake is 24 bytes including its ticket. No timer queue is allocated
+inside the controller. Real interrupt latency, electrical timing, callback
+quiescence across actual resets and DMA cancellation remain unverified.

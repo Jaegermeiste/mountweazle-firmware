@@ -1350,3 +1350,10 @@ Local [handoff tests](engineering/M2_SIMULATION.md#drive-ownership-at-post-hando
 for #30 and #32 cover permission loss before simulated STEP, queued motor
 startup and delayed cancellation. All 54 native tests passed. M1 #11 and
 physical validation remain open.
+
+### M2 delayed motion on 3b5f350
+
+Local [motion callback tests](engineering/M2_SIMULATION.md#delayed-motion-callbacks-and-cancellation)
+for #30 and #32 cover stale timers and cancellation of explicit home and
+seek requests. All 60 native tests passed. Hardware qualification and M1
+exit remain open.

@@ -90,6 +90,23 @@ pub struct Ticket {
     serial: u64,
 }
 
+/// Identifies one explicit home or seek across all its steps and settling.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MotionTicket(Ticket);
+
+/// One scheduled turn. A timer carries no sampled pins or authority.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MotionWake {
+    request: MotionTicket,
+    due_ms: u64,
+}
+
+impl MotionWake {
+    pub fn due_ms(self) -> u64 {
+        self.due_ms
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Motion {
     pub home: Outcome,
@@ -361,21 +378,22 @@ impl<const UNITS: usize> Controller<UNITS> {
     }
     /// Explicit bounded recovery after cancellation. No implicit POST on
     /// ordinary reset. A quarantined unit cannot use this to clear its fault.
-    pub fn home(&mut self, role: usize) -> Result<(), Denied> {
+    pub fn home(&mut self, role: usize) -> Result<MotionTicket, Denied> {
         let profile = self.admit_request(role)?;
         if self.job.is_some() {
             return Err(Denied::Busy);
         }
+        let request = MotionTicket(self.issue_ticket(role)?);
         self.drives[role].motion.cylinder = None;
         self.start_home(role, profile);
-        Ok(())
+        Ok(request)
     }
     fn start_home(&mut self, role: usize, profile: Profile) {
         self.motion_timeout = self.now + motion_budget(profile);
         self.drives[role].motion.home = Outcome::Skipped;
         self.job = Some((role, Job::Home));
     }
-    pub fn seek(&mut self, role: usize, target: u16) -> Result<(), Denied> {
+    pub fn seek(&mut self, role: usize, target: u16) -> Result<MotionTicket, Denied> {
         let profile = self.admit_request(role)?;
         if target >= profile.spec.cylinders {
             return Err(Denied::Bounds);
@@ -387,6 +405,7 @@ impl<const UNITS: usize> Controller<UNITS> {
         if motion.motor != Motor::Ready || motion.cylinder.is_none() {
             return Err(Denied::Unavailable);
         }
+        let request = MotionTicket(self.issue_ticket(role)?);
         self.motion_timeout = self.now + motion_budget(profile);
         self.job = Some((
             role,
@@ -395,8 +414,67 @@ impl<const UNITS: usize> Controller<UNITS> {
                 due: self.now,
             },
         ));
-        Ok(())
+        Ok(request)
     }
+
+    fn issue_ticket(&mut self, role: usize) -> Result<Ticket, Denied> {
+        self.serial = self.serial.checked_add(1).ok_or(Denied::Unavailable)?;
+        Ok(Ticket {
+            role,
+            serial: self.serial,
+        })
+    }
+
+    /// The shared engine admits one job at a time. Its serial cannot
+    /// change until release. Internal POST uses the ordinary tick only.
+    pub fn motion_wake(&self) -> Option<MotionWake> {
+        let (role, job) = self.job?;
+        if self.post_pending() {
+            return None;
+        }
+        let due_ms = match job {
+            Job::Home => self.drives[role].next_step_ms.max(self.now),
+            Job::ConfirmHome { due } | Job::Seek { due, .. } => due,
+            _ => return None,
+        };
+        Some(MotionWake {
+            request: MotionTicket(Ticket {
+                role,
+                serial: self.serial,
+            }),
+            due_ms: due_ms.min(self.motion_timeout),
+        })
+    }
+
+    /// Foreground dispatch only. A true result means one turn ran, never
+    /// that the motion succeeded. Safety polling continues independently.
+    pub fn motion_callback(
+        &mut self,
+        wake: MotionWake,
+        now_ms: u64,
+        observe: impl FnOnce() -> (Checks, [Signals; UNITS]),
+    ) -> Result<bool, Denied> {
+        if self.motion_wake() != Some(wake) || now_ms < wake.due_ms {
+            return Ok(false);
+        }
+        let (checks, signals) = observe();
+        self.tick(now_ms, checks, signals)?;
+        Ok(true)
+    }
+
+    /// Cancellation addresses the request even after its timer advances.
+    #[must_use]
+    pub fn cancel_motion(&mut self, request: MotionTicket) -> bool {
+        if self
+            .motion_wake()
+            .is_none_or(|wake| wake.request != request)
+        {
+            return false;
+        }
+        self.cancel(request.0.role);
+        true
+    }
+
     pub fn begin(
         &mut self,
         role: usize,
@@ -414,11 +492,7 @@ impl<const UNITS: usize> Controller<UNITS> {
         if !self.permitted(role, access, generation) {
             return Err(Denied::Unsafe);
         }
-        self.serial = self.serial.checked_add(1).ok_or(Denied::Unavailable)?;
-        let ticket = Ticket {
-            role,
-            serial: self.serial,
-        };
+        let ticket = self.issue_ticket(role)?;
         self.job = Some((
             role,
             Job::Transfer {
@@ -837,4 +911,32 @@ fn motion_budget(profile: Profile) -> u64 {
     u64::from(spec.cylinders) * u64::from(spec.step_ms)
         + u64::from(spec.settle_ms)
         + OBSERVATION_SLACK_MS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn final_ticket_cannot_be_reissued_after_reset_or_attach() {
+        let checks = Checks {
+            clock: Outcome::Pass,
+            memory: Outcome::Pass,
+            config: Outcome::Pass,
+            storage: Outcome::Pass,
+            journal: Outcome::Pass,
+            transport: Outcome::Pass,
+            compatibility: Outcome::Pass,
+            write_gate_control: Outcome::Pass,
+        };
+        let mut controller = Controller::new([None], 1, checks).unwrap();
+        controller.serial = u64::MAX - 1;
+        let last = controller.issue_ticket(0).unwrap();
+        assert_eq!(last.serial, u64::MAX);
+        controller.reset();
+        assert_eq!(controller.issue_ticket(0), Err(Denied::Unavailable));
+        controller.fresh_attach();
+        assert_eq!(controller.issue_ticket(0), Err(Denied::Unavailable));
+        assert_eq!(controller.serial, last.serial);
+    }
 }

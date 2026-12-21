@@ -1912,3 +1912,210 @@ fn lost_permission_removes_queued_motor_before_start_exclusion_expires() {
     assert_eq!(sim.motion(1).unwrap().starts, before);
     assert_eq!(sim.motion(0).unwrap().motor, Motor::Ready);
 }
+
+fn ignored_wake(sim: &mut Controller<2>, wake: MotionWake, now_ms: u64) {
+    let selected = sim.selected_unit();
+    let motions = [sim.motion(0), sim.motion(1)];
+    let pending = sim.motion_wake();
+    assert_eq!(
+        sim.motion_callback(wake, now_ms, || panic!("stale or early wake sampled pins")),
+        Ok(false)
+    );
+    assert_eq!(sim.selected_unit(), selected);
+    assert_eq!([sim.motion(0), sim.motion(1)], motions);
+    assert_eq!(sim.motion_wake(), pending);
+}
+
+#[test]
+fn delayed_seek_wakes_are_single_turn_and_settle_before_release() {
+    let away = Signals {
+        track_zero: Some(false),
+        ..SIGNAL
+    };
+    for role in 0..2 {
+        let mut sim = ready();
+        let request = sim.seek(role, 2).unwrap();
+        let first = sim.motion_wake().unwrap();
+        let delayed = first.due_ms() + u64::from(BENCH.step_ms) * 3;
+        assert_eq!(
+            sim.motion_callback(first, delayed, || (GOOD, [SIGNAL; 2])),
+            Ok(true)
+        );
+        assert_eq!(sim.motion(role).unwrap().steps, 1);
+        let second = sim.motion_wake().unwrap();
+        assert_eq!(second.due_ms(), delayed + u64::from(BENCH.step_ms));
+        ignored_wake(&mut sim, first, second.due_ms());
+        ignored_wake(&mut sim, second, second.due_ms() - 1);
+        assert_eq!(
+            sim.motion_callback(second, second.due_ms(), || (GOOD, [away; 2])),
+            Ok(true)
+        );
+        let settle = sim.motion_wake().unwrap();
+        assert_eq!(
+            settle.due_ms(),
+            second.due_ms() + u64::from(BENCH.settle_ms)
+        );
+        ignored_wake(&mut sim, second, settle.due_ms());
+        ignored_wake(&mut sim, settle, settle.due_ms() - 1);
+        assert_eq!(sim.selected_unit(), Some(1 - role));
+        assert_eq!(
+            sim.motion_callback(settle, settle.due_ms(), || (GOOD, [away; 2])),
+            Ok(true)
+        );
+        assert_eq!(sim.motion(role).unwrap().steps, 2);
+        assert_eq!(sim.selected_unit(), None);
+        assert!(!sim.cancel_motion(request));
+        ignored_wake(&mut sim, settle, u64::MAX);
+    }
+}
+
+#[test]
+fn cancelled_home_cannot_complete_a_replacement_at_the_same_deadline() {
+    for role in 0..2 {
+        let mut sim = ready();
+        let old = sim.home(role).unwrap();
+        let first = sim.motion_wake().unwrap();
+        sim.tick(first.due_ms(), GOOD, [SIGNAL; 2]).unwrap();
+        let stale = sim.motion_wake().unwrap();
+        assert!(sim.cancel_motion(old));
+        assert!(!sim.cancel_motion(old));
+        assert_eq!(sim.motion(role).unwrap().cylinder, None);
+        let replacement = sim.home(role).unwrap();
+        assert_ne!(old, replacement);
+        let next = sim.motion_wake().unwrap();
+        assert_eq!(
+            sim.motion_callback(next, next.due_ms(), || (GOOD, [SIGNAL; 2])),
+            Ok(true)
+        );
+        let confirm = sim.motion_wake().unwrap();
+        assert_eq!(confirm.due_ms(), stale.due_ms());
+        ignored_wake(&mut sim, stale, confirm.due_ms());
+        assert!(!sim.cancel_motion(old));
+        assert_eq!(sim.motion(role).unwrap().cylinder, None);
+        assert_eq!(
+            sim.motion_callback(confirm, confirm.due_ms(), || (GOOD, [SIGNAL; 2])),
+            Ok(true)
+        );
+        assert_eq!(sim.motion(role).unwrap().cylinder, Some(0));
+        assert!(!sim.cancel_motion(replacement));
+    }
+}
+
+#[test]
+fn delayed_motion_callbacks_cannot_cross_reset_post_or_an_active_write() {
+    for role in 0..2 {
+        let mut sim = ready();
+        let request = sim.seek(role, 1).unwrap();
+        let wake = sim.motion_wake().unwrap();
+        sim.reset();
+        ignored_wake(&mut sim, wake, u64::MAX);
+        sim.fresh_attach();
+        let start = SAMPLE.observed_ms + START_GAP_MS;
+        let duration = SETTLED_MS + u64::from(BENCH.index_timeout_ms);
+        let mut now = start;
+        for current in 0..2 {
+            for offset in [0, SPIN_MS, SETTLED_MS, duration] {
+                now = start + current as u64 * (duration + 1) + offset;
+                sim.tick(now, GOOD, [SIGNAL; 2]).unwrap();
+                assert_eq!(sim.motion_wake(), None);
+                ignored_wake(&mut sim, wake, now);
+                assert!(!sim.cancel_motion(request));
+            }
+        }
+        sim.tick(now, GOOD, [sample_at(now); 2]).unwrap();
+        let write = sim
+            .begin(role, Access::Write, TARGET.generation, SAMPLE.period_ms)
+            .unwrap();
+        ignored_wake(&mut sim, wake, u64::MAX);
+        assert!(!sim.cancel_motion(request));
+        assert!(sim.write_gate());
+        assert!(sim.finish(write));
+    }
+}
+
+#[test]
+fn callback_resamples_authority_and_obeys_controller_shutdown_and_timeout() {
+    for role in 0..2 {
+        let mut sim = ready();
+        let request = sim.seek(role, 1).unwrap();
+        let wake = sim.motion_wake().unwrap();
+        let mut revoked = [SIGNAL; 2];
+        revoked[role] = NO_OWNER;
+        assert_eq!(
+            sim.motion_callback(wake, wake.due_ms(), || (GOOD, revoked)),
+            Ok(true)
+        );
+        assert_eq!(sim.motion(role).unwrap().steps, 0);
+        assert!(!sim.cancel_motion(request));
+        let peer = sim.home(1 - role).unwrap();
+        ignored_wake(&mut sim, wake, u64::MAX);
+        let valid = sim.motion_wake().unwrap();
+        let failed = Checks {
+            memory: Outcome::Fail,
+            ..GOOD
+        };
+        assert_eq!(
+            sim.motion_callback(valid, valid.due_ms(), || (failed, [SIGNAL; 2])),
+            Err(Denied::Unsafe)
+        );
+        assert!(!sim.cancel_motion(peer));
+        assert_eq!(sim.selected_unit(), None);
+        assert!(!sim.write_gate());
+
+        let mut sim = ready();
+        let request = sim.home(role).unwrap();
+        let wake = sim.motion_wake().unwrap();
+        let late = wake.due_ms() + u64::from(BENCH.idle_ms);
+        assert_eq!(
+            sim.motion_callback(wake, late, || (GOOD, [SIGNAL; 2])),
+            Ok(true)
+        );
+        assert_eq!(sim.motion(role).unwrap().fault, Some(Fault::Timeout));
+        assert!(!sim.cancel_motion(request));
+        assert_eq!(sim.motion(1 - role).unwrap().fault, None);
+    }
+}
+
+#[test]
+fn cancelling_a_settling_seek_retires_the_pending_wake_and_keeps_step_spacing() {
+    for role in 0..2 {
+        let mut sim = ready();
+        let request = sim.seek(role, 1).unwrap();
+        let first = sim.motion_wake().unwrap();
+        let mut observations = 0;
+        let mut observe = || {
+            observations += 1;
+            (GOOD, [SIGNAL; 2])
+        };
+        assert_eq!(
+            sim.motion_callback(first, first.due_ms() - 1, &mut observe),
+            Ok(false)
+        );
+        assert_eq!(
+            sim.motion_callback(first, first.due_ms(), &mut observe),
+            Ok(true)
+        );
+        let settle = sim.motion_wake().unwrap();
+        assert!(sim.cancel_motion(request));
+        assert_eq!(sim.motion(role).unwrap().cylinder, None);
+        let replacement = sim.home(role).unwrap();
+        let home = sim.motion_wake().unwrap();
+        assert_eq!(home.due_ms(), settle.due_ms());
+        assert_eq!(
+            sim.motion_callback(settle, settle.due_ms(), &mut observe),
+            Ok(false)
+        );
+        assert_eq!(
+            sim.motion_callback(home, home.due_ms() - 1, &mut observe),
+            Ok(false)
+        );
+        assert_eq!(
+            sim.motion_callback(home, home.due_ms(), &mut observe),
+            Ok(true)
+        );
+        assert_eq!(observations, 2);
+        assert_eq!(sim.motion(role).unwrap().steps, 1);
+        assert!(!sim.cancel_motion(request));
+        assert!(sim.cancel_motion(replacement));
+    }
+}
