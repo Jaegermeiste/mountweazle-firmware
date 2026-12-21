@@ -1,7 +1,7 @@
 name: MountWeazle host quality
 on:
   push:
-    branches: [master, mountweazle-dev]
+    branches: [master, mountweazle-dev, mountweazle-m2-drive-simulation]
   pull_request:
   workflow_dispatch:
   schedule:

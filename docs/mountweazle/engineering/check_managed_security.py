@@ -40,7 +40,7 @@ def gaps(setup, analyses, revision):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("branch", choices=("master", "mountweazle-dev"))
+    parser.add_argument("branch", choices=("master", "mountweazle-dev", "mountweazle-m2-drive-simulation"))
     parser.add_argument("--sha", help="Expected full SHA at the remote branch tip")
     args = parser.parse_args()
     revision = read_metadata("branches/" + args.branch, ".commit.sha | @json")

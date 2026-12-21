@@ -1,12 +1,12 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-21 · #52 reviewed Hardware setup, Getting help and What you can do today. Terminal-close behavior is experimental and Windows series analysis is offline. Stock instructions remain current. Check DTR and first command after reopen before writing native console guidance.",
+  "review": "2026-12-21 · #53 reviewed Hardware setup and What you can do today. M2 simulation and CI are host-only. They introduce no user-facing drive functions or validated timing. Document setup and POST after bench validation.",
   "reviewed": {
     "artwork": "9cff511c5195b2dc1b2ac4808b24562f3fbedac7dc6d5f64b9c4b35ebe09d124",
-    "engineering": "0fd8182e188db8db1f27ec0ea1b6059015f16d5cd5f76896285d94a2b659fadc",
+    "engineering": "066879cd11968cec46604912fe8065ac5d54648de9c6c2af3620ad26b5ac117a",
     "firmware": "22502864dd4fb4678fab10e293119a847248d986747adcb0bda98ad3f1244552",
-    "project and support": "75a3987be4387af876dca971eb8ce6c53d9c42b4d9bbc47e3d23123524b7bfac",
-    "tools and delivery": "03768873bc8fd9b606363996698e8412fa1603f0beb57a358c264f403ec42c10",
+    "project and support": "5bb4afa86833a2bdbbb8311b1c0649a25ddae7aee3af6a2416f412a31d2d7dd7",
+    "tools and delivery": "788c76fd167e8ff0f955b2e5942bf57bde87e86849aeefbccd0755d834cea147",
     "wiki": "bad6d1cb54ab87137fdfea3f6ec16ee50ce7c0b7"
   },
   "media": {

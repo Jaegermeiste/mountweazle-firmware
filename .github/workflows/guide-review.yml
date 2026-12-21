@@ -2,7 +2,7 @@ name: User guide review
 on:
   pull_request:
   push:
-    branches: [master, mountweazle-dev]
+    branches: [master, mountweazle-dev, mountweazle-m2-drive-simulation]
   schedule:
     - cron: '43 9 * * *'
   workflow_dispatch:

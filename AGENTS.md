@@ -44,3 +44,10 @@ when selecting command semantics or updating evidence. Check the
 at milestone entry and exit and investigate outstanding review alerts.
 Keep the exact command, source revision, applicability and regression
 test linked. Continue supported work when a document is unavailable.
+
+## M2 simulation branch
+
+Keep M1 on `mountweazle-dev` the priority. Follow the
+[simulation scope and synchronization procedure](docs/mountweazle/engineering/M2_SIMULATION.md)
+on `mountweazle-m2-drive-simulation`. Check its ancestry after dev advances.
+Do not merge simulation work into M1, change milestone gates or operate hardware.

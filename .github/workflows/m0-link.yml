@@ -1,7 +1,7 @@
 name: M0 stock and mixed linkage
 on:
   push:
-    branches: [master, mountweazle-dev]
+    branches: [master, mountweazle-dev, mountweazle-m2-drive-simulation]
   pull_request:
   workflow_dispatch:
 
@@ -16,6 +16,13 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Check simulation includes current development history
+        if: github.ref == 'refs/heads/mountweazle-m2-drive-simulation'
+        run: |
+          git merge-base --is-ancestor refs/remotes/origin/mountweazle-dev HEAD || {
+            echo "::error::Reconcile mountweazle-dev into the simulation branch before continuing."
+            exit 1
+          }
       - name: Prepare isolated build tools
         shell: bash
         run: |
