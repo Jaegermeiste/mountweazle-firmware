@@ -1,10 +1,10 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-21 · #53 reviewed Hardware setup and What you can do today. Motion timers and ticket cancellation are host simulations only. Hardware instructions remain unchanged.",
+  "review": "2026-12-21 · #53 reviewed Hardware setup and What you can do today. Simulated timer delivery changes no user steps or supported hardware.",
   "reviewed": {
     "artwork": "9cff511c5195b2dc1b2ac4808b24562f3fbedac7dc6d5f64b9c4b35ebe09d124",
-    "engineering": "f9c331dc03146371341b9a7a011ea435efb8968a21c931d81383c59935e1d7a4",
-    "firmware": "3a18285931b0780c29cbbd3cecaba6eb4bb28d48036b4d54d69eaefc9decc3c8",
+    "engineering": "02bdea524598a7cde26974054fdbd969515b36cbb7c589c2ff056c8864daa85c",
+    "firmware": "52162099c706bb1f8e4e0cc7e32b7ea3ceac44e728d8bd6cb0fb18281d1f3623",
     "project and support": "63e389664356dbd80e2c5a9f2fcc76ab0a3afc604166aa66c11a64f52c2f651a",
     "tools and delivery": "77122ddc86c4bd6bf41a6234fb9835af10b184e4bd7b48365a024ae3cc00e44c",
     "wiki": "bad6d1cb54ab87137fdfea3f6ec16ee50ce7c0b7"

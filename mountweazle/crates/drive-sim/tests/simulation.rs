@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-use mountweazle_drive_sim::{controller::*, health::*, profile::*};
+use mountweazle_drive_sim::{controller::*, health::*, motion_queue::*, profile::*};
 
 const LIMIT: Envelope = Envelope {
     cylinders: 80,
@@ -2117,5 +2117,189 @@ fn cancelling_a_settling_seek_retires_the_pending_wake_and_keeps_step_spacing() 
         assert_eq!(sim.motion(role).unwrap().steps, 1);
         assert!(!sim.cancel_motion(request));
         assert!(sim.cancel_motion(replacement));
+    }
+}
+
+#[test]
+fn motion_queue_coalesces_bursts_and_never_catches_up_in_a_loop() {
+    const BURST: usize = 128;
+    for role in 0..2 {
+        let mut sim = ready();
+        let mut queue = MotionQueue::default();
+        let request = sim.seek(role, 3).unwrap();
+        let first = sim.motion_wake().unwrap();
+        let mut samples = 0;
+        let mut observe = || {
+            samples += 1;
+            (GOOD, [SIGNAL; 2])
+        };
+        assert_eq!(
+            queue.dispatch(&mut sim, first.due_ms(), &mut observe),
+            Ok(Dispatch::Empty)
+        );
+        assert_eq!(queue.enqueue(first), Enqueue::Queued);
+        for _ in 0..BURST {
+            assert_eq!(queue.enqueue(first), Enqueue::Coalesced);
+        }
+        assert_eq!(
+            queue.dispatch(&mut sim, first.due_ms() - 1, &mut observe),
+            Ok(Dispatch::Early)
+        );
+        let late = first.due_ms() + u64::from(BENCH.step_ms) * 3;
+        assert_eq!(
+            queue.dispatch(&mut sim, late, &mut observe),
+            Ok(Dispatch::Ran)
+        );
+        assert_eq!(sim.motion(role).unwrap().steps, 1);
+        let second = sim.motion_wake().unwrap();
+        assert_eq!(second.due_ms(), late + u64::from(BENCH.step_ms));
+        assert_eq!(queue.enqueue(first), Enqueue::Queued);
+        assert_eq!(queue.enqueue(second), Enqueue::ReplacedOlder);
+        assert_eq!(queue.enqueue(first), Enqueue::IgnoredOlder);
+        assert!(sim.cancel_motion(request));
+        assert_eq!(
+            queue.dispatch(&mut sim, late, &mut observe),
+            Ok(Dispatch::Stale)
+        );
+        assert_eq!(
+            queue.dispatch(&mut sim, second.due_ms(), &mut observe),
+            Ok(Dispatch::Empty)
+        );
+        assert_eq!(samples, 1);
+        assert_eq!(sim.motion(role).unwrap().steps, 1);
+        assert_eq!(sim.selected_unit(), None);
+    }
+}
+
+#[test]
+fn newer_peer_wake_wins_even_with_an_earlier_deadline() {
+    for role in 0..2 {
+        for newest_first in [false, true] {
+            let mut sim = ready();
+            let mut queue = MotionQueue::default();
+            let old = sim.seek(role, 1).unwrap();
+            sim.tick(SAMPLE.observed_ms, GOOD, [SIGNAL; 2]).unwrap();
+            let settle = sim.motion_wake().unwrap();
+            assert!(sim.cancel_motion(old));
+            let peer = 1 - role;
+            let live = sim.seek(peer, 1).unwrap();
+            let wake = sim.motion_wake().unwrap();
+            assert!(wake.due_ms() < settle.due_ms());
+            if newest_first {
+                assert_eq!(queue.enqueue(wake), Enqueue::Queued);
+                assert_eq!(queue.enqueue(settle), Enqueue::IgnoredOlder);
+            } else {
+                assert_eq!(queue.enqueue(settle), Enqueue::Queued);
+                assert_eq!(queue.enqueue(wake), Enqueue::ReplacedOlder);
+            }
+            assert_eq!(
+                queue.dispatch(&mut sim, wake.due_ms(), || (GOOD, [SIGNAL; 2])),
+                Ok(Dispatch::Ran)
+            );
+            assert_eq!(sim.motion(peer).unwrap().steps, 1);
+            assert_eq!(sim.selected_unit(), Some(role));
+            assert!(!sim.cancel_motion(old));
+            assert!(sim.cancel_motion(live));
+        }
+    }
+}
+
+#[test]
+fn full_motion_queue_cannot_delay_safety_polling_or_replay_a_failed_turn() {
+    for role in 0..2 {
+        let mut sim = ready();
+        let mut queue = MotionQueue::default();
+        let request = sim.seek(role, 1).unwrap();
+        let wake = sim.motion_wake().unwrap();
+        assert_eq!(queue.enqueue(wake), Enqueue::Queued);
+        let mut revoked = [SIGNAL; 2];
+        revoked[role] = NO_OWNER;
+        sim.tick(wake.due_ms(), GOOD, revoked).unwrap();
+        assert!(!sim.cancel_motion(request));
+        assert_eq!(
+            queue.dispatch(&mut sim, u64::MAX, || panic!("revoked wake sampled")),
+            Ok(Dispatch::Stale)
+        );
+        let peer = 1 - role;
+        let peer_request = sim.home(peer).unwrap();
+        let live = sim.motion_wake().unwrap();
+        assert_eq!(queue.enqueue(live), Enqueue::Queued);
+        let failed = Checks {
+            memory: Outcome::Fail,
+            ..GOOD
+        };
+        assert_eq!(
+            queue.dispatch(&mut sim, live.due_ms(), || (failed, [SIGNAL; 2])),
+            Err(Denied::Unsafe)
+        );
+        assert_eq!(
+            queue.dispatch(&mut sim, live.due_ms(), || panic!("replayed")),
+            Ok(Dispatch::Empty)
+        );
+        assert!(!sim.cancel_motion(peer_request));
+        assert_eq!(sim.selected_unit(), None);
+        assert!(!sim.write_gate());
+        assert_eq!(sim.motion(role).unwrap().steps, 0);
+    }
+}
+
+#[test]
+fn reordered_timer_bursts_keep_only_the_live_turn_after_reset() {
+    // The first two notifications are from a cancelled seek. The third
+    // belongs to a replacement home, and the last is its settling turn.
+    const BURST_LENGTH: u32 = 3;
+    for role in 0..2 {
+        let mut sim = ready();
+        let seek = sim.seek(role, 1).unwrap();
+        let first = sim.motion_wake().unwrap();
+        sim.tick(first.due_ms(), GOOD, [SIGNAL; 2]).unwrap();
+        let cancelled = sim.motion_wake().unwrap();
+        assert!(sim.cancel_motion(seek));
+        sim.reset();
+        let home = sim.home(role).unwrap();
+        let replacement = sim.motion_wake().unwrap();
+        assert_eq!(cancelled.due_ms(), replacement.due_ms());
+        sim.tick(replacement.due_ms(), GOOD, [SIGNAL; 2]).unwrap();
+        let current = sim.motion_wake().unwrap();
+        let notifications = [first, cancelled, replacement, current];
+        for burst in 0..notifications.len().pow(BURST_LENGTH) {
+            let mut queue = MotionQueue::default();
+            let mut remaining = burst;
+            let mut latest = None;
+            for _ in 0..BURST_LENGTH {
+                let index = remaining % notifications.len();
+                remaining /= notifications.len();
+                let expected = match latest {
+                    None => Enqueue::Queued,
+                    Some(previous) if previous == index => Enqueue::Coalesced,
+                    Some(previous) if previous > index => Enqueue::IgnoredOlder,
+                    Some(_) => Enqueue::ReplacedOlder,
+                };
+                assert_eq!(queue.enqueue(notifications[index]), expected);
+                latest = latest.max(Some(index));
+            }
+            let expected = if latest == Some(notifications.len() - 1) {
+                Dispatch::Early
+            } else {
+                Dispatch::Stale
+            };
+            assert_eq!(
+                queue.dispatch(&mut sim, current.due_ms() - 1, || panic!(
+                    "premature observation"
+                )),
+                Ok(expected)
+            );
+            assert_eq!(sim.motion_wake(), Some(current));
+        }
+        let mut queue = MotionQueue::default();
+        assert_eq!(queue.enqueue(current), Enqueue::Queued);
+        sim.reset();
+        assert_eq!(
+            queue.dispatch(&mut sim, current.due_ms(), || panic!("pre-reset timer ran")),
+            Ok(Dispatch::Stale)
+        );
+        assert!(!sim.cancel_motion(home));
+        assert_eq!(sim.motion(role).unwrap().cylinder, None);
+        assert!(!sim.write_gate());
     }
 }

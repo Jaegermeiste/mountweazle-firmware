@@ -5,4 +5,5 @@
 
 pub mod controller;
 pub mod health;
+pub mod motion_queue;
 pub mod profile;

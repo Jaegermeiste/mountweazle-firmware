@@ -411,3 +411,45 @@ controller branch miss ceiling from 18 to 17. Offline Thumb sizes remain
 MotionWake is 24 bytes including its ticket. No timer queue is allocated
 inside the controller. Real interrupt latency, electrical timing, callback
 quiescence across actual resets and DMA cancellation remain unverified.
+
+## Bounded motion timer delivery
+
+Local M2 simulation on `0f4649b` for #30 and #32 under ADR-017, MW-DRV-04/06,
+MW-HW-02 and MW-SEC-01. The preceding callback work passed
+[CI](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50752734973),
+[host quality](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50752734945),
+[ARM linkage](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50752734936),
+[guide review](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50752735394)
+and [CodeQL](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50752734684).
+
+One shared motion engine has at most one actionable explicit home or seek
+timer. MotionQueue therefore stores one wake per controller. The caller
+serializes access and discards the queue when reconstructing the controller.
+Do not share timers across controllers. Keep safety polling, cancellation,
+POST and transfer handling independent of queue availability.
+
+- Enqueue the current wake after scheduling motion or advancing a step.
+  Handle the returned outcome. Exact duplicates coalesce. On collision,
+  retain the greater request serial even if its deadline is earlier. Within
+  a request the later deadline supersedes the earlier step. This relies on
+  checked serial allocation and strictly positive step and settle intervals.
+- Dispatch at most once per foreground turn. An early wake stays queued.
+  A stale one is discarded before sampling. A due wake samples current
+  state once and leaves the slot empty even if the controller shuts down.
+  Check the resulting job state before requesting the next timer. Never
+  retry a failed action merely because a timer arrived.
+
+Run the drive-sim checks above. The four added tests exercise 128 duplicate
+notifications per role, reversed peer deadlines in both delivery orders,
+permission loss, cancellation, reset and failure without replay. For each
+role all 64 three-event sequences drawn from four historical and current
+wakes are compared with their known chronological order. No catch-up STEP
+burst or sampling from retired timers was observed.
+
+All 64 native tests passed. LLVM measured 936/944 lines, 299/316 branches
+and 100/100 functions, including all 27 lines and eight branches of the
+queue module. Offline Thumb size is 32 bytes per queue including the
+24-byte wake. Controller sizes remain 664/936 bytes for two/three roles.
+No heap, production linkage or new dependency. Actual timer programming,
+lost interrupts, concurrent ISR access and electrical timing still need
+separate validation.

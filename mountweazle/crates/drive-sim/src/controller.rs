@@ -913,6 +913,14 @@ fn motion_budget(profile: Profile) -> u64 {
         + OBSERVATION_SLACK_MS
 }
 
+impl MotionWake {
+    /// One controller lifetime only. Request serials never wrap and each
+    /// step or settling turn advances the deadline within a request.
+    pub(crate) fn schedule_key(self) -> (u64, u64) {
+        (self.request.0.serial, self.due_ms)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

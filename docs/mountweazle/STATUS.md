@@ -1357,3 +1357,10 @@ Local [motion callback tests](engineering/M2_SIMULATION.md#delayed-motion-callba
 for #30 and #32 cover stale timers and cancellation of explicit home and
 seek requests. All 60 native tests passed. Hardware qualification and M1
 exit remain open.
+
+### M2 motion timer queue on 0f4649b
+
+Local [bounded timer tests](engineering/M2_SIMULATION.md#bounded-motion-timer-delivery)
+for #30 and #32 cover full-slot collisions, duplicate events and stale
+delivery across reset. All 64 native tests passed. The 32-byte queue is
+simulation-only. M1 exit and hardware validation remain open.
