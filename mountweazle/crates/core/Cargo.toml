@@ -12,3 +12,8 @@ min_ident_chars = "warn"
 [[test]]
 name = "crash_log"
 path = "../../probes/diagnostic-volume/crash_log.rs"
+
+# Exercise the bounded host replay input on both Linux and Windows.
+[[example]]
+name = "diagnostic_partition"
+test = true

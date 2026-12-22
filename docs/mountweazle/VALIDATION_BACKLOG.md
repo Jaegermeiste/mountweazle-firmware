@@ -8,7 +8,7 @@
 | EXP-04 | Endpoint/USB RAM capacity for BOT+CDC, class dispatch and separate Flux mode channel, stable identifiers | M1 |
 | EXP-05 | Actual Windows GenSFloppy vs GenDisk binding and UFI/SCSI/CBI/BOT combinations, format track semantics and capacity handling; [paired Windows observations](engineering/M1_DIRECT_IDENTITY.md), reference drive optional | M1 |
 | EXP-06 | Multi-LUN driver classification and A/B assignment, diagnostic GPT/FAT fixed disk NO_DRIVE_LETTER and user recovery across OSes | M1 |
-| EXP-07 | Diagnostic snapshot coherence, writable FAT staging and editor temp/rename, durable ACK, corruption recovery and flash budgets | M1 |
+| EXP-07 | Diagnostic snapshot coherence, writable FAT staging and editor temp/rename, durable ACK, corruption recovery and flash budgets. [Metadata comparison and follow-ups](engineering/M1_OS_METADATA.md) | M1 |
 | EXP-08 | Live committed file command transaction using inbox tools with host caching/reordered writes, confirmation/idempotence; prototype early; mandatory V1 | M1/M5 |
 | EXP-09 | FD-505 select/motor wiring, shared pin34 latch/noclick, density/step mode, 5.25 RPM/data rate, WP/INDEX behavior; actual profile restrictions | M2 |
 | EXP-10 | True fresh attach vs bus reset/resume with external power; detach detection capability and POST trigger | M2 |

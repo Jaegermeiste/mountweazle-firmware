@@ -10,7 +10,32 @@ const STAGING: usize = 8;
 const LAST: usize = FIRST_WRITABLE + STAGING - 1;
 const REPORT_DIR: usize = LAST + 1;
 const REPORT_LBA: u32 = FIRST_DATA + REPORT_DIR as u32 - 2;
-const FIXED_ROOT: usize = 96;
+const DIRECTORY_ENTRY_BYTES: usize = 32;
+const VOLUME_LABEL: &[u8; 11] = b"MOUNTWEAZLE";
+const VOLUME_ATTRIBUTE: u8 = 0x08;
+const LONG_NAME_ATTRIBUTE: u8 = 0x0f;
+// Preserve the checkpoint format: three protected entries precede saved files.
+// Only the mounted directory has an additional protected label.
+const SAVED_FILES: usize = 3 * DIRECTORY_ENTRY_BYTES;
+const FIXED_ROOT: usize = SAVED_FILES + DIRECTORY_ENTRY_BYTES;
+const SAVED_END: usize = size_of::<Sector>() - DIRECTORY_ENTRY_BYTES;
+
+fn has_extra_label(entries: &[u8]) -> bool {
+    entries
+        .as_chunks::<DIRECTORY_ENTRY_BYTES>()
+        .0
+        .iter()
+        .any(|entry| {
+            !matches!(entry[0], 0 | 0xe5)
+                && entry[11] != LONG_NAME_ATTRIBUTE
+                && entry[11] & VOLUME_ATTRIBUTE != 0
+        })
+}
+
+// Refuse a full older root or a second label before importing any sectors.
+pub(crate) fn compatible_saved_root(root: &Sector) -> bool {
+    matches!(root[SAVED_END], 0 | 0xe5) && !has_extra_label(&root[SAVED_FILES..])
+}
 pub const SECTORS: u32 = REPORT_LBA + 2 + 8; // directory, generation record, eight files
 const REPORT_NAMES: [&[u8; 11]; 8] = [
     b"README  TXT",
@@ -117,6 +142,8 @@ fn word(bytes: &[u8], at: usize) -> u16 {
     u16::from_le_bytes([bytes[at], bytes[at + 1]])
 }
 
+// Share FAT12 decoding across protected-chain checks in the size-limited ARM image.
+#[inline(never)]
 fn link(table: &Sector, cluster: usize) -> usize {
     let raw = usize::from(word(table, cluster + cluster / 2));
     if cluster.is_multiple_of(2) {
@@ -144,6 +171,21 @@ fn entry(dst: &mut [u8], name: &[u8; 11], attr: u8, cluster: u16, len: usize) {
     put16(dst, 26, cluster);
     dst[28..32].copy_from_slice(&(len as u32).to_le_bytes());
 }
+// FAT short entries carry a two-byte DIR_LstAccDate. Windows can coalesce
+// read timestamps and an editor save in the same sector. Accept and discard
+// those timestamps only for existing generated regular files.
+fn generated_matches(
+    expected: &[u8; DIRECTORY_ENTRY_BYTES],
+    proposed: &[u8; DIRECTORY_ENTRY_BYTES],
+) -> bool {
+    const ACCESS_DATE: usize = 18;
+    const READ_ONLY_FILE: u8 = 1;
+    expected == proposed
+        || (expected[11] == READ_ONLY_FILE
+            && expected[..ACCESS_DATE] == proposed[..ACCESS_DATE]
+            && expected[ACCESS_DATE + 2..] == proposed[ACCESS_DATE + 2..])
+}
+
 impl<'a> Volume<'a> {
     pub fn new(
         status: &'a [u8],
@@ -192,9 +234,36 @@ impl<'a> Volume<'a> {
             REPORT_DIR as u16,
             0,
         );
+        entry(
+            &mut volume.memory.root[SAVED_FILES..],
+            VOLUME_LABEL,
+            VOLUME_ATTRIBUTE,
+            0,
+            0,
+        );
         volume.regenerate();
         Ok(volume)
     }
+    fn report_entry(&self, index: usize, out: &mut [u8]) {
+        const FIRST_REPORT: usize = 3;
+        match index {
+            0 => entry(out, b".          ", 0x10, REPORT_DIR as u16, 0),
+            1 => entry(out, b"..         ", 0x10, 0, 0),
+            2 => entry(out, b"SNAPSHOTBIN", 1, (REPORT_DIR + 1) as u16, 12),
+            _ => {
+                let slot = index - FIRST_REPORT;
+                if let Some(bytes) = self.reports.files.get(slot) {
+                    let cluster = if bytes.is_empty() {
+                        0
+                    } else {
+                        (REPORT_DIR + 2 + slot) as u16
+                    };
+                    entry(out, REPORT_NAMES[slot], 1, cluster, bytes.len());
+                }
+            }
+        }
+    }
+
     pub fn read(&self, lba: u32, out: &mut Sector) -> Result<(), Error> {
         out.fill(0);
         match lba {
@@ -212,7 +281,7 @@ impl<'a> Volume<'a> {
                 put16(out, 24, 1);
                 put16(out, 26, 1);
                 out[38] = 0x29;
-                out[43..54].copy_from_slice(b"MOUNTWEAZLE");
+                out[43..54].copy_from_slice(VOLUME_LABEL);
                 out[54..62].copy_from_slice(b"FAT12   ");
                 out[510..].copy_from_slice(&[0x55, 0xaa]);
             }
@@ -230,28 +299,13 @@ impl<'a> Volume<'a> {
                 *out = self.memory.staging[(sector_lba - STAGING_LBA) as usize]
             }
             REPORT_LBA => {
-                entry(out, b".          ", 0x10, REPORT_DIR as u16, 0);
-                entry(&mut out[32..], b"..         ", 0x10, 0, 0);
-                entry(
-                    &mut out[64..],
-                    b"SNAPSHOTBIN",
-                    1,
-                    (REPORT_DIR + 1) as u16,
-                    12,
-                );
-                for (i, bytes) in self.reports.files.iter().enumerate() {
-                    let cluster = if bytes.is_empty() {
-                        0
-                    } else {
-                        (REPORT_DIR + 2 + i) as u16
-                    };
-                    entry(
-                        &mut out[(3 + i) * 32..],
-                        REPORT_NAMES[i],
-                        1,
-                        cluster,
-                        bytes.len(),
-                    );
+                for (index, dst) in out
+                    .as_chunks_mut::<DIRECTORY_ENTRY_BYTES>()
+                    .0
+                    .iter_mut()
+                    .enumerate()
+                {
+                    self.report_entry(index, dst);
                 }
             }
             sector_lba if sector_lba == REPORT_LBA + 1 => {
@@ -282,8 +336,29 @@ impl<'a> Volume<'a> {
                 }
             }
             2 => {
-                if input[..FIXED_ROOT] != self.memory.root[..FIXED_ROOT] {
+                if !self.memory.root[..FIXED_ROOT]
+                    .as_chunks::<DIRECTORY_ENTRY_BYTES>()
+                    .0
+                    .iter()
+                    .zip(input.as_chunks::<DIRECTORY_ENTRY_BYTES>().0.iter())
+                    .all(|(expected, proposed)| generated_matches(expected, proposed))
+                    || has_extra_label(&input[FIXED_ROOT..])
+                {
                     return Err(Error::Protected);
+                }
+            }
+            REPORT_LBA => {
+                for (index, proposed) in input
+                    .as_chunks::<DIRECTORY_ENTRY_BYTES>()
+                    .0
+                    .iter()
+                    .enumerate()
+                {
+                    let mut expected = [0; DIRECTORY_ENTRY_BYTES];
+                    self.report_entry(index, &mut expected);
+                    if !generated_matches(&expected, proposed) {
+                        return Err(Error::Protected);
+                    }
                 }
             }
             sector_lba if (STAGING_LBA..REPORT_LBA).contains(&sector_lba) => {}
@@ -297,7 +372,8 @@ impl<'a> Volume<'a> {
         self.check_write(lba, input)?;
         match lba {
             1 => self.memory.fat = *input,
-            2 => self.memory.root = *input,
+            2 => self.memory.root[FIXED_ROOT..].copy_from_slice(&input[FIXED_ROOT..]),
+            REPORT_LBA => {} // No host metadata is retained for generated files.
             _ => self.memory.staging[(lba - STAGING_LBA) as usize] = *input,
         }
         Ok(())
@@ -336,9 +412,6 @@ impl<'a> Volume<'a> {
                 break;
             }
             if entry[0] == 0xe5 || entry[11] == 0x0f {
-                continue;
-            }
-            if entry[11] == 8 && word(entry, 26) == 0 && entry[28..32] == [0; 4] {
                 continue;
             }
             let duplicate = self.memory.root[FIXED_ROOT..FIXED_ROOT + 32 * slot]
@@ -451,8 +524,8 @@ impl Volume<'_> {
                 }
             }
             1 => {
-                *out = self.memory.root;
-                out[..FIXED_ROOT].fill(0);
+                out.fill(0);
+                out[SAVED_FILES..SAVED_END].copy_from_slice(&self.memory.root[FIXED_ROOT..]);
             }
             _ => *out = self.memory.staging[sector_index - 2],
         }
@@ -464,8 +537,195 @@ impl Volume<'_> {
                     set_link(&mut self.memory.fat, cluster, link(bytes, cluster) as u16);
                 }
             }
-            1 => self.memory.root[FIXED_ROOT..].copy_from_slice(&bytes[FIXED_ROOT..]),
+            1 => self.memory.root[FIXED_ROOT..].copy_from_slice(&bytes[SAVED_FILES..SAVED_END]),
             _ => self.memory.staging[sector_index - 2] = *bytes,
         }
+    }
+}
+
+// Windows 11 created exactly two long entries before each observed short
+// alias. Match the complete UTF-16 name, padding, order and alias checksum.
+// No general directory traversal or decoding of host file contents.
+fn windows_name(entries: &[u8], name: &[u8], alias: &[u8; 11], attributes: u8, size: u32) -> bool {
+    const POSITIONS: [usize; 13] = [1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30];
+    let checksum = alias
+        .iter()
+        .fold(0u8, |sum, byte| sum.rotate_right(1).wrapping_add(*byte));
+    let short = &entries[2 * DIRECTORY_ENTRY_BYTES..];
+    short[..11] == *alias
+        && short[11] == attributes
+        && word(short, 20) == 0
+        && short[28..32] == size.to_le_bytes()
+        && [0x42, 1].into_iter().enumerate().all(|(slot, ordinal)| {
+            let entry = &entries[slot * DIRECTORY_ENTRY_BYTES..];
+            entry[0] == ordinal
+                && entry[11..14] == [LONG_NAME_ATTRIBUTE, 0, checksum]
+                && word(entry, 26) == 0
+                && POSITIONS.iter().enumerate().all(|(index, &offset)| {
+                    let pos = (1 - slot) * POSITIONS.len() + index;
+                    let expected = if pos == name.len() {
+                        0
+                    } else {
+                        name.get(pos).copied().map_or(u16::MAX, u16::from)
+                    };
+                    word(entry, offset) == expected
+                })
+        })
+}
+
+impl Volume<'_> {
+    /// On an isolated, frozen editor snapshot only. Discard the observed
+    /// Windows indexing directory before sealing. Never edit a mounted FAT.
+    /// Reject unfamiliar layouts and preserve the snapshot on error.
+    /// The caller supplies the permitted short names for this workflow.
+    pub fn normalize_editor_stage(&mut self, permitted: &[&[u8; 11]]) -> Result<bool, Error> {
+        let removed = self.remove_index(permitted)?;
+        // The validated chains are disjoint and bounded. Omit deleted names,
+        // unused directory slots, abandoned clusters and the last sector tail.
+        let mut ended = false;
+        for entry in self.memory.root[FIXED_ROOT..]
+            .as_chunks_mut::<DIRECTORY_ENTRY_BYTES>()
+            .0
+        {
+            ended |= entry[0] == 0;
+            if ended {
+                entry.fill(0);
+            } else if entry[0] == 0xe5 {
+                entry[1..].fill(0);
+            } else {
+                let length = u32::from_le_bytes(entry[28..32].try_into().unwrap()) as usize;
+                let used = length % size_of::<Sector>();
+                if used != 0 {
+                    let mut last = usize::from(word(entry, 26));
+                    for _ in 0..length / size_of::<Sector>() {
+                        last = link(&self.memory.fat, last);
+                    }
+                    self.memory.staging[last - FIRST_WRITABLE][used..].fill(0);
+                }
+            }
+        }
+        for cluster in FIRST_WRITABLE..=LAST {
+            if link(&self.memory.fat, cluster) == 0 {
+                self.memory.staging[cluster - FIRST_WRITABLE].fill(0);
+            }
+        }
+        Ok(removed)
+    }
+
+    fn check_editor_entries(&self, permitted: &[&[u8; 11]]) -> Result<(), Error> {
+        self.validate_directory()?;
+        for entry in self.memory.root[FIXED_ROOT..]
+            .as_chunks::<DIRECTORY_ENTRY_BYTES>()
+            .0
+        {
+            if entry[0] == 0 {
+                break;
+            }
+            if entry[0] != 0xe5
+                && (entry[11] == LONG_NAME_ATTRIBUTE
+                    || !permitted
+                        .iter()
+                        .any(|name| entry[..11].eq_ignore_ascii_case(*name)))
+            {
+                return Err(Error::Corrupt);
+            }
+        }
+        Ok(())
+    }
+
+    fn remove_index(&mut self, permitted: &[&[u8; 11]]) -> Result<bool, Error> {
+        const ENTRY: usize = DIRECTORY_ENTRY_BYTES;
+        const DIRECTORY: u8 = 0x10;
+        const HIDDEN_SYSTEM_DIRECTORY: u8 = 0x16;
+        const ARCHIVE: u8 = 0x20;
+        let root = &self.memory.root;
+        let Some(slot) = root
+            .as_chunks::<ENTRY>()
+            .0
+            .iter()
+            .skip(FIXED_ROOT / ENTRY)
+            .take_while(|entry| entry[0] != 0)
+            .position(|entry| entry[0] != 0xe5 && entry[11] & DIRECTORY != 0)
+        else {
+            self.check_editor_entries(permitted)?;
+            return Ok(false);
+        };
+        let short = FIXED_ROOT + slot * ENTRY;
+        if slot < 2
+            || root[short + ENTRY..].iter().any(|&byte| byte != 0)
+            || !windows_name(
+                &root[short - 2 * ENTRY..],
+                b"System Volume Information",
+                b"SYSTEM~1   ",
+                HIDDEN_SYSTEM_DIRECTORY,
+                0,
+            )
+        {
+            return Err(Error::Corrupt);
+        }
+        let directory = usize::from(word(root, short + 26));
+        if !(FIRST_WRITABLE..=LAST).contains(&directory) {
+            return Err(Error::Corrupt);
+        }
+        let contents = &self.memory.staging[directory - FIRST_WRITABLE];
+        for (entry, name, cluster) in [
+            (&contents[..], b".          ", directory),
+            (&contents[ENTRY..], b"..         ", 0),
+        ] {
+            if entry[..11] != *name
+                || entry[11] != DIRECTORY
+                || word(entry, 20) != 0
+                || usize::from(word(entry, 26)) != cluster
+                || entry[28..32] != [0; 4]
+            {
+                return Err(Error::Corrupt);
+            }
+        }
+        if !windows_name(
+            &contents[2 * ENTRY..],
+            b"IndexerVolumeGuid",
+            b"INDEXE~1   ",
+            ARCHIVE,
+            76,
+        ) || !windows_name(
+            &contents[5 * ENTRY..],
+            b"WPSettings.dat",
+            b"WPSETT~1DAT",
+            ARCHIVE,
+            12,
+        ) || contents[8 * ENTRY..].iter().any(|&byte| byte != 0)
+        {
+            return Err(Error::Corrupt);
+        }
+        let clusters = [
+            directory,
+            usize::from(word(contents, 4 * ENTRY + 26)),
+            usize::from(word(contents, 7 * ENTRY + 26)),
+        ];
+        for (index, &cluster) in clusters.iter().enumerate() {
+            if !(FIRST_WRITABLE..=LAST).contains(&cluster)
+                || clusters[..index].contains(&cluster)
+                || link(&self.memory.fat, cluster) != 0xfff
+            {
+                return Err(Error::Corrupt);
+            }
+        }
+        // Temporarily hide only these three allocations. Existing validation
+        // must still account for every other link, including cross-links.
+        let start = short - 2 * ENTRY;
+        self.memory.root[start] = 0;
+        for cluster in clusters {
+            set_link(&mut self.memory.fat, cluster, 0);
+        }
+        if let Err(error) = self.check_editor_entries(permitted) {
+            self.memory.root[start] = 0x42;
+            for cluster in clusters {
+                set_link(&mut self.memory.fat, cluster, 0xfff);
+            }
+            return Err(error);
+        }
+        self.memory.root[start..].fill(0);
+
+        Ok(true)
     }
 }

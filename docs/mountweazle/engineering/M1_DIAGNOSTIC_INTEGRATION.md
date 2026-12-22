@@ -49,3 +49,196 @@ python3 -B mountweazle/probes/diagnostic-volume/image.py /tmp/mw-auto-new --auto
 ```
 
 The probe also passed two Rust EP0 host tests and the mixed-language synthetic harness. Use fresh output directories for image tests. After identifier approval, the next USB qualification step requires a separately authorized synthetic-media bench run. Field retention sizing additionally requires representative workload measurements.
+
+## Diagnostic volume label and USB presentation
+
+2026-12-21 · #24–26 · MW-DIAG-02/05, T-DIAG-02, ADR-004/011.
+The [private USB comparison](STOCK_BENCH.md#diagnostic-removable-bit-comparison)
+preceded this label change. Both trials showed a blank Windows label.
+Keep fixed media for the diagnostic LUN and removable media for floppies.
+The FAT name is independent of GPT letter assignment and USB identity.
+
+The generated FAT12 root now carries one protected `MOUNTWEAZLE` volume
+entry matching the existing boot field. Its 11 ASCII bytes use the full
+[FAT name allowance](https://manpages.debian.org/bookworm/dosfstools/fatlabel.8.en.html).
+The label is regenerated on mount without a separate settings write.
+The partition remains 26 sectors. Four of 16 directory entries are
+protected, leaving 12 for staging including CONFIG.INI and COMMAND.INI.
+Host attempts to rename, delete or duplicate the label are rejected.
+
+Staging banks retain their previous file offsets. A saved root using the
+old final slot or containing an extra label returns IncompatibleDirectory
+before importing sectors. Preserve such a bank for review. Do not silently
+truncate, regenerate or activate it.
+
+Offline verification covered both GPT policies with valid, rejected,
+broken-chain and lost-seal fixtures. Linux blkid reported MOUNTWEAZLE in
+both label fields on all eight. With the fixed trial GUIDs, comparison of
+all 4 MiB found only the inserted directory entry and shifted file entries.
+The Windows VHD check now requires the exact name. See the [subsequent Windows
+USB trials](STOCK_BENCH.md#diagnostic-usb-reconnection-and-automatic-letters).
+macOS display remains unverified.
+
+The ARM emulator and retained-service link comparison against aee91e0
+passed. With size optimization s and compact memory helpers, production
+flash grew from 43,976 to 44,064 bytes and debug from 45,584 to 45,672
+bytes (+88 each). Static SRAM stayed at 19,880 and 20,008 bytes
+respectively. The noncompact z debug probe still exceeds the stock
+49,152-byte envelope (49,740 to 49,900 bytes) and uses the guarded
+growth link. These are linked probes, not deployable releases.
+
+## Hosted Windows label verification
+
+2026-12-21 · #26 · T-DIAG-02. The [Windows VHD job at 38964f0](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50890241059/job/157084340412)
+confirmed MOUNTWEAZLE in all eight attachments. Valid, rejected,
+broken-chain and lost-seal fixtures each stayed letterless by default
+and received E: with automatic assignment enabled. The earlier
+[588ccae job](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/50889750053/job/157082631647)
+gave the same result. Dispatch m0-link.yml explicitly for this coverage.
+The push event skips the Windows job. The follow-up commit relocated
+the unchanged diagnostic FAT duplicate guard in the coverage review
+from line 368 to 399. All six runs on the corrected revision passed.
+
+## Attachment policy and protected metadata
+
+2026-12-21 · #24–28 · MW-DIAG-02/03/04, MW-CFG-01/02 · ADR-004/011/012/018.
+Composite::plan_diagnostics freezes the recovered settings generation and
+layout before endpoint configuration. Disabled storage selects a 75-byte
+CDC-only configuration instead of the 98-byte composite configuration.
+Configuration rejects stale recovery intent. Only an acknowledged RECOVER
+reply followed by a safe drain permits the temporary override. The saved
+disabled policy remains intact. Invalid settings preserve diagnostic
+access and expose the recovery result.
+
+Host tests cover fragmented commands, missed acknowledgements, repeated
+resets, busy endpoints, invalid identifiers and conflicting generations.
+Three simulated slot replacements exercise default, automatic letter,
+disabled and back to default. Before marker commit each interrupted
+program retains the prior policy. A fresh owner recovers the new layout
+after commit. This does not qualify physical flash writes.
+
+The FAT checker tolerates only last-access date differences on generated
+regular files and discards them when copying writable entries. Tests
+perturb every byte of the four fixed root entries and the REPORTS sector.
+See the [live trials](STOCK_BENCH.md#disabled-storage-recovery-and-disposable-windows-saves)
+for fixture boundaries and Windows observations.
+
+Against b675a44 the compact s retained-service probes grew by 32 bytes
+to 44,096 production and 45,704 debug. Static SRAM stayed at 19,880 and
+20,008 bytes. Keeping settings field dispatch and FAT12 link decoding out
+of line reduced the noncompact s debug PMA comparison from 49,344 to
+49,152 bytes, exactly the stock limit. Compact s debug PMA uses 46,088.
+Keep the compact path for further integration. The noncompact z debug
+comparison still requires the existing growth link (50,052 bytes).
+No linker limit or coverage threshold changed.
+
+## Cold regeneration after FAT corruption
+
+2026-12-21 · #26, #11 · MW-DIAG-04 / T-DIAG-04, ADR-011, MW-SEC-01.
+The offline regression suite exercises the production Rust recovery
+functions at 0af803b with fresh host objects representing cold starts.
+Run from the repository root with Rust 1.100.1:
+
+```sh
+cargo test --manifest-path mountweazle/crates/core/Cargo.toml --frozen --test m1_boundaries regeneration
+```
+
+| Injected state | Observed result |
+|---|---|
+| Valid seal, broken CONFIG.INI chain (free, protected status, loop, cross-link to COMMAND.INI, unterminated, protected directory, reserved, bad or premature end), or a separate orphan allocation | All ten mounts returned RebuiltDirectory(1) and emitted DirectoryRebuilt once. |
+| Generation 2 sealed with a loop, generation 1 still readable | RebuiltDirectory(2). The previous command stayed absent. |
+| Newer FAT damaged after sealing | Selected the valid generation 1 bank and recovered the exact 513-byte staged file. |
+| Both FAT checksums invalid | RebuiltAfterLoss with one StagingLost event. The model explicitly supplied erased staging banks for the next save. |
+
+Each rebuild matched all 26 sectors of a newly generated volume, cleared
+CONFIG.INI and COMMAND.INI, then survived a verified replacement and second
+cold mount. Independent settings generation 42 and event page generation 19
+remained byte-identical. The parser recovered the configured drive, and
+ACTIVE.INI and EVENTS.LOG matched the original settings and decoded history.
+Host sector writes reached only disposable staging. Recovery emitted a
+runtime event and performed no command submission.
+
+All three tests passed in debug, release and Valgrind 3.26.0. Memcheck
+reported zero errors and no definite or indirect leaks. The single 64-byte
+possible loss in Rust thread initialization matched a one-test control.
+The full suite recorded 371 test executions and 99.43% core line coverage.
+Only tests and evidence changed, so firmware budgets remain unchanged.
+These checks model independent stores and reset. Physical erase isolation,
+power interruption, persistent event delivery and Windows remount after
+corruption remain unqualified. Keep #26 open.
+
+## Interrupted regeneration and replacement
+
+2026-12-21 · #26 / #11, MW-DIAG-04, T-DIAG-04, ADR-011, MW-SEC-01.
+Host extension to the regeneration suite above, based on d607dd7.
+A sealed generation 2 with a FAT loop superseded readable generation 1
+containing a staged command. The harness rebuilt the volume and simulated
+writing generation 3 into the inactive generation 1 bank, erasing its
+seal page first. It recreated the mount after each of three page erases,
+6,142 body bytes and two marker bytes (6,147 checks). The torn marker
+failed independent readback. Only the final byte made generation 3
+selectable. Every preceding mount rebuilt from generation 2.
+
+Every restart compared all 26 sectors with the clean volume, including
+settings and event history, and checked both input files were empty.
+The independent records matched their original committed bytes. These
+byte boundaries model interruptions, without claiming actual erase order,
+programming granularity or brownout behavior on silicon. All four focused
+tests passed. The full host run passed 373 test executions, with 99.43%
+core line coverage. No shipping firmware or linker settings changed.
+
+## Frozen editor replay
+
+2026-12-21 · #26 / #28 · MW-DIAG-03/04, MW-SEC-01, ADR-011.
+The host-only diagnostic_partition example at 6341f38 plus this change
+accepts the editor scenario. Supply the same synthetic GPT identifiers
+and letter policy as the original valid image. Feed exactly ten 512-byte
+partition-relative sectors in order (1, 2, 8 through 15) from a frozen
+fixture on stdin. Never select a physical disk. The output is a synthetic
+4 MiB image on stdout. Reproduce the automated cases with:
+
+```sh
+cd mountweazle/crates/core
+cargo test --frozen --example diagnostic_partition
+cargo test --frozen --test diagnostic_fat
+```
+
+The replay checks protected sectors before import, normalizes the frozen
+copy, verifies a replacement bank before and after its commit marker,
+mounts generation 2 into fresh memory and validates the separate config
+and profile. The [Notepad capture](STOCK_BENCH.md#explorer-and-notepad-cold-replay)
+produced a 5 ms candidate. Against the original 4 MiB image only the
+edited digit and ten timestamp bytes differed. The final local replay
+matched the Windows-tested recovered image byte for byte (SHA-256
+`6e71a09bd6d9b87d70fc00c3792ee848baac50f044f2df07fc4209c6ad73c599`).
+
+The fixture admits CONFIG.INI, BENCH.INI and COMMAND.INI as staged files.
+It never dispatches a command. Scratch writes are bounded during editing.
+Unknown live entries reject sealing. The only subdirectory exception
+matches the observed terminal Windows directory, its two dot entries,
+IndexerVolumeGuid and WPSettings.dat, including short aliases, long names,
+checksums, attributes, sizes and three distinct single-cluster chains.
+After temporarily excluding those allocations the remaining chains must
+validate. On failure the original links and directory remain intact.
+On success the helper clears unused clusters, deleted names, trailing
+directory bytes and file slack. Nothing is discarded on a live mount.
+The helper currently runs only on the isolated replay path.
+
+The Linux host suite passed 381 test executions with 99.45% core line
+coverage. Regressions include protected writes, malformed names, shared
+clusters, invalid parents, unknown files and noncontiguous file tails.
+These cases do not establish general FAT or editor compatibility.
+
+### Metadata compatibility experiments
+
+Keep placeholders experimental. Compare an empty prebuilt directory,
+matching synthetic children and bounded disposable writes against this
+baseline. Record host retries, write errors, free clusters, rename/save,
+safe eject and hashes. A zero-length file cannot represent a directory.
+Windows [does not honor the read-only attribute for directories](https://learn.microsoft.com/en-us/windows/desktop/FileIO/file-attribute-constants).
+Controller protection must account for mixed updates within one sector.
+Collect disposable captures before adding rules for Thumbs.db,
+[Finder metadata](https://support.apple.com/en-lamr/102064) or
+[desktop trash](https://specifications.freedesktop.org/trash/latest/).
+Do not silently discard unknown user files or generalize this behavior
+to floppy data.

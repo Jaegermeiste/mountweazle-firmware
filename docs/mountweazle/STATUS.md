@@ -1,6 +1,6 @@
 # Status and evidence ledger
 
-Updated 2026-12-15. Requirements Baseline 1.0 was approved 2026-12-10. The owner accepted the M0 software feasibility gate. M1 host-side transport work has started. The GitHub M0 milestone is closed with all eight items complete. Thirteen open destination issues retain the outstanding qualification work. [Closeout and verification checklists](https://github.com/Jaegermeiste/mountweazle-firmware/issues/2#issuecomment-7712565279) User-reported stock flux reads on GW A/B remain preliminary.
+Updated 2026-12-21. Requirements Baseline 1.0 was approved 2026-12-10. The owner accepted the M0 software feasibility gate. M1 host-side transport work has started. The GitHub M0 milestone is closed with all eight items complete. Thirteen open destination issues retain the outstanding qualification work. [Closeout and verification checklists](https://github.com/Jaegermeiste/mountweazle-firmware/issues/2#issuecomment-7712565279) User-reported stock flux reads on GW A/B remain preliminary.
 
 ## M0 — Baseline and feasibility
 
@@ -11,6 +11,33 @@ The [formal M0 assessment](engineering/M0_EXECUTION.md) records the individual g
 The installed MCU marking establishes 256 KiB nominal flash. The owner approved the 2 KiB update guard and verified-backup recovery policy with an explicitly confirmed factory reset fallback. The [layout and host checks](engineering/FLASH_UPDATE_ENVELOPE.md#approved-layout-and-host-acceptance) document the tested erase boundaries and settings recovery cases. The hosted M0 workflow passed the recovery, persistence and mixed-link checks at development head `fdd3604`. [Owner acceptance](https://github.com/Jaegermeiste/mountweazle-firmware/issues/10#issuecomment-7710516860) · [Hosted check](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/49367443253) Runtime stack, timing, Windows identity and physical recovery remain unqualified. The saved stock capture identifies the development MCU, SRAM and USB personality under firmware 1.6.
 
 ## M1 — Transport and early observability
+
+2026-12-21 · #26 · [Expanded Rust staging](engineering/STOCK_BENCH.md#expanded-rust-staging-over-synthetic-usb). The private SRAM device passed Windows hidden asset, long-name save, powered reconnect and offline cold replay checks. Stock operation was independently verified after reset. Persistent recovery and release qualification remain open.
+
+2026-12-21 · #26 · [32-entry root and controller icon](engineering/M1_SPARSE_VOLUME.md#expanded-root-and-controller-icon). Twelve detached synthetic captures passed host projection into Rust staging. Indexed board selected for evaluation. Firmware and Windows USB qualification remain open.
+
+2026-12-21 · #26 · [Sparse staging and Shell icons](engineering/M1_SPARSE_VOLUME.md). Four expanded Windows VHDs retained a 4 KiB temporary file alongside indexing. Overlay replay only. Firmware layout, letter policy and acceptance gates unchanged.
+
+2026-12-21 · #26 · [Windows metadata comparison](engineering/M1_OS_METADATA.md). Twenty VHD mounts passed the profile check. The frozen Rust editor replay accepted 7 of 20 snapshots, including all four unseeded controls. Additional metadata layouts and low-space editor saves remain open.
+2026-12-21 · #26/#28. [Explorer and Notepad](engineering/STOCK_BENCH.md#explorer-and-notepad-cold-replay) and [host Rust replay](engineering/M1_DIAGNOSTIC_INTEGRATION.md#frozen-editor-replay) preserved the edited RAM profile through a separate read-only Windows mount. The active profile was unchanged. Autonomous device recovery remains open.
+
+2026-12-21 · #26/#11 · T-DIAG-04. [Interrupted replacement](engineering/M1_DIAGNOSTIC_INTEGRATION.md#interrupted-regeneration-and-replacement) passed 6,147 simulated restarts. [SRAM FAT repair](engineering/STOCK_BENCH.md#synthetic-fat-repair-and-windows-remount) passed two Windows mounts after four injected self-loops. Integrated persistent recovery remains open.
+
+2026-12-21 · #26/#11. [T-DIAG-04 host regeneration](engineering/M1_DIAGNOSTIC_INTEGRATION.md#cold-regeneration-after-fat-corruption) passed for sealed FAT damage, fallback and total staging loss. Independent settings and telemetry survived. Physical persistence and Windows recovery remain open.
+
+2026-12-21 · #11/#24–28. [Disabled-LUN recovery and Windows saves](engineering/STOCK_BENCH.md#disabled-storage-recovery-and-disposable-windows-saves) passed in private SRAM fixtures. All three T-DIAG-02 behaviors have single-host evidence. [Policy persistence](engineering/M1_DIAGNOSTIC_INTEGRATION.md#attachment-policy-and-protected-metadata) passed simulated slot interruptions. Integrated firmware, GUI editor, corruption recovery and physical durability remain open.
+
+2026-12-21 · #11/#24–26. [Windows USB reconnect](engineering/STOCK_BENCH.md#diagnostic-usb-reconnection-and-automatic-letters) passed for the read-only diagnostic fixture. MOUNTWEAZLE stayed letterless by default and received H: twice with opt-in. All eight hosted VHD cases passed. T-DIAG-02 remains open for integrated configuration and disabled-LUN recovery.
+
+2026-12-21 · #26. The protected [MOUNTWEAZLE label](engineering/M1_DIAGNOSTIC_INTEGRATION.md#diagnostic-volume-label-and-usb-presentation) passed eight offline image checks. The later Windows trials above cover display on the isolated fixture.
+
+2026-12-21 · #24–26. [Controlled USB comparison](engineering/STOCK_BENCH.md#diagnostic-removable-bit-comparison) reproduced H: with removable media and no letter with fixed media. Both passed all 14 file checks and safe eject. Retain the shared planner’s fixed diagnostic LUN and removable floppies. T-DIAG-02 remains open for integrated qualification.
+
+2026-12-21 · #11/#24–26. [Live synthetic USB storage](engineering/STOCK_BENCH.md#read-only-synthetic-msc-over-usb) passed read-only Windows checks for 14 files and 13 CDC echoes. Windows assigned H: despite GPT bit 63. See the fixed-media comparison and reconnect results above (T-DIAG-02). Stock state verified after eject. Production identity, transport recovery, writable configuration and multi-LUN behavior remain open.
+
+2026-12-21 · #25. [Disconnected USB endpoint rehearsal](engineering/STOCK_BENCH.md#disconnected-usb-endpoint-rehearsal) passed C → E → C with 464/720/464 logical bytes used. The PID request and live USB qualification remain open.
+
+2026-12-21 · #11/#25. [Isolated SWD validation](engineering/STOCK_BENCH.md#qualified-sram-handoff-and-packet-memory) passed thread entry, upper 64 KiB SRAM, CPU access to 512/1,280 bytes of USB packet memory and return to stock. Live USB transfers and host qualification remain open.
 
 Issue #24 starts with a bounded command block wrapper decoder in the [host-testable Rust core](../../mountweazle/crates/core/src/bot.rs). It checks framing and wrapper fields, preserves the opaque tag, and borrows the declared CDB slice. The follow-up below adds software phase ordering and reset recovery. Subclass semantics, SCSI dispatch and endpoint I/O remain pending. This increment adds no linked firmware or hardware behavior. MW-USB-01, MW-SCSI-01, MW-SEC-01; ADR-004/018. The pinned USB MSC BOT 1.0 reference, sections 5.1 and 6.2, supplied the field and framing rules. [Reference library](REFERENCES.md)
 

@@ -24,8 +24,12 @@ fn file(directory: &mut [u8], name: &[u8; 11], first_cluster: u16, file_bytes: u
     directory[28..32].copy_from_slice(&file_bytes.to_le_bytes());
 }
 
+#[path = "support/diagnostic_root.rs"]
+pub mod diagnostic_root;
 #[path = "support/receipt.rs"]
 mod receipt;
+use diagnostic_root::{COMMAND_ENTRY, CONFIG_ENTRY, EXTRA_ENTRY};
+
 #[test]
 fn editor_temp_rename_across_sectors_preserves_frozen_active() {
     let active = [0x77; 1800];
@@ -34,7 +38,7 @@ fn editor_temp_rename_across_sectors_preserves_frozen_active() {
     let boot = read(&volume, 0);
     assert_eq!(u16::from_le_bytes([boot[19], boot[20]]) as u32, SECTORS);
     let mut root = read(&volume, 2);
-    file(&mut root[160..], b"SAVE    TMP", 7, 520);
+    file(&mut root[EXTRA_ENTRY..], b"SAVE    TMP", 7, 520);
     volume.write(2, &root).unwrap();
     volume.write(8, &[0x51; 512]).unwrap();
     volume.write(10, &[0x39; 512]).unwrap();
@@ -44,8 +48,8 @@ fn editor_temp_rename_across_sectors_preserves_frozen_active() {
     volume.write(1, &fat).unwrap();
     let mut out = [0; 600];
     assert_eq!(volume.candidate(&mut out), Ok(0));
-    root[96] = 0xe5;
-    root[160..171].copy_from_slice(b"CONFIG  INI");
+    root[CONFIG_ENTRY] = 0xe5;
+    root[EXTRA_ENTRY..EXTRA_ENTRY + 11].copy_from_slice(b"CONFIG  INI");
     volume.write(2, &root).unwrap();
     assert_eq!(volume.candidate(&mut out), Ok(520));
     assert_eq!(out[..512], [0x51; 512]);
@@ -64,7 +68,7 @@ fn corruption_and_rebuild_never_modify_independent_stores() {
     bad[26] = 7;
     assert_eq!(volume.write(2, &bad), Err(Error::Protected));
     let mut root = read(&volume, 2);
-    file(&mut root[96..], b"CONFIG  INI", 7, 513);
+    file(&mut root[CONFIG_ENTRY..], b"CONFIG  INI", 7, 513);
     volume.write(2, &root).unwrap();
     for next in [0, 2, 7, 15, 0xff7, 0xfff] {
         let mut fat = read(&volume, 1);
@@ -96,8 +100,18 @@ fn frozen_fat_config_and_profile_commit_only_valid_complete_snapshot() {
     let mut workspace = mountweazle_core::diagnostic_fat::Workspace::empty();
     let mut volume = Volume::new(b"M1", b"prior active", &mut workspace).unwrap();
     let mut root = read(&volume, 2);
-    file(&mut root[96..], b"CONFIG  INI", 7, config.len() as u32);
-    file(&mut root[160..], b"P       INI", 8, profile.len() as u32);
+    file(
+        &mut root[CONFIG_ENTRY..],
+        b"CONFIG  INI",
+        7,
+        config.len() as u32,
+    );
+    file(
+        &mut root[EXTRA_ENTRY..],
+        b"P       INI",
+        8,
+        profile.len() as u32,
+    );
     let mut fat = read(&volume, 1);
     fat12(&mut fat, 7, 0xfff);
     fat12(&mut fat, 8, 0xfff);
@@ -151,12 +165,12 @@ fn frozen_fat_config_and_profile_commit_only_valid_complete_snapshot() {
         (b"BAD     TMP", 7),
     ] {
         let mut broken = root;
-        file(&mut broken[192..], name, first_cluster, 1);
+        file(&mut broken[EXTRA_ENTRY + 32..], name, first_cluster, 1);
         volume.write(2, &broken).unwrap();
         assert_eq!(volume.candidate(&mut cfg), Err(Error::Corrupt));
     }
     let mut orphan = root;
-    orphan[160] = 0xe5;
+    orphan[EXTRA_ENTRY] = 0xe5;
     volume.write(2, &orphan).unwrap();
     assert_eq!(volume.candidate(&mut cfg), Err(Error::Corrupt));
     volume.regenerate();
@@ -224,8 +238,18 @@ fn explicit_live_status_submission_rejects_reordered_stale_and_replayed_files() 
     let blank = [0xff; 64];
     let [left, right] = receipt::provision::<64>([&blank, &blank], receipt::INITIAL);
     let mut root = read(&volume, 2);
-    file(&mut root[128..], b"COMMAND INI", 7, request.len() as u32);
-    file(&mut root[160..], b"SUBMIT  BIN", 8, submission.len() as u32);
+    file(
+        &mut root[COMMAND_ENTRY..],
+        b"COMMAND INI",
+        7,
+        request.len() as u32,
+    );
+    file(
+        &mut root[EXTRA_ENTRY..],
+        b"SUBMIT  BIN",
+        8,
+        submission.len() as u32,
+    );
     volume.write(2, &root).unwrap();
     let mut fat = read(&volume, 1);
     fat12(&mut fat, 7, 0xfff);
@@ -352,7 +376,12 @@ mod device_attempts {
         let mut memory = Workspace::empty();
         let mut volume = Volume::new(SUSPENDED, b"known good", &mut memory).unwrap();
         let mut root = read(&volume, 2);
-        file(&mut root[160..], b"CONFIRM TXT", 7, line.len() as u32);
+        file(
+            &mut root[EXTRA_ENTRY..],
+            b"CONFIRM TXT",
+            7,
+            line.len() as u32,
+        );
         volume.write(2, &root).unwrap();
         let mut fat = read(&volume, 1);
         fat12(&mut fat, 7, 0xfff);
@@ -474,9 +503,9 @@ fn committed_directory_is_the_only_source_for_selected_profiles() {
     let mut root = read(&volume, 2);
     let mut fat = read(&volume, 1);
     for (offset, name, cluster, data) in [
-        (96, b"CONFIG  INI", 7u16, CONFIG),
-        (160, b"LEFT    INI", 8, LEFT),
-        (192, b"RIGHT   INI", 9, RIGHT),
+        (CONFIG_ENTRY, b"CONFIG  INI", 7u16, CONFIG),
+        (EXTRA_ENTRY, b"LEFT    INI", 8, LEFT),
+        (EXTRA_ENTRY + 32, b"RIGHT   INI", 9, RIGHT),
     ] {
         file(&mut root[offset..], name, cluster, data.len() as u32);
         fat12(&mut fat, usize::from(cluster), 0xfff);
@@ -703,4 +732,206 @@ fn rejection_text_is_bounded_printable_and_single_line() {
     ] {
         check(error);
     }
+}
+
+#[test]
+fn generated_label_is_unique_protected_and_survives_rebuild() {
+    use diagnostic_root::{ENTRY_BYTES, LABEL_ENTRY};
+    let mut workspace = mountweazle_core::diagnostic_fat::Workspace::empty();
+    let mut volume = Volume::new(b"status", b"active", &mut workspace).unwrap();
+    for _ in 0..2 {
+        assert_eq!(&read(&volume, 0)[43..54], b"MOUNTWEAZLE");
+        let root = read(&volume, 2);
+        let label = &root[LABEL_ENTRY..CONFIG_ENTRY];
+        assert_eq!(&label[..12], b"MOUNTWEAZLE\x08");
+        assert_eq!(&label[26..], &[0; 6]);
+        let mut changed = root;
+        changed[LABEL_ENTRY] = 0xe5;
+        assert_eq!(volume.write(2, &changed), Err(Error::Protected));
+        changed = root;
+        changed[EXTRA_ENTRY..EXTRA_ENTRY + ENTRY_BYTES].copy_from_slice(label);
+        assert_eq!(volume.write(2, &changed), Err(Error::Protected));
+        assert_eq!(read(&volume, 2), root);
+        volume.regenerate();
+    }
+}
+
+#[test]
+fn windows_coalesced_access_dates_never_change_generated_entries() {
+    use diagnostic_root::ENTRY_BYTES;
+    const ROOT: u32 = 2;
+    const REPORTS: u32 = 16;
+    const LAST_ACCESS: usize = 18;
+    const EDITOR_ENTRY: usize = 7 * ENTRY_BYTES;
+    let mut workspace = mountweazle_core::diagnostic_fat::Workspace::empty();
+    let mut volume = Volume::new(b"status", b"active", &mut workspace).unwrap();
+    for (lba, protected) in [(ROOT, CONFIG_ENTRY), (REPORTS, 512)] {
+        let original = read(&volume, lba);
+        for offset in 0..protected {
+            let mut request = original;
+            request[offset] ^= 1;
+            let attribute = original[offset / ENTRY_BYTES * ENTRY_BYTES + 11];
+            let date_only =
+                attribute == 1 && (LAST_ACCESS..LAST_ACCESS + 2).contains(&(offset % ENTRY_BYTES));
+            assert_eq!(
+                volume.write(lba, &request),
+                if date_only {
+                    Ok(())
+                } else {
+                    Err(Error::Protected)
+                }
+            );
+            assert_eq!(read(&volume, lba), original);
+        }
+    }
+    let original = read(&volume, ROOT);
+    let mut proposed = original;
+    for index in [0, 1, 4, 5, 6] {
+        let offset = index * ENTRY_BYTES + LAST_ACCESS;
+        proposed[offset..offset + 2].copy_from_slice(&0x5d95_u16.to_le_bytes());
+    }
+    file(&mut proposed[EXTRA_ENTRY..], b"BENCH   INI", 0, 0);
+    file(&mut proposed[EDITOR_ENTRY..], b"EDITTESTTMP", 0, 0);
+    volume.write(ROOT, &proposed).unwrap();
+    let stored = read(&volume, ROOT);
+    assert_eq!(&stored[..CONFIG_ENTRY], &original[..CONFIG_ENTRY]);
+    assert_eq!(&stored[CONFIG_ENTRY..], &proposed[CONFIG_ENTRY..]);
+    proposed[0] ^= 1;
+    proposed[EDITOR_ENTRY] = 0xe5;
+    assert_eq!(volume.write(ROOT, &proposed), Err(Error::Protected));
+    assert_eq!(read(&volume, ROOT), stored);
+}
+
+#[test]
+fn frozen_windows_index_is_removed_only_when_isolated_and_complete() {
+    use mountweazle_core::diagnostic_fat::Workspace;
+    const ENTRY: usize = diagnostic_root::ENTRY_BYTES;
+    const FIRST: usize = EXTRA_ENTRY;
+    const SHORT: usize = FIRST + 2 * ENTRY;
+    const DIR_LBA: u32 = 11;
+    // Independently constructed UTF-16 entries with observed alias checksums.
+    fn names(bytes: &mut [u8], text: &str, checksum: u8) {
+        let mut chars = text
+            .encode_utf16()
+            .chain([0])
+            .chain(std::iter::repeat(u16::MAX));
+        for (slot, ordinal) in [(1, 1), (0, 0x42)] {
+            let entry = &mut bytes[slot * ENTRY..];
+            entry[0] = ordinal;
+            entry[11] = 15;
+            entry[13] = checksum;
+            for offset in [1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30] {
+                entry[offset..offset + 2].copy_from_slice(&chars.next().unwrap().to_le_bytes());
+            }
+        }
+    }
+    let mut memory = Workspace::empty();
+    let mut volume = Volume::new(b"status", b"active", &mut memory).unwrap();
+    let clean: Vec<_> = (0..SECTORS).map(|lba| read(&volume, lba)).collect();
+    assert_eq!(
+        volume.normalize_editor_stage(&[b"CONFIG  INI", b"COMMAND INI"]),
+        Ok(false)
+    );
+    let mut unknown = read(&volume, 2);
+    file(&mut unknown[FIRST..], b"OTHER   TXT", 0, 0);
+    volume.write(2, &unknown).unwrap();
+    assert_eq!(
+        volume.normalize_editor_stage(&[b"CONFIG  INI", b"COMMAND INI"]),
+        Err(Error::Corrupt)
+    );
+    assert_eq!(read(&volume, 2), unknown);
+    unknown[FIRST] = 0xe5;
+    volume.write(2, &unknown).unwrap();
+    volume.write(8, &[0x33; 512]).unwrap();
+    assert_eq!(
+        volume.normalize_editor_stage(&[b"CONFIG  INI", b"COMMAND INI"]),
+        Ok(false)
+    );
+    assert_eq!(read(&volume, 8), [0; 512]);
+    assert_eq!(&read(&volume, 2)[FIRST + 1..FIRST + ENTRY], &[0; ENTRY - 1]);
+    volume.regenerate();
+    let mut fat = read(&volume, 1);
+    for cluster in 10..=12 {
+        fat12(&mut fat, cluster, 0xfff);
+    }
+    let mut root = read(&volume, 2);
+    names(&mut root[FIRST..], "System Volume Information", 0x72);
+    file(&mut root[SHORT..], b"SYSTEM~1   ", 10, 0);
+    root[SHORT + 11] = 0x16;
+    let mut directory = [0; 512];
+    for (slot, name, cluster) in [(0, b".          ", 10), (1, b"..         ", 0)] {
+        file(&mut directory[slot * ENTRY..], name, cluster, 0);
+        directory[slot * ENTRY + 11] = 16;
+    }
+    names(&mut directory[2 * ENTRY..], "IndexerVolumeGuid", 0xff);
+    file(&mut directory[4 * ENTRY..], b"INDEXE~1   ", 11, 76);
+    names(&mut directory[5 * ENTRY..], "WPSettings.dat", 0xce);
+    file(&mut directory[7 * ENTRY..], b"WPSETT~1DAT", 12, 12);
+    for lba in [DIR_LBA + 1, DIR_LBA + 2] {
+        volume.write(lba, &[0x77; 512]).unwrap();
+    }
+    for (lba, offset, value) in [
+        (2, FIRST + 13, 0),
+        (2, FIRST + 1, 0),
+        (2, SHORT + 26, 2),
+        (2, SHORT + ENTRY, 1),
+        (DIR_LBA, 26, 11),
+        (DIR_LBA, 2 * ENTRY + 11, 0),
+        (DIR_LBA, 4 * ENTRY + 26, 10),
+        (DIR_LBA, 7 * ENTRY + 26, 15),
+        (DIR_LBA, 8 * ENTRY, 1),
+        (1, 15, 0),
+        (2, CONFIG_ENTRY + 26, 11),
+    ] {
+        for (sector, mut bytes) in [(1, fat), (2, root), (DIR_LBA, directory)] {
+            if sector == lba {
+                bytes[offset] = value;
+                if offset == CONFIG_ENTRY + 26 {
+                    bytes[CONFIG_ENTRY + 28] = 1;
+                }
+            }
+            volume.write(sector, &bytes).unwrap();
+        }
+        let before: Vec<_> = (0..SECTORS).map(|sector| read(&volume, sector)).collect();
+        assert_eq!(
+            volume.normalize_editor_stage(&[b"CONFIG  INI", b"COMMAND INI"]),
+            Err(Error::Corrupt)
+        );
+        for sector in 0..SECTORS {
+            assert_eq!(read(&volume, sector), before[sector as usize]);
+        }
+    }
+    volume.write(2, &root).unwrap();
+    assert_eq!(
+        volume.normalize_editor_stage(&[b"CONFIG  INI", b"COMMAND INI"]),
+        Ok(true)
+    );
+    for sector in 0..SECTORS {
+        assert_eq!(read(&volume, sector), clean[sector as usize]);
+    }
+}
+
+#[test]
+fn editor_seal_excludes_slack_and_unreachable_directory_bytes() {
+    let mut memory = mountweazle_core::diagnostic_fat::Workspace::empty();
+    let mut volume = Volume::new(b"", b"", &mut memory).unwrap();
+    let mut root = read(&volume, 2);
+    file(&mut root[CONFIG_ENTRY..], b"CONFIG  INI", 7, 513);
+    root[500] = 0x77;
+    volume.write(2, &root).unwrap();
+    let mut fat = read(&volume, 1);
+    fat12(&mut fat, 7, 12);
+    fat12(&mut fat, 12, 0xfff);
+    volume.write(1, &fat).unwrap();
+    volume.write(8, &[0x11; 512]).unwrap();
+    volume.write(13, &[0x22; 512]).unwrap();
+    assert_eq!(
+        volume.normalize_editor_stage(&[b"CONFIG  INI", b"COMMAND INI"]),
+        Ok(false)
+    );
+    assert_eq!(read(&volume, 2)[500], 0);
+    assert_eq!(read(&volume, 8), [0x11; 512]);
+    let last = read(&volume, 13);
+    assert_eq!(last[0], 0x22);
+    assert_eq!(&last[1..], &[0; 511]);
 }

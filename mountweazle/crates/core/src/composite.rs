@@ -44,6 +44,7 @@ pub enum Drained {
 enum State {
     #[default]
     Offline,
+    CdcOnly,
     Active,
     ClassDrain {
         status_due: bool,
@@ -86,13 +87,18 @@ impl Composite {
     /// Once per accepted configuration after bank initialization. Use zero
     /// for diagnostics alone. A topology change needs a full drain first.
     pub fn configure(&mut self, max_lun: u8) -> bool {
+        self.activate_storage(max_lun, false)
+    }
+
+    fn activate_storage(&mut self, max_lun: u8, recovered: bool) -> bool {
         if !matches!(self.state, State::Offline)
-            || self.recovery_due
+            || self.recovery_due != recovered
             || max_lun > crate::bot::MAX_LUN
             || !self.bulk.configure()
         {
             return false;
         }
+        self.recovery_due = false;
         self.max_lun = max_lun;
         self.state = State::Active;
         true
@@ -117,7 +123,11 @@ impl Composite {
     }
 
     pub fn diagnostics(&mut self) -> Option<&mut DiagnosticIo> {
-        matches!(self.state, State::Active | State::ClassDrain { .. }).then_some(&mut self.port)
+        matches!(
+            self.state,
+            State::CdcOnly | State::Active | State::ClassDrain { .. }
+        )
+        .then_some(&mut self.port)
     }
 
     /// On explicit demand when the interrupt bank can accept a packet.
@@ -166,6 +176,9 @@ impl Composite {
                 PortReply::Ack => Reply::Ack,
                 PortReply::LineCoding(bytes) => Reply::LineCoding(bytes),
             };
+        }
+        if matches!(self.state, State::CdcOnly) {
+            return Reply::Stall;
         }
         match control::dispatch(setup, MASS_STORAGE, self.max_lun) {
             Action::Reset => {
@@ -223,5 +236,86 @@ impl Composite {
             self.state = State::Active;
         }
         Some(completion)
+    }
+}
+
+/// Frozen for one diagnostic-only attachment. A failed settings read keeps
+/// recovery available without activating or replacing any settings.
+pub struct DiagnosticAttachment {
+    pub generation: Result<Option<u32>, crate::settings::RecoveryError>,
+    recovered: bool,
+    layout: Option<crate::diagnostic_disk::Layout>,
+}
+
+impl DiagnosticAttachment {
+    pub fn recovered(&self) -> bool {
+        self.recovered
+    }
+
+    pub fn layout(&self) -> Option<&crate::diagnostic_disk::Layout> {
+        self.layout.as_ref()
+    }
+
+    pub fn descriptor(&self) -> &'static [u8] {
+        if self.layout.is_some() {
+            &crate::native_usb::DIAGNOSTIC_CONFIG
+        } else {
+            &crate::native_usb::CDC_ONLY_CONFIG
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum AttachError {
+    Busy,
+    InvalidIdentity,
+}
+
+impl Composite {
+    /// Called at an externally confirmed safe attachment boundary, before
+    /// responding to enumeration. Keep the returned descriptor and layout
+    /// together. Do not use this single-disk fixture for floppy topologies.
+    pub fn plan_diagnostics(
+        &self,
+        slots: [&[u8]; 2],
+        limits: &crate::settings::Limits,
+        disk: [u8; 16],
+        partition: [u8; 16],
+    ) -> Result<DiagnosticAttachment, AttachError> {
+        use crate::settings::{self, Diagnostics};
+        if !matches!(self.state, State::Offline) {
+            return Err(AttachError::Busy);
+        }
+        let saved = settings::recover(slots[0], slots[1], limits);
+        let policy = match &saved {
+            Ok(Some((_, candidate))) => candidate.diagnostics,
+            _ => Diagnostics::Letterless,
+        };
+        let layout = crate::diagnostic_disk::Layout::for_attach(
+            disk,
+            partition,
+            policy,
+            true,
+            self.recovery_due,
+        )
+        .map_err(|_| AttachError::InvalidIdentity)?;
+        Ok(DiagnosticAttachment {
+            generation: saved.map(|entry| entry.map(|(generation, _)| generation)),
+            recovered: self.recovery_due,
+            layout,
+        })
+    }
+
+    /// Accept SET_CONFIGURATION after endpoint initialization. Repeated bus
+    /// resets during enumeration must not consume the one-shot request.
+    pub fn configure_diagnostics(&mut self, attachment: &DiagnosticAttachment) -> bool {
+        if attachment.layout.is_some() {
+            return self.activate_storage(0, attachment.recovered);
+        }
+        if !matches!(self.state, State::Offline) || self.recovery_due {
+            return false;
+        }
+        self.state = State::CdcOnly;
+        true
     }
 }
