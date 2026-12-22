@@ -178,3 +178,101 @@ experiments. The output adds only phase names. No capture identifiers are
 printed. Equal properties can occur on different boards. Retain the private
 trace and verify the controller, port and role mapping independently. This
 screen cannot prove authorization, device identity or Windows qualification.
+
+## First live transparent SCSI control
+
+2026-12-22 · #29, MW-USB-02, T-USB-02, EXP-04–06. Private, isolated
+V4.1 SRAM experiment on 47d5d2a, synthetic sectors only. Windows build
+10.0.26300.0 reported both A and B free before connection. The CDC plus
+MSC control used class/subclass/protocol 08/06/50 and the private shared
+test ID. A single read-only 1.44 MB synthetic LUN reported removable media.
+No manual letter assignment or host driver change was performed.
+
+Windows bound the USBSTOR child as FloppyDisk using Microsoft's sfloppy
+10.0.26100.10068. The direct collector found GenSFloppy and no GenDisk.
+The operator saw A only. The exact leaf's floppy device interface returned
+a mount-manager name matching QueryDosDevice for A. B remained free.
+Comparing the PnP object name directly with the drive link did not work.
+Use the mount-manager name for that association. The board reported 16
+completed reads, 120 requested blocks and zero OUT rejects at observation.
+Normal safe eject succeeded at the first request.
+
+The 5,792-byte control SHA-256 was
+`b51af7adaa8d3725af5c439aaa7f1283bd0f9af771f3f88f7d060934a49b3eff`.
+Private abc830/floppy evidence includes chain.log, storage.log, fdo.log
+and obs.log. This proves one binding on one host. It does not identify the
+decisive classification field or qualify formatting, public identity,
+physical disks, multiple hosts or UFI. No release descriptor decision.
+
+After safe eject the same narrowly targeted Windows hub cycle returned
+A to the 1.44 MB device. The redacted identity chain matched, as did the
+private controller, hub and probe identities. Controller counts advanced
+from 2 to 4 resets and 1 to 2 configurations. All 32 reads completed
+across both enumerations with zero OUT rejects. Eject again succeeded on
+the first request. See recheck.log and recheck-obs.log. The evidence
+does not establish that Windows queried or used VPD page 80.
+
+### Two removable LUNs
+
+The 5,936-byte transparent control added a read-only 720 KB fixture to
+the 1.44 MB fixture. SHA-256
+`d7395f70366083873d11e7ebb88b5c14fd20e015d7bb4d30e2faa35677ae4764`.
+On first attach both exact floppy interfaces mapped to the operator's
+Explorer observations. A was 1.44 MB and B was 720 KB. Both had GenSFloppy,
+no GenDisk and the same Microsoft floppy driver version as before.
+The prior 1.44 MB observation still matched. The firmware completed all
+29 read commands (199 blocks) with no rejected OUT phase at observation.
+Normal eject succeeded on the first attempt and the isolated reset and
+independent stock check passed. See abc830/multi1 first.log, first-obs.log,
+stock.log and stockpre.log. This two-LUN layout was observed once.
+
+### Two removable LUNs plus read-only opt-in diagnostics
+
+The 5,940-byte image added the diagnostic disk as the third logical
+unit on the same BOT endpoint pair. SHA-256
+`a80f45a719d4915556fe1998fd850e299a9d640ac240329b2e694576919a1e22`.
+All three layouts passed Cortex-M4 emulation (1,256-byte stack watermark)
+and 16 loader scenarios each before SWD loading. The identity harness
+uses CDC echo. FOLLOW TRACE was tested separately on the writable
+diagnostic-only image, not on this three-LUN control.
+
+| Observed role | Windows mapping before and after single-port cycle | Microsoft service | Identity |
+|---|---|---|---|
+| Synthetic 1.44 MB | A | sfloppy 10.0.26100.10068 | GenSFloppy |
+| Synthetic 720 KB | B | sfloppy 10.0.26100.10068 | GenSFloppy |
+| Read-only GPT diagnostic disk | H, MOUNTWEAZLE | disk 10.0.26100.9974 | GenDisk |
+| Diagnostic CDC | COM5 | usbser | Same composite parent |
+
+All three storage children used USBSTOR through the same composite parent.
+The operator's observations agreed with both per-interface mappings.
+Both floppy chains matched the previous layout. On reconnect, matching
+by hardware identifiers rather than enumeration order, the full three
+redacted driver chains and private parent, probe and hub identifiers
+matched. The diagnostic disk and partition GUIDs, 14 file hashes, icon
+and AUTORUN.INF checks matched on both mounts. Windows disk geometry
+and supported-media queries on the exact floppy interfaces each returned
+80 cylinders, 2 heads, 512 bytes per sector and respectively 18 or 9
+sectors per track. These are reported geometries, not format operations.
+
+At the comparison points, resets rose from 2 to 4, configurations from
+1 to 2 and completed reads from 166 to 332, with zero OUT rejects.
+Both safe ejects succeeded on first request. The operator disconnected
+the GW data cable after final eject. SWD verified the running image and
+reset to stock with debug disabled. Independent preflight passed.
+
+Private evidence under abc830/multi2 includes first.log, recheck.log,
+their corresponding -obs and -verify logs, geo.log, cycle.log, stock.log
+and stockpre.log. Reproduce only with separately authorized private bench
+access. Use the same port, synthetic layouts, verified per-role device
+chains and the single-port procedure in [the bench record](STOCK_BENCH.md#single-port-reconnect-and-low-space-staging).
+Stop on ambiguity or veto. Never assume an assigned letter identifies
+a safe write target.
+
+Prioritize 08/06/50 for the next controlled experiment. No ADR or
+T-USB-02 gate changes. Still needed are independent per-role serial
+observations, occupied-letter behavior, restart and resume, the default
+letterless combined layout, comparison subclasses and actual synthetic
+format behavior. A writable format fixture must bound storage, fail
+closed on unsupported operations and verify the result independently.
+No real drive, physical format, general Windows compatibility or release
+VID/PID was qualified.

@@ -12,6 +12,13 @@ The installed MCU marking establishes 256 KiB nominal flash. The owner approved 
 
 ## M1 — Transport and early observability
 
+2026-12-22 · #24–29. [Live synthetic drive](engineering/M1_DIRECT_IDENTITY.md#first-live-transparent-scsi-control)
+tests mapped A: and B: through Microsoft sfloppy alongside H: diagnostics
+and COM5 before and after a Windows software port cycle. [Bench evidence](engineering/STOCK_BENCH.md#single-port-reconnect-and-low-space-staging)
+covers low-space staging, exact-pattern offline recovery, CDC traffic
+and a private FOLLOW TRACE run. No release, real media, durable journal
+or formatting gate is established by these experiments.
+
 2026-12-22 · #26/#28. [Metadata replay](engineering/M1_OS_METADATA.md#child-order-replay)
 accepted 9 of 20 saved states. [Expanded staging](engineering/M1_SPARSE_VOLUME.md#fragmented-and-replacement-saves)
 recovered all twelve complete synthetic edits. Incomplete replacements

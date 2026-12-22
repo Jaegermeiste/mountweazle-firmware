@@ -1,9 +1,9 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-22 · #52 reviewed What you can do today and Hardware setup. Offline metadata ordering, low-space saves and detached replay leave released behavior and setup unchanged.",
+  "review": "2026-12-22 · #52 reviewed What you can do today and Hardware setup. Private SRAM diagnostics, CDC and simulated floppy mappings on one Windows host do not change released behavior or installation steps.",
   "reviewed": {
     "artwork": "d61f8fda2cad114ee56a96fa2b25619655e243480a0d518d0edfff7e80f596b9",
-    "engineering": "d988484be4c7e7914c80d0089ca79334ea9277bc97b131603756bd8c0adbfc7a",
+    "engineering": "2076452a9e57564a3f3ba22be22305053065e9956f99269015e4df9b8627d532",
     "firmware": "8012769022d440aa0b9652ef45d102e52057d16d5f7052d7fc283862299cc76a",
     "project and support": "09d2e2ddd77740a37a3a810b9654b7604cafec28c58893ee38a920264df5bb1f",
     "tools and delivery": "d7fde750664da9cb76b46d6093cd07613d1666c66c34a12b95386198fe4e2f6e",
