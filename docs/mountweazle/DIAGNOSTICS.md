@@ -45,6 +45,25 @@ threshold=WARNING
 ```
 Additional sections: usb, maintenance, post, motors, profile definitions, per-drive WP, media detection overrides, cache budget/bypass, logging subsystem overrides, telemetry sampling, health controller/drive/media thresholds and privacy options. Exact defaults for physical values measured. Settings activation: log threshold/sampling explicit live reload; motor timeout idle boundary; cache changes after quiescence; drive profile next safe initialization; USB topology reenum; persistent layout firmware migration only.
 
+### Floppy interface command set (M1 host prototype)
+
+Optional CONFIG.INI section for the [split USB experiment](engineering/M1_SPLIT_USB.md).
+
+```ini
+[usb]
+floppy_subclass=SCSI
+```
+
+Omission selects SCSI. Values SCSI and UFI are ASCII case-insensitive.
+Both drives share the choice. UFI is experimental and read-only. Leave
+presentation at Floppy on both drives for UFI. Auto and Generic require
+SCSI. Diagnostics always use SCSI. Transport stays BOT. Duplicate or
+unsupported values invalidate the candidate. Use ordinary spaces or tabs
+around the equals sign throughout the file. The compact parser now trims
+ASCII whitespace at key and value edges. Previously accepted Unicode
+padding such as nonbreaking spaces can cause rejection. Revalidate old
+snapshots before use. Apply topology changes only at safe reattachment.
+
 ### Per-drive presentation (M1 synthetic prototype)
 
 In CONFIG.INI, put one optional `presentation` line in each logical drive

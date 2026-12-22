@@ -47,12 +47,12 @@ pub fn poll<
     const DEPTH: usize,
     const PAGE: usize,
 >(
-    owner: &mut Composite,
+    owner: &mut impl ConsoleOwner,
     log: &'a mut ControllerLog<CRITICAL, ROUTINE, DEPTH, PAGE>,
     uptime_us: u64,
     turn: Turn<'_>,
 ) -> Result<Submission<'a>, Error> {
-    let port = owner.diagnostics().ok_or(Error::Offline)?;
+    let port = owner.console().ok_or(Error::Offline)?;
     let rx = match turn.rx {
         Some(Stopped::Complete((ticket, packet))) => {
             if packet.len() > usize::from(BULK_PACKET) {
@@ -84,4 +84,14 @@ pub fn poll<
     let transmit = turn.tx.and_then(|_| port.send_console(&mut log.console));
     let receive = turn.rx.and_then(|_| port.arm_out());
     Ok(Submission { receive, transmit })
+}
+
+/// Share CDC polling without exposing either owner's configuration methods.
+pub trait ConsoleOwner {
+    fn console(&mut self) -> Option<&mut crate::native_usb::DiagnosticIo>;
+}
+impl ConsoleOwner for Composite {
+    fn console(&mut self) -> Option<&mut crate::native_usb::DiagnosticIo> {
+        self.diagnostics()
+    }
 }

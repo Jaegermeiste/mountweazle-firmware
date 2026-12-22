@@ -33,7 +33,7 @@ LIMITS = {
 
 # Keep the location AND text so other gains cannot mask a new missed line.
 REVIEWED = {
-    ("bulk_io.rs", 243, "Kind::Out => Err(Error::WrongPhase),"),
+    ("bulk_io.rs", 251, "Kind::Out => Err(Error::WrongPhase),"),
     ("composite.rs", 232, "return None;"),
     ("diagnostic_fat.rs", 441, "return Err(Error::Corrupt);"),
     ("flash_service.rs", 211, "self.failed(Fault::Readback);"),

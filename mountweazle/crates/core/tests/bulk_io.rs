@@ -22,7 +22,9 @@ fn bus_reset_supersedes_class_and_requires_fresh_configuration() {
         let mut io = BulkIo::default();
         let mut transport = Transport::default();
         assert!(io.queue_out(&transport, b"old").is_err());
+        assert!(io.queue_in(&mut transport, &[]).is_err());
         assert!(io.configure());
+        assert!(io.queue_out(&transport, &[0; PACKET + 1]).is_err());
         let old = io.queue_out(&transport, b"old").unwrap();
         io.begin_reset(Reset::Class);
         io.begin_reset(Reset::Bus);
@@ -58,16 +60,20 @@ fn only_ack_advances_data_and_status() {
         );
     }
     let first = io.queue_in(&mut transport, &[1; PACKET]).unwrap();
+    assert!(io.queue_in(&mut transport, &[1; PACKET]).is_err());
     assert!(io.sent(&mut transport, first, false).is_err());
     assert_eq!(io.transmit(first), Some([1; PACKET].as_slice()));
     assert_eq!(io.sent(&mut transport, first, true), Ok(Some(PACKET)));
+    assert_eq!(io.transmit(first), None);
     assert_eq!(
         io.queue_in(&mut transport, &[2, 3]),
         Err(Error::InvalidCount)
     );
     let last = io.queue_in(&mut transport, &[2]).unwrap();
+    assert_eq!(io.transmit(first), None);
     assert!(io.sent(&mut transport, first, true).is_err());
     assert_eq!(io.sent(&mut transport, last, true), Ok(Some(1)));
+    assert_eq!(io.queue_in(&mut transport, &[]), Err(Error::InvalidCount));
     transport.finish(true).unwrap();
     assert_eq!(io.queue_in(&mut transport, &[1]), Err(Error::InvalidCount));
     let csw = io.queue_in(&mut transport, &[]).unwrap();
@@ -87,6 +93,7 @@ fn only_ack_advances_data_and_status() {
     transport.clear_halt(Pipe::In).unwrap();
     transport.clear_halt(Pipe::Out).unwrap();
     assert!(io.queue_out(&transport, b"new").is_ok());
+    assert_eq!(io.transmit(csw), None);
 }
 
 #[test]

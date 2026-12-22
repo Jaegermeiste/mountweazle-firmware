@@ -27,6 +27,7 @@ pub mod retained;
 pub mod scsi;
 pub mod settings;
 pub mod snapshot;
+pub mod split_usb;
 pub mod status_submission;
 pub mod telemetry;
 pub mod transport;

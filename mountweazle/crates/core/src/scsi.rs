@@ -477,6 +477,7 @@ fn format_capacities(
 
 /// One logical synthetic drive on transparent SCSI. Retain across media
 /// changes. Rebuild only on fresh attachment from the active settings.
+#[derive(Clone, Copy)]
 pub struct DriveAttachment {
     report_formats: bool,
 }

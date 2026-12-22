@@ -21,6 +21,31 @@ static unsigned layout(unsigned cap, unsigned notification, unsigned cdc_banks,
     return p.end;
 }
 
+/* Mount split BOT uses the last two registers for diagnostics. */
+static void split_layout(unsigned capacity)
+{
+    enum { primary_end = 464, packet = 64, diagnostic_end = primary_end + 2 * packet };
+    struct pma_cursor cursor = {layout(capacity, 16, 1, 1, packet), capacity, 0x3f};
+    struct pma_slot slot = {0};
+    MW_CHECK(cursor.end == primary_end);
+    if (capacity < primary_end + packet) {
+        MW_CHECK(!pma_reserve(&cursor, 6, 0, packet, 1, &slot));
+        MW_CHECK(cursor.end == primary_end && cursor.endpoints == 0x3f);
+        return;
+    }
+    MW_CHECK(pma_reserve(&cursor, 6, 0, packet, 1, &slot));
+    MW_CHECK(slot.start == primary_end);
+    if (capacity < diagnostic_end) {
+        MW_CHECK(!pma_reserve(&cursor, 7, 1, packet, 1, &slot));
+        MW_CHECK(cursor.end == primary_end + packet && cursor.endpoints == 0x7f);
+        MW_CHECK(slot.start == primary_end);
+        return;
+    }
+    MW_CHECK(pma_reserve(&cursor, 7, 1, packet, 1, &slot));
+    MW_CHECK(slot.start == primary_end + packet && slot.rx_count == 0x8400);
+    MW_CHECK(cursor.end == diagnostic_end && cursor.endpoints == 0xff);
+}
+
 int main(void)
 {
     unsigned cap, n;
@@ -43,7 +68,10 @@ int main(void)
     MW_CHECK(!pma_reserve(&p, 0, 0, 65, 1, &s));
     MW_CHECK(!pma_reserve(&p, 0, 0, 0, 1, &s));
     MW_CHECK(!pma_reserve(&p, 0, 0, 64, 3, &s));
+    split_layout(591);
+    split_layout(592);
     for (cap = 512; cap <= 1280; cap += 256) {
+        split_layout(cap);
         MW_CHECK(layout(cap, 0, 2, 0, 0) == 448);
         MW_CHECK(layout(cap, 0, 0, 1, 64) == 320);
         MW_CHECK(layout(cap, 16, 1, 1, 64) == 464);

@@ -11,14 +11,14 @@ pub const PACKET: usize = BULK_PACKET as usize;
 pub type InTicket = Ticket<BOT_IN>;
 pub type OutTicket = Ticket<BOT_OUT>;
 
-const EP0: u8 = 0;
+pub type BulkIo = Channel<BOT_IN, BOT_OUT>;
 const ENDPOINT_RECIPIENT: u8 = 0x02;
 const CLEAR_FEATURE: u8 = 1;
 
 /// A logical control completion only. Never grants ownership of PMA.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ClearTicket {
-    id: Ticket<EP0>,
+pub struct ClearTicket<const SOURCE: u8 = BOT_IN> {
+    id: Ticket<SOURCE>,
     pipe: Pipe,
 }
 
@@ -39,31 +39,31 @@ enum Link {
 /// Single shared packet because the serialized BOT interface never sends
 /// and receives simultaneously. Keep this object alive through resets.
 #[derive(Default)]
-pub struct BulkIo {
+pub struct Channel<const TX: u8, const RX: u8> {
     link: Link,
-    clear: Slot<EP0>,
-    rx: Slot<BOT_OUT>,
-    tx: Slot<BOT_IN>,
-    packet: Option<Packet>,
+    clear: Slot<TX>,
+    rx: Slot<RX>,
+    tx: Slot<TX>,
+    packet: Option<Packet<TX>>,
 }
-struct Packet {
+struct Packet<const TX: u8> {
     data: [u8; PACKET],
     len: u8,
-    kind: Kind,
+    kind: Kind<TX>,
 }
 #[derive(Clone, Copy)]
-enum Kind {
+enum Kind<const TX: u8> {
     Out,
-    Data(InTicket),
-    Status(InTicket),
+    Data(Ticket<TX>),
+    Status(Ticket<TX>),
 }
 
-impl Packet {
+impl<const TX: u8> Packet<TX> {
     fn bytes(&self) -> &[u8] {
         &self.data[..usize::from(self.len)]
     }
 }
-impl BulkIo {
+impl<const TX: u8, const RX: u8> Channel<TX, RX> {
     /// After SET_CONFIGURATION and endpoint initialization only.
     pub fn configure(&mut self) -> bool {
         if !matches!(self.link, Link::Unconfigured) {
@@ -82,10 +82,14 @@ impl BulkIo {
         &mut self,
         transport: &Transport,
         setup: [u8; 8],
-    ) -> Result<ClearTicket, Error> {
+    ) -> Result<ClearTicket<TX>, Error> {
         let pipe = match setup {
-            [ENDPOINT_RECIPIENT, CLEAR_FEATURE, 0, 0, BOT_IN, 0, 0, 0] => Pipe::In,
-            [ENDPOINT_RECIPIENT, CLEAR_FEATURE, 0, 0, BOT_OUT, 0, 0, 0] => Pipe::Out,
+            [ENDPOINT_RECIPIENT, CLEAR_FEATURE, 0, 0, address, 0, 0, 0] if address == TX => {
+                Pipe::In
+            }
+            [ENDPOINT_RECIPIENT, CLEAR_FEATURE, 0, 0, address, 0, 0, 0] if address == RX => {
+                Pipe::Out
+            }
             _ => return Err(Error::WrongPhase),
         };
         if !self.ready() || transport.expected_clear() != Some(pipe) {
@@ -107,7 +111,7 @@ impl BulkIo {
     pub fn finish_clear(
         &mut self,
         transport: &mut Transport,
-        ticket: ClearTicket,
+        ticket: ClearTicket<TX>,
         stopped_at_data0: bool,
         status_acked: bool,
     ) -> Result<(), Error> {
@@ -135,7 +139,7 @@ impl BulkIo {
 
     /// Stage one received packet. Command processing and OUT residue
     /// accounting remain with the handler after take_out.
-    pub fn queue_out(&mut self, transport: &Transport, bytes: &[u8]) -> Result<OutTicket, Error> {
+    pub fn queue_out(&mut self, transport: &Transport, bytes: &[u8]) -> Result<Ticket<RX>, Error> {
         if bytes.len() > PACKET {
             return Err(Error::InvalidCount);
         }
@@ -162,7 +166,7 @@ impl BulkIo {
     /// Only after OUT is physically idle. Return a bounded copy.
     pub fn take_out(
         &mut self,
-        ticket: OutTicket,
+        ticket: Ticket<RX>,
         idle: bool,
     ) -> Result<([u8; PACKET], usize), Error> {
         if !self.rx.complete(ticket, idle) {
@@ -174,7 +178,11 @@ impl BulkIo {
 
     /// Supply one full packet or the exact remaining data. For a CSW,
     /// pass an empty slice. The adapter generates the status from transport.
-    pub fn queue_in(&mut self, transport: &mut Transport, bytes: &[u8]) -> Result<InTicket, Error> {
+    pub fn queue_in(
+        &mut self,
+        transport: &mut Transport,
+        bytes: &[u8],
+    ) -> Result<Ticket<TX>, Error> {
         if !self.ready() || !self.tx.available() {
             return Err(Error::WrongPhase);
         }
@@ -210,7 +218,7 @@ impl BulkIo {
 
     /// Copy to PMA without advancing residue or status. Never re-tag a late
     /// interrupt with the ID of the current packet.
-    pub fn transmit(&self, ticket: InTicket) -> Option<&[u8]> {
+    pub fn transmit(&self, ticket: Ticket<TX>) -> Option<&[u8]> {
         if !matches!(self.link, Link::Configured) {
             return None;
         }
@@ -224,7 +232,7 @@ impl BulkIo {
     pub fn sent(
         &mut self,
         transport: &mut Transport,
-        ticket: InTicket,
+        ticket: Ticket<TX>,
         acked: bool,
     ) -> Result<Option<usize>, Error> {
         if !self.tx.complete(ticket, acked) {

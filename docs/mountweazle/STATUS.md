@@ -12,6 +12,18 @@ The installed MCU marking establishes 256 KiB nominal flash. The owner approved 
 
 ## M1 — Transport and early observability
 
+2026-12-22 · #24 / #26 / #28 / #29 · [Split USB prototype](engineering/M1_SPLIT_USB.md).
+Host tests passed with two independent BOT channels and SCSI or UFI on
+the floppy interface. Windows binding and integrated resource checks
+remain open. The existing live evidence covers the shared interface only.
+
+2026-12-22 · #29 · MW-USB-02 / T-USB-02.
+[Windows identity series and 1.2 MB format](engineering/M1_DIRECT_IDENTITY.md#windows-12-mb-full-format-and-identity-series)
+passed all 12 identity comparisons across reconnect, port cycle, S3
+and Windows restart. One OUT rejection needs attribution. Full 1.2 MB
+format failed after 160 FORMATs. The 720 KB control stayed identical.
+Stock verified. Keep isolated reset and alternate subclass binding open.
+
 2026-12-22 · #29 · MW-USB-02 / T-USB-02.
 [Empty drive and 2.88 MB Auto](engineering/M1_DIRECT_IDENTITY.md#auto-on-an-empty-drive-and-ed-media)
 on 28c17d4 passed insertion, removal, software port cycle, cable reconnect

@@ -90,7 +90,7 @@ impl Composite {
         self.activate_storage(max_lun, false)
     }
 
-    fn activate_storage(&mut self, max_lun: u8, recovered: bool) -> bool {
+    pub(crate) fn activate_storage(&mut self, max_lun: u8, recovered: bool) -> bool {
         if !matches!(self.state, State::Offline)
             || self.recovery_due != recovered
             || max_lun > crate::bot::MAX_LUN
@@ -317,5 +317,11 @@ impl Composite {
         }
         self.state = State::CdcOnly;
         true
+    }
+}
+
+impl Composite {
+    pub(crate) fn attach_recovery_pending(&self) -> bool {
+        self.recovery_due
     }
 }

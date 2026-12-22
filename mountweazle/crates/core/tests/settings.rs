@@ -692,3 +692,66 @@ fn horizontal_padding_preserves_section_and_comment_rules() {
         );
     }
 }
+
+#[test]
+fn shared_subclass_survives_settings_recovery() {
+    use settings::FloppySubclass::{Scsi, Ufi};
+    assert_eq!(
+        validate(ONE.as_bytes(), &LIMITS).unwrap().floppy_subclass(),
+        Scsi
+    );
+    for (value, expected) in [("sCsI", Scsi), ("Ufi", Ufi)] {
+        let text = format!("{ONE}[usb]\nfloppy_subclass={value}\n");
+        let slot = sealed(&text, 7);
+        let (_, saved) = settings::recover(&slot, &[0xff; SIZE], &LIMITS)
+            .unwrap()
+            .unwrap();
+        assert_eq!(saved.floppy_subclass(), expected);
+        let duplicate = format!("{text}floppy_subclass=SCSI\n");
+        assert_eq!(
+            validate(duplicate.as_bytes(), &LIMITS).unwrap_err().problem,
+            Problem::Duplicate
+        );
+    }
+    for (section, key, value, problem) in [
+        ("usb", "floppy_subclass", "BOT", Problem::InvalidValue),
+        ("usb", "floppy_subclass", "SFF-8070i", Problem::InvalidValue),
+        ("usb", "transport", "CBI", Problem::Unsupported),
+        ("drive_a", "floppy_subclass", "UFI", Problem::Unsupported),
+    ] {
+        let text = format!("{ONE}[{section}]\n{key}={value}\n");
+        assert_eq!(
+            validate(text.as_bytes(), &LIMITS).unwrap_err().problem,
+            problem
+        );
+    }
+}
+
+#[test]
+fn subclass_field_accepts_horizontal_spacing() {
+    let config = format!("{ONE}[usb]\n floppy_subclass \t=\t UFI \t\n");
+    assert_eq!(
+        validate(config.as_bytes(), &LIMITS)
+            .unwrap()
+            .floppy_subclass(),
+        settings::FloppySubclass::Ufi
+    );
+}
+
+#[test]
+fn reject_incompatible_policy_before_persistence() {
+    for policy in ["Auto", "Generic"] {
+        let drive = ONE.replace(
+            "physical_unit=0",
+            &format!("physical_unit=0\npresentation={policy}"),
+        );
+        let config = format!("{drive}[usb]\nfloppy_subclass=UFI\n");
+        assert_eq!(
+            validate(config.as_bytes(), &LIMITS).unwrap_err().problem,
+            Problem::Unsupported
+        );
+    }
+    for field in ["floppy_subclass\u{a0}=UFI", "floppy_subclass=\u{a0}UFI"] {
+        assert!(validate(format!("{ONE}[usb]\n{field}\n").as_bytes(), &LIMITS).is_err());
+    }
+}

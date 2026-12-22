@@ -1236,3 +1236,115 @@ independent SWD preflight passed. No change to host services or power.
   Keep the private test identity separate from any authorized public ID.
   Separate configuration activation (#28), actual media and production
   driver qualification from this experiment.
+
+## Windows 1.2 MB full format and identity series
+
+2026-12-22 · #29 · MW-USB-02 / T-USB-02 · ADR-002, ADR-004.
+Local private artifacts in `.session/matrix1053`. Windows 11 build 26300,
+externally powered V4.1, drives disconnected, shared 1209:0001 in SRAM
+only. No public identifier or physical format qualification.
+
+### Writable 1.2 MB control
+
+Reproduce with the corrected two-overlay fixture. Use Synthetic1200
+(2400 sectors, 15 per track) and Synthetic720 (1440, 9), independent
+per-drive bounds and track widths, two heads and 80 cylinders. Image
+`ace064c60bc519fd96d9d6d7f94276bd525371c8b50afb72121fc525068d9aaf`
+used 8092 of 8192 loader bytes. ARM emulation and 16 loader mock checks
+passed. Confirm both volume GUIDs against their exact private device
+interfaces, sfloppy bindings, geometry and emulated boot bytes before
+formatting only the disposable 1200 GUID. A type-1 guard initially
+stopped before writing. Windows again reported type 17.
+
+- Normal format could not lock A:. With specific dismount approval,
+  full FAT format with label MWDUALA returned exit 4. The controller
+  counted 160 FORMATs, zero OUT rejects and zero pool-full events.
+  Windows failed to return volume information afterward.
+- The raw 1,228,800-byte result had 512 root entries, seven sectors
+  per FAT, 2353 data clusters, a root label and matching FATs. Offset
+  21 of the boot sector and offsets 512 and 4096 all held 00 where the
+  working image had F9. The 737,280-byte B: image matched byte for byte.
+  An explicit 80-track, 15-sector retry returned unsupported parameters
+  and exit 4 with the count still at 160.
+- **Failed.** No mounted-file round trip. Distinguish the bytes read
+  back from the bytes submitted by Windows. Capture the three incoming
+  sectors before overlay storage on replay to localize the discrepancy.
+  Never silently patch host writes. Preserve the original image for
+  offline comparison. Normal ejection succeeded on retry.
+
+### Power-state boundary
+
+The private polling loop handles RESET and completed transactions. It
+has no explicit SUSP/WKUP policy. The inherited AT32F4 driver logs WKUP
+and processes RESET. A host can [selectively suspend](https://learn.microsoft.com/en-us/windows-hardware/drivers/usbcon/usb-selective-suspend)
+one device. Bus silence alone cannot identify PC sleep or restart.
+Keep the independent supply on so a host event does not also erase the
+test image. Loss of GW power boots stock and invalidates the pair.
+Check the host event log and USB reset counters independently.
+
+Before physical-drive tests exercise suspend during a command, delayed
+completion, wake with and without reset, and disconnect. Check motor
+and write gating, ownership, bounded cancellation, stale callback
+rejection and accurate partial-write status. Verify MW-DRV-03 POST
+behavior across ordinary resume and bus reset. Read-only identity
+continuity alone cannot demonstrate those properties.
+
+### Alternative subclass review
+
+[USB-IF MSC overview §§2–3 and tables 1–2](https://usb.org/sites/default/files/Mass_Storage_Specification_Overview_v1.4_2-19-2010.pdf)
+defines the command set separately from the transport. The subclass
+does not guarantee a Windows leaf driver or any letter. Compare the
+[Microsoft USBSTOR identifiers](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/identifiers-generated-by-usbstor-sys)
+with the installed build's usbstor.inf generic entries.
+
+| MSC / subclass / transport (hex) | Windows 11 build 26300 | Assessment |
+|---|---|---|
+| 08/06/50 | USBSTOR_BULK match and live evidence | Retain SCSI transparent BOT as control. Separate 1.2 MB read support from the format failure. |
+| 08/04/50 | No generic match in usbstor.inf | UFI merits a separate read-only binding experiment. Check driver selection first. Avoid a forced INF or driver replacement. |
+| 08/05/50 | USBSTOR_BULK match | USB-IF lists former SFF-8070i as obsolete. Historical comparison only. |
+
+The latter two are desk assessments. For any live comparison hold the
+host, port, LUN order, media and inquiry data constant. Capture selected
+INF, command framing and lengths, sense, format capacities, geometry,
+letters and diagnostic visibility. Check for cached binding. A descriptor
+change alone cannot establish command-set compliance. Keep CBI separate
+because it changes transport and USB-IF discourages new designs.
+
+### Independent read-only captures
+
+After confirmed stock recovery use the unchanged letterless three-LUN
+fixture SHA-256 `a789cb368ba4642ee52a300256f8a04f5986b48a99ff20c6e25d50ab78507ec7`.
+Emulation, 16 loader mock checks and SWD readback passed. Measure all
+three roles independently on the same host port. Check A: 2880 blocks
+(type 2), B: 1440 (type 5), both boot and last sectors, and letterless
+MOUNTWEAZLE with 14 file hashes and two hidden protected assets.
+
+| Event | USB resets before → after | Configurations | Three-role comparison |
+|---|---|---|---|
+| Safe eject and physical reconnect | 2 → 4 | 1 → 2 | Passed |
+| Safe eject and verified single-port cycle | 4 → 6 | 2 → 3 | Passed |
+| Windows S3 sleep and wake | 6 → 6 | 3 → 3 | Passed |
+| Windows restart with GW power maintained | 6 → 11 | 3 → 6 | Passed |
+
+The reset folder measures bus resets during a port cycle, including
+re-enumeration. Keep isolated reset behavior open. Neither event reused
+the other's baseline. Windows used GenSFloppy for both floppy interfaces
+and GenDisk for diagnostics.
+
+Windows logged Kernel-Power 42/107 and the same host boot time across
+sleep. Kernel-General 13/12 and a new boot time confirmed the separate
+restart. The debugger sessions were closed before each event. All
+24 original reports passed the series check (12 role/event comparisons,
+zero flagged). All eight samples matched the geometries, boot and final
+sectors, A:/B: mapping, diagnostic hashes and attributes above. The host
+retained the same hardware and compatible IDs and driver bindings.
+
+The last read-only observation had 806 completed READ(10) commands out
+of 806 and 9547 requested blocks. One OUT rejection appeared between
+the restart samples. This counter includes 31-byte OUT-direction wrappers
+that the fixture refuses, including write-protected data and invalid
+wrappers. It records neither opcode nor LUN. Keep the cause unresolved.
+
+Final safe eject and physical disconnect succeeded. SWD confirmed the
+return to the stock vector table, running core and disabled debug.
+Independent stock preflight passed after each fixture.

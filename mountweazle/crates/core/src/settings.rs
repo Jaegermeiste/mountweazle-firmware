@@ -64,10 +64,15 @@ pub struct Drive<'a> {
 pub struct Candidate<'a> {
     pub(crate) bytes: &'a [u8],
     pub diagnostics: Diagnostics,
+    floppy_subclass: FloppySubclass,
     drives: [Option<Drive<'a>>; 2],
 }
 
 impl<'a> Candidate<'a> {
+    pub fn floppy_subclass(&self) -> FloppySubclass {
+        self.floppy_subclass
+    }
+
     pub fn drives(&self) -> &[Option<Drive<'a>>; 2] {
         &self.drives
     }
@@ -96,6 +101,7 @@ struct Profile<'a> {
 }
 #[derive(Clone, Copy)]
 enum Section {
+    Usb,
     System,
     Diagnostics,
     Drive(usize),
@@ -125,6 +131,7 @@ fn assign<T>(field: &mut Option<T>, value: T) -> Result<(), Problem> {
 #[derive(Default)]
 struct Parser<'a> {
     version: Option<()>,
+    floppy_subclass: Option<FloppySubclass>,
     diagnostic_enabled: Option<bool>,
     auto_letter: Option<bool>,
     drives: [Binding<'a>; 2],
@@ -134,6 +141,7 @@ struct Parser<'a> {
 impl<'a> Parser<'a> {
     fn section(&mut self, name: &'a str, line: usize) -> Result<Section, Problem> {
         match name {
+            "usb" => Ok(Section::Usb),
             "system" => Ok(Section::System),
             "diagnostics" => Ok(Section::Diagnostics),
             "drive_a" | "drive_b" => {
@@ -175,6 +183,16 @@ impl<'a> Parser<'a> {
             (Section::Diagnostics, "enabled") => assign(&mut self.diagnostic_enabled, flag()?),
             (Section::Diagnostics, "auto_assign_drive_letter") => {
                 assign(&mut self.auto_letter, flag()?)
+            }
+            (Section::Usb, "floppy_subclass") => {
+                let subclass = if value.eq_ignore_ascii_case("SCSI") {
+                    FloppySubclass::Scsi
+                } else if value.eq_ignore_ascii_case("UFI") {
+                    FloppySubclass::Ufi
+                } else {
+                    return Err(Problem::InvalidValue);
+                };
+                assign(&mut self.floppy_subclass, subclass)
             }
             (Section::System, "schema_version") if value == "1" => assign(&mut self.version, ()),
             (Section::System, "schema_version") => Err(Problem::Unsupported),
@@ -224,6 +242,11 @@ impl<'a> Parser<'a> {
         let effective = binding.settle.unwrap_or(base);
         if !range.contains(&base) || !range.contains(&effective) {
             return Err(Problem::OutsideEnvelope);
+        }
+        if self.floppy_subclass == Some(FloppySubclass::Ufi)
+            && binding.presentation.unwrap_or_default() != Presentation::Floppy
+        {
+            return Err(Problem::Unsupported);
         }
         Ok(Drive {
             unit,
@@ -276,8 +299,9 @@ pub fn validate<'a>(bytes: &'a [u8], limits: &Limits) -> Result<Candidate<'a>, I
             parser
                 .field(
                     section.ok_or_else(|| error(Problem::Syntax))?,
-                    key.trim(),
-                    value.trim(),
+                    // ASCII separators avoid linking Unicode whitespace tables.
+                    key.trim_ascii(),
+                    value.trim_ascii(),
                 )
                 .map_err(error)?;
         }
@@ -329,6 +353,7 @@ pub fn validate<'a>(bytes: &'a [u8], limits: &Limits) -> Result<Candidate<'a>, I
         bytes,
         drives,
         diagnostics,
+        floppy_subclass: parser.floppy_subclass.unwrap_or_default(),
     })
 }
 
@@ -355,4 +380,14 @@ pub fn recover<'a>(
         reason,
     })?;
     Ok(Some((record.generation, candidate)))
+}
+
+/// MSC overview 1.4 table 1. One command set per floppy interface.
+/// UFI is a private experimental selection.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum FloppySubclass {
+    #[default]
+    Scsi = 0x06,
+    Ufi = 0x04,
 }
