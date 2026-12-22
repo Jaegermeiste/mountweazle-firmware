@@ -1,11 +1,11 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-22 · #52 reviewed What you can do today and Hardware setup. Offline split packet tests leave released setup, drive access and user operations unchanged.",
+  "review": "2026-12-22 · #52 reviewed What you can do today and Hardware setup. Offline split packet tests and basic VS Code Python type checking leave released setup, drive access and user operations unchanged.",
   "reviewed": {
     "artwork": "d61f8fda2cad114ee56a96fa2b25619655e243480a0d518d0edfff7e80f596b9",
     "engineering": "b144979b528ace84c1bcd00f4fdfc93d6b3485f4072f173f2cd95300ed0743c2",
     "firmware": "13246d0ea61d67c6d75e0dfd5aa6e48c9f81911256c5955e6356aec9f7410674",
-    "project and support": "f48ca5f5a18f453781c4896aa9a61e5b640995fa8dda6e2ff5c070ae1989ac20",
+    "project and support": "4b553827be74422f6317444e74dc94a0131a61392cf37b08850f0e9744bbd221",
     "tools and delivery": "d330d08591d9f81ea9eb40ba02cd44d88379c2b7ff40e041185507a8cc494249",
     "wiki": "bad6d1cb54ab87137fdfea3f6ec16ee50ce7c0b7"
   },
