@@ -158,7 +158,7 @@ impl Device<'_> {
                     ids[self.selected].inquiry(cmd.cdb, &mut self.reply)
                 } else {
                     scsi::prepare(
-                        cmd.cdb,
+                        scsi::floppy_capacity_cdb(&cmd, self.selected_medium()),
                         self.sense[self.selected],
                         self.selected_medium(),
                         &mut self.reply,

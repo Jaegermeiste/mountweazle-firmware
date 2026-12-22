@@ -483,3 +483,54 @@ images, per-step SWD logs and stockpre.log. Retain raw identifiers privately.
 This covers one same-port re-enumeration. Still separate are restart,
 resume, occupied letters, device serial correlation and the combined
 letterless diagnostic case. No persistent or physical-media qualification.
+
+## Dual capacity trace and corrected replay
+
+2026-12-22 · #24 and #29 · T-USB-02 · same isolated Windows bench as above.
+Private SRAM images only, physical drives disconnected, usbipd and
+VBoxUSBMon running. Both images returned to stock by reset with independent
+preflight. No flash operations.
+
+The 7,604-byte instrumented control recorded three failed B capacity
+requests during format. The first had an eight-byte IN wrapper for LUN 1
+and CDB `25 20 00 00 00 00 00 00 00 00`. The old fixture required byte
+one to be zero. It returned failed CSW, residue eight and sense 05/20.
+Only the first failure has a full trace. Eleven later B capacity calls
+succeeded by format completion. The successful format alone hid this error.
+
+[BOT §5.1](https://www.usb.org/sites/default/files/usbmassbulk_10.pdf)
+supplies the wrapper LUN. [UFI §4.9, table 27](https://www.usb.org/sites/default/files/usbmass-ufi10.pdf)
+shows the historical three-bit field. On this 08/06/50 fixture, select by
+wrapper first. Accept an exact ten-byte floppy READ CAPACITY with zero
+or a matching echo and all remaining fields clear. Never select a disk
+from that echo. Keep the diagnostic path and read/write validation strict.
+This is a Windows compatibility observation, without a UFI compliance claim.
+
+The 7,772-byte corrected image (+168 bytes) accepted one matching echo
+during B format. Across the complete trial A returned 42 successful
+capacity responses and B returned 41, with zero failures. Both full
+formats exited zero (160 FORMAT UNIT commands each). Each 2,049-byte
+test file matched independently across five and three clusters respectively.
+Both FAT copies agreed on each disk and each sibling remained byte-identical
+during the other's file write. No OUT rejects or pool exhaustion.
+Emulation checked the B response (last LBA 1439, block length 512),
+conflicting echoes and reset handling. Observed emulator stack use was
+1,264 bytes on the exercised dual path.
+
+After normal eject on retry and one single-port cycle, both three-node
+Windows identity and binding chains matched, including GenSFloppy.
+A: and B: retained all 2,880 and 1,440 sectors respectively. Final normal
+eject succeeded on retry. The operator reported no PC reset on unplug.
+The earlier reset cause and the other identity scenarios above remain open.
+
+Private evidence under .session/cap891 and .session/fix891 includes
+fb-obs.log, sim.log, mock.log and stockpre.log. The corrected run also
+retains compare.json, both/remount images and remount-obs.log. SHA-256
+of the control and corrected images respectively
+
+- `11f92baf33c14cec52ac94111eb1ce722a4a7806c76671e332473dcc515ba131`
+- `8639e32f70ecada217ae0dc15b82776dfee0bfa707fffa2ad37a85d1802bcba7`
+
+The Rust host adapter uses the same compatibility rule. Its regression
+tests cover all 4,096 wrapper LUN and second-byte combinations. The
+private SRAM fixture and this host adapter have separate integration paths.

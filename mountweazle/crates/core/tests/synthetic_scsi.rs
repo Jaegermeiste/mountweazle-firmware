@@ -640,6 +640,13 @@ fn transparent_roles_keep_serial_and_geometry_across_lun_orders() {
                     status(&mut device, 0, 0);
 
                     if *role != Diagnostics {
+                        // Captured Windows format-time variant, including reordered roles.
+                        let mut echoed =
+                            cbw(&[0x25, (lun as u8) << 5, 0, 0, 0, 0, 0, 0, 0, 0], 8, true);
+                        echoed[LUN_OFFSET] = lun as u8;
+                        device.bulk_out(&echoed).unwrap();
+                        assert_eq!(input(&mut device), expected);
+                        status(&mut device, 0, 0);
                         let mut write = cbw(&rw(true, 0, 1), BLOCK as u32, false);
                         write[LUN_OFFSET] = lun as u8;
                         device.bulk_out(&write).unwrap();
@@ -1512,4 +1519,76 @@ fn alternating_synthetic_tracks_reconstruct_two_independent_fat12_images() {
     }
     assert_ne!(serials[0], serials[1]);
     assert_eq!(&read_blocks(&mut device, 1, 1)[..8], b"EFI PART");
+}
+
+#[test]
+fn capacity_echo_cannot_redirect_or_relax_other_fields() {
+    use mountweazle_core::{
+        bot,
+        scsi::{self, Medium},
+    };
+    const PLAIN: [u8; 10] = [0x25, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    for lun in 0..=bot::MAX_LUN {
+        for field in 0..=u8::MAX {
+            let mut command = PLAIN;
+            command[1] = field;
+            let decoded = bot::Command {
+                tag: *b"test",
+                transfer: bot::HostTransfer::In(8),
+                lun,
+                cdb: &command,
+            };
+            let normalized = scsi::floppy_capacity_cdb(&decoded, Medium::Synthetic720);
+            let accepted = field == 0 || (field & 0x1f == 0 && field >> 5 == lun);
+            assert_eq!(normalized == PLAIN, accepted);
+            assert_eq!(
+                scsi::floppy_capacity_cdb(&decoded, Medium::Diagnostic),
+                command
+            );
+        }
+    }
+    let mut echoed = PLAIN;
+    echoed[1] = 0x20;
+    for index in 0..echoed.len() {
+        let mut changed = echoed;
+        changed[index] ^= 1;
+        let packet = bot::Command {
+            tag: *b"test",
+            transfer: bot::HostTransfer::In(8),
+            lun: 1,
+            cdb: &changed,
+        };
+        assert_eq!(
+            scsi::floppy_capacity_cdb(&packet, Medium::Synthetic720),
+            changed
+        );
+    }
+}
+
+#[test]
+fn capacity_compatibility_preserves_strict_planner_rejections() {
+    use mountweazle_core::{bot, scsi};
+    let medium = scsi::Medium::Synthetic720;
+    let mut reply = [0; scsi::REPLY_BYTES];
+    let invalid: &[&[u8]] = &[
+        &[0x25, 0x40, 0, 0, 0, 0, 0, 0, 0, 0],       // different LUN
+        &[0x25, 0x20, 0, 0, 0, 0, 0, 0, 0, 1],       // control
+        &[0x25, 0x20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], // padded
+        &[0x28, 0x20, 0, 0, 0, 0, 0, 0, 1, 0],       // READ
+        &[0x2a, 0x20, 0, 0, 0, 0, 0, 0, 1, 0],       // WRITE
+    ];
+    for &cdb in invalid {
+        let packet = bot::Command {
+            tag: *b"test",
+            transfer: bot::HostTransfer::In(8),
+            lun: 1,
+            cdb,
+        };
+        let unchanged = scsi::floppy_capacity_cdb(&packet, medium);
+        assert_eq!(unchanged, cdb);
+        assert_eq!(
+            scsi::prepare(unchanged, scsi::Sense::default(), medium, &mut reply).err(),
+            Some(scsi::Sense::BAD_FIELD)
+        );
+    }
 }

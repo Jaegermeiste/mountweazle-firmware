@@ -822,3 +822,21 @@ Normal eject returned 23 then succeeded on retry. The operator removed
 the USB cable. SWD verified the image and returned to stock. Independent
 preflight passed. Private abc830/console logs include sim.log, mock.log,
 load.log, attached.log, trace.log, obs.log, levels.log and stockpre.log.
+
+## Low-space diagnostic capture replay
+
+2026-12-22 · #26 · T-DIAG-04 · ADR-011 · MW-SEC-01.
+Offline replay of the existing abc830/live.log capture (13,824 bytes)
+found seven deleted scratch entries ahead of the saved file. These moved
+its short entry from slot 20 to 27. The original strict projection
+rejected this layout.
+
+The test harness now checks that particular low-space and CDC overlap
+history, including deleted aliases, attributes, lengths and allocation.
+It regenerates ten sectors of residual test data, verifies the clusters
+are free before and after, and normalizes only a copy for strict projection.
+Unknown residuals or claimed clusters fail. No change to device permissions
+or automatic activation. The Rust replay restored generation 2 with
+a 5 ms head-settle candidate and unchanged active settings. See private
+fix891/replay.log (15 dirty, 10 free). Arbitrary editor histories and
+persistent recovery remain open.

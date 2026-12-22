@@ -371,3 +371,20 @@ impl UnitSerial {
         ))
     }
 }
+
+/// Windows sfloppy can echo the addressed LUN in READ CAPACITY(10)
+/// (UFI 1.0 §4.9). Select the medium using the validated BOT wrapper
+/// first. Leave every other encoding to the strict command planner.
+pub fn floppy_capacity_cdb<'a>(command: &crate::bot::Command<'a>, medium: Medium) -> &'a [u8] {
+    const LEGACY_LUN_SHIFT: u32 = 5;
+    const CAPACITY: [u8; 10] = [0x25, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    match command.cdb {
+        [0x25, field, 0, 0, 0, 0, 0, 0, 0, 0]
+            if medium.floppy()
+                && u16::from(*field) == u16::from(command.lun) << LEGACY_LUN_SHIFT =>
+        {
+            &CAPACITY
+        }
+        _ => command.cdb,
+    }
+}
