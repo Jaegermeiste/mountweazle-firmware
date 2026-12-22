@@ -745,3 +745,113 @@ the stock 48 KiB debug comparison with PMA copies and no compact helpers.
 The same local debug link now uses 49,120 of 49,152 bytes with unchanged
 limits. The opt-in SRAM build matched the tested 6,296-byte image byte
 for byte. No flash was programmed.
+
+## Installed Windows capacity lookup and multi-format trials
+
+2026-12-22 UTC · M1 #29 · MW-USB-02, T-USB-02, MW-SEC-01 · ADR-002,
+ADR-004. Read-only inspection of the installed x64 binaries, using the
+PE data and disassembly of the capacity comparisons. No driver changes
+or redistribution. File versions and SHA-256
+
+- USBSTOR.SYS 10.0.26100.9818 · `f300797adc3316684af813ebf01dbae35b7b0326f4d5d14f361e26c2e5e22737`
+- sfloppy.sys 10.0.26100.10068 · `25cdda14f1c7c7724d57b702ef4e4fb6017ac79f71746d56cd682d80c5e170c5`
+
+**Static observation.** On the inspected direct-access path USBSTOR
+requests READ FORMAT CAPACITIES (23h). It iterates the returned complete
+descriptors and compares block count and block size with seven pairs.
+A matching pair sets a flag used in choosing GenSFloppy or GenDisk.
+SFloppy separately maps capacities to Windows geometries. The current
+descriptor has special significance for the current-geometry query.
+A supported-list match alone does not prove usable current media.
+
+| Blocks × bytes | USBSTOR match | SFloppy geometry table |
+|---|---|---|
+| 1280 × 512 | Yes | Yes |
+| 1440 × 512 | Yes | Yes |
+| 2400 × 512 | Yes | Yes, type 17 |
+| 1232 × 1024 | Yes | Yes |
+| 2880 × 512 | Yes | Yes |
+| 3360 × 512 | No | Yes |
+| 65536 × 512 | No | Yes |
+| 246528 × 512 | Yes | Yes |
+| 393380 × 512 | Yes | Yes |
+| 469504 × 512 | No | Yes |
+
+Neither table has 720 × 512 or 5760 × 512. The comparison uses no
+physical diameter. Windows MEDIA_TYPE still distinguishes physical
+formats. These observations apply to these builds and this path only.
+
+**Experiment boundary.** The previous 360K and 1.2M trials supplied a
+single descriptor. Preserve their true current block counts, add a
+synthetic list and independently check driver binding, reported geometry,
+read bounds and identity. Compare an empty drive, in-place changes, and
+ED with HD/DD alternatives. Keep the diagnostic LUN letterless. The
+[UFI 1.0 reference](https://www.usb.org/sites/default/files/usbmass-ufi10.pdf)
+§4.10 describes current and formattable capacities for the inserted
+medium, or just maximum capacity if absent. Pinned PDF SHA-256
+`f7348c60fa398fd6d733dcd0422d0bbe07219c4ef615decced6ffa697656ad18`.
+The private transparent SCSI test lists are experimental inputs only.
+All writes and formats remain disabled. Never infer a real medium's
+write or format eligibility from a mechanism or a Windows binding.
+
+### Read-only multi-format results
+
+Same Windows bench and private controller as above. Two isolated
+AT32 SRAM images built from the opt-in geometry probes at `6c26fcf`
+plus local instrumentation. No release identity or physical devices
+behind the LUNs. Image sizes and SHA-256
+
+- Pair, 6,956 bytes · `eed7a7daa5038a6f3fd4697bf4b37109f8a15da6feec755234216d1bc29989a7`
+- Empty and ED, 6,964 bytes · `579c914feffc1c3762b86762f38dbce69fb82f061291c40070bc7977bc3f018a`
+
+Reproduce the responses with 512-byte blocks. Return the current
+count first (type 2), followed by the listed formattable descriptors
+(type 0). For empty return only the maximum (type 3). Keep LUN 2
+fixed as the GPT diagnostic disk. The emulator checked allocation
+lengths 4, 12, 64 and 256, per-role responses, busy swap rejection,
+media change sense, sector data, bounds, reset and transport recovery.
+Both images passed 16 loader simulations each.
+
+| Initial LUN | First count | Additional counts | Windows binding | Current geometry | Supported query |
+|---|---:|---|---|---|---|
+| Pair 0 | 2400 | 2400, 720 | A: sfloppy | 80 × 2 × 15, type 17 | type 17 only |
+| Pair 1 | 720 | 2400, 720 | B: sfloppy | error 1785 | type 17 only |
+| Empty 0 | 2400 max | none | A: sfloppy | error 21, no boot read | type 17 only |
+| ED 1 | 5760 | 5760, 2880, 1440 | B: sfloppy | error 1785 | 720K and 1.44M only |
+
+Both pair LUNs returned up to 28 bytes to READ FORMAT CAPACITIES.
+Adding alternatives changed the 360K binding from generic disk to
+floppy on this host. Windows still returned
+[1785, ERROR_UNRECOGNIZED_MEDIA](https://learn.microsoft.com/en-us/windows/win32/debug/system-error-codes--1700-3999-)
+for current geometry. At each step both BPBs and last sectors were
+readable. Raw reads do not establish filesystem or format support.
+
+With no USB reconfiguration, change A from 1.2M to 360K and back
+between commands. Keep INQUIRY and serial unchanged. Signal UNIT
+ATTENTION 06/28/00 per change. A retained its letter, went from type
+17 to error 1785 and recovered type 17. Its BPB changed from 2400/15
+to 720/9 and back (blocks/sectors per track). B stayed 720/9 with
+error 1785. Two swaps and two attentions recorded. Both Windows
+identity chains matched before and after. All 143 reads completed.
+
+On the second image the host received up to 12 bytes for empty A and
+36 for ED B. Inserting 1.2M on A in place (same list as pair 0) gave
+one change attention, type 17, correct BPB and final sector. B stayed
+at error 1785 despite readable first and last sectors and a BPB with
+5760 blocks and 36 sectors per track. Both Windows identity chains
+matched across insertion. All 123 reads completed.
+
+Each fixture maintained COM5, one USB configuration and a letterless
+MOUNTWEAZLE with 14 matching hashes before and after the changes.
+Both safely ejected and returned to running stock via reset with debug
+disabled and fresh SWD preflight. No flashing or physical media.
+Local private traces under `.session/multiformat949/{pair,empty}`
+include first/back geometry, identity, verification and observer logs.
+Only pair has an intermediate changed capture.
+
+**Disposition.** Require separate evidence of binding, current geometry
+and usable media. A floppy letter alone cannot qualify T-USB-02.
+Keep the capacity honest. Do not advertise an incompatible format to
+obtain a letter. Investigate truthful fallback presentation separately
+for Windows 360K and ED. The ED trial included alternatives throughout,
+so it does not measure ED-only binding.

@@ -12,6 +12,13 @@ The installed MCU marking establishes 256 KiB nominal flash. The owner approved 
 
 ## M1 — Transport and early observability
 
+2026-12-22 · #29. [Multi-format SRAM probes](engineering/M1_DIRECT_IDENTITY.md#read-only-multi-format-results)
+gave A: and B: with sfloppy even for an empty drive, 360K or 2.88M
+when recognized alternatives or a recognized maximum were present.
+Windows rejected current geometry for both 360K and 2.88M (1785).
+A recovered after changing from 360K back to 1.2M without reconnecting.
+Keep T-USB-02 open. Listed alternatives are synthetic test inputs only.
+
 2026-12-22 · #29. [Read-only 5.25-inch pair](engineering/M1_DIRECT_IDENTITY.md#windows-525-inch-pair-observations)
 repeated after one port cycle. Windows bound 1.2M as a floppy at A:
 with correct geometry but 3.5-inch type 17. The 360K device appeared
