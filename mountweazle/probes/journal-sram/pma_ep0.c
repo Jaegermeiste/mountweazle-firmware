@@ -8,7 +8,7 @@ enum {
     CTR_RX      = 0x8000,
     CTR_TX      = 0x0080,
     SETUP       = 0x0800,
-    TX_BANK     = 64,
+    TX_BANK     =  64,
     RX_BANK     = 128,
     RX_CAPACITY = 0x8400,
     CONTROL     = 0x0200,

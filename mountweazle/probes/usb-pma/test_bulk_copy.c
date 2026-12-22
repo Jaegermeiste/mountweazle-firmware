@@ -42,8 +42,8 @@ static void test_plan(void)
 static void test_cdc(void)
 {
     enum {
-        RX_ADDR = 10,
-        TX_ADDR = 12,
+        RX_ADDR =  10,
+        TX_ADDR =  12,
         RX_BASE = 208,
         TX_BASE = 272,
         RX_SIZE = 0x8400,

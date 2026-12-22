@@ -4,7 +4,7 @@
 
 enum {
     MAX_LENGTH   = 129,
-    MAX_OFFSET   = 16,
+    MAX_OFFSET   =  16,
     BUFFER_BYTES = MAX_LENGTH + MAX_OFFSET + 1
 };
 

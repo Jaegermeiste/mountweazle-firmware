@@ -28,8 +28,18 @@ def parse(text, rust):
     return root
 
 
+# Capture the entire trailing note so even its internal spaces remain exact.
+UNUSED_VARIANT = re.compile(
+    r"// UNUSED: +([A-Za-z_]\w*) *= *(-?(?:0[xX][\da-fA-F_]+|\d[\d_]*)) *(,) *(//.*)?"
+)
+
+
 def signature(node):
     """Keep syntax, punctuation, literal contents and comments byte exact."""
+    if node.type == "line_comment" and node.parent.type == "enum_variant_list":
+        match = UNUSED_VARIANT.fullmatch(text(node))
+        if match and (not node.prev_sibling or end_line(node.prev_sibling) < line_number(node)):
+            return node.type, match.groups()
     if not node.child_count or node.type.endswith(("literal", "comment")):
         return node.type, node.text
     return node.type, tuple(map(signature, node.children))

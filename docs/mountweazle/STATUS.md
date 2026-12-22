@@ -12,6 +12,17 @@ The installed MCU marking establishes 256 KiB nominal flash. The owner approved 
 
 ## M1 — Transport and early observability
 
+2026-12-22 · #24 · MW-ENG-07, MW-TST-01. The local formatter audit
+reproduced the missed ASC columns at `3ee84fb`. Across 100 project source
+files, all 22 explicit Rust values and 115 inactive rows were recognized.
+Of 61 explicit C values, 54 are in multiline tables and seven are inline.
+The seven rustfmt exclusions cover five enums, the console levels and USB
+descriptors. Tests also check the event and condition macros. All 39 layout
+tests passed, including repairs of perturbed catalogues. The repeat pass
+was byte-identical. Source comparisons found only whitespace changes in
+one Rust and four C files. Local Rust, coverage, C sanitizer and emulated
+ARM checks passed with unchanged retained-service flash and static SRAM.
+
 2026-12-22 · #24 · MW-ENG-07, MW-TST-01, MW-SEC-01. The
 [readability checks](engineering/CODING_STANDARD.md#appropriate-use-of-whitespace)
 cover declaration spacing and columns in project-owned code. The analysis

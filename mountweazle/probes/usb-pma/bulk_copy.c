@@ -2,7 +2,7 @@
 #include "bulk_copy.h"
 
 enum {
-    LOGICAL_BYTES_PER_WORD = 2,
+    LOGICAL_BYTES_PER_WORD =  2,
     TABLE_BYTES            = 64,
     EP0_BYTES              = 2 * 64,
     NOTIFY_BYTES           = 16,
@@ -66,19 +66,19 @@ static inline bool read_out(unsigned descriptor, unsigned bank,
 }
 
 enum {
-    BOT_IN        = 0x84,
-    BOT_OUT       = 0x05,
-    ADDRESS       = 0x0f,
+    BOT_IN        =   0x84,
+    BOT_OUT       =   0x05,
+    ADDRESS       =   0x0f,
     CTR_FLAGS     = 0x8080,
     SETUP_FLAG    = 0x0800,
     TYPE_AND_KIND = 0x0700,
-    TX_SHIFT      = 4,
+    TX_SHIFT      =  4,
     RX_SHIFT      = 12,
-    STATUS_MASK   = 3,
-    DATA_TOGGLE   = 4,
-    STALL         = 1,
-    NAK           = 2,
-    VALID         = 3
+    STATUS_MASK   =  3,
+    DATA_TOGGLE   =  4,
+    STALL         =  1,
+    NAK           =  2,
+    VALID         =  3
 };
 
 // AT32 USBD single-bank bulk, matching src/usb/hw_usbd.h. CTR is rc_w0,

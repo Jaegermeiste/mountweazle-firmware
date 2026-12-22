@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: MIT
 """Small regressions for the layout pass following rustfmt."""
+import re
 import unittest
-
 from unittest.mock import patch
 
-from readability import checked, columns, missing_breaks, separate_steps
-from source_structure import verify
+from readability import ROOT, checked, columns, missing_breaks, separate_steps, sources
+from source_structure import field, line_number, parse, verify, walk
 
 
 def fragment(body, prefix="fn test() {", suffix="}"):
@@ -18,6 +18,134 @@ def fragment(body, prefix="fn test() {", suffix="}"):
 def table(body):
     return fragment(body, "const DATA: &[u8] = &[", "];")
 
+CORE = ROOT / "crates/core/src"
+
+
+class EnumLayout(unittest.TestCase):
+    def test_mixed_table_expected_columns(self):
+        source = """#[rustfmt::skip]
+enum Key {
+    Valid=1, // present
+    // UNUSED: Longer=23, // still  inactive
+    // UNUSED: 24-25 reserved
+    // Keep  spacing = here
+    #[cfg(test)]
+    A = -2, // last
+}
+"""
+        expected = """#[rustfmt::skip]
+enum Key {
+               Valid  =  1, // present
+    // UNUSED: Longer = 23, // still  inactive
+    // UNUSED: 24-25 reserved
+    // Keep  spacing = here
+    #[cfg(test)]
+               A      = -2, // last
+}
+"""
+        self.assertEqual(checked(source, True), expected)
+        self.assertEqual(checked(expected, True), expected)
+
+    def test_c_and_plain_rust_discriminants(self):
+        rust = "enum Kind {\n    A = 1,\n    Longer = 12,\n}\n"
+        expected = "enum Kind {\n    A      =  1,\n    Longer = 12,\n}\n"
+        self.assertEqual(checked(rust, True), expected)
+        c = "enum {\n    A=1,\n    Longer=12,\n    End = Longer + 1\n};\n"
+        expected = "enum {\n    A      =  1,\n    Longer = 12,\n    End    = Longer + 1\n};\n"
+        self.assertEqual(checked(c, False), expected)
+
+    def test_comment_safety_and_boundaries(self):
+        source = """// UNUSED: Outer=2,
+enum Flag {
+    Active = 0,
+    // UNUSED: Off = 1, // note  here
+    // UNUSED: 0x02-0xff reserved
+    Payload(u8),
+    Other,
+}
+"""
+        result = columns(source)
+        verify(source, result, True)
+        for before, after in [("Outer=", "Outer ="), ("note  here", "note here"),
+                              ("0xff reserved", "0xff  reserved"), ("Off", "O ff")]:
+            with self.assertRaises(ValueError):
+                verify(source, source.replace(before, after), True)
+        self.assertIn("    Payload(u8),\n    Other,", result)
+        self.assertTrue(result.startswith("// UNUSED: Outer=2,"))
+
+    def test_long_note_never_suppresses_the_table(self):
+        note = "// " + "a" * 100
+        source = "enum E {\n    A = 1, " + note + "\n    Longer = 2,\n}\n"
+        self.assertIn("    A      = 1, " + note, columns(source))
+        with self.assertRaisesRegex(ValueError, "shorter row"):
+            columns(source.replace("Longer", "X" * 100))
+
+    def test_catalogue_repairs_and_preserves_layout(self):
+        # Read independent column positions from the real registries. Corrupt
+        # both active and inactive padding so a no-op formatter cannot pass.
+        source = (CORE / "sense.rs").read_text()
+        for name in ("SenseKey", "Asc", "Ascq"):
+            with self.subTest(name=name):
+                body = source.split("pub enum " + name + " {")[1].split("}")[0]
+                rows = list(re.finditer(
+                    r"^(?: +(?:// UNUSED: +)?)(\w+) +(=) +(\w+)(,)(?: +(//.*))?$",
+                    body, re.MULTILINE))
+                self.assertEqual(len(rows), body.count("="))
+                self.assertGreater(len(rows), 1)
+                for part in (1, 2, 4, 5):
+                    positions = {row.start(part) - row.start() for row in rows if row[part]}
+                    self.assertLessEqual(len(positions), 1, (part, positions))
+                damaged = re.sub(r" += +", "=", body)
+                self.assertNotEqual(damaged, body)
+                fixture = "#[rustfmt::skip]\npub enum " + name + " {" + body + "}\n"
+                self.assertEqual(checked(fixture.replace(body, damaged), True), fixture)
+                self.assertEqual(checked(fixture, True), fixture)
+
+    def test_project_discriminant_positions(self):
+        # Independently inspect source positions, without the layout recognizer.
+        for path in sources():
+            rust = path.suffix == ".rs"
+            source = path.read_text()
+            for node in walk(parse(source, rust)):
+                if node.type not in ("enum_variant_list", "enumerator_list"):
+                    continue
+                if node.start_point.row == node.end_point.row:
+                    continue
+                operators = [token.start_point.column for entry in node.named_children
+                             if field(entry, "value") for token in entry.children if token.type == "="]
+                self.assertLessEqual(len(set(operators)), 1, (path, line_number(node) + 1, operators))
+
+
+class ManualTables(unittest.TestCase):
+    """Assert the actual columns of hand-maintained tables outside enum syntax."""
+
+    def test_macro_columns(self):
+        for filename, start, separator, fields in [
+                ("sense.rs", "conditions!", "=>", 4), ("events.rs", "dictionary!", "=", 3)]:
+            body = (CORE / filename).read_text().split(start + " {")[1].split("}")[0]
+            rows = [line for line in body.splitlines() if separator in line]
+            self.assertGreater(len(rows), 1)
+            self.assertEqual(len({line.index(separator) for line in rows}), 1)
+            columns = {tuple(m.end() for m in re.finditer(r"(?:=>|=|,) +", line.split('"')[0]))
+                       for line in rows}
+            self.assertEqual(len(columns), 1, filename)
+            self.assertEqual(len(columns.pop()), fields)
+
+    def test_levels_and_usb_descriptors(self):
+        levels = (CORE / "console.rs").read_text().split("const LEVELS:")[1].split("];")[0]
+        labels = [(line.index('"'), line.rindex(")")) for line in levels.splitlines()
+                  if "Severity::" in line]
+        self.assertGreater(len(labels), 1)
+        self.assertEqual(len(set(labels)), 1)
+        config = (CORE / "native_usb.rs").read_text().split("DIAGNOSTIC_CONFIG:")[1].split("];")[0]
+        for prefix in ("9, 4,", "7, 5,"):
+            rows = [line for line in config.splitlines() if line.strip().startswith(prefix)]
+            self.assertGreater(len(rows), 1)
+            # Endpoint and interface identifiers vary in length. Compare
+            # the fields after the identifier up to the final packet/label.
+            boundaries = {tuple(m.start() for m in re.finditer(",", line.split("//")[0]))[3:-1]
+                          for line in rows}
+            self.assertEqual(len(boundaries), 1, prefix)
 
 
 class Readability(unittest.TestCase):
