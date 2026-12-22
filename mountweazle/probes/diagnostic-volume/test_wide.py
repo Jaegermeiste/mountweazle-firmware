@@ -5,8 +5,8 @@ import unittest
 from shared_icons import ASSET_ATTRIBUTES, FRAMES, read, views
 from sparse_volume import BASE, POOL, ICON_INFO, SECTOR, expand, icon, sector
 from sparse_replay import Overlay
-from metadata import CHILDREN, DIRECTORY, entry, link
-from wide_replay import TEMP, allocation, project
+from metadata import CHILDREN, DIRECTORY, ENTRY, entry, link
+from wide_replay import TEMP, allocation, project, replay_deleted, replay_low_space
 
 
 class WideTests(unittest.TestCase):
@@ -67,7 +67,7 @@ class WideTests(unittest.TestCase):
                         allocation(raw, chain[0], POOL)
                 link(raw, cluster, saved)
 
-    def test_replacement_requires_complete_fat_and_directory(self):
+    def replacement(self):
         before = bytearray(BASE + 52 * SECTOR)
         profile = 8
         replacement = 40
@@ -90,6 +90,11 @@ class WideTests(unittest.TestCase):
             sector(after, cluster + 2)[:] = b"x" * SECTOR
         edited = b"head_settle_ms=5\n".ljust(SECTOR, b"\0")
         sector(after, profile + 2)[:] = edited
+        return before, after, profile, replacement, chain, edited
+
+    def test_replacement_requires_complete_fat_and_directory(self):
+        before, after, profile, replacement, chain, edited = self.replacement()
+        root = memoryview(after)[BASE + 2 * SECTOR:BASE + 4 * SECTOR]
         expected, _, free = project(before, after, before)
         self.assertEqual(free, 10)
         sector(after, profile + 2)[:] = bytes(SECTOR)
@@ -107,6 +112,55 @@ class WideTests(unittest.TestCase):
         link(after, chain[-2], replacement)
         with self.assertRaisesRegex(ValueError, "ownership"):
             project(before, after, before)
+
+    def test_deleted_test_files_need_independent_evidence(self):
+        before, after, *_ = self.replacement()
+        expected = project(before, after, before)
+        history = [(b"TESTFILLTMP", 33, SECTOR), (b"TESTSAVETMP", 0, 0)]
+        root = memoryview(after)[BASE + 2 * SECTOR:BASE + 4 * SECTOR]
+        root[14 * ENTRY:23 * ENTRY] = bytes(root[12 * ENTRY:21 * ENTRY])
+        for slot, (alias, cluster, length) in enumerate(history, 12):
+            entry(root, slot, b"\xe5" + alias[1:], 32, cluster, length)
+        residuals = {33: b"z" * SECTOR}
+        sector(after, 35)[:] = residuals[33]
+        captured = bytes(after)
+        with self.assertRaises(ValueError):
+            project(before, after, before)
+        self.assertEqual(replay_deleted(before, after, before, history, residuals), expected)
+        self.assertEqual(after, captured)
+        for bad in ({}, {33: bytes(SECTOR)}, {25: b"x" * SECTOR}, {1: bytes(SECTOR)}):
+            with self.assertRaises(ValueError):
+                replay_deleted(before, after, before, history, bad)
+        for offset in (12 * ENTRY, 12 * ENTRY + 11, 13 * ENTRY + 28, 14 * ENTRY, 23 * ENTRY):
+            root[offset] ^= 1
+            with self.assertRaises(ValueError):
+                replay_deleted(before, after, before, history, residuals)
+            root[offset] ^= 1
+
+    def test_low_space_and_overlap_replay(self):
+        before, after, *_ = self.replacement()
+        expected = project(before, after, before)
+        root = memoryview(after)[BASE + 2 * SECTOR:BASE + 4 * SECTOR]
+        root[19 * ENTRY:28 * ENTRY] = bytes(root[12 * ENTRY:21 * ENTRY])
+        for slot, size in zip((12, 14, 16), (8192, 8704, 9216), strict=True):
+            entry(root, slot, b"\xe5ESTFILLTMP", 32, 25, size)
+        entry(root, 13, b"\xe5ESTSAVETMP", 32, 13, 513)
+        for slot in (15, 17):
+            entry(root, slot, b"\xe5ESTSAVETMP", 32, 0, 0)
+        entry(root, 18, b"\xe5VERLAP TMP", 32, 13, 3170)
+        for cluster in range(33, 41):
+            sector(after, cluster + 2)[:] = (bytes(range(13, 256)) + bytes(range(13))) * 2
+        stream = bytearray()
+        for size in (1, 2, 31, 63, 64, 65, 127, 128, 129, 511):
+            stream.extend((size + offset * 37) % 256 for offset in range(size))
+        after[BASE + 15 * SECTOR:BASE + 17 * SECTOR] = stream[:2 * SECTOR]
+        self.assertEqual(replay_low_space(before, after, before), expected)
+        for cluster in (13, 14, *range(33, 41)):
+            index = cluster + 2
+            sector(after, index)[-1] ^= 1
+            with self.assertRaisesRegex(ValueError, "unknown residual"):
+                replay_low_space(before, after, before)
+            sector(after, index)[-1] ^= 1
 
     def test_partial_root_and_protected_data(self):
         base = bytes(BASE + 52 * SECTOR)

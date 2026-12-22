@@ -4,12 +4,13 @@
 use crate::record::{self, Store};
 use core::sync::atomic::{AtomicU8, AtomicU32, Ordering};
 
-pub const REPORT_BYTES: usize = 192;
-const TAG: [u8; 4] = *b"MWC1";
-const READY: u32 = u32::from_le_bytes(TAG);
-const WRITING: u32 = 1;
-const EMPTY: u32 = 0;
-pub(crate) const PAYLOAD_BYTES: usize = TAG.len() + REPORT_BYTES;
+pub        const REPORT_BYTES : usize   = 192;
+           const TAG          : [u8; 4] = *b"MWC1";
+           const READY        : u32     =  u32::from_le_bytes(TAG);
+           const WRITING      : u32     = 1;
+           const EMPTY        : u32     = 0;
+pub(crate) const PAYLOAD_BYTES: usize   = TAG.len() + REPORT_BYTES;
+
 const _: () = assert!(!PAYLOAD_BYTES.is_multiple_of(crate::events::EVENT_BYTES));
 
 #[derive(Debug, PartialEq, Eq)]
@@ -24,8 +25,8 @@ pub enum Error {
 /// Every bit pattern must be safe to examine after a reset.
 #[repr(C)]
 pub struct Retained {
-    marker: AtomicU32,
-    bytes: [AtomicU8; REPORT_BYTES],
+    marker  : AtomicU32,
+    bytes   : [AtomicU8; REPORT_BYTES],
     checksum: AtomicU32,
 }
 
@@ -35,10 +36,10 @@ pub struct Report<'a>(&'a [u8; REPORT_BYTES]);
 impl Report<'_> {
     pub fn text(&self) -> &[u8] {
         let end = self
-            .0
-            .iter()
-            .position(|&byte| byte == 0)
-            .unwrap_or(REPORT_BYTES);
+                      .0
+                      .iter()
+                      .position(|&byte| byte == 0)
+                      .unwrap_or(REPORT_BYTES);
         &self.0[..end]
     }
 
@@ -55,11 +56,12 @@ impl Report<'_> {
 }
 
 fn validate(bytes: &[u8]) -> Result<&[u8], Error> {
-    let length = bytes
-        .iter()
-        .position(|&byte| byte == 0)
-        .unwrap_or(bytes.len());
-    let text = &bytes[..length];
+    let length =  bytes
+                      .iter()
+                      .position(|&byte| byte == 0)
+                      .unwrap_or(bytes.len());
+    let text   = &bytes[..length];
+
     if !(text.starts_with(b"CRITICAL Rust assert ") || text.starts_with(b"CRITICAL Rust panic "))
         || !text.ends_with(b"\r\n")
         || bytes[length..].iter().any(|&byte| byte != 0)
@@ -72,6 +74,7 @@ fn validate(bytes: &[u8]) -> Result<&[u8], Error> {
     {
         return Err(Error::InvalidText);
     }
+
     Ok(text)
 }
 
@@ -89,17 +92,19 @@ pub(crate) fn decode(payload: &[u8]) -> Result<Option<&[u8]>, Error> {
     if !payload.is_empty() && payload.len().is_multiple_of(crate::events::EVENT_BYTES) {
         return Ok(None);
     }
+
     if payload.len() != PAYLOAD_BYTES {
         return Err(Error::Incompatible);
     }
+
     validate(payload.strip_prefix(&TAG).ok_or(Error::Incompatible)?).map(Some)
 }
 
 impl Retained {
     pub const fn empty() -> Self {
         Self {
-            marker: AtomicU32::new(EMPTY),
-            bytes: [const { AtomicU8::new(0) }; REPORT_BYTES],
+            marker  : AtomicU32::new(EMPTY),
+            bytes   : [const { AtomicU8::new(0) }; REPORT_BYTES],
             checksum: AtomicU32::new(0),
         }
     }
@@ -116,13 +121,16 @@ impl Retained {
         {
             return false;
         }
-        let mut crc = record::crc32_update(u32::MAX, &TAG);
+
+        let mut crc    = record::crc32_update(u32::MAX, &TAG);
         let mut source = message.iter().copied();
+
         for slot in &self.bytes {
             let byte = source.next().unwrap_or(0);
             slot.store(byte, Ordering::Relaxed);
             crc = record::crc32_update(crc, &[byte]);
         }
+
         self.checksum.store(!crc, Ordering::Relaxed);
         self.marker.store(READY, Ordering::Release);
         true
@@ -136,24 +144,30 @@ impl Retained {
         bytes: &'a mut [u8; REPORT_BYTES],
     ) -> Result<Option<Report<'a>>, Error> {
         bytes.fill(0);
+
         match self.marker.load(Ordering::Acquire) {
-            EMPTY => return Ok(None),
-            READY => {}
+            EMPTY   => return Ok(None),
+            READY   => {}
             WRITING => return Err(Error::Incomplete),
-            _ => return Err(Error::Incompatible),
+            _       => return Err(Error::Incompatible),
         }
+
         for (dest, source) in bytes.iter_mut().zip(&self.bytes) {
             *dest = source.load(Ordering::Relaxed);
         }
+
         let crc = record::crc32_update(u32::MAX, &TAG);
+
         if self.checksum.load(Ordering::Relaxed) != !record::crc32_update(crc, bytes) {
             bytes.fill(0);
             return Err(Error::Corrupt);
         }
+
         if let Err(error) = validate(bytes) {
             bytes.fill(0);
             return Err(error);
         }
+
         Ok(Some(Report(bytes)))
     }
 
@@ -176,19 +190,21 @@ mod tests {
 
     #[test]
     fn torn_or_corrupt_records_are_never_published() {
-        let slot = Retained::empty();
+        let     slot    = Retained::empty();
         let mut scratch = [0; REPORT_BYTES];
         assert!(!slot.capture(&[]));
         assert!(!slot.capture(&[0; REPORT_BYTES + 1]));
         assert!(slot.capture(TEXT));
         assert!(!slot.capture(TEXT));
         assert_eq!(slot.recover(&mut scratch).unwrap().unwrap().text(), TEXT);
+
         for byte in &slot.bytes {
             byte.fetch_xor(1, Ordering::Relaxed);
             assert_eq!(slot.recover(&mut scratch), Err(Error::Corrupt));
-            assert_eq!(scratch, [0; REPORT_BYTES]);
+            assert_eq!(scratch,                    [0; REPORT_BYTES]);
             byte.fetch_xor(1, Ordering::Relaxed);
         }
+
         slot.marker.store(WRITING, Ordering::Relaxed);
         assert_eq!(slot.recover(&mut scratch), Err(Error::Incomplete));
         slot.marker.store(u32::MAX, Ordering::Relaxed);

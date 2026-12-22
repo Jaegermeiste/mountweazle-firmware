@@ -20,9 +20,9 @@ void __aeabi_memcpy(void *dst, const void *src, size_t bytes)
 
 void __aeabi_memmove(void *dst, const void *src, size_t bytes)
 {
-    unsigned char *out = dst;
-    const unsigned char *in = src;
-    size_t i;
+    unsigned       char *out = dst;
+    const unsigned char *in  = src;
+    size_t               i;
 
     // Flat AT32 address space. Never send overlapping spans to memcpy.
     if ((uintptr_t)out < (uintptr_t)in) {

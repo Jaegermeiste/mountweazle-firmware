@@ -17,8 +17,8 @@ enum Op {
 impl Op {
     fn span(self, page: usize) -> std::ops::Range<usize> {
         match self {
-            Self::Erase => 0..page,
-            Self::ProgramBody => 0..page - 2,
+            Self::Erase         => 0..page,
+            Self::ProgramBody   => 0..page - 2,
             Self::ProgramMarker => page - 2..page,
         }
     }
@@ -27,39 +27,40 @@ impl Op {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Ticket {
     submission: Submission,
-    epoch: u32,
-    serial: u32,
+    epoch     : u32,
+    serial    : u32,
 }
 
 struct Command<const PAGE_BYTES: usize> {
     ticket: Ticket,
-    slot: usize,
-    op: Op,
-    image: [u8; PAGE_BYTES],
+    slot  : usize,
+    op    : Op,
+    image : [u8; PAGE_BYTES],
 }
 
 struct Bench<const PAGE_BYTES: usize> {
-    pages: [[u8; PAGE_BYTES]; 2],
-    writer: JournalWriter<4, PAGE_BYTES>,
-    hardware: Option<Command<PAGE_BYTES>>,
+    pages     : [[u8; PAGE_BYTES]; 2],
+    writer    : JournalWriter<4, PAGE_BYTES>,
+    hardware  : Option<Command<PAGE_BYTES>>,
     controller: Controller,
-    waiting: Option<Ticket>,
-    epoch: u32,
-    serial: u32,
+    waiting   : Option<Ticket>,
+    epoch     : u32,
+    serial    : u32,
 }
 
 impl<const PAGE_BYTES: usize> Bench<PAGE_BYTES> {
     fn new() -> Self {
         Self {
-            pages: [[0xff; PAGE_BYTES]; 2],
-            writer: JournalWriter::default(),
-            hardware: None,
+            pages     : [[0xff; PAGE_BYTES]; 2],
+            writer    : JournalWriter::default(),
+            hardware  : None,
             controller: Controller::default(),
-            waiting: None,
-            epoch: 1,
-            serial: 0,
+            waiting   : None,
+            epoch     : 1,
+            serial    : 0,
         }
     }
+
     fn enqueue(&mut self, seq: u32) {
         assert!(self.writer.enqueue(Event {
             boot_id: self.epoch,
@@ -68,6 +69,7 @@ impl<const PAGE_BYTES: usize> Bench<PAGE_BYTES> {
             kind: Kind::BotReset
         }));
     }
+
     fn begin(&mut self) {
         assert!(self.hardware.is_none() && self.waiting.is_none());
         self.writer
@@ -77,21 +79,25 @@ impl<const PAGE_BYTES: usize> Bench<PAGE_BYTES> {
             )
             .unwrap();
     }
+
     /// One cooperative poll. Even after invalidating a callback, wait for
     /// the previous physical command to stop before inspecting or writing.
     fn poll(&mut self) {
         if self.hardware.is_some() || self.waiting.is_some() {
             return;
         }
-        let Some(plan) = self.writer.pending() else {
+
+        let Some(plan) =  self.writer.pending() else {
             return;
         };
-        let slot = plan.index;
-        let page = &self.pages[slot];
+        let slot       =  plan.index;
+        let page       = &self.pages[slot];
+
         if plan.verify_after_marker(page).is_ok() {
             self.writer.acknowledge(slot, page).unwrap();
             return;
         }
+
         let op = if plan.verify_before_marker(page).is_ok() {
             Op::ProgramMarker
         } else if page.iter().all(|byte| *byte == 0xff) {
@@ -99,36 +105,42 @@ impl<const PAGE_BYTES: usize> Bench<PAGE_BYTES> {
         } else {
             Op::Erase
         };
+
         self.serial = self.serial.checked_add(1).unwrap();
         let ticket = Ticket {
             submission: self.controller.submit().unwrap(),
-            epoch: self.epoch,
-            serial: self.serial,
+            epoch     : self.epoch,
+            serial    : self.serial,
         };
         self.hardware = Some(Command {
-            ticket,
-            slot,
-            op,
-            image: plan.prepared().try_into().unwrap(),
-        });
+                            ticket,
+                            slot,
+                            op,
+                            image: plan.prepared().try_into().unwrap(),
+                        });
         self.waiting = Some(ticket);
     }
+
     /// Interrupted erase is modeled as an erased byte prefix. Body and marker
     /// programming may only clear bits. Odd cuts stress torn halfwords too.
     fn stop_hardware(&mut self, bytes: usize) -> Ticket {
         let command = self.hardware.take().unwrap();
-        let span = command.op.span(PAGE_BYTES);
+        let span    = command.op.span(PAGE_BYTES);
         assert!(bytes <= span.len());
+
         for offset in span.take(bytes) {
             let cell = &mut self.pages[command.slot][offset];
+
             match command.op {
                 Op::Erase => *cell = 0xff,
+
                 Op::ProgramBody | Op::ProgramMarker => {
                     let desired = if command.op == Op::ProgramMarker {
                         0
                     } else {
                         command.image[offset]
                     };
+
                     assert_eq!(
                         *cell & desired,
                         desired,
@@ -138,20 +150,24 @@ impl<const PAGE_BYTES: usize> Bench<PAGE_BYTES> {
                 }
             }
         }
+
         if self.waiting.is_none() {
             assert!(self.controller.drain(true));
         }
+
         command.ticket
     }
+
     fn deliver(&mut self, ticket: Ticket) -> bool {
         // Compare the shared implementation to the independent epoch model.
         let accepted = self
-            .controller
-            .complete(ticket.submission, self.hardware.is_none());
+                           .controller
+                           .complete(ticket.submission, self.hardware.is_none());
         assert_eq!(
             accepted,
             self.hardware.is_none() && self.waiting == Some(ticket)
         );
+
         if accepted {
             self.waiting = None;
             true
@@ -159,21 +175,27 @@ impl<const PAGE_BYTES: usize> Bench<PAGE_BYTES> {
             false
         }
     }
+
     fn finish_command(&mut self) {
-        let length = self.hardware.as_ref().unwrap().op.span(PAGE_BYTES).len();
+        let length   = self.hardware.as_ref().unwrap().op.span(PAGE_BYTES).len();
         let callback = self.stop_hardware(length);
         assert!(self.deliver(callback));
     }
+
     fn finish_batch(&mut self) {
         for _ in 0..4 {
             self.poll();
+
             if self.writer.pending().is_none() {
                 return;
             }
+
             self.finish_command();
         }
+
         panic!("batch exceeded erase, body, marker and readback sequence");
     }
+
     fn invalidate(&mut self, cold: bool) {
         self.controller.cancel();
         assert_eq!(
@@ -181,12 +203,14 @@ impl<const PAGE_BYTES: usize> Bench<PAGE_BYTES> {
             self.hardware.is_none()
         );
         self.epoch += 1;
-        self.serial = 0;
+        self.serial  = 0;
         self.waiting = None;
+
         if cold {
             self.writer = JournalWriter::default();
         }
     }
+
     fn newest(&self) -> u32 {
         self.pages
             .iter()
@@ -199,20 +223,24 @@ impl<const PAGE_BYTES: usize> Bench<PAGE_BYTES> {
 
 fn exercise<const PAGE_BYTES: usize>(op: Op, cut: usize, cold: bool) {
     let mut bench = Bench::<PAGE_BYTES>::new();
+
     for seq in 1..=2 {
         bench.enqueue(seq);
         bench.begin();
         bench.finish_batch();
     }
+
     let prior = bench.pages[1]; // Generation 2, outside the page being recycled.
     bench.enqueue(3);
     bench.begin();
     bench.enqueue(4);
     bench.poll();
+
     while bench.hardware.as_ref().unwrap().op != op {
         bench.finish_command();
         bench.poll();
     }
+
     let stale = bench.waiting.unwrap();
     bench.invalidate(cold);
     bench.poll();
@@ -220,49 +248,57 @@ fn exercise<const PAGE_BYTES: usize>(op: Op, cut: usize, cold: bool) {
     assert!(!bench.deliver(stale));
     assert_eq!(bench.stop_hardware(cut), stale);
     assert!(!bench.deliver(stale));
+
     let durable = if op == Op::ProgramMarker && cut == 2 {
         3
     } else {
         2
     };
+
     assert_eq!(bench.newest(), durable);
     assert_eq!(bench.pages[1], prior);
+
     if cold {
         assert!(bench.writer.pending().is_none());
         bench.enqueue(10);
         bench.begin();
         assert_eq!(bench.writer.pending().unwrap().generation, durable + 1);
     }
+
     bench.poll();
     assert!(!bench.deliver(stale)); // after reissue, including same slot/generation
+
     if bench.hardware.is_some() {
         let current = bench.hardware.as_ref().unwrap().ticket;
         assert!(current.epoch > stale.epoch);
         bench.finish_command();
         assert!(!bench.deliver(current)); // duplicate notification
     }
+
     bench.finish_batch();
     let final_gen = if cold { durable + 1 } else { 3 };
     assert_eq!(bench.newest(), final_gen);
     let stored = bench
-        .pages
-        .iter()
-        .filter_map(|page| record::inspect(page, Store::Events).unwrap())
-        .find(|record| record.generation == final_gen)
-        .unwrap();
+                     .pages
+                     .iter()
+                     .filter_map(|page| record::inspect(page, Store::Events).unwrap())
+                     .find(|record| record.generation == final_gen)
+                     .unwrap();
     assert_eq!(stored.payload.len(), 18);
     let seq = if cold { 10u32 } else { 3 };
     assert_eq!(stored.payload[6..10], seq.to_le_bytes());
+
     if !cold {
         bench.begin();
         bench.finish_batch();
         let tail = record::inspect(&bench.pages[1], Store::Events)
-            .unwrap()
-            .unwrap();
-        assert_eq!(tail.generation, 4);
+                       .unwrap()
+                       .unwrap();
+        assert_eq!(tail.generation,     4);
         assert_eq!(tail.payload[6..10], 4u32.to_le_bytes());
     }
 }
+
 #[test]
 fn every_byte_cut_during_ring_reuse_with_delayed_callbacks() {
     for op in [Op::Erase, Op::ProgramBody, Op::ProgramMarker] {
@@ -273,11 +309,12 @@ fn every_byte_cut_during_ring_reuse_with_delayed_callbacks() {
         }
     }
 }
+
 #[test]
 fn production_geometry_boundary_cuts_with_delayed_callbacks() {
     for op in [Op::Erase, Op::ProgramBody, Op::ProgramMarker] {
-        let operation_bytes = op.span(2048).len();
-        let mut cuts = vec![
+        let     operation_bytes = op.span(2048).len();
+        let mut cuts            = vec![
             0,
             1,
             2,
@@ -287,6 +324,7 @@ fn production_geometry_boundary_cuts_with_delayed_callbacks() {
         ];
         cuts.sort_unstable();
         cuts.dedup();
+
         for cut in cuts {
             for cold in [false, true] {
                 exercise::<2048>(op, cut, cold);

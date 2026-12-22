@@ -60,10 +60,14 @@ for root in ("src", "tests", "examples", "../../probes", "../../quality"):
 if errors:
     raise SystemExit("\n".join(errors))
 PY
-        cargo fmt -- --check
+        if [[ $suite == drive-sim ]]; then
+            cargo fmt -- --check
+        else
+            "${MW_FORMAT_PYTHON:-python3}" -B ../../quality/test_readability.py
+            "${MW_FORMAT_PYTHON:-python3}" -B ../../quality/readability.py
+        fi
         # Type-check the standalone analysis targets without linking the C planner.
         cargo check --manifest-path ../../Cargo.toml --frozen --all-targets --features register-planner
-        rustfmt --edition 2024 --check --config skip_children=true ../../quality/{bot_proof,settings_fuzz}.rs
         cargo clippy --frozen --all-targets -- -D warnings
         cargo test --frozen
         cargo test --frozen --release

@@ -19,7 +19,7 @@ uint16_t mw_bulk_plan(uint16_t snapshot, uint8_t endpoint, enum mw_bulk_change c
 // Configuration C only. Same ownership rules as BOT. A zero plan means
 // stop. The caller retains the original ticket through physical completion.
 uint16_t mw_cdc_plan(const volatile uint32_t *pma, uint16_t snapshot, uint8_t endpoint);
-bool mw_cdc_stage_in(volatile uint32_t *pma, const uint8_t *data, unsigned length);
+bool     mw_cdc_stage_in(volatile uint32_t *pma, const uint8_t *data, unsigned length);
 bool mw_cdc_read_out(const volatile uint32_t *pma, uint8_t *data,
                      unsigned capacity, unsigned *length);
 #endif

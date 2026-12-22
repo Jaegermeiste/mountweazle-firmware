@@ -4,33 +4,41 @@
 #include "adapter.h"
 #define WINDOW __attribute__((section(".journal_window")))
 enum {
-    RESET = 0x0400, CTR_RX = 0x8000, CTR_TX = 0x0080, SETUP = 0x0800,
-    TX_BANK = 64, RX_BANK = 128, RX_CAPACITY = 0x8400,
-    CONTROL = 0x0200, NAK = 2, VALID = 3, STALL = 1
+    RESET       = 0x0400,
+    CTR_RX      = 0x8000,
+    CTR_TX      = 0x0080,
+    SETUP       = 0x0800,
+    TX_BANK     = 64,
+    RX_BANK     = 128,
+    RX_CAPACITY = 0x8400,
+    CONTROL     = 0x0200,
+    NAK         = 2,
+    VALID       = 3,
+    STALL       = 1
 };
 
 WINDOW bool mw_ep0_poll_registers(const struct ep0_registers *registers, struct journal_clock *clock,
                                   struct ep0_control *control, uint32_t ticks, bool busy)
 {
     // USBD uses 32-bit bus accesses with a 16-bit register payload.
-    uint16_t istr = (uint16_t)*registers->istr;
-    uint16_t old = (uint16_t)*registers->endpoint;
-    bool reset = !!(istr & RESET);
-    struct ep0_event event = { .bus_reset = reset };
-    struct ep0_reply reply;
-    volatile uint32_t *pma = registers->pma;
-    uint16_t ack = 0;
-    unsigned int tx = NAK, rx = VALID;
-    uint16_t toggle;
+    uint16_t           istr  = (uint16_t)*registers->istr;
+    uint16_t           old   = (uint16_t)*registers->endpoint;
+    bool               reset = !!(istr & RESET);
+    struct ep0_event   event = { .bus_reset = reset };
+    struct ep0_reply   reply;
+    volatile uint32_t *pma  = registers->pma;
+    uint16_t           ack   = 0;
+    unsigned int       tx    = NAK, rx = VALID;
+    uint16_t           toggle;
     if (reset) {
-        *registers->istr = (uint16_t)~RESET; // write zero only to the reset latch
+        *registers->istr  = (uint16_t)~RESET; // write zero only to the reset latch
         *registers->table = 0;
-        pma[0] = TX_BANK;
-        pma[2] = RX_BANK;
-        ack = CTR_RX | CTR_TX;
+        pma[0]            = TX_BANK;
+        pma[2]            = RX_BANK;
+        ack               = CTR_RX | CTR_TX;
     } else {
         // CTR_TX may be set together with CTR_RX. A SETUP supersedes both.
-        ack = old & (CTR_RX | CTR_TX);
+        ack               =   old & (CTR_RX | CTR_TX);
         event.in_complete = !!(ack & CTR_TX);
         if (ack & CTR_RX) {
             event.length = pma[3] & 0x03ff;
@@ -38,9 +46,9 @@ WINDOW bool mw_ep0_poll_registers(const struct ep0_registers *registers, struct 
                 event.setup = true;
                 if (event.length == 8) {
                     event.kind_request = (uint16_t)pma[RX_BANK/2];
-                    event.value = (uint16_t)pma[RX_BANK/2+1];
-                    event.index = (uint16_t)pma[RX_BANK/2+2];
-                    event.length = (uint16_t)pma[RX_BANK/2+3];
+                    event.value        = (uint16_t)pma[RX_BANK/2+1];
+                    event.index        = (uint16_t)pma[RX_BANK/2+2];
+                    event.length       = (uint16_t)pma[RX_BANK/2+3];
                 }
                 // A malformed setup retains the unsupported request 0.
             } else {

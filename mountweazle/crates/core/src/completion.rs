@@ -9,8 +9,8 @@ pub struct Ticket<const SOURCE: u8>(NonZeroU32);
 
 #[derive(Default)]
 pub struct Slot<const SOURCE: u8> {
-    serial: u32,
-    active: bool,
+    serial  : u32,
+    active  : bool,
     retiring: bool,
 }
 
@@ -19,10 +19,13 @@ impl<const SOURCE: u8> Slot<SOURCE> {
         !self.active && self.serial != u32::MAX
     }
 
+    /// Issue a fresh ticket only for an idle source. Exhaustion is permanent
+    /// so a delayed completion can never match a reused serial.
     pub fn submit(&mut self) -> Option<Ticket<SOURCE>> {
         if !self.available() {
             return None;
         }
+
         self.serial += 1;
         self.active = true;
         Some(Ticket(NonZeroU32::new(self.serial)?))
@@ -38,6 +41,7 @@ impl<const SOURCE: u8> Slot<SOURCE> {
         if !idle || !self.owns(ticket) {
             return false;
         }
+
         self.active = false;
         true
     }
@@ -46,15 +50,17 @@ impl<const SOURCE: u8> Slot<SOURCE> {
     /// are rejected even while waiting for the backend to stop touching RAM.
     pub fn cancel(&mut self) {
         self.retiring = true;
-        self.active = true;
+        self.active   = true;
     }
 
+    /// Release a cancelled slot only after the producer and its callbacks are idle.
     pub fn drain(&mut self, quiescent: bool) -> bool {
         if !self.retiring || !quiescent {
             return false;
         }
+
         self.retiring = false;
-        self.active = false;
+        self.active   = false;
         true
     }
 }
@@ -89,12 +95,12 @@ fn last_controller_ticket_cannot_authorize_a_marker() {
         serial: u32::MAX - 1,
         ..Default::default()
     };
-    let mut workspace = Workspace::empty();
-    let volume = Volume::new(b"status", b"active", &mut workspace).unwrap();
-    let erased: Bank = [[0xff; PAGE_BYTES]; 3];
-    let mut image = erased;
-    let plan = replacement(&volume, [&erased; 2], None, &mut image).unwrap();
-    let mut verified_body = erased;
+    let mut workspace           = Workspace::empty();
+    let     volume              = Volume::new(b"status", b"active", &mut workspace).unwrap();
+    let     erased       : Bank = [[0xff; PAGE_BYTES]; 3];
+    let mut image               = erased;
+    let     plan                = replacement(&volume, [&erased; 2], None, &mut image).unwrap();
+    let mut verified_body       = erased;
     verified_body
         .as_flattened_mut()
         .copy_from_slice(plan.prepared());

@@ -9,22 +9,25 @@ pub enum Store {
     DiagnosticStaging,
     StatusReceipt,
 }
+
 impl Store {
     fn magic(self) -> [u8; 4] {
         match self {
-            Self::Settings => *b"MWCF",
-            Self::Events => *b"MWEV",
+            Self::Settings          => *b"MWCF",
+            Self::Events            => *b"MWEV",
             Self::DiagnosticStaging => *b"MWDS",
-            Self::StatusReceipt => *b"MWRC",
+            Self::StatusReceipt     => *b"MWRC",
         }
     }
 }
-const HEADER: usize = 12;
-const TRAILER: usize = 6;
-pub const PAGE_BYTES: usize = 2048;
-pub const MARKER_BYTES: usize = 2;
-pub const MAX_PAYLOAD: usize = PAGE_BYTES - HEADER - TRAILER;
-const VERSION: u16 = 1;
+
+    const HEADER      : usize =   12;
+    const TRAILER     : usize =    6;
+pub const PAGE_BYTES  : usize = 2048;
+pub const MARKER_BYTES: usize =    2;
+pub const MAX_PAYLOAD : usize = PAGE_BYTES - HEADER - TRAILER;
+    const VERSION     : u16   = 1;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
     Size,
@@ -37,13 +40,16 @@ pub enum Error {
 pub fn checksum(bytes: &[u8]) -> u32 {
     !crc32_update(u32::MAX, bytes)
 }
+
 pub(crate) fn crc32_update(mut crc: u32, bytes: &[u8]) -> u32 {
     for &byte in bytes {
         crc ^= u32::from(byte);
+
         for _ in 0..8 {
             crc = (crc >> 1) ^ (0xedb88320 & 0u32.wrapping_sub(crc & 1));
         }
     }
+
     crc
 }
 
@@ -51,16 +57,17 @@ fn body_size(slot_size: usize) -> Result<usize, Error> {
     if !(HEADER + TRAILER..=PAGE_BYTES).contains(&slot_size) || !slot_size.is_multiple_of(2) {
         return Err(Error::Size);
     }
+
     Ok(slot_size - TRAILER)
 }
 
 /// Encode a prepared record in RAM and leave the final marker erased. Slot
 /// length is the integration layer's fixed slot size, at most one erase page.
 pub fn prepare(
-    slot: &mut [u8],
-    store: Store,
+    slot      : &mut [u8],
+    store     : Store,
     generation: u32,
-    payload: &[u8],
+    payload   : &[u8],
 ) -> Result<(), Error> {
     prepare_with(slot, store, generation, payload.len(), |dst| {
         dst.copy_from_slice(payload)
@@ -68,23 +75,26 @@ pub fn prepare(
 }
 
 pub(crate) fn prepare_with(
-    slot: &mut [u8],
-    store: Store,
+    slot      : &mut [u8],
+    store     : Store,
     generation: u32,
-    len: usize,
-    fill: impl FnOnce(&mut [u8]),
+    len       : usize,
+    fill      : impl FnOnce(&mut [u8]),
 ) -> Result<(), Error> {
     let end = body_size(slot.len())?;
-    if len > end - HEADER {
+
+    if len        >  end - HEADER {
         return Err(Error::Size);
     }
+
     if generation == 0 {
         return Err(Error::Generation);
     }
+
     slot.fill(0xff);
-    slot[..4].copy_from_slice(&store.magic());
-    slot[4..6].copy_from_slice(&VERSION.to_le_bytes());
-    slot[6..8].copy_from_slice(&(len as u16).to_le_bytes());
+    slot[..4]  .copy_from_slice(&store.magic());
+    slot[4..6] .copy_from_slice(&VERSION.to_le_bytes());
+    slot[6..8] .copy_from_slice(&(len as u16).to_le_bytes());
     slot[8..12].copy_from_slice(&generation.to_le_bytes());
     fill(&mut slot[HEADER..HEADER + len]);
     let crc = checksum(&slot[..end]);
@@ -95,51 +105,59 @@ pub(crate) fn prepare_with(
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub struct Committed<'a> {
     pub generation: u32,
-    pub payload: &'a [u8],
+    pub payload   : &'a [u8],
 }
 
 /// An erased, torn, wrong-store or corrupt record cannot activate. A fully
 /// checksummed but unknown schema explicitly requires compatible recovery.
 pub fn inspect(slot: &[u8], store: Store) -> Result<Option<Committed<'_>>, Error> {
-    let end = body_size(slot.len())?;
-    if slot[end + 4..] != [0; 2]
+    let checksum_offset = body_size(slot.len())?;
+
+    if slot[checksum_offset + 4..] != [0; 2]
         || slot[..4] != store.magic()
-        || slot[end..end + 4] != checksum(&slot[..end]).to_le_bytes()
+        || slot[checksum_offset..checksum_offset + 4]
+            != checksum(&slot[..checksum_offset]).to_le_bytes()
     {
         return Ok(None);
     }
+
     if slot[4..6] != VERSION.to_le_bytes() {
         return Err(Error::UnsupportedVersion);
     }
-    let len = usize::from(u16::from_le_bytes([slot[6], slot[7]]));
-    let generation = u32::from_le_bytes([slot[8], slot[9], slot[10], slot[11]]);
-    if len > end - HEADER || generation == 0 {
+
+    let payload_bytes = usize::from(u16::from_le_bytes([slot[6], slot[7]]));
+    let generation    = u32::from_le_bytes([slot[8], slot[9], slot[10], slot[11]]);
+
+    if payload_bytes > checksum_offset - HEADER || generation == 0 {
         return Ok(None);
     }
+
     Ok(Some(Committed {
         generation,
-        payload: &slot[HEADER..HEADER + len],
+        payload: &slot[HEADER..HEADER + payload_bytes],
     }))
 }
 
 /// Caller supplies two independent, identically sized erase domains. Duplicate
 /// generation with different contents is ambiguous and requires recovery.
 pub fn latest_settings<'a>(
-    first_slot: &'a [u8],
+    first_slot : &'a [u8],
     second_slot: &'a [u8],
 ) -> Result<Option<Committed<'a>>, Error> {
     if first_slot.len() != second_slot.len() {
         return Err(Error::Size);
     }
+
     match (
         inspect(first_slot, Store::Settings)?,
         inspect(second_slot, Store::Settings)?,
     ) {
         (Some(left), Some(right)) => match left.generation.cmp(&right.generation) {
             core::cmp::Ordering::Equal if left.payload != right.payload => Err(Error::Conflict),
-            core::cmp::Ordering::Less => Ok(Some(right)),
-            _ => Ok(Some(left)),
+            core::cmp::Ordering::Less                                   => Ok(Some(right)),
+            _                                                           => Ok(Some(left)),
         },
+
         (one, None) | (None, one) => Ok(one),
     }
 }

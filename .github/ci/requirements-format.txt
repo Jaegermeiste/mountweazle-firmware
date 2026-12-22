@@ -1,0 +1,10 @@
+# Host-only CPython 3.11-3.14, Linux x86-64. Wheels only.
+# MIT https://github.com/tree-sitter/tree-sitter-c
+tree-sitter-c==0.24.2 --hash=sha256:5041ef67eb68ce6bc8bb0b1f8ef3a5585ce523dae0c7eec109ab0627dd75aede
+# MIT https://github.com/tree-sitter/tree-sitter-rust
+tree-sitter-rust==0.24.2 --hash=sha256:e033c5a93b57c88e0a835880de39fc802909ff69f57aaff6000211c196ea5190
+# MIT https://github.com/tree-sitter/py-tree-sitter
+tree-sitter==0.27.0 --hash=sha256:5fd60905d44b4aeb4c8e60ebdc60afba0eb5023cfc826b8c0a60ddc40e75225f \
+    --hash=sha256:646e716cc256497e76a86b7651e2aa32c01c15b8e2ff703fa19d2fb952f0a368 \
+    --hash=sha256:94403572638a71500da80b3d001b17f36c503c158ead38f118bbc7994cd3baa9 \
+    --hash=sha256:691f917b6e8d4273cfb7756bdf96ced872bca99cfd0b93563c13177effe1ddc6

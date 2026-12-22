@@ -1,6 +1,6 @@
 # Status and evidence ledger
 
-Updated 2026-12-21. Requirements Baseline 1.0 was approved 2026-12-10. The owner accepted the M0 software feasibility gate. M1 host-side transport work has started. The GitHub M0 milestone is closed with all eight items complete. Thirteen open destination issues retain the outstanding qualification work. [Closeout and verification checklists](https://github.com/Jaegermeiste/mountweazle-firmware/issues/2#issuecomment-7712565279) User-reported stock flux reads on GW A/B remain preliminary.
+Updated 2026-12-22. Requirements Baseline 1.0 was approved 2026-12-10. The owner accepted the M0 software feasibility gate. M1 host-side transport work has started. The GitHub M0 milestone is closed with all eight items complete. Thirteen open destination issues retain the outstanding qualification work. [Closeout and verification checklists](https://github.com/Jaegermeiste/mountweazle-firmware/issues/2#issuecomment-7712565279) User-reported stock flux reads on GW A/B remain preliminary.
 
 ## M0 — Baseline and feasibility
 
@@ -11,6 +11,137 @@ The [formal M0 assessment](engineering/M0_EXECUTION.md) records the individual g
 The installed MCU marking establishes 256 KiB nominal flash. The owner approved the 2 KiB update guard and verified-backup recovery policy with an explicitly confirmed factory reset fallback. The [layout and host checks](engineering/FLASH_UPDATE_ENVELOPE.md#approved-layout-and-host-acceptance) document the tested erase boundaries and settings recovery cases. The hosted M0 workflow passed the recovery, persistence and mixed-link checks at development head `fdd3604`. [Owner acceptance](https://github.com/Jaegermeiste/mountweazle-firmware/issues/10#issuecomment-7710516860) · [Hosted check](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/49367443253) Runtime stack, timing, Windows identity and physical recovery remain unqualified. The saved stock capture identifies the development MCU, SRAM and USB personality under firmware 1.6.
 
 ## M1 — Transport and early observability
+
+2026-12-22 · #24 · MW-ENG-07, MW-TST-01, MW-SEC-01. The
+[readability checks](engineering/CODING_STANDARD.md#appropriate-use-of-whitespace)
+cover declaration spacing and columns in project-owned code. The analysis
+manifest now includes the synthetic floppy overlay and stage32 replay,
+which imports the staging module. The six reviewed coverage guards retain
+their logic. The local Tree-sitter comparison against the pre-refactor
+formatter output passed for all 100 files. A repeat pass produced no edits.
+All 31 formatter tests, host quality checks and ARM emulation passed.
+All eight diagnostic images matched the saved hashes. This maintenance
+work provides no new bench evidence.
+
+2026-12-22 · #24/#26/#29 · [Shared command and storage definitions](engineering/M1_COMMANDS.md#shared-command-and-storage-definitions)
+passed host checks and ARM emulation. All eight diagnostic images and the
+synthetic checkpoint matched 20325d0. No expansion of writable formats or
+change to transport defaults. Live Windows qualification remains open.
+
+2026-12-22 · #24 · [Active sense catalog](engineering/M1_RETAINED_LOGGING.md#active-sense-catalog-and-footprint)
+saved 184 flash bytes versus fb0bbc4 with unchanged static SRAM.
+[Maintenance review](engineering/M1_COMMANDS.md#maintenance-review-after-fb0bbc4)
+identifies command and geometry cleanup before expanding writable formats.
+
+2026-12-22 · #24/#29 · MW-SCSI-01, MW-SCSI-03, T-SCSI-01.
+[Shared sense and CDC diagnostics](engineering/M1_RETAINED_LOGGING.md#centralized-scsi-and-ufi-sense)
+passed host response checks and ARM emulation. Windows delivery and the
+1.2 MB format failure remain open. Transport defaults are unchanged.
+
+2026-12-22 · #24 / #29 · MW-SCSI-01 / T-SCSI-01.
+The [RAM command matrix](engineering/M1_COMMANDS.md) covers 19 UFI
+opcodes and 21 transparent-profile commands locally. Device integration,
+Windows binding and physical verification remain open. UFI is the
+preferred future default pending validation. SCSI remains active.
+
+2026-12-22 · #24 / #26 / #28 / #29 · [Split USB prototype](engineering/M1_SPLIT_USB.md).
+Host tests passed with two independent BOT channels and SCSI or UFI on
+the floppy interface. Windows binding and integrated resource checks
+remain open. The existing live evidence covers the shared interface only.
+
+2026-12-22 · #29 · MW-USB-02 / T-USB-02.
+[Windows identity series and 1.2 MB format](engineering/M1_DIRECT_IDENTITY.md#windows-12-mb-full-format-and-identity-series)
+passed all 12 identity comparisons across reconnect, port cycle, S3
+and Windows restart. One OUT rejection needs attribution. Full 1.2 MB
+format failed after 160 FORMATs. The 720 KB control stayed identical.
+Stock verified. Keep isolated reset and alternate subclass binding open.
+
+2026-12-22 · #29 · MW-USB-02 / T-USB-02.
+[Empty drive and 2.88 MB Auto](engineering/M1_DIRECT_IDENTITY.md#auto-on-an-empty-drive-and-ed-media)
+on 28c17d4 passed insertion, removal, software port cycle, cable reconnect
+and reinsertion. A: used sfloppy and H: used generic disk. All three
+identity chains matched. Diagnostics remained letterless. Stock verified.
+Keep separate reset, restart, resume and native ED limitations open.
+
+2026-12-22 · #28 / #29 · MW-CFG-01/02 and MW-USB-02.
+[Drive presentation](DIAGNOSTICS.md#per-drive-presentation-m1-synthetic-prototype)
+is owner-selected per logical drive. Floppy defaults, Generic and attach-time
+Auto are covered in the host parser, backup and transparent SCSI model.
+Direct ASCII padding checks keep the retained services comparison with PMA
+copies at 47,476 B production and 49,084 B debug (previous debug 49,120 B)
+of 49,152 B. Static SRAM 19,880 / 20,008 B respectively. These links retain
+settings validation and exclude the new synthetic attachment entry point.
+[Windows SRAM comparison](engineering/M1_DIRECT_IDENTITY.md#per-drive-presentation-on-windows-11)
+on 64daf50 changed 1.2 MB from generic I: to floppy B: under Auto.
+360 KB stayed generic H: across both policies. Stock restored after both.
+Host-validated settings were embedded. On-device activation remains open.
+The published reconnect evidence is in 747a376. T-USB-02 remains open.
+
+2026-12-22 · #29. [Fresh serials and changed-media reconnect](engineering/M1_DIRECT_IDENTITY.md#fresh-fat-identifiers-indexing-and-binding-after-reconnect)
+did not reproduce the repair prompt. SearchIndexer vetoed each writable
+eject once, then normal retries worked. With changed media Windows
+reclassified LUN 0 from generic H: to floppy A: and back. The unchanged
+control moved A: to B: and stayed B: with A: free. Keep T-USB-02 open.
+
+2026-12-22 · #29. [Mixed and writable trials](engineering/M1_DIRECT_IDENTITY.md#mixed-device-order-changes-and-writable-fallback)
+gave A: to the floppy in either order. Generic H: read 360K → 1.2M
+→ 360K, while floppy A: lost file access at 360K. Temporary A/B and
+distinct files survived a same-port reconnect with SRAM powered. H/I
+restored. Keep the 360K scan warning and SearchIndexer eject vetoes
+open. No physical write or automatic role-letter qualification.
+
+2026-12-22 · #29. [Generic fallback](engineering/M1_DIRECT_IDENTITY.md#generic-disk-fallback-and-temporary-windows-letters)
+read distinct FAT12 files at H: (360 KB) and I: (2.88 MB). A: and
+B: worked after temporary Windows assignment. Original letters restored,
+stock reset verified. Automatic A/B and writable fallback remain open.
+
+2026-12-22 · #29. [Multi-format SRAM probes](engineering/M1_DIRECT_IDENTITY.md#read-only-multi-format-results)
+gave A: and B: with sfloppy even for an empty drive, 360K or 2.88M
+when recognized alternatives or a recognized maximum were present.
+Windows rejected current geometry for both 360K and 2.88M (1785).
+A recovered after changing from 360K back to 1.2M without reconnecting.
+Keep T-USB-02 open. Listed alternatives are synthetic test inputs only.
+
+2026-12-22 · #29. [Read-only 5.25-inch pair](engineering/M1_DIRECT_IDENTITY.md#windows-525-inch-pair-observations)
+repeated after one port cycle. Windows bound 1.2M as a floppy at A:
+with correct geometry but 3.5-inch type 17. The 360K device appeared
+at H: as a generic removable disk. T-USB-02 remains open. Diagnostics
+stayed letterless. Stock verified after disconnect.
+
+2026-12-22 · #29. [Occupied A: and B:](engineering/M1_DIRECT_IDENTITY.md#occupied-a-and-b-on-windows)
+remained assigned to two read-only VHDs. Windows used H: and I: for the
+synthetic floppies on both enumerations. Diagnostics remained letterless.
+Stock verified, VHDs detached. Restart and resume remain open.
+
+2026-12-22 · #29, #26. [Three read-only SRAM LUNs](engineering/M1_DIRECT_IDENTITY.md#three-luns-with-letterless-diagnostics)
+passed on Windows 11 before and after one port cycle. A: and B: retained
+their identities. MOUNTWEAZLE stayed letterless with all 14 file hashes
+verified twice. Stock restored. See the occupied-letter follow-up above.
+
+2026-12-22 · #24, #26, #29. [Corrected dual replay](engineering/M1_DIRECT_IDENTITY.md#dual-capacity-trace-and-corrected-replay)
+accepted the matching B LUN echo. All 83 capacity requests succeeded.
+Both complete images and binding chains matched after one port cycle.
+Stock restored. [Offline scratch replay](engineering/STOCK_BENCH.md#low-space-diagnostic-capture-replay)
+recovered a candidate with active settings unchanged. M1 remains open.
+
+2026-12-22 · #24, #29. [Dual SRAM full formats](engineering/M1_DIRECT_IDENTITY.md#dual-synthetic-full-formats-and-port-cycle)
+passed on Windows A: and B: with independent file verification. Both
+images and child identities survived one port cycle. The initial
+READ CAPACITY(10) failure led to the follow-up above. The
+controller returned to stock. M1 remains open.
+
+2026-12-22 · #24, #29. [Windows full format](engineering/M1_DIRECT_IDENTITY.md#live-windows-full-format)
+passed on one disposable 1.44 MB synthetic floppy following the earlier
+[quick format and failed full attempt](engineering/M1_DIRECT_IDENTITY.md#writable-synthetic-floppy-and-host-restart).
+Both FATs and a 17-cluster file were independently verified. Stock restored.
+Host reset cause unresolved. T-USB-02 remains open.
+
+2026-12-22 · #24–29. [Live synthetic drive](engineering/M1_DIRECT_IDENTITY.md#first-live-transparent-scsi-control)
+tests mapped A: and B: through Microsoft sfloppy alongside H: diagnostics
+and COM5 before and after a Windows software port cycle. [Bench evidence](engineering/STOCK_BENCH.md#single-port-reconnect-and-low-space-staging)
+covers low-space staging, exact-pattern offline recovery, CDC traffic
+and a private FOLLOW TRACE run. No release, real media, durable journal
+or formatting gate is established by these experiments.
 
 2026-12-22 · #26/#28. [Metadata replay](engineering/M1_OS_METADATA.md#child-order-replay)
 accepted 9 of 20 saved states. [Expanded staging](engineering/M1_SPARSE_VOLUME.md#fragmented-and-replacement-saves)

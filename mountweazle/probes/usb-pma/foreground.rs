@@ -18,7 +18,7 @@ unsafe extern "C" {
 
 pub struct Bank<T> {
     pub register: u16,
-    pub state: Stopped<T>,
+    pub state   : Stopped<T>,
 }
 
 pub struct Snapshot {
@@ -40,6 +40,7 @@ fn plan<T>(words: &Pma, bank: &Option<Bank<T>>, endpoint: u8) -> Result<u16, Err
     };
     // SAFETY: complete, aligned, exclusively stopped PMA image. No pointer escapes.
     let write = unsafe { mw_cdc_plan(words.as_ptr(), stopped.register, endpoint) };
+
     if write == 0 {
         Err(Error::Bank)
     } else {
@@ -60,23 +61,25 @@ pub(super) fn stopped_out(words: &Pma, register: u16) -> bool {
 
 pub fn service<
     const CRITICAL: usize,
-    const ROUTINE: usize,
-    const DEPTH: usize,
-    const PAGE: usize,
+    const ROUTINE : usize,
+    const DEPTH   : usize,
+    const PAGE    : usize,
 >(
-    owner: &mut Composite,
-    log: &mut ControllerLog<CRITICAL, ROUTINE, DEPTH, PAGE>,
+    owner    : &mut Composite,
+    log      : &mut ControllerLog<CRITICAL, ROUTINE, DEPTH, PAGE>,
     uptime_us: u64,
-    words: &mut Pma,
-    snapshot: Snapshot,
+    words    : &mut Pma,
+    snapshot : Snapshot,
 ) -> Result<Plans, Error> {
     owner.diagnostics().ok_or(Error::Offline)?;
-    let rx_plan = plan(words, &snapshot.rx, CDC_OUT)?;
-    let tx_plan = plan(words, &snapshot.tx, CDC_IN)?;
-    let mut packet = [0; BULK_PACKET as usize];
+    let     rx_plan = plan(words, &snapshot.rx, CDC_OUT)?;
+    let     tx_plan = plan(words, &snapshot.tx, CDC_IN)?;
+    let mut packet  = [0; BULK_PACKET as usize];
+
     let rx = match snapshot.rx.map(|bank| bank.state) {
         Some(Stopped::Complete(ticket)) => {
             let mut length = 0;
+
             // SAFETY: disjoint full PMA image, packet and length. C bounds
             // the synchronous copy to capacity and retains no references.
             if !unsafe {
@@ -89,29 +92,35 @@ pub fn service<
             } {
                 return Err(Error::Bank);
             }
+
             Some(Stopped::Complete((
                 ticket,
                 packet.get(..length as usize).ok_or(Error::Bank)?,
             )))
         }
+
         Some(Stopped::Idle) => Some(Stopped::Idle),
-        None => None,
+        None                => None,
     };
+
     let turn = Turn {
         rx,
         tx: snapshot.tx.map(|bank| bank.state),
     };
     let submission = foreground::poll(owner, log, uptime_us, turn)?;
+
     let tx = if let Some((ticket, line)) = submission.transmit {
         // SAFETY: only the validated stopped IN bank and its count change.
         // The borrowed line stays live for the complete synchronous copy.
         if !unsafe { mw_cdc_stage_in(words.as_mut_ptr(), line.as_ptr(), line.len() as u32) } {
             return Err(Error::Bank);
         }
+
         Some((ticket, tx_plan))
     } else {
         None
     };
+
     Ok(Plans {
         rx: submission.receive.map(|ticket| (ticket, rx_plan)),
         tx,

@@ -3,21 +3,25 @@
 
 enum {
     LOGICAL_BYTES_PER_WORD = 2,
-    TABLE_BYTES = 64, EP0_BYTES = 2 * 64, NOTIFY_BYTES = 16,
-    PACKET_BYTES = 64,
-    CDC_OUT_BANK = TABLE_BYTES + EP0_BYTES + NOTIFY_BYTES,
-    CDC_IN_BANK = CDC_OUT_BANK + PACKET_BYTES,
-    IN_BANK = CDC_IN_BANK + PACKET_BYTES,
-    OUT_BANK = IN_BANK + PACKET_BYTES,
-    TABLE_WORDS_PER_EP = 4,
-    CDC_TX_ADDR = 3 * TABLE_WORDS_PER_EP,
-    CDC_RX_ADDR = 2 * TABLE_WORDS_PER_EP + 2,
-    IN_ADDR = 4 * TABLE_WORDS_PER_EP,
-    OUT_ADDR = 5 * TABLE_WORDS_PER_EP + 2,
-    RX_SIZE_BITS = 0x8400, RX_LENGTH_MASK = 0x03ff,
-    DEFAULT_PMA_BYTES = 512
+    TABLE_BYTES            = 64,
+    EP0_BYTES              = 2 * 64,
+    NOTIFY_BYTES           = 16,
+    PACKET_BYTES           = 64,
+    CDC_OUT_BANK           = TABLE_BYTES + EP0_BYTES + NOTIFY_BYTES,
+    CDC_IN_BANK            = CDC_OUT_BANK + PACKET_BYTES,
+    IN_BANK                = CDC_IN_BANK + PACKET_BYTES,
+    OUT_BANK               = IN_BANK + PACKET_BYTES,
+    TABLE_WORDS_PER_EP     = 4,
+    CDC_TX_ADDR            = 3 * TABLE_WORDS_PER_EP,
+    CDC_RX_ADDR            = 2 * TABLE_WORDS_PER_EP + 2,
+    IN_ADDR                = 4 * TABLE_WORDS_PER_EP,
+    OUT_ADDR               = 5 * TABLE_WORDS_PER_EP + 2,
+    RX_SIZE_BITS           = 0x8400,
+    RX_LENGTH_MASK         = 0x03ff,
+    DEFAULT_PMA_BYTES      = 512
 };
-_Static_assert(OUT_BANK + PACKET_BYTES <= DEFAULT_PMA_BYTES, "configuration C exceeds PMA");
+
+_Static_assert(OUT_BANK + PACKET_BYTES <= DEFAULT_PMA_BYTES,       "configuration C exceeds PMA");
 _Static_assert((IN_BANK | OUT_BANK) % LOGICAL_BYTES_PER_WORD == 0, "unaligned bank");
 
 static inline bool stage_in(unsigned descriptor, unsigned bank,
@@ -62,10 +66,19 @@ static inline bool read_out(unsigned descriptor, unsigned bank,
 }
 
 enum {
-    BOT_IN = 0x84, BOT_OUT = 0x05, ADDRESS = 0x0f,
-    CTR_FLAGS = 0x8080, SETUP_FLAG = 0x0800, TYPE_AND_KIND = 0x0700,
-    TX_SHIFT = 4, RX_SHIFT = 12, STATUS_MASK = 3, DATA_TOGGLE = 4,
-    STALL = 1, NAK = 2, VALID = 3
+    BOT_IN        = 0x84,
+    BOT_OUT       = 0x05,
+    ADDRESS       = 0x0f,
+    CTR_FLAGS     = 0x8080,
+    SETUP_FLAG    = 0x0800,
+    TYPE_AND_KIND = 0x0700,
+    TX_SHIFT      = 4,
+    RX_SHIFT      = 12,
+    STATUS_MASK   = 3,
+    DATA_TOGGLE   = 4,
+    STALL         = 1,
+    NAK           = 2,
+    VALID         = 3
 };
 
 // AT32 USBD single-bank bulk, matching src/usb/hw_usbd.h. CTR is rc_w0,
@@ -73,10 +86,10 @@ enum {
 static inline uint16_t plan_change(uint16_t snapshot, uint8_t endpoint,
                                    bool transmit, enum mw_bulk_change change)
 {
-    unsigned shift = transmit ? TX_SHIFT : RX_SHIFT;
+    unsigned shift    = transmit ? TX_SHIFT : RX_SHIFT;
     unsigned opposite = transmit ? RX_SHIFT : TX_SHIFT;
-    unsigned current = (snapshot >> shift) & STATUS_MASK;
-    unsigned toggle = 0, target;
+    unsigned current  = (snapshot >> shift) & STATUS_MASK;
+    unsigned toggle   = 0, target;
 
     if ((snapshot & ADDRESS) != (endpoint & ADDRESS)
         || (snapshot & (CTR_FLAGS | SETUP_FLAG | TYPE_AND_KIND))
@@ -135,7 +148,10 @@ uint16_t mw_bulk_plan(uint16_t snapshot, uint8_t endpoint, enum mw_bulk_change c
 // Configuration C never uses CDC to change a BOT HALT or toggle.
 uint16_t mw_cdc_plan(const volatile uint32_t *pma, uint16_t snapshot, uint8_t endpoint)
 {
-    enum { CDC_IN = 0x83, CDC_OUT = 0x02 };
+    enum {
+        CDC_IN  = 0x83,
+        CDC_OUT = 0x02
+    };
     if (!pma)
         return 0;
     if (endpoint == CDC_IN && (uint16_t)pma[CDC_TX_ADDR] == CDC_IN_BANK)

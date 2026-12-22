@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 use mountweazle_core::record::{Error, Store, checksum, inspect, latest_settings, prepare};
+
 const SLOT_BYTES: usize = 64;
+
 fn committed(store: Store, seq: u32, payload: &[u8]) -> [u8; SLOT_BYTES] {
     let mut slot = [0xff; SLOT_BYTES];
     prepare(&mut slot, store, seq, payload).unwrap();
@@ -8,11 +10,13 @@ fn committed(store: Store, seq: u32, payload: &[u8]) -> [u8; SLOT_BYTES] {
     slot[SLOT_BYTES - 2..].fill(0);
     slot
 }
+
 #[test]
 fn prefix_cuts_and_single_bit_corruption_never_mix_generations() {
     assert_eq!(checksum(b"123456789"), 0xcbf43926);
     let old = committed(Store::Settings, 1, b"config A/profile A");
     let new = committed(Store::Settings, 2, b"config B/profile B");
+
     for cut in 0..=SLOT_BYTES {
         let mut interrupted = [0xff; SLOT_BYTES];
         interrupted[..cut].copy_from_slice(&new[..cut]);
@@ -26,6 +30,7 @@ fn prefix_cuts_and_single_bit_corruption_never_mix_generations() {
             }
         );
     }
+
     for bit in 0..SLOT_BYTES * 8 {
         let mut corrupt = new;
         corrupt[bit / 8] ^= 1 << (bit % 8);
@@ -35,6 +40,7 @@ fn prefix_cuts_and_single_bit_corruption_never_mix_generations() {
         );
     }
 }
+
 #[test]
 fn enforce_bounds_identity_version_and_generation_conflicts() {
     let mut slot = committed(Store::Events, 1, b"batch");
@@ -65,6 +71,7 @@ fn enforce_bounds_identity_version_and_generation_conflicts() {
         Err(Error::Generation)
     );
     assert_eq!(slot, snapshot);
+
     for slot_bytes in [0, 16, 19, 2049] {
         assert_eq!(
             inspect(&vec![0xff; slot_bytes], Store::Events),

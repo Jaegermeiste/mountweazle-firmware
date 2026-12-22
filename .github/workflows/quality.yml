@@ -24,6 +24,8 @@ jobs:
           echo "MW_OUT=$RUNNER_TEMP/quality" >> "$GITHUB_ENV"
           sudo apt-get update
           sudo apt-get install -y clang clang-tidy clang-format llvm cppcheck valgrind shellcheck
+          bash .github/ci/python.sh "$RUNNER_TEMP/format-env" format
+          echo "MW_FORMAT_PYTHON=$RUNNER_TEMP/format-env/bin/python" >> "$GITHUB_ENV"
           gcc --version
           clang --version
           valgrind --version
@@ -42,10 +44,12 @@ jobs:
             cd mountweazle/crates/core
             stage=../../probes/diagnostic-volume/stage32.rs
             replay=../../probes/diagnostic-volume/stage32_replay.rs
-            rustfmt --edition 2024 --check "$replay"
             rustc --edition=2024 -Dwarnings -O "$replay" -o "$MW_OUT/stage32-replay"
             rustc --edition=2024 -Dwarnings --test "$stage" -o "$MW_OUT/stage32"
             "$MW_OUT/stage32"
+            floppy=../../probes/windows/floppy_overlay.rs
+            rustc --edition=2024 -Dwarnings --test "$floppy" -o "$MW_OUT/floppy-overlay"
+            "$MW_OUT/floppy-overlay"
           )
           bash "$q/rust.sh" check
           bash "$q/rust.sh" check drive-sim

@@ -7,14 +7,18 @@ use mountweazle_core::{
 fn wrapper(host: HostTransfer) -> [u8; 31] {
     let mut cbw = [0; 31];
     cbw[..8].copy_from_slice(b"USBCtag!");
+
     let bytes = match host {
         NoData => 0,
+
         In(transfer_bytes) => {
             cbw[12] = 0x80;
             transfer_bytes
         }
+
         Out(transfer_bytes) => transfer_bytes,
     };
+
     cbw[8..12].copy_from_slice(&bytes.to_le_bytes());
     cbw[14] = 6;
     cbw
@@ -25,25 +29,27 @@ fn thirteen_bot_phase_cases() {
     use Pipe::{In as InPipe, Out as OutPipe};
     // BOT Table 6.1 order. Independent expected data, halt, residue and status.
     let cases = [
-        (NoData, NoData, 0, None, 0, 0),
-        (NoData, In(4), 0, None, 0, 2),
-        (NoData, Out(4), 0, None, 0, 2),
-        (In(8), NoData, 0, Some(InPipe), 8, 0),
-        (In(8), In(4), 4, Some(InPipe), 4, 0),
-        (In(8), In(8), 8, None, 0, 0),
-        (In(8), In(12), 0, Some(InPipe), 8, 2),
-        (In(8), Out(8), 0, Some(InPipe), 8, 2),
-        (Out(8), NoData, 0, Some(OutPipe), 8, 0),
-        (Out(8), In(8), 0, Some(OutPipe), 8, 2),
-        (Out(8), Out(4), 4, Some(OutPipe), 4, 0),
-        (Out(8), Out(8), 8, None, 0, 0),
+        (NoData, NoData,  0, None,          0, 0),
+        (NoData, In(4),   0, None,          0, 2),
+        (NoData, Out(4),  0, None,          0, 2),
+        (In(8),  NoData,  0, Some(InPipe),  8, 0),
+        (In(8),  In(4),   4, Some(InPipe),  4, 0),
+        (In(8),  In(8),   8, None,          0, 0),
+        (In(8),  In(12),  0, Some(InPipe),  8, 2),
+        (In(8),  Out(8),  0, Some(InPipe),  8, 2),
+        (Out(8), NoData,  0, Some(OutPipe), 8, 0),
+        (Out(8), In(8),   0, Some(OutPipe), 8, 2),
+        (Out(8), Out(4),  4, Some(OutPipe), 4, 0),
+        (Out(8), Out(8),  8, None,          0, 0),
         (Out(8), Out(12), 0, Some(OutPipe), 8, 2),
     ];
+
     for (host, device, count, halt, residue, code) in cases {
         let mut transport = Transport::default();
         transport.command(&wrapper(host), 0).unwrap();
         assert_eq!(transport.take_status(), Err(Error::WrongPhase));
         transport.plan(device).unwrap();
+
         if code == 0 {
             if count > 0 {
                 let Phase::Transfer(pipe) = transport.phase() else {
@@ -52,18 +58,21 @@ fn thirteen_bot_phase_cases() {
                 assert_eq!(transport.finish(true), Err(Error::IncompleteData));
                 transport.progress(pipe, count).unwrap();
             }
+
             transport.finish(true).unwrap();
         }
+
         if let Some(pipe) = halt {
-            assert_eq!(transport.phase(), Phase::HaltForStatus(pipe));
+            assert_eq!(transport.phase(),       Phase::HaltForStatus(pipe));
             assert_eq!(transport.take_status(), Err(Error::WrongPhase));
             transport.clear_halt(pipe).unwrap();
         }
+
         let csw = transport.take_status().unwrap();
-        assert_eq!(&csw[..8], b"USBStag!");
-        assert_eq!(u32::from_le_bytes(csw[8..12].try_into().unwrap()), residue);
-        assert_eq!(csw[12], code);
-        assert_eq!(transport.take_status(), Err(Error::WrongPhase));
+        assert_eq!(&csw[..8],                                           b"USBStag!");
+        assert_eq!( u32::from_le_bytes(csw[8..12].try_into().unwrap()), residue);
+        assert_eq!( csw[12],                                            code);
+        assert_eq!( transport.take_status(),                            Err(Error::WrongPhase));
         transport.status_sent().unwrap();
         assert_eq!(
             transport.phase(),
@@ -86,11 +95,13 @@ fn partial_failure_accounts_only_relevant_bytes() {
                 Out(u32::MAX)
             }
         };
+
         let other = if pipe == Pipe::In {
             Pipe::Out
         } else {
             Pipe::In
         };
+
         let mut transport = Transport::default();
         transport.command(&wrapper(transfer()), 0).unwrap();
         transport.plan(transfer()).unwrap();
@@ -100,10 +111,10 @@ fn partial_failure_accounts_only_relevant_bytes() {
         transport.progress(pipe, 3).unwrap();
         transport.finish(false).unwrap();
         assert_eq!(transport.clear_halt(other), Err(Error::WrongPhase));
-        assert_eq!(transport.take_status(), Err(Error::WrongPhase));
+        assert_eq!(transport.take_status(),     Err(Error::WrongPhase));
         transport.clear_halt(pipe).unwrap();
         let csw = transport.take_status().unwrap();
-        assert_eq!(csw[12], 1);
+        assert_eq!( csw[12],     1);
         assert_eq!(&csw[8..12], &(u32::MAX - 5).to_le_bytes());
         transport.status_sent().unwrap();
         assert_eq!(transport.phase(), Phase::AwaitCommand);
@@ -117,7 +128,7 @@ fn invalid_or_premature_wrapper_requires_reset() {
         transport.command(&[0; 31], 0),
         Err(Error::Wrapper(_))
     ));
-    assert_eq!(transport.phase(), Phase::HaltBoth);
+    assert_eq!(transport.phase(),              Phase::HaltBoth);
     assert_eq!(transport.clear_halt(Pipe::In), Err(Error::WrongPhase));
     transport.bulk_reset();
     transport.clear_halt(Pipe::In).unwrap();
@@ -131,32 +142,38 @@ fn invalid_or_premature_wrapper_requires_reset() {
         Err(Error::WrongPhase)
     );
     assert_eq!(transport.status_sent(), Err(Error::WrongPhase));
-    assert_eq!(transport.phase(), Phase::HaltBoth);
+    assert_eq!(transport.phase(),       Phase::HaltBoth);
 }
 
 #[test]
 fn reset_cancels_every_active_stage_and_requires_ordered_clears() {
     for stage in 0..6 {
         let mut transport = Transport::default();
+
         if stage > 0 {
             transport.command(&wrapper(In(4)), 0).unwrap();
         }
+
         if stage > 1 {
             transport.plan(In(4)).unwrap();
             transport.progress(Pipe::In, 1).unwrap();
         }
+
         if stage > 2 {
             transport.finish(false).unwrap();
         }
+
         if stage > 3 {
             transport.clear_halt(Pipe::In).unwrap();
         }
+
         if stage > 4 {
             transport.take_status().unwrap();
         }
+
         transport.bulk_reset();
-        assert_eq!(transport.status_sent(), Err(Error::WrongPhase));
-        assert_eq!(transport.take_status(), Err(Error::WrongPhase));
+        assert_eq!(transport.status_sent(),         Err(Error::WrongPhase));
+        assert_eq!(transport.take_status(),         Err(Error::WrongPhase));
         assert_eq!(transport.progress(Pipe::In, 1), Err(Error::WrongPhase));
         assert_eq!(transport.clear_halt(Pipe::Out), Err(Error::WrongPhase));
         transport.clear_halt(Pipe::In).unwrap();

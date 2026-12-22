@@ -23,31 +23,40 @@ pub enum Error {
     Busy,
     Unavailable,
 }
+
 /// Prepared image has an erased final halfword. Before programming the marker
 /// compare the whole slot independently against the retained immutable image.
 pub struct Write<'a> {
-    pub index: usize,
-    pub generation: u32,
-    pub(crate) image: &'a [u8],
+    pub        index     : usize,
+    pub        generation: u32,
+    pub(crate) image     : &'a [u8],
 }
+
 impl Write<'_> {
     pub fn prepared(&self) -> &[u8] {
         self.image
     }
+
+    /// Require a byte-for-byte readback, including the still-erased marker.
     pub fn verify_before_marker(&self, readback: &[u8]) -> Result<(), Error> {
         if readback != self.image {
             return Err(Error::Readback);
         }
+
         Ok(())
     }
+
+    /// Only the marker may differ from the prepared image after commit.
     pub fn verify_after_marker(&self, readback: &[u8]) -> Result<(), Error> {
         let end = self.image.len() - 2;
-        if readback.len() != self.image.len()
+
+        if     readback.len()  != self.image.len()
             || readback[..end] != self.image[..end]
             || readback[end..] != [0; 2]
         {
             return Err(Error::Readback);
         }
+
         Ok(())
     }
 }
@@ -56,22 +65,25 @@ impl Write<'_> {
 /// the expected one. Empty, previously erased slots can start at generation 1.
 /// An unreadable pair requires recovery before initialization.
 pub fn replacement<'a>(
-    slots: [&[u8]; 2],
-    expected: Option<u32>,
+    slots    : [&[u8]; 2],
+    expected : Option<u32>,
     candidate: &Candidate<'_>,
-    limits: &Limits,
-    image: &'a mut [u8],
+    limits   : &Limits,
+    image    : &'a mut [u8],
 ) -> Result<Write<'a>, Error> {
     if image.len() != slots[0].len() {
         return Err(Error::Size);
     }
+
     settings::validate(candidate.bytes, limits).map_err(Error::Candidate)?;
     let current = settings::recover(slots[0], slots[1], limits)
-        .map_err(Error::Recovery)?
-        .map(|(generation, _)| generation);
+                      .map_err(Error::Recovery)?
+                      .map(|(generation, _)| generation);
+
     if expected != current {
         return Err(Error::Stale);
     }
+
     if current.is_none()
         && slots
             .iter()
@@ -79,12 +91,14 @@ pub fn replacement<'a>(
     {
         return Err(Error::Damaged);
     }
-    let first = record::inspect(slots[0], Store::Settings).map_err(Error::Record)?;
-    let index = usize::from(current.is_some() && first.map(|record| record.generation) == current);
+
+    let first      = record::inspect(slots[0], Store::Settings).map_err(Error::Record)?;
+    let index      =
+        usize::from(current.is_some() && first.map(|record| record.generation) == current);
     let generation = current
-        .unwrap_or(0)
-        .checked_add(1)
-        .ok_or(Error::FullGeneration)?;
+                         .unwrap_or(0)
+                         .checked_add(1)
+                         .ok_or(Error::FullGeneration)?;
     candidate
         .prepare(image, generation)
         .map_err(Error::Record)?;
@@ -99,76 +113,95 @@ pub fn replacement<'a>(
 /// rings for faults and routine events. The caller dequeues the returned prefix
 /// only after verify_after_marker succeeds. No fixed physical addresses.
 pub fn journal_batch<'a, const QUEUE_DEPTH: usize>(
-    pages: &[&[u8]],
-    queue: &Queue<QUEUE_DEPTH>,
+    pages  : &[&[u8]],
+    queue  : &Queue<QUEUE_DEPTH>,
     payload: &mut [u8],
-    image: &'a mut [u8],
+    image  : &'a mut [u8],
 ) -> Result<(Write<'a>, usize), Error> {
     scan(pages.iter().copied(), queue, payload, image)
 }
 
+/// Find the next page in generation order. If no record survives, require
+/// an erased page rather than overwriting evidence of a torn write.
 pub(crate) fn destination<'p>(
-    pages: impl ExactSizeIterator<Item = &'p [u8]>,
+    pages     : impl ExactSizeIterator<Item = &'p [u8]>,
     page_bytes: usize,
 ) -> Result<(usize, u32), Error> {
-    let count_pages = pages.len();
-    if !(MIN_RING..=JOURNAL_LIMIT - MIN_RING).contains(&count_pages)
+    let page_count = pages.len();
+
+    if     !(MIN_RING..=JOURNAL_LIMIT - MIN_RING).contains(&page_count)
         || !(64..=crate::record::PAGE_BYTES).contains(&page_bytes)
         || !page_bytes.is_multiple_of(2)
     {
         return Err(Error::Size);
     }
-    let mut oldest = u32::MAX;
-    let mut origin = None;
-    let mut newest = 0;
-    let mut next = 0;
-    let mut erased = None;
+
+    let mut oldest_generation = u32::MAX;
+    let mut ring_origin       = None;
+    let mut newest_generation = 0;
+    let mut next_page         = 0;
+    let mut first_erased_page = None;
+
     for (index, page) in pages.enumerate() {
         if page.len() != page_bytes {
             return Err(Error::Size);
         }
+
         if let Some(record) = record::inspect(page, Store::Events).map_err(Error::Record)? {
             // Every surviving generation must map to one distinct position
             // in the same circular sequence, including after a torn erase.
-            let phase =
-                (index + count_pages - record.generation as usize % count_pages) % count_pages;
-            if origin.is_some_and(|first| first != phase) {
+            let generation_offset =
+                (index + page_count - record.generation as usize % page_count) % page_count;
+
+            if ring_origin.is_some_and(|first| first != generation_offset) {
                 return Err(Error::Damaged);
             }
-            origin = Some(phase);
-            oldest = oldest.min(record.generation);
-            if record.generation > newest {
-                newest = record.generation;
-                next = (index + 1) % count_pages;
+
+            ring_origin       = Some(generation_offset);
+            oldest_generation = oldest_generation.min(record.generation);
+
+            if record.generation > newest_generation {
+                newest_generation = record.generation;
+                next_page         = (index + 1) % page_count;
             }
-        } else if newest == 0 && erased.is_none() && page.iter().all(|&byte| byte == 0xff) {
-            erased = Some(index);
+        } else if newest_generation == 0
+            && first_erased_page.is_none()
+            && page.iter().all(|&byte| byte == 0xff)
+        {
+            first_erased_page = Some(index);
         }
     }
-    if newest != 0 && (newest - oldest) as usize >= count_pages {
+
+    if newest_generation != 0 && (newest_generation - oldest_generation) as usize >= page_count {
         return Err(Error::Damaged);
     }
-    if newest == 0 {
-        next = erased.ok_or(Error::Damaged)?;
+
+    if newest_generation == 0 {
+        next_page = first_erased_page.ok_or(Error::Damaged)?;
     }
-    let generation = newest.checked_add(1).ok_or(Error::FullGeneration)?;
-    Ok((next, generation))
+
+    let generation = newest_generation
+                         .checked_add(1)
+                         .ok_or(Error::FullGeneration)?;
+    Ok((next_page, generation))
 }
 
 fn scan<'a, 'p, const QUEUE_DEPTH: usize>(
-    pages: impl ExactSizeIterator<Item = &'p [u8]>,
-    queue: &Queue<QUEUE_DEPTH>,
+    pages  : impl ExactSizeIterator<Item = &'p [u8]>,
+    queue  : &Queue<QUEUE_DEPTH>,
     payload: &mut [u8],
-    image: &'a mut [u8],
+    image  : &'a mut [u8],
 ) -> Result<(Write<'a>, usize), Error> {
     let (next, generation) = destination(pages, image.len())?;
-    let capacity = payload
-        .len()
-        .min(image.len() - (record::PAGE_BYTES - record::MAX_PAYLOAD));
-    let count = encode_batch(queue, &mut payload[..capacity]);
+    let capacity           = payload
+                                 .len()
+                                 .min(image.len() - (record::PAGE_BYTES - record::MAX_PAYLOAD));
+    let count              = encode_batch(queue, &mut payload[..capacity]);
+
     if count == 0 {
         return Err(Error::Empty);
     }
+
     record::prepare(
         image,
         Store::Events,
@@ -188,9 +221,9 @@ fn scan<'a, 'p, const QUEUE_DEPTH: usize>(
 
 #[derive(Clone, Copy)]
 struct Pending {
-    index: usize,
+    index     : usize,
     generation: u32,
-    count: usize,
+    count     : usize,
 }
 
 /// Cooperative owner of one event queue, one prepared page and one dedicated
@@ -198,8 +231,8 @@ struct Pending {
 /// page operations and must drain its callbacks before replacing this writer.
 /// The queue and in-flight plan are volatile across controller resets.
 pub struct JournalWriter<const QUEUE_DEPTH: usize, const PAGE_BYTES: usize> {
-    queue: Queue<QUEUE_DEPTH>,
-    image: [u8; PAGE_BYTES],
+    queue  : Queue<QUEUE_DEPTH>,
+    image  : [u8; PAGE_BYTES],
     pending: Option<Pending>,
 }
 
@@ -208,8 +241,8 @@ impl<const QUEUE_DEPTH: usize, const PAGE_BYTES: usize> Default
 {
     fn default() -> Self {
         Self {
-            queue: Queue::default(),
-            image: [0; PAGE_BYTES],
+            queue  : Queue::default(),
+            image  : [0; PAGE_BYTES],
             pending: None,
         }
     }
@@ -237,18 +270,19 @@ impl<const QUEUE_DEPTH: usize, const PAGE_BYTES: usize> JournalWriter<QUEUE_DEPT
 
     pub(crate) fn begin_iter<'p>(
         &mut self,
-        pages: impl ExactSizeIterator<Item = &'p [u8]>,
+        pages  : impl ExactSizeIterator<Item = &'p [u8]>,
         scratch: &mut [u8],
     ) -> Result<(), Error> {
         if self.pending.is_some() {
             return Err(Error::Busy);
         }
+
         let (write, count) = scan(pages, &self.queue, scratch, &mut self.image)?;
         self.pending = Some(Pending {
-            index: write.index,
-            generation: write.generation,
-            count,
-        });
+                           index     : write.index,
+                           generation: write.generation,
+                           count,
+                       });
         Ok(())
     }
 
@@ -256,36 +290,40 @@ impl<const QUEUE_DEPTH: usize, const PAGE_BYTES: usize> JournalWriter<QUEUE_DEPT
     /// events queued during archival. The same readback/marker protocol applies.
     pub(crate) fn begin_crash<'p>(
         &mut self,
-        pages: impl ExactSizeIterator<Item = &'p [u8]>,
+        pages : impl ExactSizeIterator<Item = &'p [u8]>,
         report: &crate::retained::Report<'_>,
     ) -> Result<bool, Error> {
         if self.pending.is_some() {
             return Err(Error::Busy);
         }
-        let mut found = false;
+
+        let mut found   = false;
         let mut invalid = false;
-        let pages = pages.inspect(|page| {
-            if let Ok(Some(entry)) = record::inspect(page, Store::Events) {
-                found |= report.matches(entry.payload);
-                invalid |= crate::retained::decode(entry.payload).is_err();
-            }
-        });
+        let     pages   = pages.inspect(|page| {
+                              if let Ok(Some(entry)) = record::inspect(page, Store::Events) {
+                                  found   |= report.matches(entry.payload);
+                                  invalid |= crate::retained::decode(entry.payload).is_err();
+                              }
+                          });
         let destination = destination(pages, PAGE_BYTES);
+
         if invalid {
             return Err(Error::Damaged);
         }
+
         if found && matches!(destination, Ok(_) | Err(Error::FullGeneration)) {
             return Ok(false);
         }
+
         let (index, generation) = destination?;
         report
             .prepare(&mut self.image, generation)
             .map_err(Error::Record)?;
         self.pending = Some(Pending {
-            index,
-            generation,
-            count: 0,
-        });
+                           index,
+                           generation,
+                           count: 0,
+                       });
         Ok(true)
     }
 
@@ -294,9 +332,9 @@ impl<const QUEUE_DEPTH: usize, const PAGE_BYTES: usize> JournalWriter<QUEUE_DEPT
     pub fn pending(&self) -> Option<Write<'_>> {
         let pending = self.pending?;
         Some(Write {
-            index: pending.index,
+            index     : pending.index,
             generation: pending.generation,
-            image: &self.image,
+            image     : &self.image,
         })
     }
 
@@ -304,20 +342,24 @@ impl<const QUEUE_DEPTH: usize, const PAGE_BYTES: usize> JournalWriter<QUEUE_DEPT
     /// any records. On error the frozen prefix and all newer arrivals survive.
     pub fn acknowledge(&mut self, index: usize, readback: &[u8]) -> Result<usize, Error> {
         let pending = self.pending.ok_or(Error::Stale)?;
+
         if index != pending.index {
             return Err(Error::Stale);
         }
+
         Write {
-            index: pending.index,
+            index     : pending.index,
             generation: pending.generation,
-            image: &self.image,
+            image     : &self.image,
         }
         .verify_after_marker(readback)?;
+
         // Only enqueue is exposed between begin and acknowledge, so the
         // complete frozen prefix is still owned by this writer.
         for _ in 0..pending.count {
             self.queue.pop().expect("frozen journal prefix");
         }
+
         self.pending = None;
         Ok(pending.count.max(1)) // A dedicated crash batch commits one fault.
     }
@@ -342,9 +384,9 @@ pub enum Progress {
 #[must_use]
 pub struct Commit<'a> {
     controller: &'a mut Controller,
-    plan: Write<'a>,
-    marker: bool,
-    finished: bool,
+    plan      : Write<'a>,
+    marker    : bool,
+    finished  : bool,
 }
 
 impl<'a> Commit<'a> {
@@ -352,14 +394,14 @@ impl<'a> Commit<'a> {
     /// destination. The first ticket covers an erase/body operation.
     pub fn begin(
         controller: &'a mut Controller,
-        plan: Write<'a>,
+        plan      : Write<'a>,
     ) -> Result<(Self, Submission), Error> {
         let ticket = controller.submit().ok_or(Error::Busy)?;
         Ok((
             Self {
                 controller,
                 plan,
-                marker: false,
+                marker  : false,
                 finished: false,
             },
             ticket,
@@ -378,10 +420,12 @@ impl<'a> Commit<'a> {
         }
     }
 
+    /// Release the ticket after cancellation only when the controller is idle.
     pub fn drain_cancelled(&mut self, quiescent: bool) -> bool {
         if self.finished || !self.controller.drain(quiescent) {
             return false;
         }
+
         self.finished = true;
         true
     }
@@ -390,20 +434,23 @@ impl<'a> Commit<'a> {
     /// Only pass fresh independent readback of the indicated destination.
     pub fn observe(
         &mut self,
-        ticket: Submission,
-        index: usize,
+        ticket : Submission,
+        index  : usize,
         outcome: Option<Result<&[u8], ()>>,
     ) -> Progress {
         if self.finished || !self.controller.complete(ticket, outcome.is_some()) {
             return Progress::Waiting;
         }
+
         self.finished = true;
         let Some(Ok(bytes)) = outcome else {
             return Progress::Discarded;
         };
+
         if index != self.plan.index {
             return Progress::Discarded;
         }
+
         if self.marker {
             return if self.plan.verify_after_marker(bytes).is_ok() {
                 Progress::Verified
@@ -411,14 +458,16 @@ impl<'a> Commit<'a> {
                 Progress::Discarded
             };
         }
+
         if self.plan.verify_before_marker(bytes).is_err() {
             return Progress::Discarded;
         }
+
         let Some(next) = self.controller.submit() else {
             return Progress::Discarded;
         };
         self.finished = false;
-        self.marker = true;
+        self.marker   = true;
         Progress::ProgramMarker(next)
     }
 }
@@ -434,10 +483,10 @@ fn repeated_crash_request_keeps_pending_image() {
     assert!(
         slot.capture(b"CRITICAL Rust assert boot=7 last_uptime_s=42\r\nprobe.rs:1:2 in run\r\n")
     );
-    let mut copy = [0; REPORT_BYTES];
-    let report = slot.recover(&mut copy).unwrap().unwrap();
-    let erased = [0xff; PAGE_BYTES];
-    let pages = [erased.as_slice(); 2];
+    let mut copy   = [0; REPORT_BYTES];
+    let     report = slot.recover(&mut copy).unwrap().unwrap();
+    let     erased = [0xff; PAGE_BYTES];
+    let     pages  = [erased.as_slice(); 2];
     let mut writer = JournalWriter::<2, PAGE_BYTES>::default();
     assert_eq!(writer.begin_crash(pages.into_iter(), &report), Ok(true));
     let mut first = erased;

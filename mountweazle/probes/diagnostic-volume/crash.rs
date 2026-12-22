@@ -9,10 +9,10 @@ use core::{
     sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering},
 };
 
-pub const REPORT_BYTES: usize = 192;
-const NAME_BYTES: usize = 48;
+pub const REPORT_BYTES : usize = 192;
+    const NAME_BYTES   : usize =  48;
 // Budget two samples, two coordinates, two clipped names and fixed text.
-const DECIMAL_WIDTH: usize = 10;
+    const DECIMAL_WIDTH: usize = 10;
 const _: () = assert!(
     b"CRITICAL Rust assert boot= last_uptime_s=\r\n:: in \r\n".len()
         + 4 * DECIMAL_WIDTH
@@ -26,9 +26,9 @@ const UNKNOWN: u32 = u32::MAX;
 #[repr(C)]
 pub struct CrashLog {
     claimed: AtomicBool,
-    ready: AtomicBool,
-    bytes: [AtomicU8; REPORT_BYTES],
-    boot: AtomicU32,
+    ready  : AtomicBool,
+    bytes  : [AtomicU8; REPORT_BYTES],
+    boot   : AtomicU32,
     seconds: AtomicU32,
 }
 
@@ -36,9 +36,9 @@ impl CrashLog {
     pub const fn empty() -> Self {
         Self {
             claimed: AtomicBool::new(false),
-            ready: AtomicBool::new(false),
-            bytes: [const { AtomicU8::new(0) }; REPORT_BYTES],
-            boot: AtomicU32::new(UNKNOWN),
+            ready  : AtomicBool::new(false),
+            bytes  : [const { AtomicU8::new(0) }; REPORT_BYTES],
+            boot   : AtomicU32::new(UNKNOWN),
             seconds: AtomicU32::new(UNKNOWN),
         }
     }
@@ -64,38 +64,42 @@ impl CrashLog {
         if self.claimed.swap(true, Ordering::Relaxed) {
             return;
         }
-        let seconds = self.seconds.load(Ordering::Acquire);
-        let mut output = Writer(self.bytes.iter());
+
+        let     seconds = self.seconds.load(Ordering::Acquire);
+        let mut output  = Writer(self.bytes.iter());
         output.text(b"CRITICAL Rust ");
         output.text(if function.is_some() {
             b"assert"
         } else {
             b"panic"
         });
-        output.text(b" boot=");
+        output.text  (b" boot=");
         output.sample(self.boot.load(Ordering::Relaxed));
-        output.text(b" last_uptime_s=");
+        output.text  (b" last_uptime_s=");
         output.sample(seconds);
-        output.text(b"\r\n");
+        output.text  (b"\r\n");
+
         if let Some(site) = location {
             // Discard the build machine's directory prefix.
             let filename = site
-                .file()
-                .as_bytes()
-                .rsplit(|&byte| matches!(byte, b'/' | b'\\'))
-                .next();
-            output.name(filename.unwrap_or(b"?"));
-            output.text(b":");
+                               .file()
+                               .as_bytes()
+                               .rsplit(|&byte| matches!(byte, b'/' | b'\\'))
+                               .next();
+            output.name  (filename.unwrap_or(b"?"));
+            output.text  (b":");
             output.number(site.line());
-            output.text(b":");
+            output.text  (b":");
             output.number(site.column());
         } else {
             output.text(b"?");
         }
+
         if let Some(name) = function {
             output.text(b" in ");
             output.name(name.as_bytes());
         }
+
         output.text(b"\r\n");
         self.ready.store(true, Ordering::Release);
     }
@@ -105,18 +109,21 @@ impl CrashLog {
         if !self.ready.load(Ordering::Acquire) {
             return &[];
         }
+
         for (dest, source) in buffer.iter_mut().zip(&self.bytes) {
             *dest = source.load(Ordering::Relaxed);
         }
+
         let length = buffer
-            .iter()
-            .position(|&byte| byte == 0)
-            .unwrap_or(REPORT_BYTES);
+                         .iter()
+                         .position(|&byte| byte == 0)
+                         .unwrap_or(REPORT_BYTES);
         &buffer[..length]
     }
 }
 
 struct Writer<'a>(core::slice::Iter<'a, AtomicU8>);
+
 impl Writer<'_> {
     fn byte(&mut self, value: u8) {
         if let Some(slot) = self.0.next() {
@@ -134,6 +141,7 @@ impl Writer<'_> {
         for &byte in name.iter().take(NAME_BYTES) {
             self.byte(if byte.is_ascii_graphic() { byte } else { b'?' });
         }
+
         if name.len() > NAME_BYTES {
             self.byte(b'~');
         }
@@ -149,9 +157,11 @@ impl Writer<'_> {
 
     fn number(&mut self, value: u32) {
         let mut divisor = 1_000_000_000; // Highest decimal place of a u32.
+
         while divisor > 1 && value < divisor {
             divisor /= 10;
         }
+
         while divisor != 0 {
             self.byte(b'0' + (value / divisor % 10) as u8);
             divisor /= 10;

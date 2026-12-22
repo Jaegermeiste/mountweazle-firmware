@@ -8,7 +8,7 @@ import subprocess
 
 from metadata import CHILDREN, DIRECTORY, ENTRY, checked_files
 from sparse_replay import Overlay, quotas
-from sparse_volume import BASE, POOL, SECTOR, TILES, WIDE_CASES, digest, link, sector
+from sparse_volume import BASE, POOL, SECTOR, TILES, WIDE_CASES, WRITABLE, digest, link, sector
 
 TEMP = "MountWeazle diagnostic editor temporary replacement file for testing a second directory sector.tmp"
 DATA_OFFSET = 2  # One FAT and two root sectors after the boot sector. Cluster 2 starts at 4.
@@ -58,6 +58,71 @@ def allocation(raw, first, count):
     if cluster != 0xfff:
         raise ValueError("unexpected chain end")
     return chain
+
+
+FIRST_SCRATCH_SLOT = 12  # Immediately after the last metadata entry.
+DELETED = b"\xe5"
+ARCHIVE = 0x20
+TEST_ALIASES = (b"TESTFILLTMP", b"TESTSAVETMP", b"OVERLAP TMP")
+
+
+def replay_low_space(before, after, original):
+    """Reproduce the recorded Windows low-space and CDC overlap trial only."""
+    # The harness wrote up to 18 sectors of TESTFILL, then tried a
+    # 513-byte save at two, one and zero free sectors. Two creates failed.
+    history = []
+    for free in (2, 1, 0):
+        history.append((b"TESTFILLTMP", 25, (18 - free) * SECTOR))
+        saved = (13, SECTOR + 1) if free == 2 else (0, 0)
+        history.append((b"TESTSAVETMP", *saved))
+    # Regenerate the exact host patterns independently from the capture.
+    sizes = (1, 2, 31, 63, 64, 65, 127, 128, 129, 511, 512, 513, 1024)
+    overlap = bytes((size + 37 * offset) & 255 for size in sizes for offset in range(size))
+    history.append((b"OVERLAP TMP", 13, len(overlap)))
+    filler = bytes((offset + 13) & 255 for offset in range(SECTOR))
+    # Eight sectors were reused for the live editor file. All ten
+    # remaining free sectors must be independently accounted for.
+    residuals = {13: overlap[:SECTOR], 14: overlap[SECTOR:2 * SECTOR]}
+    residuals.update(dict.fromkeys(range(33, 41), filler))
+    return replay_deleted(before, after, original, history, residuals)
+
+
+def replay_deleted(before, after, original, history, residuals):
+    """Replay a detached fixture using independent test-run evidence only.
+
+    history holds (short alias, first cluster, byte length) in deletion
+    slot order. residuals maps free clusters to known final sector bytes.
+    Neither may be inferred from the candidate. Never modify the capture.
+    """
+    slots = len(history)
+    root_start = BASE + DATA_OFFSET * SECTOR
+    root_bytes = 2 * SECTOR
+    if (len(before) != len(after) or len(after) < root_start + root_bytes
+            or not 0 < slots <= root_bytes // ENTRY - TEMP_SLOT - 1):
+        raise ValueError("invalid deletion history")
+    clean = bytearray(after)
+    root = memoryview(clean)[root_start:root_start + root_bytes]
+    for slot, (alias, cluster, length) in enumerate(history, FIRST_SCRATCH_SLOT):
+        if alias not in TEST_ALIASES or not 0 <= length <= len(WRITABLE) * SECTOR:
+            raise ValueError("invalid scratch record")
+        if cluster:
+            quotas([], [cluster + 1], [])
+        elif length:
+            raise ValueError("missing scratch cluster")
+        record(root, slot, DELETED + alias[1:], ARCHIVE, cluster, length)
+    # Remove only proven tombstones. The strict projection below still
+    # checks the complete moved long name, alias, tail and allocation.
+    start = FIRST_SCRATCH_SLOT * ENTRY
+    root[start:] = bytes(root[start + slots * ENTRY:]) + bytes(slots * ENTRY)
+    for cluster, expected in residuals.items():
+        quotas([], [cluster + 1], [])
+        if link(before, cluster) or link(after, cluster):
+            raise ValueError("claimed residual")
+        index = cluster + DATA_OFFSET
+        if len(expected) != SECTOR or sector(after, index) != expected:
+            raise ValueError("unknown residual")
+        sector(clean, index)[:] = sector(before, index)
+    return project(before, clean, original)
 
 
 def project(before, after, original):

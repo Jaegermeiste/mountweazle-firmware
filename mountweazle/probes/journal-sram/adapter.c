@@ -19,7 +19,7 @@ bool mw_window_step(struct journal_clock *clock, struct ep0_control *control,
     clock->last_tick = down_tick;
     if (elapsed >= clock->remaining_ticks) {
         clock->remaining_ticks = 0;
-        clock->expired = true;
+        clock->expired         = true;
     } else {
         clock->remaining_ticks -= elapsed;
     }

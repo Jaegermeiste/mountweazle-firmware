@@ -9,10 +9,12 @@
 #[unsafe(no_mangle)]
 pub extern "C" fn mw_m0_crc8_byte(remainder: u8, byte: u8) -> u8 {
     let mut next = remainder ^ byte;
+
     for _ in 0..8 {
         let feedback = if next & 0x80 != 0 { 0x07 } else { 0 };
         next = (next << 1) ^ feedback;
     }
+
     next
 }
 
@@ -31,17 +33,19 @@ mod tests {
     #[test]
     fn standard_check_vector() {
         let mut state = 0;
+
         for &byte in b"123456789" {
             state = mw_m0_crc8_byte(state, byte);
         }
+
         assert_eq!(state, 0xf4);
     }
 
     #[test]
     fn independent_message_states() {
-        let left = mw_m0_crc8_byte(0, b'1');
+        let left  = mw_m0_crc8_byte(0, b'1');
         let right = mw_m0_crc8_byte(0, 0);
         assert_eq!(mw_m0_crc8_byte(left, b'2'), 0x72);
-        assert_eq!(right, 0);
+        assert_eq!(right,                       0);
     }
 }

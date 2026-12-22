@@ -744,3 +744,99 @@ Never distribute private images or host metadata.
 | ARM image | `783f3ac9d2ddc11376463e81a9bb7702c84f6c11189f345c9b02c0e8c02a1d7d` |
 | Sparse spans | `d09596755213ca27634cb5bc1d753b7e8234a44a7973daed29049c7c9c4e6e85` |
 | Generated GPT disk | `525351e138040ca9a14e739002e522388b955d7b8fdc02b87c95144100723258` |
+
+## Single-port reconnect and low-space staging
+
+2026-12-22 · #24–26, #28 · T-DIAG-04, MW-USB-01, MW-SEC-01.
+Private SRAM only on development base 47d5d2a. Same 6,596-byte expanded
+staging image and disk spans as above. The new metadata replay runs on the
+host. No physical drives, assigned production identifier or flash writes.
+
+Windows 11 exposed MOUNTWEAZLE and the CDC port on the same private
+controller. The RAM volume had 9,216 bytes free out of 24,576. Exclusive
+temporary files reserved all but two, one and zero 512-byte clusters in
+turn. A separate 513-byte write with flush and readback succeeded with two
+free. Windows reported disk full with one and zero. Removing only those
+test files restored exactly 9,216 bytes every time. This models an editor's
+space requirement. It does not establish GUI rollback behavior.
+
+The probe and GW shared a hub. The first eject attempt failed. An ordinary
+retry succeeded and Windows held the device for eject (problem 47). A
+one-time administrator helper checked the exact hub and parent, the two
+distinct port numbers and both connected device descriptors before asking
+Windows to [cycle only the GW port](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/usbioctl/ni-usbioctl-ioctl_usb_hub_cycle_port).
+Controller counters advanced from 2 to 4 resets and 1 to 2 configurations.
+The original parent, COM5, H:, disk and partition GUIDs, 14 original files,
+two hidden assets and free space matched. SWD was available afterward.
+One observed reconnect supports repeating this test on the same topology.
+It does not establish electrical isolation, loss of target power, physical
+unplug behavior or continuous debugger connectivity. Never reset the hub.
+Keep the data cable disconnected for SWD image changes and stock reset.
+
+Thirteen CDC echo writes of 1–1,024 bytes each were interleaved with
+write-through storage and a flush before each echo read. Both paths
+matched all 3,170 bytes. The 102 ms host loop is not a sustained throughput
+measurement. A subsequent 4 KiB long-name temporary file and BENCH.INI
+edit passed readback. Eject returned 23 with veto 0, then 0 on retry.
+No forced removal. After physical disconnection the probe recorded
+180 completed reads of 2,252 blocks and zero OUT rejects. SWD captured
+the RAM bank, reset to stock and independently verified stock operation.
+
+Strict wide replay refused slot 20. Windows retained seven deleted test
+entries at slots 12–18, placing the live alias at 27. A private offline
+copy checked the seven known aliases after deletion, attributes, lengths
+and cluster fields, verified the unallocated residual sectors byte for
+byte against the known scratch patterns, then compacted the directory and
+restored those free sectors from the pristine fixture. Existing replay
+accepted generation 2, candidate 5 ms, active unchanged. General recovery
+of deleted entries remains open. Never infer ownership from deletion alone.
+
+Private evidence under the ignored abc830 session includes space.log,
+after.log, postattempt.log, retry.log, replug.log, postcycle.log,
+remounted.log, echo.log, live.log, clean-replay.py, stock.log and
+stockpre.log. Keep raw captures and machine identifiers private.
+
+## Private CDC trace during synthetic storage
+
+2026-12-22 · #24–26, #27 · 47d5d2a. A separate private harness linked
+the core console with a fixture-specific packet adapter and exposed its
+internal methods in an isolated build copy. No change to the released API.
+Code occupied 11,968 bytes from 0x20022000 below the 0x20026000 mailbox.
+The console used reserved space at 0x20026400 below the stack guard.
+ARM emulation measured a 1,212-byte stack watermark, not a hardware maximum.
+All 16 loader scenarios passed. SRAM SHA-256
+`6f2bd14be160ff5cd490be50e452adefac403b9a2dbc366256472e526684c206`.
+
+After SWD readback, Windows matched the preceding device and volume checks.
+A mixed-case FOLLOW TRACE split across two writes enabled live reporting.
+Four 512-byte write-through blocks matched on readback. The host consumed
+19 CommandAccepted records, STATS reported 19 observed and zero dropped,
+and STOP acknowledged. The board reported zero OUT rejects. All six level
+names were acknowledged. Reopening the port returned zero observed and
+zero dropped. This tests command handling and one event source only.
+Timing uses sampled USB frames, not persistent wall time. Sustained load,
+live severity filtering, full adapter integration, interrupted transfers
+and persistent journal behavior still need independent evidence.
+
+Normal eject returned 23 then succeeded on retry. The operator removed
+the USB cable. SWD verified the image and returned to stock. Independent
+preflight passed. Private abc830/console logs include sim.log, mock.log,
+load.log, attached.log, trace.log, obs.log, levels.log and stockpre.log.
+
+## Low-space diagnostic capture replay
+
+2026-12-22 · #26 · T-DIAG-04 · ADR-011 · MW-SEC-01.
+Offline replay of the existing abc830/live.log capture (13,824 bytes)
+found seven deleted scratch entries ahead of the saved file. These moved
+its short entry from slot 20 to 27. The original strict projection
+rejected this layout.
+
+The test harness now checks that particular low-space and CDC overlap
+history, including deleted aliases, attributes, lengths and allocation.
+It regenerates ten sectors of residual test data, verifies the clusters
+are free before and after, and normalizes only a copy for strict projection.
+Unknown residuals or claimed clusters fail. No change to device permissions
+or automatic activation. The Rust replay restored generation 2 with
+a 5 ms head-settle candidate and unchanged active settings. See private
+fix891/replay.log (15 dirty, 10 free). Arbitrary editor histories and
+persistent recovery remain open.
