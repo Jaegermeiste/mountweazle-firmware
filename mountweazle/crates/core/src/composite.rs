@@ -54,12 +54,12 @@ enum State {
 /// A single, current observation. Include the notification endpoint in CDC.
 #[derive(Default, Clone, Copy)]
 pub struct Idle {
-    pub ep0: bool,
-    pub bulk_out: bool,
-    pub bulk_in: bool,
-    pub storage: bool,
-    pub cdc_out: bool,
-    pub cdc_in: bool,
+    pub ep0       : bool,
+    pub bulk_out  : bool,
+    pub bulk_in   : bool,
+    pub storage   : bool,
+    pub cdc_out   : bool,
+    pub cdc_in    : bool,
     pub cdc_notify: bool,
 }
 
@@ -67,12 +67,12 @@ pub struct Idle {
 /// delayed callbacks cannot reuse ticket values from the previous session.
 #[derive(Default)]
 pub struct Composite {
-    state: State,
-    coding: Slot<EP0>,
-    notify: Slot<CDC_NOTIFY>,
-    max_lun: u8,
-    bulk: BulkIo,
-    port: DiagnosticIo,
+    state       : State,
+    coding      : Slot<EP0>,
+    notify      : Slot<CDC_NOTIFY>,
+    max_lun     : u8,
+    bulk        : BulkIo,
+    port        : DiagnosticIo,
     recovery_due: bool,
 }
 
@@ -90,16 +90,17 @@ impl Composite {
     }
 
     pub(crate) fn activate_storage(&mut self, max_lun: u8, recovered: bool) -> bool {
-        if !matches!(self.state, State::Offline)
-            || self.recovery_due != recovered
-            || max_lun > crate::bot::MAX_LUN
+        if     !matches!(self.state, State::Offline)
+            ||  self.recovery_due != recovered
+            ||  max_lun           >  crate::bot::MAX_LUN
             || !self.bulk.configure()
         {
             return false;
         }
+
         self.recovery_due = false;
-        self.max_lun = max_lun;
-        self.state = State::Active;
+        self.max_lun      = max_lun;
+        self.state        = State::Active;
         true
     }
 
@@ -107,11 +108,12 @@ impl Composite {
     pub fn command<'a>(
         &self,
         transport: &mut Transport,
-        wrapper: &'a [u8],
+        wrapper  : &'a [u8],
     ) -> Result<crate::bot::Command<'a>, crate::transport::Error> {
         if !matches!(self.state, State::Active) {
             return Err(crate::transport::Error::WrongPhase);
         }
+
         transport.command(wrapper, self.max_lun)
     }
 
@@ -148,6 +150,7 @@ impl Composite {
         // This slot observes the transaction only, never the PMA buffer.
         self.coding.cancel();
         self.coding.drain(true);
+
         if let State::ClassDrain { status_due } = &mut self.state {
             *status_due = false;
         }
@@ -157,36 +160,43 @@ impl Composite {
     /// through after retiring any superseded class observation.
     pub fn setup(&mut self, setup: [u8; 8]) -> Reply {
         self.new_setup();
+
         if !control::is_class_interface(setup[0]) {
             return Reply::Unhandled;
         }
+
         if setup == SET_LINE_CODING_SETUP && self.diagnostics().is_some() {
             return self
                 .coding
                 .submit()
                 .map_or(Reply::Stall, |id| Reply::ReceiveCoding(CodingTicket(id)));
         }
+
         let Some(port) = self.diagnostics() else {
             return Reply::Stall;
         };
+
         if setup[4] != MASS_STORAGE {
             return match port.control(setup, &[]) {
                 PortReply::Unhandled | PortReply::Stall => Reply::Stall,
-                PortReply::Ack => Reply::Ack,
-                PortReply::LineCoding(bytes) => Reply::LineCoding(bytes),
+                PortReply::Ack                          => Reply::Ack,
+                PortReply::LineCoding(bytes)            => Reply::LineCoding(bytes),
             };
         }
+
         if matches!(self.state, State::CdcOnly) {
             return Reply::Stall;
         }
+
         match control::dispatch(setup, MASS_STORAGE, self.max_lun) {
             Action::Reset => {
                 self.bulk.begin_reset(Reset::Class);
                 self.state = State::ClassDrain { status_due: true };
                 Reply::CancelStorage
             }
+
             Action::ReplyMaxLun(max_lun) => Reply::MaxLun(max_lun),
-            _ => Reply::Stall,
+            _                            => Reply::Stall,
         }
     }
 
@@ -196,9 +206,10 @@ impl Composite {
         if !self.coding.complete(ticket.0, true) {
             return None;
         }
+
         Some(match self.port.control(SET_LINE_CODING_SETUP, bytes) {
             PortReply::Ack => Reply::Ack,
-            _ => Reply::Stall,
+            _              => Reply::Stall,
         })
     }
 
@@ -217,23 +228,29 @@ impl Composite {
 
     pub fn drain(&mut self, transport: &mut Transport, idle: Idle) -> Option<Drained> {
         let completion = match self.state {
-            State::ClassDrain { status_due: true } => Drained::AckClassReset,
+            State::ClassDrain { status_due: true }  => Drained::AckClassReset,
             State::ClassDrain { status_due: false } => Drained::Superseded,
+
             State::BusDrain if idle.ep0 && idle.cdc_out && idle.cdc_in && idle.cdc_notify => {
                 Drained::Unconfigured
             }
+
             _ => return None,
         };
+
         self.bulk
             .drain(transport, idle.bulk_out, idle.bulk_in, idle.storage)?;
+
         if completion == Drained::Unconfigured {
             if !self.notify.drain(idle.cdc_notify) || !self.port.drain_reset(true) {
                 return None;
             }
+
             self.state = State::Offline;
         } else {
             self.state = State::Active;
         }
+
         Some(completion)
     }
 }
@@ -242,8 +259,8 @@ impl Composite {
 /// recovery available without activating or replacing any settings.
 pub struct DiagnosticAttachment {
     pub generation: Result<Option<u32>, crate::settings::RecoveryError>,
-    recovered: bool,
-    layout: Option<crate::diagnostic_disk::Layout>,
+        recovered : bool,
+        layout    : Option<crate::diagnostic_disk::Layout>,
 }
 
 impl DiagnosticAttachment {
@@ -276,31 +293,35 @@ impl Composite {
     /// together. Do not use this single-disk fixture for floppy topologies.
     pub fn plan_diagnostics(
         &self,
-        slots: [&[u8]; 2],
-        limits: &crate::settings::Limits,
-        disk: [u8; 16],
+        slots    : [&[u8]; 2],
+        limits   : &crate::settings::Limits,
+        disk     : [u8; 16],
         partition: [u8; 16],
     ) -> Result<DiagnosticAttachment, AttachError> {
         use crate::settings::{self, Diagnostics};
+
         if !matches!(self.state, State::Offline) {
             return Err(AttachError::Busy);
         }
+
         let saved = settings::recover(slots[0], slots[1], limits);
+
         let policy = match &saved {
             Ok(Some((_, candidate))) => candidate.diagnostics,
-            _ => Diagnostics::Letterless,
+            _                        => Diagnostics::Letterless,
         };
+
         let layout = crate::diagnostic_disk::Layout::for_attach(
-            disk,
-            partition,
-            policy,
-            true,
-            self.recovery_due,
-        )
-        .map_err(|_| AttachError::InvalidIdentity)?;
+                         disk,
+                         partition,
+                         policy,
+                         true,
+                         self.recovery_due,
+                     )
+                     .map_err(|_| AttachError::InvalidIdentity)?;
         Ok(DiagnosticAttachment {
             generation: saved.map(|entry| entry.map(|(generation, _)| generation)),
-            recovered: self.recovery_due,
+            recovered : self.recovery_due,
             layout,
         })
     }
@@ -311,9 +332,11 @@ impl Composite {
         if attachment.layout.is_some() {
             return self.activate_storage(0, attachment.recovered);
         }
+
         if !matches!(self.state, State::Offline) || self.recovery_due {
             return false;
         }
+
         self.state = State::CdcOnly;
         true
     }

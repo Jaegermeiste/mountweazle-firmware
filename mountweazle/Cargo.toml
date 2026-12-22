@@ -53,3 +53,13 @@ path = "probes/diagnostic-volume/crash_log.rs"
 name = "recovery"
 path = "probes/usb-pma/recovery.rs"
 required-features = ["register-planner"]
+
+# Include the standalone SRAM fixtures in semantic analysis. The replay
+# imports stage32 as a module, so both files share this target.
+[[example]]
+name = "stage32-replay"
+path = "probes/diagnostic-volume/stage32_replay.rs"
+
+[[test]]
+name = "floppy-overlay"
+path = "probes/windows/floppy_overlay.rs"

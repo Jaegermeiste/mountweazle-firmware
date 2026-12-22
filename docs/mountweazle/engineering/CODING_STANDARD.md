@@ -10,6 +10,132 @@ Use descriptive intention-revealing snake_case, subsystem-prefixed C API names, 
 
 Soft review triggers for new code (not automatic rejection): about 50 executable lines/function, cyclomatic complexity >10, nesting >3 levels, >5–6 parameters, 100-character line guideline. Justify where complete state machine is clearer than forced fragmentation. Use clang-format/rustfmt on new code only; do not reformat inherited code wholesale.
 
+### Appropriate use of whitespace
+
+Leave one blank line between functions, methods, tests, types, enums,
+traits and implementation blocks. Put the break before the next item's
+documentation and attributes. Keep related rows together. Use blank
+lines within a function to separate steps such as validation, transfer
+and acknowledgement.
+
+In Rust, separate a multiline control step from the preceding and following
+statements at the same nesting level. This includes loops, `if` and `match`
+expressions, including those that supply a local value. Leave one blank line
+between match arms when either spans multiple lines. Keep consecutive short
+arms together. Separate a final expression such as `Ok(())` from a preceding
+block. Keep consecutive closing braces together and keep `else` attached.
+Place the break before comments or attributes introducing the next step.
+Adjacent guards can still share comparison columns across that single break.
+
+Use spaces for columns so a monospaced display needs no particular tab
+width. Align adjacent local and global declarations, including visibility,
+keywords, mutability, names, type separators, types and assignment signs.
+Keep absent fields empty. Right-align comparable decimal literals and
+start expressions in a common column. Apply the same principle to enum
+values, table fields and simple comparisons in flat conditions.
+Within one flat condition, align comparison operators across all terms
+that fit the line budget. Reserve the padding cap for independent guards.
+
+Treat a run of similar statements as a table when comparing the rows is
+useful. Align the colons in struct definitions, initializers and multiline
+parameter lists, including const generics on types, impls and functions.
+Align assignment operators, match arrows, simple guard
+comparisons and corresponding arguments in repeated calls. Keep each
+nested block independent. In multiline opcode patterns, reserve two spaces
+for an absent leading pipe and space so all names start in the same
+column. Use three-digit hexadecimal event IDs such as `0x001`.
+Align Rust constants, statics and type aliases together within one scope
+across blank lines and line comments, including Rustdoc. Keep the type
+annotation column empty on aliases and leave comments in place. If a
+value wraps after the assignment sign, align the declaration header
+and indent the expression one level on the following line. Align decimal values within each
+uninterrupted subgroup.
+For local variables and statements, a blank line starts a new group.
+In lookup tables and test vectors, align adjacent tuples or arrays with
+the same number of fields. Keep commas next to their values. Right-align
+numeric columns and preserve spaces inside strings and byte literals.
+For variable-length USB descriptors, compare rows of the same descriptor
+type and retain wire order. In C, align object-like macro values and member
+names after their types. Keep function-like macros separate. Keep comments beside the rows they explain.
+
+```rust
+    const UNIT : u8    =    1;
+pub const LIMIT: usize = 3127;
+
+struct Window {
+    start_us  : u64,
+    seen      : u32,
+    suppressed: u32,
+}
+
+let mut count = 0;
+let     limit = LIMIT;
+
+if     series      != AT32F403A_SERIES
+    || density_kib != DENSITY_KIB
+    || !rings_fit(critical, routine)
+{
+    return None;
+}
+```
+
+Use small logical groups. Preserve evaluation order, short-circuiting,
+nesting and string contents. Leave complex patterns, mixed boolean
+chains and wrapped continuations to the formatter. Keep a manual
+`#[rustfmt::skip]` limited to a data table or enum that needs it.
+
+For a wrapped Rust call on the right of a local declaration or assignment,
+use the start of the expression as the parent column. Indent chained methods
+and arguments four spaces farther and align the closing parenthesis with the
+call. If the group becomes too wide, move the expression below `=` first.
+Retain rustfmt indentation when even that would exceed the width budget
+or moving the block could alter a multiline literal or comment.
+
+Use spaces for column padding. Reserve a position for unary operators
+when a group mixes forms such as `!layout` and `layout`. Right-align signed
+numbers. For related method calls on one receiver with matching arity,
+align the opening parentheses. When a repeated method operates on different
+slices of one buffer, align the dots. A single intervening local declaration
+can supply a derived value such as a checksum.
+
+```rust
+port.read (x);
+port.write(y);
+
+out[..4]  .copy_from_slice(b"MWBK");
+out[4..6] .copy_from_slice(&version);
+out[6..12].copy_from_slice(data);
+```
+
+Run the formatter from the repository root. Create the isolated environment
+once on Linux x86-64 (CPython 3.11–3.14). Reuse it until the pins change.
+
+```bash
+env_dir="$PWD/docs/mountweazle/.session/format-env"
+bash .github/ci/python.sh "$env_dir" format
+export MW_FORMAT_PYTHON="$env_dir/bin/python"
+"$MW_FORMAT_PYTHON" -B mountweazle/quality/readability.py --write
+"$MW_FORMAT_PYTHON" -B mountweazle/quality/readability.py
+```
+
+Pinned stable rustfmt normalizes Rust first. Running plain `cargo fmt`
+afterward removes the padding. Tree-sitter identifies Rust and C syntax
+and scope. The layout pass groups related rows, identifies their columns
+and pads them within the 100-character guideline. Keep unlike operations
+separate. Review long rows and correct reported missing blank lines manually.
+Retain clang-format for the M0 proof and C quality harness. Preserve
+inherited upstream formatting.
+
+The check without `--write` is the CI gate. The formatter checks syntax
+trees, tokens, literals, comments and repeatability before writing pending
+edits. Review any requested token changes separately. Inspect the diff and
+run the affected tests because whitespace can influence source locations
+and macro output. The pinned MIT-licensed parsers are host tools only.
+
+Review comments alongside names. Explain why an operation is ordered,
+which caller owns the buffer, what invalidates a callback and what
+survives an error or reset where relevant. Avoid narrating each statement.
+
 ## Parameter and variable names
 
 Describe the value's purpose at the point of use. Include units when a

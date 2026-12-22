@@ -45,7 +45,8 @@ jobs:
       - name: Check M1 host transport and ARM library
         working-directory: mountweazle/crates/core
         run: |
-          cargo fmt -- --check
+          bash ../../../.github/ci/python.sh "$RUNNER_TEMP/format-env" format
+          "$RUNNER_TEMP/format-env/bin/python" -B ../../quality/readability.py
           cargo clippy --frozen --all-targets -- -D warnings
           cargo test --frozen
           cargo test --frozen --release
@@ -55,7 +56,7 @@ jobs:
           cd mountweazle/probes/m0-link
           rustup show active-toolchain
           shellcheck validate.sh
-          bash validate.sh "$RUNNER_TEMP/m0-proof"
+          MW_FORMAT_PYTHON="$RUNNER_TEMP/format-env/bin/python" bash validate.sh "$RUNNER_TEMP/m0-proof"
       - name: Emulate M1 Thumb memory helpers and BOT recovery plans
         shell: bash
         timeout-minutes: 10

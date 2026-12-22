@@ -1,6 +1,6 @@
 # Status and evidence ledger
 
-Updated 2026-12-21. Requirements Baseline 1.0 was approved 2026-12-10. The owner accepted the M0 software feasibility gate. M1 host-side transport work has started. The GitHub M0 milestone is closed with all eight items complete. Thirteen open destination issues retain the outstanding qualification work. [Closeout and verification checklists](https://github.com/Jaegermeiste/mountweazle-firmware/issues/2#issuecomment-7712565279) User-reported stock flux reads on GW A/B remain preliminary.
+Updated 2026-12-22. Requirements Baseline 1.0 was approved 2026-12-10. The owner accepted the M0 software feasibility gate. M1 host-side transport work has started. The GitHub M0 milestone is closed with all eight items complete. Thirteen open destination issues retain the outstanding qualification work. [Closeout and verification checklists](https://github.com/Jaegermeiste/mountweazle-firmware/issues/2#issuecomment-7712565279) User-reported stock flux reads on GW A/B remain preliminary.
 
 ## M0 — Baseline and feasibility
 
@@ -11,6 +11,17 @@ The [formal M0 assessment](engineering/M0_EXECUTION.md) records the individual g
 The installed MCU marking establishes 256 KiB nominal flash. The owner approved the 2 KiB update guard and verified-backup recovery policy with an explicitly confirmed factory reset fallback. The [layout and host checks](engineering/FLASH_UPDATE_ENVELOPE.md#approved-layout-and-host-acceptance) document the tested erase boundaries and settings recovery cases. The hosted M0 workflow passed the recovery, persistence and mixed-link checks at development head `fdd3604`. [Owner acceptance](https://github.com/Jaegermeiste/mountweazle-firmware/issues/10#issuecomment-7710516860) · [Hosted check](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/49367443253) Runtime stack, timing, Windows identity and physical recovery remain unqualified. The saved stock capture identifies the development MCU, SRAM and USB personality under firmware 1.6.
 
 ## M1 — Transport and early observability
+
+2026-12-22 · #24 · MW-ENG-07, MW-TST-01, MW-SEC-01. The
+[readability checks](engineering/CODING_STANDARD.md#appropriate-use-of-whitespace)
+cover declaration spacing and columns in project-owned code. The analysis
+manifest now includes the synthetic floppy overlay and stage32 replay,
+which imports the staging module. The six reviewed coverage guards retain
+their logic. The local Tree-sitter comparison against the pre-refactor
+formatter output passed for all 100 files. A repeat pass produced no edits.
+All 31 formatter tests, host quality checks and ARM emulation passed.
+All eight diagnostic images matched the saved hashes. This maintenance
+work provides no new bench evidence.
 
 2026-12-22 · #24/#26/#29 · [Shared command and storage definitions](engineering/M1_COMMANDS.md#shared-command-and-storage-definitions)
 passed host checks and ARM emulation. All eight diagnostic images and the

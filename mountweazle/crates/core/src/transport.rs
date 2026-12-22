@@ -33,9 +33,10 @@ pub enum Error {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
+#[rustfmt::skip]
 pub enum Status {
-    Passed = 0,
-    Failed = 1,
+    Passed     = 0,
+    Failed     = 1,
     PhaseError = 2,
 }
 
@@ -43,13 +44,13 @@ pub enum Status {
 /// Before reset, cancel and drain outstanding callbacks; old completions must
 /// never be submitted to a subsequent transaction.
 pub struct Transport {
-    phase: Phase,
-    tag: [u8; 4],
-    pipe: Option<Pipe>,
+    phase    : Phase,
+    tag      : [u8; 4],
+    pipe     : Option<Pipe>,
     requested: u32,
-    intended: u32,
+    intended : u32,
     processed: u32,
-    status: Status,
+    status   : Status,
 }
 
 fn intent(transfer: &HostTransfer) -> (Option<Pipe>, u32) {
@@ -63,13 +64,13 @@ fn intent(transfer: &HostTransfer) -> (Option<Pipe>, u32) {
 impl Default for Transport {
     fn default() -> Self {
         Self {
-            phase: Phase::AwaitCommand,
-            tag: [0; 4],
-            pipe: None,
+            phase    : Phase::AwaitCommand,
+            tag      : [0; 4],
+            pipe     : None,
             requested: 0,
-            intended: 0,
+            intended : 0,
             processed: 0,
-            status: Status::Passed,
+            status   : Status::Passed,
         }
     }
 }
@@ -90,15 +91,17 @@ impl Transport {
             ) {
                 self.phase = Phase::HaltBoth;
             }
+
             return Err(Error::WrongPhase);
         }
+
         let cmd = decode(packet, max_lun).map_err(|err| {
-            self.phase = Phase::HaltBoth;
-            Error::Wrapper(err)
-        })?;
+                      self.phase = Phase::HaltBoth;
+                      Error::Wrapper(err)
+                  })?;
         (self.pipe, self.requested) = intent(&cmd.transfer);
-        self.tag = cmd.tag;
-        self.phase = Phase::PlanCommand;
+        self.tag                    = cmd.tag;
+        self.phase                  = Phase::PlanCommand;
         Ok(cmd)
     }
 
@@ -109,13 +112,16 @@ impl Transport {
         if self.phase != Phase::PlanCommand {
             return Err(Error::WrongPhase);
         }
+
         let (pipe, bytes) = intent(&device);
+
         if bytes > self.requested || (bytes != 0 && pipe != self.pipe) {
             self.end_data(Status::PhaseError);
         } else {
             self.intended = bytes;
-            self.phase = pipe.map_or(Phase::Execute, Phase::Transfer);
+            self.phase    = pipe.map_or(Phase::Execute, Phase::Transfer);
         }
+
         Ok(())
     }
 
@@ -129,9 +135,11 @@ impl Transport {
         if self.phase != Phase::Transfer(pipe) {
             return Err(Error::WrongPhase);
         }
+
         if bytes == 0 || bytes > self.intended - self.processed {
             return Err(Error::InvalidCount);
         }
+
         self.processed += bytes;
         Ok(())
     }
@@ -141,9 +149,11 @@ impl Transport {
         if !matches!(self.phase, Phase::Execute | Phase::Transfer(_)) {
             return Err(Error::WrongPhase);
         }
+
         if success && self.processed != self.intended {
             return Err(Error::IncompleteData);
         }
+
         self.end_data(if success {
             Status::Passed
         } else {
@@ -154,9 +164,10 @@ impl Transport {
 
     fn end_data(&mut self, status: Status) {
         self.status = status;
+
         self.phase = match self.pipe {
             Some(pipe) if self.processed < self.requested => Phase::HaltForStatus(pipe),
-            _ => Phase::StatusReady,
+            _                                             => Phase::StatusReady,
         };
     }
 
@@ -171,9 +182,9 @@ impl Transport {
     pub(crate) fn expected_clear(&self) -> Option<Pipe> {
         match self.phase {
             Phase::HaltForStatus(pipe) => Some(pipe),
-            Phase::ClearInAfterReset => Some(Pipe::In),
-            Phase::ClearOutAfterReset => Some(Pipe::Out),
-            _ => None,
+            Phase::ClearInAfterReset   => Some(Pipe::In),
+            Phase::ClearOutAfterReset  => Some(Pipe::Out),
+            _                          => None,
         }
     }
 
@@ -184,12 +195,14 @@ impl Transport {
         if self.expected_clear() != Some(pipe) {
             return Err(Error::WrongPhase);
         }
+
         self.phase = match self.phase {
-            Phase::HaltForStatus(_) => Phase::StatusReady,
-            Phase::ClearInAfterReset => Phase::ClearOutAfterReset,
+            Phase::HaltForStatus(_)   => Phase::StatusReady,
+            Phase::ClearInAfterReset  => Phase::ClearOutAfterReset,
             Phase::ClearOutAfterReset => Phase::AwaitCommand,
-            _ => return Err(Error::WrongPhase),
+            _                         => return Err(Error::WrongPhase),
         };
+
         Ok(())
     }
 
@@ -199,11 +212,12 @@ impl Transport {
         if self.phase != Phase::StatusReady {
             return Err(Error::WrongPhase);
         }
+
         let mut csw = [0; 13];
-        csw[..4].copy_from_slice(b"USBS");
-        csw[4..8].copy_from_slice(&self.tag);
+        csw[..4]  .copy_from_slice(b"USBS");
+        csw[4..8] .copy_from_slice(&self.tag);
         csw[8..12].copy_from_slice(&(self.requested - self.processed).to_le_bytes());
-        csw[12] = self.status as u8;
+        csw[12]    = self.status as u8;
         self.phase = Phase::StatusInFlight;
         Ok(csw)
     }
@@ -213,11 +227,14 @@ impl Transport {
         if self.phase != Phase::StatusInFlight {
             return Err(Error::WrongPhase);
         }
+
         let recovery = self.status == Status::PhaseError;
         *self = Self::default();
+
         if recovery {
             self.phase = Phase::HaltBoth;
         }
+
         Ok(())
     }
 }

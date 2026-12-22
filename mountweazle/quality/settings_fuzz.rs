@@ -16,7 +16,9 @@ pub unsafe extern "C" fn LLVMFuzzerTestOneInput(ptr: *const u8, len: usize) -> i
         // SAFETY: The bounded fuzzer input is borrowed only during this call.
         unsafe { std::slice::from_raw_parts(ptr, len) }
     };
+
     const LIMITS: Limits = [Some(2..=8), Some(5..=12)];
+
     if let Ok(candidate) = validate(data, &LIMITS) {
         for drive in candidate.drives().iter().flatten() {
             assert!(
@@ -26,12 +28,14 @@ pub unsafe extern "C" fn LLVMFuzzerTestOneInput(ptr: *const u8, len: usize) -> i
                     .contains(&drive.head_settle_ms)
             );
         }
-        let blank = [0xff; PAGE_BYTES];
-        let mut page = blank;
+
+        let     blank = [0xff; PAGE_BYTES];
+        let mut page  = blank;
         candidate.prepare(&mut page, 1).unwrap();
         assert_eq!(recover(&page, &blank, &LIMITS), Ok(None));
         page[PAGE_BYTES - MARKER_BYTES..].fill(0);
         assert_eq!(recover(&page, &blank, &LIMITS), Ok(Some((1, candidate))));
     }
+
     0
 }

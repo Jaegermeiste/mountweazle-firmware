@@ -25,14 +25,14 @@ static inline int pma_reserve(struct pma_cursor *cursor, unsigned endpoint,
     stride = (max_packet_bytes + 1) & ~1u;
     if (receive && max_packet_bytes > 62) {
         stride = (max_packet_bytes + 31) & ~31u;
-        count = 0x8000 | ((stride / 32 - 1) << 10);
+        count  = 0x8000 | ((stride / 32 - 1) << 10);
     } else if (receive) {
         count = (stride / 2) << 10;
     }
     if (stride * banks > cursor->capacity - cursor->end)
         return 0;
-    *slot = (struct pma_slot){cursor->end, stride, count};
-    cursor->end += stride * banks;
+    *slot             =  (struct pma_slot){cursor->end, stride, count};
+    cursor->end       += stride * banks;
     cursor->endpoints |= 1u << endpoint;
     return 1;
 }

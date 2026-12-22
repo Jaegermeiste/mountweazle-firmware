@@ -7,13 +7,15 @@ use mountweazle_core::{
 };
 const LIMIT: Limits = [Some(2..=8), None];
 const CFG:&[u8]=b"[system]\nschema_version=1\n[drive_a]\nphysical_unit=0\ninstance_id=a\nprofile=p\n[profile.p]\nhead_settle_ms=4\n";
+
 #[test]
 fn stale_duplicate_and_torn_settings_updates() {
-    let candidate = settings::validate(CFG, &LIMIT).unwrap();
-    let erased = [0xff; 160];
-    let mut first = erased;
-    let mut scratch = erased;
-    let initial = replacement([&erased, &erased], None, &candidate, &LIMIT, &mut scratch).unwrap();
+    let     candidate = settings::validate(CFG, &LIMIT).unwrap();
+    let     erased    = [0xff; 160];
+    let mut first     = erased;
+    let mut scratch   = erased;
+    let     initial   =
+        replacement([&erased, &erased], None, &candidate, &LIMIT, &mut scratch).unwrap();
     assert_eq!((initial.index, initial.generation), (0, 1));
     first.copy_from_slice(initial.prepared());
     initial.verify_before_marker(&first).unwrap();
@@ -28,6 +30,7 @@ fn stale_duplicate_and_torn_settings_updates() {
     let mut new = erased;
     new.copy_from_slice(next.prepared());
     new[158..].fill(0);
+
     for cut in 0..=160 {
         let mut torn = erased;
         torn[..cut].copy_from_slice(&new[..cut]);
@@ -37,6 +40,7 @@ fn stale_duplicate_and_torn_settings_updates() {
             if cut == 160 { 2 } else { 1 }
         );
     }
+
     new[0] ^= 1;
     assert!(next.verify_before_marker(&new).is_err());
     assert!(matches!(
@@ -44,13 +48,15 @@ fn stale_duplicate_and_torn_settings_updates() {
         Err(Error::Damaged)
     ));
 }
+
 #[test]
 fn balanced_wrap_and_power_cut_keep_last_committed_batch() {
-    let mut pages = [[0xff; 64]; 4];
+    let mut pages  = [[0xff; 64]; 4];
     let mut writes = [0; 4];
-    let mut queue = Queue::<3>::default();
-    let mut body = [0; 64];
-    let mut image = [0; 64];
+    let mut queue  = Queue::<3>::default();
+    let mut body   = [0; 64];
+    let mut image  = [0; 64];
+
     for seq in 1..=64 {
         assert!(queue.push(Event {
             boot_id: 1,
@@ -59,38 +65,43 @@ fn balanced_wrap_and_power_cut_keep_last_committed_batch() {
             kind: Kind::BotReset
         }));
         let (plan, count) = journal_batch(
-            &pages.each_ref().map(|page| page.as_slice()),
-            &queue,
-            &mut body,
-            &mut image,
-        )
-        .unwrap();
+                                &pages.each_ref().map(|page| page.as_slice()),
+                                &queue,
+                                &mut body,
+                                &mut image,
+                            )
+                            .unwrap();
         assert_eq!((plan.generation, count), (seq, 1));
         let mut new = [0; 64];
         new.copy_from_slice(plan.prepared());
         new[62..].fill(0);
+
         for cut in 0..=64 {
             let mut torn = [0xff; 64];
             torn[..cut].copy_from_slice(&new[..cut]);
             let mut snapshot = pages;
             snapshot[plan.index] = torn;
             let newest = snapshot
-                .iter()
-                .filter_map(|slot| record::inspect(slot, Store::Events).unwrap())
-                .map(|record| record.generation)
-                .max();
+                             .iter()
+                             .filter_map(|slot| record::inspect(slot, Store::Events).unwrap())
+                             .map(|record| record.generation)
+                             .max();
+
             let expected = if cut == 64 {
                 Some(seq)
             } else {
                 seq.checked_sub(1).filter(|generation| *generation > 0)
             };
+
             assert_eq!(newest, expected);
         }
+
         pages[plan.index] = new;
         plan.verify_after_marker(&new).unwrap();
         writes[plan.index] += 1;
         queue.pop().unwrap();
     }
+
     assert_eq!(writes, [16; 4]);
 }
 
@@ -111,14 +122,16 @@ fn ring_rejects_duplicate_epochs_and_exhaustion_before_any_write() {
     }));
     let mut scratch = [0x55; 64];
     let mut payload = [0; 64];
-    let older = page(2);
-    let newer = page(3);
+    let     older   = page(2);
+    let     newer   = page(3);
+
     for layout in [[&older[..], &newer, &older], [&newer, &older, &older]] {
         assert!(matches!(
             journal_batch(&layout, &queue, &mut payload, &mut scratch),
             Err(Error::Damaged)
         ));
     }
+
     assert!(matches!(
         journal_batch(
             &[&page(u32::MAX), &[0xff; 64]],
@@ -134,18 +147,20 @@ fn ring_rejects_duplicate_epochs_and_exhaustion_before_any_write() {
 
 #[test]
 fn uncertain_completion_retains_prefix_and_concurrent_arrivals() {
-    let mut writer = JournalWriter::<4, 64>::default();
-    let mut pages = [[0xff; 64]; 2];
+    let mut writer  = JournalWriter::<4, 64>::default();
+    let mut pages   = [[0xff; 64]; 2];
     let mut scratch = [0; 64];
-    let event = |sequence, kind| Event {
+    let     event   = |sequence, kind| Event {
         boot_id: 1,
         sequence,
         uptime_us: 100,
         kind,
     };
+
     for sequence in 1..=2 {
         assert!(writer.enqueue(event(sequence, Kind::BotReset)));
     }
+
     writer
         .begin(&pages.each_ref().map(|page| page.as_slice()), &mut scratch)
         .unwrap();
@@ -154,17 +169,19 @@ fn uncertain_completion_retains_prefix_and_concurrent_arrivals() {
     assert!(writer.enqueue(event(3, Kind::UsbConfigured)));
     assert!(writer.enqueue(event(4, Kind::UsbControllerFault)));
     assert!(!writer.enqueue(event(5, Kind::UsbControllerFault)));
-    assert_eq!(writer.dropped(), 1);
+    assert_eq!(writer.dropped(),                1);
     assert_eq!(writer.begin(&[], &mut scratch), Err(Error::Busy));
-    assert_eq!(writer.acknowledge(0, &first), Err(Error::Readback));
+    assert_eq!(writer.acknowledge(0, &first),   Err(Error::Readback));
     let mut committed = first;
     committed[62..].fill(0);
+
     for bit in 0..512 {
         let mut corrupt = committed;
         corrupt[bit / 8] ^= 1 << (bit % 8);
         assert_eq!(writer.acknowledge(0, &corrupt), Err(Error::Readback));
     }
-    assert_eq!(writer.acknowledge(1, &committed), Err(Error::Stale));
+
+    assert_eq!(writer.acknowledge(1, &committed),    Err(Error::Stale));
     assert_eq!(writer.pending().unwrap().prepared(), first);
     pages[0] = committed;
     assert_eq!(writer.acknowledge(0, &pages[0]), Ok(2));
@@ -182,9 +199,9 @@ fn uncertain_completion_retains_prefix_and_concurrent_arrivals() {
         .unwrap()
         .unwrap()
         .payload;
-    assert_eq!(&records[6..10], &3u32.to_le_bytes());
-    assert_eq!(&records[24..28], &4u32.to_le_bytes());
-    assert_eq!(writer.acknowledge(1, &pages[1]), Ok(2));
+    assert_eq!(&records[6..10],                   &3u32.to_le_bytes());
+    assert_eq!(&records[24..28],                  &4u32.to_le_bytes());
+    assert_eq!( writer.acknowledge(1, &pages[1]),  Ok(2));
     assert_eq!(
         writer.begin(&pages.each_ref().map(|page| page.as_slice()), &mut scratch),
         Err(Error::Empty)
@@ -194,31 +211,36 @@ fn uncertain_completion_retains_prefix_and_concurrent_arrivals() {
 #[test]
 fn page_batch_capacity_and_fault_history_under_routine_rotation() {
     let mut routine = [[0xff; 2048]; 4];
-    let mut faults = [[0xff; 2048]; 2];
+    let mut faults  = [[0xff; 2048]; 2];
     let mut payload = [0; 2048];
-    let mut image = [0; 2048];
+    let mut image   = [0; 2048];
+
     for (batch, kind) in core::iter::once((0, Kind::UsbControllerFault))
         .chain((1..=32).map(|batch| (batch, Kind::BotReset)))
     {
-        let mut queue = Queue::<8>::default();
+        let mut queue    = Queue::<8>::default();
         let mut admitted = 0;
+
         for i in 0..8 {
             if queue.push(Event {
                 kind,
-                boot_id: 1,
-                sequence: batch * 8 + i,
+                boot_id  : 1,
+                sequence : batch * 8 + i,
                 uptime_us: 1,
             }) {
                 admitted += 1;
             }
         }
+
         let pages: &mut [[u8; 2048]] = if batch == 0 {
             &mut faults
         } else {
             &mut routine
         };
-        let views: Vec<&[u8]> = pages.iter().map(|page| page.as_slice()).collect();
-        let (plan, count) = journal_batch(&views, &queue, &mut payload, &mut image).unwrap();
+
+        let views        : Vec<&[u8]> = pages.iter().map(|page| page.as_slice()).collect();
+        let (plan, count)             =
+            journal_batch(&views, &queue, &mut payload, &mut image).unwrap();
         assert_eq!(admitted, if batch == 0 { 8 } else { 7 });
         assert_eq!(admitted, count);
         let slot = &mut pages[plan.index];
@@ -226,9 +248,11 @@ fn page_batch_capacity_and_fault_history_under_routine_rotation() {
         slot[2046..].fill(0);
         plan.verify_after_marker(slot).unwrap();
     }
+
     let fault = record::inspect(&faults[0], Store::Events).unwrap().unwrap();
     assert_eq!((fault.generation, fault.payload.len()), (1, 8 * 18));
     assert!(faults[1].iter().all(|&byte| byte == 0xff));
+
     for (i, page) in routine.iter().enumerate() {
         let entry = record::inspect(page, Store::Events).unwrap().unwrap();
         assert_eq!(
@@ -240,9 +264,9 @@ fn page_batch_capacity_and_fault_history_under_routine_rotation() {
 
 #[test]
 fn wrong_replacement_size_never_touches_scratch() {
-    let candidate = settings::validate(CFG, &LIMIT).unwrap();
-    let erased = [0xff; 160];
-    let mut short = [0x55; 159];
+    let     candidate = settings::validate(CFG, &LIMIT).unwrap();
+    let     erased    = [0xff; 160];
+    let mut short     = [0x55; 159];
     assert!(matches!(
         replacement([&erased, &erased], None, &candidate, &LIMIT, &mut short),
         Err(Error::Size)

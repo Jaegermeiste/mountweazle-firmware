@@ -22,7 +22,7 @@ pub enum Presentation {
 }
 
 pub(crate) const MAX_PROFILES: usize = 8;
-pub(crate) const MAX_PAYLOAD: usize = record::MAX_PAYLOAD;
+pub(crate) const MAX_PAYLOAD : usize = record::MAX_PAYLOAD;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Problem {
@@ -42,7 +42,7 @@ pub enum Problem {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Invalid {
     /// One-based line, or zero for a bundle-wide failure.
-    pub line: usize,
+    pub line   : usize,
     pub problem: Problem,
 }
 
@@ -53,19 +53,19 @@ pub type Limits = [Option<core::ops::RangeInclusive<u16>>; 2];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Drive<'a> {
-    pub unit: usize,
-    pub presentation: Presentation,
-    pub instance: &'a str,
-    pub profile: &'a str,
+    pub unit          : usize,
+    pub presentation  : Presentation,
+    pub instance      : &'a str,
+    pub profile       : &'a str,
     pub head_settle_ms: u16,
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Candidate<'a> {
-    pub(crate) bytes: &'a [u8],
-    pub diagnostics: Diagnostics,
-    floppy_subclass: FloppySubclass,
-    drives: [Option<Drive<'a>>; 2],
+    pub(crate) bytes          : &'a [u8],
+    pub        diagnostics    : Diagnostics,
+               floppy_subclass: FloppySubclass,
+               drives         : [Option<Drive<'a>>; 2],
 }
 
 impl<'a> Candidate<'a> {
@@ -86,19 +86,21 @@ impl<'a> Candidate<'a> {
 
 #[derive(Clone, Copy, Default)]
 struct Binding<'a> {
-    line: usize,
-    unit: Option<usize>,
+    line        : usize,
+    unit        : Option<usize>,
     presentation: Option<Presentation>,
-    instance: Option<&'a str>,
-    profile: Option<&'a str>,
-    settle: Option<u16>,
+    instance    : Option<&'a str>,
+    profile     : Option<&'a str>,
+    settle      : Option<u16>,
 }
+
 #[derive(Clone, Copy, Default)]
 struct Profile<'a> {
-    name: &'a str,
+    name  : &'a str,
     settle: Option<u16>,
-    line: usize,
+    line  : usize,
 }
+
 #[derive(Clone, Copy)]
 enum Section {
     Usb,
@@ -117,6 +119,7 @@ pub(crate) fn identifier(value: &str) -> Result<&str, Problem> {
     {
         return Err(Problem::InvalidValue);
     }
+
     Ok(value)
 }
 
@@ -124,48 +127,55 @@ fn assign<T>(field: &mut Option<T>, value: T) -> Result<(), Problem> {
     if field.is_some() {
         return Err(Problem::Duplicate);
     }
+
     *field = Some(value);
     Ok(())
 }
 
 #[derive(Default)]
 struct Parser<'a> {
-    version: Option<()>,
-    floppy_subclass: Option<FloppySubclass>,
+    version           : Option<()>,
+    floppy_subclass   : Option<FloppySubclass>,
     diagnostic_enabled: Option<bool>,
-    auto_letter: Option<bool>,
-    drives: [Binding<'a>; 2],
-    profiles: [Profile<'a>; MAX_PROFILES],
-    count: usize,
+    auto_letter       : Option<bool>,
+    drives            : [Binding<'a>; 2],
+    profiles          : [Profile<'a>; MAX_PROFILES],
+    count             : usize,
 }
+
 impl<'a> Parser<'a> {
     fn section(&mut self, name: &'a str, line: usize) -> Result<Section, Problem> {
         match name {
-            "usb" => Ok(Section::Usb),
-            "system" => Ok(Section::System),
+            "usb"         => Ok(Section::Usb),
+            "system"      => Ok(Section::System),
             "diagnostics" => Ok(Section::Diagnostics),
+
             "drive_a" | "drive_b" => {
                 let drive_index = usize::from(name == "drive_b");
                 self.drives[drive_index].line = line;
                 Ok(Section::Drive(drive_index))
             }
+
             "drive_a.overrides" | "drive_b.overrides" => {
                 Ok(Section::Override(usize::from(name == "drive_b.overrides")))
             }
+
             _ => {
                 let id = identifier(name.strip_prefix("profile.").ok_or(Problem::Unsupported)?)?;
+
                 if self.profiles[..self.count]
                     .iter()
                     .any(|profile| profile.name == id)
                 {
                     return Err(Problem::Duplicate);
                 }
+
                 let profile = self
-                    .profiles
-                    .get_mut(self.count)
-                    .ok_or(Problem::ProfileLimit)?;
+                                  .profiles
+                                  .get_mut(self.count)
+                                  .ok_or(Problem::ProfileLimit)?;
                 *profile = Profile {
-                    name: id,
+                    name  : id,
                     settle: None,
                     line,
                 };
@@ -174,16 +184,20 @@ impl<'a> Parser<'a> {
             }
         }
     }
+
     // Keep field dispatch separate from the parser loop for the ARM debug link.
     #[inline(never)]
     fn field(&mut self, section: Section, key: &str, value: &'a str) -> Result<(), Problem> {
-        let ms = || value.parse::<u16>().map_err(|_| Problem::InvalidValue);
+        let ms   = || value.parse::<u16>().map_err(|_| Problem::InvalidValue);
         let flag = || value.parse::<bool>().map_err(|_| Problem::InvalidValue);
+
         match (section, key) {
             (Section::Diagnostics, "enabled") => assign(&mut self.diagnostic_enabled, flag()?),
+
             (Section::Diagnostics, "auto_assign_drive_letter") => {
                 assign(&mut self.auto_letter, flag()?)
             }
+
             (Section::Usb, "floppy_subclass") => {
                 let subclass = if value.eq_ignore_ascii_case("SCSI") {
                     FloppySubclass::Scsi
@@ -192,10 +206,13 @@ impl<'a> Parser<'a> {
                 } else {
                     return Err(Problem::InvalidValue);
                 };
+
                 assign(&mut self.floppy_subclass, subclass)
             }
+
             (Section::System, "schema_version") if value == "1" => assign(&mut self.version, ()),
-            (Section::System, "schema_version") => Err(Problem::Unsupported),
+            (Section::System, "schema_version")                 => Err(Problem::Unsupported),
+
             (Section::Drive(drive_index), "presentation") => {
                 let policy = if value.eq_ignore_ascii_case("Floppy") {
                     Presentation::Floppy
@@ -206,54 +223,65 @@ impl<'a> Parser<'a> {
                 } else {
                     return Err(Problem::InvalidValue);
                 };
+
                 assign(&mut self.drives[drive_index].presentation, policy)
             }
+
             (Section::Drive(drive_index), "physical_unit") => assign(
                 &mut self.drives[drive_index].unit,
                 value.parse().map_err(|_| Problem::InvalidValue)?,
             ),
+
             (Section::Drive(drive_index), "profile") => {
                 assign(&mut self.drives[drive_index].profile, identifier(value)?)
             }
+
             (Section::Drive(drive_index), "instance_id") => {
                 assign(&mut self.drives[drive_index].instance, identifier(value)?)
             }
+
             (Section::Override(drive_index), "head_settle_ms") => {
                 assign(&mut self.drives[drive_index].settle, ms()?)
             }
+
             (Section::Profile(profile_index), "head_settle_ms") => {
                 assign(&mut self.profiles[profile_index].settle, ms()?)
             }
+
             _ => Err(Problem::Unsupported),
         }
     }
+
     fn resolve(&self, binding: Binding<'a>, limits: &Limits) -> Result<Drive<'a>, Problem> {
-        let unit = binding.unit.ok_or(Problem::Missing)?;
-        let range = limits
-            .get(unit)
-            .and_then(Option::as_ref)
-            .ok_or(Problem::OutsideEnvelope)?;
-        let name = binding.profile.ok_or(Problem::Missing)?;
-        let profile = self.profiles[..self.count]
-            .iter()
-            .find(|profile| profile.name == name)
-            .ok_or(Problem::MissingProfile)?;
-        let base = profile.settle.ok_or(Problem::Missing)?;
+        let unit      = binding.unit.ok_or(Problem::Missing)?;
+        let range     = limits
+                            .get(unit)
+                            .and_then(Option::as_ref)
+                            .ok_or(Problem::OutsideEnvelope)?;
+        let name      = binding.profile.ok_or(Problem::Missing)?;
+        let profile   = self.profiles[..self.count]
+                            .iter()
+                            .find(|profile| profile.name == name)
+                            .ok_or(Problem::MissingProfile)?;
+        let base      = profile.settle.ok_or(Problem::Missing)?;
         let effective = binding.settle.unwrap_or(base);
+
         if !range.contains(&base) || !range.contains(&effective) {
             return Err(Problem::OutsideEnvelope);
         }
-        if self.floppy_subclass == Some(FloppySubclass::Ufi)
+
+        if     self.floppy_subclass                     == Some(FloppySubclass::Ufi)
             && binding.presentation.unwrap_or_default() != Presentation::Floppy
         {
             return Err(Problem::Unsupported);
         }
+
         Ok(Drive {
             unit,
-            instance: binding.instance.ok_or(Problem::Missing)?,
-            profile: name,
+            instance      : binding.instance.ok_or(Problem::Missing)?,
+            profile       : name,
             head_settle_ms: effective,
-            presentation: binding.presentation.unwrap_or_default(),
+            presentation  : binding.presentation.unwrap_or_default(),
         })
     }
 }
@@ -263,36 +291,42 @@ impl<'a> Parser<'a> {
 pub fn validate<'a>(bytes: &'a [u8], limits: &Limits) -> Result<Candidate<'a>, Invalid> {
     if bytes.len() > MAX_PAYLOAD {
         return Err(Invalid {
-            line: 0,
+            line   : 0,
             problem: Problem::TooLarge,
         });
     }
+
     let text = core::str::from_utf8(bytes).map_err(|_| Invalid {
-        line: 0,
-        problem: Problem::Syntax,
-    })?;
-    let mut parser = Parser::default();
+                   line   : 0,
+                   problem: Problem::Syntax,
+               })?;
+    let mut parser  = Parser::default();
     let mut section = None;
+
     for (index, raw) in text.lines().enumerate() {
-        let line = index + 1;
+        let line  = index + 1;
         let error = |problem| Invalid { line, problem };
         // Strip only ASCII space and tab. Direct prefix and suffix checks
         // keep the Thumb build within the stock comparison slot.
         let mut raw = raw;
+
         while let Some(rest) = raw.strip_prefix(' ').or_else(|| raw.strip_prefix('\t')) {
             raw = rest;
         }
+
         while let Some(rest) = raw.strip_suffix(' ').or_else(|| raw.strip_suffix('\t')) {
             raw = rest;
         }
+
         if raw.is_empty() || matches!(raw.as_bytes().first(), Some(b'#' | b';')) {
             continue;
         }
+
         if raw.starts_with('[') {
             let name = raw
-                .strip_prefix('[')
-                .and_then(|section| section.strip_suffix(']'))
-                .ok_or_else(|| error(Problem::Syntax))?;
+                           .strip_prefix('[')
+                           .and_then(|section| section.strip_suffix(']'))
+                           .ok_or_else(|| error(Problem::Syntax))?;
             section = Some(parser.section(name, line).map_err(error)?);
         } else {
             let (key, value) = raw.split_once('=').ok_or_else(|| error(Problem::Syntax))?;
@@ -306,21 +340,25 @@ pub fn validate<'a>(bytes: &'a [u8], limits: &Limits) -> Result<Candidate<'a>, I
                 .map_err(error)?;
         }
     }
+
     if parser.version.is_none() || parser.drives.iter().all(|binding| binding.line == 0) {
         return Err(Invalid {
-            line: 0,
+            line   : 0,
             problem: Problem::Missing,
         });
     }
+
     for profile in &parser.profiles[..parser.count] {
         if profile.settle.is_none() {
             return Err(Invalid {
-                line: profile.line,
+                line   : profile.line,
                 problem: Problem::Missing,
             });
         }
     }
+
     let mut drives = [None; 2];
+
     for (drive_index, binding) in parser.drives.into_iter().enumerate() {
         if binding.line != 0 || binding.settle.is_some() {
             drives[drive_index] =
@@ -330,25 +368,29 @@ pub fn validate<'a>(bytes: &'a [u8], limits: &Limits) -> Result<Candidate<'a>, I
                 })?);
         }
     }
+
     if let [Some(drive_a), Some(drive_b)] = drives {
         if drive_a.unit == drive_b.unit {
             return Err(Invalid {
-                line: parser.drives[1].line,
+                line   : parser.drives[1].line,
                 problem: Problem::UnitConflict,
             });
         }
+
         if drive_a.instance == drive_b.instance {
             return Err(Invalid {
-                line: parser.drives[1].line,
+                line   : parser.drives[1].line,
                 problem: Problem::InstanceConflict,
             });
         }
     }
+
     let diagnostics = match (parser.diagnostic_enabled, parser.auto_letter) {
         (Some(false), _) => Diagnostics::Disabled,
-        (_, Some(true)) => Diagnostics::AutoLetter,
-        _ => Diagnostics::Letterless,
+        (_, Some(true))  => Diagnostics::AutoLetter,
+        _                => Diagnostics::Letterless,
     };
+
     Ok(Candidate {
         bytes,
         drives,
@@ -367,7 +409,7 @@ pub enum RecoveryError {
 /// board limits. Report a rejected latest set to the caller for diagnostics;
 /// activation of an older generation requires an explicit recovery policy.
 pub fn recover<'a>(
-    first: &'a [u8],
+    first : &'a [u8],
     second: &'a [u8],
     limits: &Limits,
 ) -> Result<Option<(u32, Candidate<'a>)>, RecoveryError> {
@@ -375,10 +417,10 @@ pub fn recover<'a>(
     else {
         return Ok(None);
     };
-    let candidate = validate(record.payload, limits).map_err(|reason| RecoveryError::Invalid {
-        generation: record.generation,
-        reason,
-    })?;
+    let candidate    = validate(record.payload, limits).map_err(|reason| RecoveryError::Invalid {
+                           generation: record.generation,
+                           reason,
+                       })?;
     Ok(Some((record.generation, candidate)))
 }
 
@@ -386,8 +428,9 @@ pub fn recover<'a>(
 /// UFI is a private experimental selection.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
+#[rustfmt::skip]
 pub enum FloppySubclass {
     #[default]
     Scsi = 0x06,
-    Ufi = 0x04,
+    Ufi  = 0x04,
 }

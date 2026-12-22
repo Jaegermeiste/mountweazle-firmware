@@ -42,7 +42,7 @@ def check(source):
     expected.append((12, "reserved"))
     key_enum = source.split("pub enum SenseKey {")[1].split("}")[0]
     actual = [(int(code, 16), name.lower()) for name, code in
-              re.findall(r"(\w+) = 0x([0-9a-f]+),", key_enum)]
+              re.findall(r"(\w+)[ \t]*=[ \t]*0x([0-9a-f]+),", key_enum)]
     compare("sense keys", expected, actual)
 
     # Ignore empty rows in the pinned fixed-column T10 table.
@@ -53,7 +53,7 @@ def check(source):
     asc_enum = source.split("pub enum Asc {")[1].split("}")[0]
     indexed = []
     for line in asc_enum.splitlines():
-        assignment = re.search(r" = 0x([0-9a-f]{2}),", line)
+        assignment = re.search(r"[ \t]*=[ \t]*0x([0-9a-f]{2}),", line)
         if not assignment:
             continue
         code = assignment[1].upper()

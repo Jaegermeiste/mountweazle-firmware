@@ -3,23 +3,24 @@
 //! The platform must supply an exclusive window with the stated physical base.
 //! No code here maps hardware, changes SRAM options or starts DMA.
 
-pub const AT32F403A_SERIES: u8 = 0x07;
-pub const EXTENDED_SRAM_KIB: u32 = 224;
-pub const SRAM_BASE: u32 = 0x2000_0000;
-const MIN_STATIC: u32 = SRAM_BASE + 8 + 512 + 1024; // aligned flag and both stacks
-const STATIC_LIMIT: u32 = SRAM_BASE + 32 * 1024;
-pub const STREAM_BYTES: u32 = 128 * 1024;
+pub const AT32F403A_SERIES : u8    = 0x07;
+pub const EXTENDED_SRAM_KIB: u32   = 224;
+pub const SRAM_BASE        : u32   = 0x2000_0000;
+    const MIN_STATIC       : u32   = SRAM_BASE + 8 + 512 + 1024; // aligned flag and both stacks
+    const STATIC_LIMIT     : u32   = SRAM_BASE + 32 * 1024;
+pub const STREAM_BYTES     : u32   = 128 * 1024;
+
 /// First byte above the worst-case static region and full legacy stream ring.
-pub const BASE: u32 = STATIC_LIMIT + STREAM_BYTES;
+pub const BASE             : u32   = STATIC_LIMIT + STREAM_BYTES;
 /// Capacity in bytes for the extended 224 KiB configuration.
-pub const CAPACITY: usize = (SRAM_BASE + EXTENDED_SRAM_KIB * 1024 - BASE) as usize;
+pub const CAPACITY         : usize = (SRAM_BASE + EXTENDED_SRAM_KIB * 1024 - BASE) as usize;
 
 /// Snapshot from MCU identification, linker symbols and the actual ring setup.
 #[derive(Clone, Copy)]
 pub struct Layout {
-    pub series: u8,
-    pub sram_kib: u32,
-    pub bss_end: u32,
+    pub series    : u8,
+    pub sram_kib  : u32,
+    pub bss_end   : u32,
     pub ring_start: u32,
     pub ring_bytes: u32,
 }
@@ -38,21 +39,24 @@ impl<'a> Arena<'a> {
         if layout.series != AT32F403A_SERIES || layout.sram_kib != EXTENDED_SRAM_KIB {
             return None;
         }
-        if !(MIN_STATIC..=STATIC_LIMIT).contains(&layout.bss_end)
+
+        if     !(MIN_STATIC..=STATIC_LIMIT).contains(&layout.bss_end)
             || !layout.bss_end.is_multiple_of(4)
-            || layout.ring_start != layout.bss_end
-            || layout.ring_bytes != STREAM_BYTES
-            || layout.ring_start.checked_add(layout.ring_bytes)? > BASE
-            || base != BASE
-            || window.len() != CAPACITY
+            ||  layout.ring_start                                 != layout.bss_end
+            ||  layout.ring_bytes                                 != STREAM_BYTES
+            ||  layout.ring_start.checked_add(layout.ring_bytes)? >  BASE
+            ||  base                                              != BASE
+            ||  window.len()                                      != CAPACITY
         {
             return None;
         }
+
         // Host tests model addresses. The embedded slice must actually start there.
         #[cfg(target_os = "none")]
         if window.as_ptr().addr() != BASE as usize {
             return None;
         }
+
         Some(Self { free: window })
     }
 
@@ -68,12 +72,15 @@ impl<'a> Arena<'a> {
         if bytes == 0 || !alignment.is_power_of_two() || alignment > CAPACITY {
             return None;
         }
-        let used = CAPACITY - self.remaining();
+
+        let used    = CAPACITY - self.remaining();
         let padding = used.wrapping_neg() & (alignment - 1);
-        let end = padding.checked_add(bytes)?;
+        let end     = padding.checked_add(bytes)?;
+
         if end > self.remaining() {
             return None;
         }
+
         let (reserved, free) = core::mem::take(&mut self.free).split_at_mut(end);
         self.free = free;
         Some(&mut reserved[padding..])
@@ -85,7 +92,7 @@ use crate::diagnostic_store::{Bank, Page};
 /// Exclusive M1 storage buffers. Keep the image live through readback while
 /// the journal service uses a separate page. Flash operations still serialize.
 pub struct Storage<'a> {
-    pub image: &'a mut Bank,
+    pub image  : &'a mut Bank,
     pub journal: &'a mut Page,
 }
 
@@ -96,9 +103,9 @@ impl<'a> Arena<'a> {
         let bytes = self.reserve(size_of::<Bank>() + size_of::<Page>(), size_of::<Page>())?;
         bytes.fill(0);
         let (image, journal) = bytes.split_at_mut(size_of::<Bank>());
-        let (pages, _) = image.as_chunks_mut::<{ size_of::<Page>() }>();
+        let (pages, _)       = image.as_chunks_mut::<{ size_of::<Page>() }>();
         Some(Storage {
-            image: pages.try_into().ok()?,
+            image  : pages.try_into().ok()?,
             journal: journal.try_into().ok()?,
         })
     }

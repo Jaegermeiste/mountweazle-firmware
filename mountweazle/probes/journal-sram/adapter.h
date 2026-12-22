@@ -11,7 +11,7 @@ struct ep0_control {
 // A bounded snapshot taken by the future PMA adapter. Reset supersedes all
 // old flags; a fresh setup supersedes any completion from the previous setup.
 struct ep0_event {
-    bool bus_reset, setup, in_complete, status_out;
+    bool     bus_reset, setup, in_complete, status_out;
     uint16_t kind_request, value, index, length;
 };
 
@@ -22,7 +22,7 @@ struct ep0_reply {
 
 struct journal_clock {
     uint32_t last_tick, remaining_ticks;
-    bool expired;
+    bool     expired;
 };
 
 bool mw_window_step(struct journal_clock *, struct ep0_control *,
@@ -35,5 +35,6 @@ bool mw_window_step(struct journal_clock *, struct ep0_control *,
 struct ep0_registers {
     volatile uint32_t *istr, *endpoint, *address, *table, *pma;
 };
+
 bool mw_ep0_poll_registers(const struct ep0_registers *, struct journal_clock *,
                            struct ep0_control *, uint32_t, bool);

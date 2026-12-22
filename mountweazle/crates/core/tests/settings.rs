@@ -6,7 +6,8 @@ use mountweazle_core::{
 const ONE: &str = "[system]\nschema_version=1\n[drive_a]\nphysical_unit=0\nprofile=bench\ninstance_id=test-a\n[profile.bench]\nhead_settle_ms=12\n";
 const TWO: &str = "[drive_b]\nphysical_unit=1\ninstance_id=test-b\nprofile=bench\n[drive_b.overrides]\nhead_settle_ms=16\n";
 const LIMITS: Limits = [Some(8..=20), Some(10..=16)]; // synthetic board only
-const SIZE: usize = 256;
+const SIZE  : usize  = 256;
+
 fn sealed(text: &str, generation: u32) -> [u8; SIZE] {
     let mut slot = [0xff; SIZE];
     validate(text.as_bytes(), &LIMITS)
@@ -16,10 +17,12 @@ fn sealed(text: &str, generation: u32) -> [u8; SIZE] {
     slot[SIZE - 2..].fill(0);
     slot
 }
+
 #[test]
 fn resolves_all_dependencies_before_exposing_an_active_view() {
-    let text = format!("; snapshot\n{}{}", ONE, TWO).replace('\n', "\r\n");
-    let set = validate(text.as_bytes(), &LIMITS).unwrap();
+    let text                           =
+        format!("; snapshot\n{}{}", ONE, TWO).replace('\n', "\r\n");
+    let set                            = validate(text.as_bytes(), &LIMITS).unwrap();
     let [Some(drive_a), Some(drive_b)] = set.drives() else {
         panic!("two configured units")
     };
@@ -42,17 +45,19 @@ fn resolves_all_dependencies_before_exposing_an_active_view() {
         (1, "test-b", "bench", 16)
     );
 }
+
 #[test]
 fn rejected_replacement_preserves_every_active_byte() {
     let active = sealed(ONE, 8);
+
     for (text, reason) in [
         (
             ONE.replace("profile=bench", "profile=missing"),
             Problem::MissingProfile,
         ),
         (ONE.replace("unit=0", "unit=300"), Problem::OutsideEnvelope),
-        (ONE.replace("ms=12", "ms=65536"), Problem::InvalidValue),
-        (ONE.replace("ms=12", "ms=0"), Problem::OutsideEnvelope),
+        (ONE.replace("ms=12", "ms=65536"),  Problem::InvalidValue),
+        (ONE.replace("ms=12", "ms=0"),      Problem::OutsideEnvelope),
         (
             ONE.replace("schema_version=1", "schema_version=2"),
             Problem::Unsupported,
@@ -63,7 +68,7 @@ fn rejected_replacement_preserves_every_active_byte() {
             Problem::Duplicate,
         ),
         (ONE.replace("[system]", "[system"), Problem::Syntax),
-        (format!("{ONE}[profile.extra]\n"), Problem::Missing),
+        (format!("{ONE}[profile.extra]\n"),  Problem::Missing),
         (
             format!("{ONE}{}", TWO.replace("unit=1", "unit=0")),
             Problem::UnitConflict,
@@ -91,8 +96,8 @@ fn rejected_replacement_preserves_every_active_byte() {
         );
         assert_eq!(spare, [0xff; SIZE]);
         let (generation, prior) = settings::recover(&active, &spare, &LIMITS)
-            .unwrap()
-            .unwrap();
+                                      .unwrap()
+                                      .unwrap();
         assert_eq!(generation, 8);
         assert_eq!(
             prior.drives(),
@@ -100,6 +105,7 @@ fn rejected_replacement_preserves_every_active_byte() {
         );
     }
 }
+
 #[test]
 fn rejects_out_of_bounds_and_unavailable_units() {
     assert_eq!(
@@ -115,28 +121,33 @@ fn rejects_out_of_bounds_and_unavailable_units() {
         Problem::OutsideEnvelope
     );
     let mut text = ONE.to_owned();
+
     for profile_index in 0..8 {
         text.push_str(&format!("[profile.p{profile_index}]\nhead_settle_ms=12\n"));
     }
+
     assert_eq!(
         validate(text.as_bytes(), &LIMITS).unwrap_err().problem,
         Problem::ProfileLimit
     );
 }
+
 #[test]
 fn torn_updates_recover_exactly_one_semantically_validated_set() {
     let text = format!("{ONE}{TWO}");
-    let old = sealed(ONE, 1);
-    let new = sealed(&text, 2);
+    let old  = sealed(ONE, 1);
+    let new  = sealed(&text, 2);
+
     for cut in 0..=SIZE {
         let mut interrupted = [0xff; SIZE];
         interrupted[..cut].copy_from_slice(&new[..cut]);
         let (generation, set) = settings::recover(&interrupted, &old, &LIMITS)
-            .unwrap()
-            .unwrap();
-        assert_eq!(generation, if cut == SIZE { 2 } else { 1 });
+                                    .unwrap()
+                                    .unwrap();
+        assert_eq!(generation,                if cut == SIZE { 2 } else { 1 });
         assert_eq!(set.drives()[1].is_some(), cut == SIZE);
     }
+
     // A correct CRC cannot authorize stale or incompatible profile semantics.
     let mut bad = [0xff; SIZE];
     record::prepare(
@@ -162,8 +173,9 @@ fn diagnostic_topology_survives_commit_with_independent_cdc_recovery() {
         settings::Diagnostics,
     };
     let original = sealed(ONE, 1);
-    let enabled = validate(ONE.as_bytes(), &LIMITS).unwrap();
+    let enabled  = validate(ONE.as_bytes(), &LIMITS).unwrap();
     assert_eq!(enabled.diagnostics, Diagnostics::Letterless);
+
     for invalid in [
         "enabled=1",
         "enabled=true\nenabled=false",
@@ -172,12 +184,13 @@ fn diagnostic_topology_survives_commit_with_independent_cdc_recovery() {
         let text = format!("{ONE}[diagnostics]\n{invalid}\n");
         assert!(validate(text.as_bytes(), &LIMITS).is_err());
     }
-    let stored = sealed(&format!("{ONE}[diagnostics]\nenabled=false\n"), 2);
+
+    let stored      = sealed(&format!("{ONE}[diagnostics]\nenabled=false\n"), 2);
     let (_, config) = settings::recover(&original, &stored, &LIMITS)
-        .unwrap()
-        .unwrap();
-    let policy = config.diagnostics;
-    let attach = |policy, cdc, recovery| {
+                          .unwrap()
+                          .unwrap();
+    let policy      = config.diagnostics;
+    let attach      = |policy, cdc, recovery| {
         Layout::for_attach([1; 16], [2; 16], policy, cdc, recovery).unwrap()
     };
     assert!(attach(policy, true, false).is_none());
@@ -196,11 +209,12 @@ fn diagnostic_topology_survives_commit_with_independent_cdc_recovery() {
     );
     let restored = attach(policy, true, port.take_recovery_request()).unwrap();
     assert!(attach(policy, true, port.take_recovery_request()).is_none());
-    let auto_text = format!("{ONE}[diagnostics]\nauto_assign_drive_letter=true\n");
-    let auto = validate(auto_text.as_bytes(), &LIMITS).unwrap().diagnostics;
+    let     auto_text = format!("{ONE}[diagnostics]\nauto_assign_drive_letter=true\n");
+    let     auto      = validate(auto_text.as_bytes(), &LIMITS).unwrap().diagnostics;
     let mut workspace = Workspace::empty();
-    let volume = Volume::new(b"status", b"active", &mut workspace).unwrap();
-    let mut sector = [0; 512];
+    let     volume    = Volume::new(b"status", b"active", &mut workspace).unwrap();
+    let mut sector    = [0; 512];
+
     for (layout, flag) in [(restored, 0x80), (attach(auto, true, false).unwrap(), 0)] {
         layout.read(&volume, 2, &mut sector).unwrap();
         assert_eq!(sector[55], flag);
@@ -210,18 +224,18 @@ fn diagnostic_topology_survives_commit_with_independent_cdc_recovery() {
 #[test]
 fn cancelled_cdc_bytes_cannot_request_recovery_after_reset() {
     use mountweazle_core::{flash_service::State, native_usb::DiagnosticIo};
-    let mut io = DiagnosticIo::default();
-    let old = io.arm_out().unwrap();
+    let mut io  = DiagnosticIo::default();
+    let     old = io.arm_out().unwrap();
     assert_eq!(io.received(old, b"STATUS\n", State::Idle), Some(7));
     let (reply, _) = io.send().unwrap();
-    let late = io.arm_out().unwrap();
+    let late       = io.arm_out().unwrap();
     io.begin_reset();
     assert!(!io.drain_reset(false));
     assert!(!io.sent(reply));
     assert!(io.arm_out().is_none());
     assert!(io.drain_reset(true));
     let current = io.arm_out().unwrap();
-    assert_eq!(io.received(late, b"RECOVER\n", State::Idle), None);
+    assert_eq!(io.received(late, b"RECOVER\n", State::Idle),    None);
     assert_eq!(io.received(current, b"RECOVER\n", State::Idle), Some(8));
     let (ack, _) = io.send().unwrap();
     assert!(!io.sent(reply));
@@ -234,20 +248,25 @@ fn cancelled_cdc_bytes_cannot_request_recovery_after_reset() {
 #[test]
 fn asynchronous_settings_require_distinct_body_and_marker_completions() {
     use mountweazle_core::persistence::{Commit, Controller, Progress, replacement};
-    let candidate = validate(ONE.as_bytes(), &LIMITS).unwrap();
-    let erased = [0xff; SIZE];
-    let mut image = erased;
+    let     candidate  = validate(ONE.as_bytes(), &LIMITS).unwrap();
+    let     erased     = [0xff; SIZE];
+    let mut image      = erased;
     let mut controller = Controller::default();
-    let mut stale = None;
+    let mut stale      = None;
+
     for fault in 0..9 {
-        let plan = replacement([&erased; 2], None, &candidate, &LIMITS, &mut image).unwrap();
-        let mut readback = plan.prepared().to_vec();
-        let (mut tx, body) = Commit::begin(&mut controller, plan).unwrap();
+        let     plan           =
+            replacement([&erased; 2], None, &candidate, &LIMITS, &mut image).unwrap();
+        let mut readback       = plan.prepared().to_vec();
+        let     (mut tx, body) = Commit::begin(&mut controller, plan).unwrap();
+
         if let Some(old) = stale {
             assert_eq!(tx.observe(old, 0, Some(Ok(&readback))), Progress::Waiting);
         }
+
         stale = Some(body);
         assert_eq!(tx.observe(body, 0, None), Progress::Waiting);
+
         if fault == 0 {
             tx.cancel();
             assert!(!tx.drain_cancelled(false));
@@ -255,25 +274,31 @@ fn asynchronous_settings_require_distinct_body_and_marker_completions() {
             assert!(tx.drain_cancelled(true));
             continue;
         }
+
         if fault == 1 {
             readback[3] ^= 1;
         }
+
         let result = if fault == 2 {
             Err(())
         } else {
             Ok(readback.as_slice())
         };
+
         let step = tx.observe(body, usize::from(fault == 3), Some(result));
+
         if fault <= 3 {
             assert_eq!(step, Progress::Discarded);
             continue;
         }
+
         let Progress::ProgramMarker(marker) = step else {
             panic!("body readback");
         };
         stale = Some(marker);
         readback[SIZE - 2..].fill(0);
         assert_eq!(tx.observe(body, 0, Some(Ok(&readback))), Progress::Waiting);
+
         if fault == 4 {
             tx.cancel();
             assert_eq!(
@@ -290,17 +315,21 @@ fn asynchronous_settings_require_distinct_body_and_marker_completions() {
             );
             continue;
         }
+
         if fault == 5 {
             readback[SIZE - 1] = 0xff;
         }
+
         if fault == 6 {
             readback[0] ^= 1;
         }
+
         let observed = if fault == 7 {
             Err(())
         } else {
             Ok(readback.as_slice())
         };
+
         assert_eq!(
             tx.observe(marker, 0, Some(observed)),
             if fault == 8 {
@@ -324,14 +353,16 @@ fn diagnostic_reset_cannot_authorize_a_settings_marker_on_the_same_controller() 
         persistence::{self, Commit, Controller, Progress},
         record::{MARKER_BYTES, PAGE_BYTES},
     };
-    let mut controller = Controller::default();
-    let mut workspace = Workspace::empty();
-    let volume = Volume::new(b"status", b"active", &mut workspace).unwrap();
-    let erased: Bank = [[0xff; PAGE_BYTES]; 3];
-    let mut image = erased;
-    let mut readback = erased;
+    let mut controller       = Controller::default();
+    let mut workspace        = Workspace::empty();
+    let     volume           = Volume::new(b"status", b"active", &mut workspace).unwrap();
+    let     erased    : Bank = [[0xff; PAGE_BYTES]; 3];
+    let mut image            = erased;
+    let mut readback         = erased;
+
     let delayed = {
-        let plan = diagnostic_store::replacement(&volume, [&erased; 2], None, &mut image).unwrap();
+        let plan           =
+            diagnostic_store::replacement(&volume, [&erased; 2], None, &mut image).unwrap();
         let (mut tx, body) = Commit::begin(&mut controller, plan).unwrap();
         readback
             .as_flattened_mut()
@@ -348,25 +379,26 @@ fn diagnostic_reset_cannot_authorize_a_settings_marker_on_the_same_controller() 
         tx.cancel(); // A second cancellation after drain must leave the controller reusable.
         marker
     };
+
     // A late physical marker is discoverable, but it cannot acknowledge
     // the cancelled USB transaction or the next operation on slot zero.
     assert_eq!(
         diagnostic_store::newest([&readback, &erased]),
         Ok(Some((0, 1)))
     );
-    let candidate = validate(ONE.as_bytes(), &LIMITS).unwrap();
-    let mut slot = [0xff; SIZE];
-    let plan =
+    let     candidate      = validate(ONE.as_bytes(), &LIMITS).unwrap();
+    let mut slot           = [0xff; SIZE];
+    let     plan           =
         persistence::replacement([&[0xff; SIZE]; 2], None, &candidate, &LIMITS, &mut slot).unwrap();
-    let (mut tx, body) = Commit::begin(&mut controller, plan).unwrap();
-    let mut bytes = tx.plan().prepared().to_vec();
+    let     (mut tx, body) = Commit::begin(&mut controller, plan).unwrap();
+    let mut bytes          = tx.plan().prepared().to_vec();
     assert_eq!(tx.observe(delayed, 0, Some(Ok(&bytes))), Progress::Waiting);
     let Progress::ProgramMarker(marker) = tx.observe(body, 0, Some(Ok(&bytes))) else {
         panic!("expected settings marker")
     };
     bytes[SIZE - MARKER_BYTES..].fill(0);
     assert_eq!(tx.observe(delayed, 0, Some(Ok(&bytes))), Progress::Waiting);
-    assert_eq!(tx.observe(marker, 0, Some(Ok(&bytes))), Progress::Verified);
+    assert_eq!(tx.observe(marker, 0, Some(Ok(&bytes))),  Progress::Verified);
 }
 
 mod diagnostic_attach {
@@ -381,12 +413,12 @@ mod diagnostic_attach {
         transport::Transport,
     };
 
-    const DISK: [u8; 16] = [1; 16];
-    const PART: [u8; 16] = [2; 16];
-    const GET_MAX: [u8; 8] = [0xa1, 0xfe, 0, 0, 2, 0, 1, 0];
-    const DISABLE: &str = "[diagnostics]\nenabled=false\nauto_assign_drive_letter=true\n";
-    const AUTO: &str = "[diagnostics]\nauto_assign_drive_letter=true\n";
-    type Slot = [u8; SIZE];
+    const DISK   : [u8; 16] = [1; 16];
+    const PART   : [u8; 16] = [2; 16];
+    const GET_MAX: [u8; 8]  = [0xa1, 0xfe, 0, 0, 2, 0, 1, 0];
+    const DISABLE: &str     = "[diagnostics]\nenabled=false\nauto_assign_drive_letter=true\n";
+    const AUTO   : &str     = "[diagnostics]\nauto_assign_drive_letter=true\n";
+    type  Slot              = [u8; SIZE];
 
     fn plan(owner: &Composite, first: &Slot, second: &Slot) -> DiagnosticAttachment {
         owner
@@ -397,8 +429,9 @@ mod diagnostic_attach {
     fn check_layout(plan: &DiagnosticAttachment, letterless: bool) {
         assert_eq!(plan.descriptor(), DIAGNOSTIC_CONFIG);
         let mut workspace = Workspace::empty();
-        let volume = Volume::new(b"status", b"", &mut workspace).unwrap();
-        let mut sector = [0; 512];
+        let     volume    = Volume::new(b"status", b"", &mut workspace).unwrap();
+        let mut sector    = [0; 512];
+
         for header in [1, DISK_SECTORS - 1] {
             let layout = plan.layout().unwrap();
             layout.read(&volume, header, &mut sector).unwrap();
@@ -415,12 +448,12 @@ mod diagnostic_attach {
     fn reset(owner: &mut Composite, transport: &mut Transport) {
         owner.bus_reset();
         let mut idle = Idle {
-            ep0: true,
-            bulk_out: true,
-            bulk_in: true,
-            storage: true,
-            cdc_out: true,
-            cdc_in: false,
+            ep0       : true,
+            bulk_out  : true,
+            bulk_in   : true,
+            storage   : true,
+            cdc_out   : true,
+            cdc_in    : false,
             cdc_notify: true,
         };
         assert_eq!(owner.drain(transport, idle), None);
@@ -430,20 +463,21 @@ mod diagnostic_attach {
 
     #[test]
     fn disabled_has_no_storage_and_only_acknowledged_recovery_survives_drain() {
-        let old = sealed(ONE, 1);
-        let disabled = sealed(&format!("{ONE}{DISABLE}"), 2);
-        let mut owner = Composite::default();
+        let     old       = sealed(ONE, 1);
+        let     disabled  = sealed(&format!("{ONE}{DISABLE}"), 2);
+        let mut owner     = Composite::default();
         let mut transport = Transport::default();
-        let hidden = plan(&owner, &old, &disabled);
+        let     hidden    = plan(&owner, &old, &disabled);
         assert_eq!(hidden.generation, Ok(Some(2)));
         assert!(hidden.layout().is_none());
-        assert_eq!(hidden.descriptor(), CDC_ONLY_CONFIG);
+        assert_eq!(hidden.descriptor(),         CDC_ONLY_CONFIG);
         assert_eq!(CDC_ONLY_CONFIG[2] as usize, CDC_ONLY_CONFIG.len());
-        assert_eq!(CDC_ONLY_CONFIG[4], 2);
+        assert_eq!(CDC_ONLY_CONFIG[4],          2);
         assert_eq!(
             &CDC_ONLY_CONFIG[5..],
             &DIAGNOSTIC_CONFIG[5..CDC_ONLY_CONFIG.len()]
         );
+
         for ack in [false, true] {
             let current = plan(&owner, &old, &disabled);
             assert!(owner.configure_diagnostics(&current));
@@ -452,11 +486,12 @@ mod diagnostic_attach {
                 owner.plan_diagnostics([&old, &disabled], &LIMITS, DISK, PART),
                 Err(AttachError::Busy)
             ));
-            assert_eq!(owner.setup(GET_MAX), Reply::Stall);
+            assert_eq!(owner.setup(GET_MAX),                        Reply::Stall);
             assert_eq!(owner.setup([0x21, 0xff, 0, 0, 2, 0, 0, 0]), Reply::Stall);
             assert!(owner.bulk().is_none());
             assert!(owner.command(&mut transport, &[0; 31]).is_err());
             let port = owner.diagnostics().unwrap();
+
             for fragment in [b"rEc".as_slice(), b"OvEr\r\n"] {
                 let input = port.arm_out().unwrap();
                 assert_eq!(
@@ -464,15 +499,19 @@ mod diagnostic_attach {
                     Some(fragment.len())
                 );
             }
+
             let (ticket, reply) = port.send().unwrap();
             assert!(reply.starts_with(b"diagnostics requested"));
+
             if ack {
                 assert!(port.sent(ticket));
             }
+
             assert_eq!(owner.setup(GET_MAX), Reply::Stall);
             reset(&mut owner, &mut transport);
             assert_eq!(plan(&owner, &old, &disabled).recovered(), ack);
         }
+
         assert!(!owner.configure_diagnostics(&hidden));
         assert!(matches!(
             owner.plan_diagnostics([&old, &disabled], &LIMITS, DISK, DISK),
@@ -491,49 +530,56 @@ mod diagnostic_attach {
 
     #[test]
     fn recovered_policy_is_atomic_at_every_program_boundary() {
-        let owner = Composite::default();
-        let erased = [0xff; SIZE];
+        let owner    = Composite::default();
+        let erased   = [0xff; SIZE];
         let defaults = plan(&owner, &erased, &erased);
         assert_eq!(defaults.generation, Ok(None));
         check_layout(&defaults, true);
         let mut prior = sealed(ONE, 1);
+
         for (generation, policy) in [(1, AUTO), (2, DISABLE), (3, "")] {
-            let text = format!("{ONE}{policy}");
-            let candidate = validate(text.as_bytes(), &LIMITS).unwrap();
-            let mut image = [0; SIZE];
-            let write = persistence::replacement(
-                [&prior, &erased],
-                Some(generation),
-                &candidate,
-                &LIMITS,
-                &mut image,
-            )
-            .unwrap();
-            let mut next = erased;
+            let     text      = format!("{ONE}{policy}");
+            let     candidate = validate(text.as_bytes(), &LIMITS).unwrap();
+            let mut image     = [0; SIZE];
+            let     write     = persistence::replacement(
+                                    [&prior, &erased],
+                                    Some(generation),
+                                    &candidate,
+                                    &LIMITS,
+                                    &mut image,
+                                )
+                                .unwrap();
+            let mut next      = erased;
+
             for end in (0..=SIZE - record::MARKER_BYTES).step_by(2) {
                 next[..end].copy_from_slice(&write.prepared()[..end]);
                 let frozen = plan(&owner, &prior, &next);
                 assert_eq!(frozen.generation, Ok(Some(generation)));
+
                 if generation == 3 {
                     assert!(frozen.layout().is_none());
                 } else {
                     check_layout(&frozen, generation == 1);
                 }
             }
+
             write.verify_before_marker(&next).unwrap();
             next[SIZE - record::MARKER_BYTES..].fill(0);
             write.verify_after_marker(&next).unwrap();
             let cold = plan(&Composite::default(), &next, &prior);
             assert_eq!(cold.generation, Ok(Some(generation + 1)));
+
             if policy == DISABLE {
                 assert!(cold.layout().is_none());
             } else {
                 check_layout(&cold, policy != AUTO);
             }
+
             prior = next;
         }
+
         let conflict = sealed(&format!("{ONE}{DISABLE}"), 4);
-        let failed = plan(&owner, &prior, &conflict);
+        let failed   = plan(&owner, &prior, &conflict);
         assert_eq!(
             failed.generation,
             Err(RecoveryError::Envelope(record::Error::Conflict))
@@ -547,18 +593,20 @@ fn presentation_is_optional_and_scoped_to_a_logical_drive() {
     use settings::Presentation;
     let original = sealed(ONE, 1);
     let upgraded = sealed(
-        &ONE.replace("[drive_a]", "[drive_a]\npresentation=gEnErIc"),
-        2,
-    );
+                       &ONE.replace("[drive_a]", "[drive_a]\npresentation=gEnErIc"),
+                       2,
+                   );
+
     for (slot, expected) in [
         (&original, Presentation::Floppy),
         (&upgraded, Presentation::Generic),
     ] {
         let (_, active) = settings::recover(slot, &[0xff; SIZE], &LIMITS)
-            .unwrap()
-            .unwrap();
+                              .unwrap()
+                              .unwrap();
         assert_eq!(active.drives()[0].unwrap().presentation, expected);
     }
+
     for (section, field, problem) in [
         ("drive_a", "presentation=Disk", Problem::InvalidValue),
         (
@@ -566,11 +614,11 @@ fn presentation_is_optional_and_scoped_to_a_logical_drive() {
             "presentation=Auto\npresentation=Floppy",
             Problem::Duplicate,
         ),
-        ("profile.bench", "presentation=Auto", Problem::Unsupported),
-        ("system", "presentation=Generic", Problem::Unsupported),
+        ("profile.bench", "presentation=Auto",    Problem::Unsupported),
+        ("system",        "presentation=Generic", Problem::Unsupported),
     ] {
         let header = format!("[{section}]");
-        let text = ONE.replace(&header, &format!("{header}\n{field}"));
+        let text   = ONE.replace(&header, &format!("{header}\n{field}"));
         assert_eq!(
             validate(text.as_bytes(), &LIMITS).unwrap_err().problem,
             problem
@@ -584,23 +632,24 @@ fn transparent_presentation_is_frozen_until_reattach_but_capacity_is_current() {
         bot::{Command, HostTransfer},
         scsi::{DriveAttachment, Medium::*, Operation, REPLY_BYTES, Sense},
     };
-    let text = format!("{ONE}{TWO}")
-        .replace("[drive_a]", "[drive_a]\npresentation=Floppy")
-        .replace("[drive_b]", "[drive_b]\npresentation=aUtO");
-    let candidate = validate(text.as_bytes(), &LIMITS).unwrap();
-    let [Some(first), Some(second)] = candidate.drives() else {
+    let     text                        =
+        format!("{ONE}{TWO}")
+            .replace("[drive_a]", "[drive_a]\npresentation=Floppy")
+            .replace("[drive_b]", "[drive_b]\npresentation=aUtO");
+    let     candidate                   = validate(text.as_bytes(), &LIMITS).unwrap();
+    let     [Some(first), Some(second)] = candidate.drives() else {
         panic!("expected both drives")
     };
-    let mut reply = [0xff; REPLY_BYTES];
-    let formats = Command {
-        tag: [0; 4],
+    let mut reply                       = [0xff; REPLY_BYTES];
+    let     formats                     = Command {
+        tag     : [0; 4],
         transfer: HostTransfer::In(12),
-        lun: 1,
-        cdb: &[0x23, 0, 0, 0, 0, 0, 0, 0, 12, 0],
+        lun     : 1,
+        cdb     : &[0x23, 0, 0, 0, 0, 0, 0, 0, 12, 0],
     };
     let capacity = Command {
         transfer: HostTransfer::In(8),
-        cdb: &[0x25, 0x20, 0, 0, 0, 0, 0, 0, 0, 0],
+        cdb     : &[0x25, 0x20, 0, 0, 0, 0, 0, 0, 0, 0],
         ..formats
     };
     let sense = Sense::default();
@@ -609,6 +658,7 @@ fn transparent_presentation_is_frozen_until_reattach_but_capacity_is_current() {
         presentation: settings::Presentation::Generic,
         ..*first
     };
+
     for drive in [
         DriveAttachment::attach(&generic, Some(Synthetic1440)).unwrap(),
         DriveAttachment::attach(second, Some(Synthetic360)).unwrap(),
@@ -627,6 +677,7 @@ fn transparent_presentation_is_frozen_until_reattach_but_capacity_is_current() {
             assert_eq!(reply[..4], (medium.blocks() - 1).to_be_bytes());
         }
     }
+
     for drive in [
         DriveAttachment::attach(first, Some(Synthetic360)).unwrap(),
         DriveAttachment::attach(second, None).unwrap(),
@@ -643,16 +694,17 @@ fn transparent_presentation_is_frozen_until_reattach_but_capacity_is_current() {
                 drive.prepare(&formats, sense, medium, &mut reply),
                 Ok(Operation::Reply(12))
             ));
-            assert_eq!(reply[4..8], medium.blocks().to_be_bytes());
+            assert_eq!(reply[4..8],  medium.blocks().to_be_bytes());
             assert_eq!(reply[8..12], [2, 0, 2, 0]);
         }
+
         assert!(matches!(
             drive.prepare(&formats, sense, Scratch, &mut reply),
             Err(Sense::BAD_FIELD)
         ));
         let malformed = Command {
             transfer: HostTransfer::In(12),
-            cdb: &[0x23, 1, 0, 0, 0, 0, 0, 0, 12, 0],
+            cdb     : &[0x23, 1, 0, 0, 0, 0, 0, 0, 12, 0],
             ..formats
         };
         assert!(matches!(
@@ -661,7 +713,7 @@ fn transparent_presentation_is_frozen_until_reattach_but_capacity_is_current() {
         ));
         let short = Command {
             transfer: HostTransfer::In(4),
-            cdb: &[0x23, 0, 0, 0, 0, 0, 0, 0, 4, 0],
+            cdb     : &[0x23, 0, 0, 0, 0, 0, 0, 0, 4, 0],
             ..formats
         };
         assert!(matches!(
@@ -684,6 +736,7 @@ fn horizontal_padding_preserves_section_and_comment_rules() {
         validate(padded.as_bytes(), &LIMITS).unwrap().drives(),
         validate(ONE.as_bytes(), &LIMITS).unwrap().drives()
     );
+
     for field in ["presentation=", "presentation=generic extra"] {
         let text = ONE.replace("[drive_a]", &format!("[drive_a]\n{field}"));
         assert_eq!(
@@ -700,12 +753,13 @@ fn shared_subclass_survives_settings_recovery() {
         validate(ONE.as_bytes(), &LIMITS).unwrap().floppy_subclass(),
         Scsi
     );
+
     for (value, expected) in [("sCsI", Scsi), ("Ufi", Ufi)] {
-        let text = format!("{ONE}[usb]\nfloppy_subclass={value}\n");
-        let slot = sealed(&text, 7);
+        let text       = format!("{ONE}[usb]\nfloppy_subclass={value}\n");
+        let slot       = sealed(&text, 7);
         let (_, saved) = settings::recover(&slot, &[0xff; SIZE], &LIMITS)
-            .unwrap()
-            .unwrap();
+                             .unwrap()
+                             .unwrap();
         assert_eq!(saved.floppy_subclass(), expected);
         let duplicate = format!("{text}floppy_subclass=SCSI\n");
         assert_eq!(
@@ -713,11 +767,12 @@ fn shared_subclass_survives_settings_recovery() {
             Problem::Duplicate
         );
     }
+
     for (section, key, value, problem) in [
-        ("usb", "floppy_subclass", "BOT", Problem::InvalidValue),
-        ("usb", "floppy_subclass", "SFF-8070i", Problem::InvalidValue),
-        ("usb", "transport", "CBI", Problem::Unsupported),
-        ("drive_a", "floppy_subclass", "UFI", Problem::Unsupported),
+        ("usb",     "floppy_subclass", "BOT",       Problem::InvalidValue),
+        ("usb",     "floppy_subclass", "SFF-8070i", Problem::InvalidValue),
+        ("usb",     "transport",       "CBI",       Problem::Unsupported),
+        ("drive_a", "floppy_subclass", "UFI",       Problem::Unsupported),
     ] {
         let text = format!("{ONE}[{section}]\n{key}={value}\n");
         assert_eq!(
@@ -741,16 +796,17 @@ fn subclass_field_accepts_horizontal_spacing() {
 #[test]
 fn reject_incompatible_policy_before_persistence() {
     for policy in ["Auto", "Generic"] {
-        let drive = ONE.replace(
-            "physical_unit=0",
-            &format!("physical_unit=0\npresentation={policy}"),
-        );
+        let drive  = ONE.replace(
+                         "physical_unit=0",
+                         &format!("physical_unit=0\npresentation={policy}"),
+                     );
         let config = format!("{drive}[usb]\nfloppy_subclass=UFI\n");
         assert_eq!(
             validate(config.as_bytes(), &LIMITS).unwrap_err().problem,
             Problem::Unsupported
         );
     }
+
     for field in ["floppy_subclass\u{a0}=UFI", "floppy_subclass=\u{a0}UFI"] {
         assert!(validate(format!("{ONE}[usb]\n{field}\n").as_bytes(), &LIMITS).is_err());
     }

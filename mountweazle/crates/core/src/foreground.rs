@@ -32,7 +32,7 @@ pub struct Turn<'a> {
 }
 
 pub struct Submission<'a> {
-    pub receive: Option<Rx>,
+    pub receive : Option<Rx>,
     pub transmit: Option<(Tx, &'a [u8])>,
 }
 
@@ -43,46 +43,55 @@ pub struct Submission<'a> {
 pub fn poll<
     'a,
     const CRITICAL: usize,
-    const ROUTINE: usize,
-    const DEPTH: usize,
-    const PAGE: usize,
+    const ROUTINE : usize,
+    const DEPTH   : usize,
+    const PAGE    : usize,
 >(
-    owner: &mut impl ConsoleOwner,
-    log: &'a mut ControllerLog<CRITICAL, ROUTINE, DEPTH, PAGE>,
+    owner    : &mut impl ConsoleOwner,
+    log      : &'a mut ControllerLog<CRITICAL, ROUTINE, DEPTH, PAGE>,
     uptime_us: u64,
-    turn: Turn<'_>,
+    turn     : Turn<'_>,
 ) -> Result<Submission<'a>, Error> {
     let port = owner.console().ok_or(Error::Offline)?;
+
     let rx = match turn.rx {
         Some(Stopped::Complete((ticket, packet))) => {
             if packet.len() > usize::from(BULK_PACKET) {
                 return Err(Error::Bank);
             }
+
             Some(ticket)
         }
+
         _ => None,
     };
+
     let tx = match turn.tx {
         Some(Stopped::Complete(ticket)) => Some(ticket),
-        _ => None,
+        _                               => None,
     };
+
     if !port.accepts(rx, tx) {
         return Err(Error::Stale);
     }
+
     if !log.sample(uptime_us) {
         return Err(Error::Clock);
     }
+
     if let Some(ticket) = tx
         && !port.sent(ticket)
     {
         return Err(Error::Stale);
     }
+
     if let Some(Stopped::Complete((ticket, packet))) = turn.rx {
         port.received(ticket, packet, log.pools.diagnostic_state())
             .ok_or(Error::Stale)?;
     }
+
     let transmit = turn.tx.and_then(|_| port.send_console(&mut log.console));
-    let receive = turn.rx.and_then(|_| port.arm_out());
+    let receive  = turn.rx.and_then(|_| port.arm_out());
     Ok(Submission { receive, transmit })
 }
 
@@ -90,6 +99,7 @@ pub fn poll<
 pub trait ConsoleOwner {
     fn console(&mut self) -> Option<&mut crate::native_usb::DiagnosticIo>;
 }
+
 impl ConsoleOwner for Composite {
     fn console(&mut self) -> Option<&mut crate::native_usb::DiagnosticIo> {
         self.diagnostics()

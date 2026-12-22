@@ -23,7 +23,7 @@ python3 -c 'from importlib.metadata import version; import crcmod, intelhex; pri
 [[ $(rustc --version) == "rustc 1.100.1 "* ]]
 [[ $(arm-none-eabi-gcc -dumpfullversion) == 14.2.1 ]]
 export RUSTFLAGS="-D warnings"
-cargo fmt -- --check
+"${MW_FORMAT_PYTHON:-python3}" -B ../../quality/readability.py
 clang-format --dry-run --Werror probe.h host.c link.c
 clang-tidy --warnings-as-errors='*' host.c link.c -- -std=c11
 cppcheck --std=c11 --enable=warning,performance,portability --error-exitcode=1 host.c link.c

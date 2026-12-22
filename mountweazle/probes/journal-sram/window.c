@@ -37,8 +37,8 @@ WINDOW bool_t journal_poll_busy(struct journal_clock *clock,
                                 struct ep0_control *control,
                                 const struct ep0_registers *registers)
 {
-    uint32_t now = stk_now();
-    bool busy = !!(flash->sr & FLASH_SR_BSY);
+    uint32_t now  = stk_now();
+    bool     busy = !!(flash->sr & FLASH_SR_BSY);
     return mw_ep0_poll_registers(registers, clock, control, now, busy);
 }
 

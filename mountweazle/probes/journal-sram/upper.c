@@ -13,14 +13,14 @@ static int upper_idle(uint32_t *active)
         return 0;
     channels = dma1->ch1.cr | dma1->ch2.cr | dma1->ch3.cr | dma1->ch4.cr | dma1->ch5.cr |
                dma1->ch6.cr | dma1->ch7.cr;
-    *active = channels;
+    *active  = channels;
     return !(channels & DMA_CR_EN) && !(flash->sr & FLASH_SR_BSY) &&
            floppy_state == ST_inactive;
 }
 
 enum upper_result mw_upper_event(unsigned int ticket, enum upper_event event, int drained)
 {
-    uint32_t flags, channels;
+    uint32_t          flags, channels;
     enum upper_result result;
     if (in_exception())
         return UPPER_WAIT;
@@ -37,7 +37,7 @@ static int upper_ready;
 
 static unsigned int upper_begin(void)
 {
-    uint32_t flags, channels, ticket = 0;
+    uint32_t     flags, channels, ticket = 0;
     unsigned int end = (unsigned long)_ebss;
     if (in_exception() || mw_upper_start != (unsigned char *)MW_UPPER_BASE ||
         mw_upper_end != (unsigned char *)MW_SRAM_END)
