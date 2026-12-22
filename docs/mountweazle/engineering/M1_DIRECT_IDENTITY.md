@@ -1081,3 +1081,61 @@ readback and stock preflight after safe eject, physical disconnect
 and reset. Local scripts and private captures in `.session/rebind990`.
 No service changes, repair, flash writes or physical drive operations.
 No production build impact.
+
+## Per-drive presentation on Windows 11
+
+M1 #29, MW-USB-02 / T-USB-02, MW-SEC-01, ADR-002/004. Compare
+64daf50 with the initial [changed-media control](#fresh-fat-identifiers-indexing-and-binding-after-reconnect).
+Keep LUN 0 at 360 KB and LUN 1 at 1.2 MB with identical synthetic sectors,
+controller, product strings, role IDs and letterless diagnostic sibling.
+Windows 11 build 26300, same port. No drive-letter overrides.
+
+The host parser validated schema 1 settings, then embedded the resulting
+drive values into private read-only SRAM images. Use the target
+DriveAttachment path for the two drives' transparent SCSI READ FORMAT
+CAPACITIES (23h). Fix the initial medium per role for the attachment.
+The query changes neither READ CAPACITY nor write protection. Diagnostic
+storage uses its existing responder. This measures a command policy.
+It does not exercise on-device INI activation, persistence or a shipping image.
+
+| Presentation, LUN 0 / 1 | 360 KB | 1.2 MB | 23h queries (max reply bytes), LUN 0 / 1 |
+|---|---|---|---|
+| Prior capacity control | H: disk | A: sfloppy | Both reported actual capacity |
+| Floppy / Generic | H: disk | I: disk | 1 (12) / 3 (0) |
+| Auto / Auto | H: disk | B: sfloppy | 3 (0) / 9 (12) |
+
+**Host evidence.** The 360 KB device retained
+`USBSTOR\DiskMW_TEST_SYNTHETIC_360K__0001` and GenDisk throughout.
+The 1.2 MB control changed to `USBSTOR\DiskMW_TEST_SYNTHETIC_1.2M__0001`
+and GenDisk with Generic. Auto restored
+`USBSTOR\SFloppyMW_TEST_SYNTHETIC_1.2M__0001` and GenSFloppy.
+The recorded class, driver and ID chains matched the earlier control
+under Auto, including the USBSTOR and usbccgp parents. A: was absent
+from the Auto drive list. Driver selection and letter selection remain
+separate. These captures do not independently verify Windows VPD serial use.
+
+Generic returned removable geometry (type 11, one head and one sector
+per cylinder, 512 bytes per block). Supported geometry returned error 50
+and direct read handles returned error 5. Both FAT file reads succeeded.
+Under Auto the floppy reported 80 cylinders, type 17, two heads and
+15 sectors per track for both current and supported geometry. Its boot
+sector reported 2,400 blocks and signature 55AA. The last sector read as
+512 zero bytes. Each trial read the two distinct PROBE.TXT markers,
+COM5 enumerated, and the read-only 4 MiB GPT diagnostic disk stayed
+letterless with all 14 hashes and both hidden system assets verified.
+
+**Reproduction and limits.** Private inputs and captures under
+`.session/policy1005`. Run build.py from the repository root in the
+isolated bench environment and compare.py from the capture directory.
+The pair and Auto images occupied 7,952 and 7,988 of 8,192 image bytes
+respectively, with a simulated stack peak of 1,264 bytes each. Thumb
+emulation checked failed 23h residue and sense plus unchanged capacity.
+Both passed 16 loader simulations, upload readback, normal Windows eject,
+physical disconnect, reset and stock SWD preflight. At the last samples
+260/260 and 230/230 reads had completed with zero OUT rejects. No service
+change, flash write or physical drive access. No production footprint claim.
+
+These observations support Generic on a normally recognized geometry
+and Auto for this pair on one host. Keep Floppy as the default. No
+guarantee for other hosts, empty drives, 2.88 MB Auto, or persistent letters.
+Keep T-USB-02 open for the remaining identity and qualification review.

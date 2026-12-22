@@ -20,7 +20,10 @@ Direct ASCII padding checks keep the retained services comparison with PMA
 copies at 47,476 B production and 49,084 B debug (previous debug 49,120 B)
 of 49,152 B. Static SRAM 19,880 / 20,008 B respectively. These links retain
 settings validation and exclude the new synthetic attachment entry point.
-Test the integrated dispatcher on Windows before accepting a binding policy.
+[Windows SRAM comparison](engineering/M1_DIRECT_IDENTITY.md#per-drive-presentation-on-windows-11)
+on 64daf50 changed 1.2 MB from generic I: to floppy B: under Auto.
+360 KB stayed generic H: across both policies. Stock restored after both.
+Host-validated settings were embedded. On-device activation remains open.
 The published reconnect evidence is in 747a376. T-USB-02 remains open.
 
 2026-12-22 · #29. [Fresh serials and changed-media reconnect](engineering/M1_DIRECT_IDENTITY.md#fresh-fat-identifiers-indexing-and-binding-after-reconnect)

@@ -66,11 +66,13 @@ disconnect automatically to change drivers. Safely eject the whole controller
 before reconnecting. Windows chooses the driver and letters. Even Floppy can
 yield a generic disk. Neither presentation grants write or format access.
 
-The [Windows measurements](engineering/M1_DIRECT_IDENTITY.md#fresh-fat-identifiers-indexing-and-binding-after-reconnect)
-motivate this experiment. The [synthetic dispatcher](../../mountweazle/crates/core/src/scsi.rs)
-keeps diagnostic storage and UFI separate. Live configuration activation,
-Windows handling of the declined command and empty-drive transitions still
-need qualification. No released firmware exposes this setting.
+In a [Windows 11 SRAM trial](engineering/M1_DIRECT_IDENTITY.md#per-drive-presentation-on-windows-11),
+Generic made the synthetic 1.2 MB disk appear as USB storage. Auto restored
+floppy handling for that disk and selected generic handling for 360 KB.
+The [dispatcher](../../mountweazle/crates/core/src/scsi.rs) keeps diagnostics
+and UFI separate. The host validated and embedded the settings. On-device
+activation and empty-drive transitions still need qualification.
+No released firmware exposes this setting.
 
 ## Live maintenance contract (V1 hard gate)
 Use ordinary files and inbox OS operations (Explorer, PowerShell/terminal) without custom driver/application or reconnect. Host writes blocks, not file-close events. Do not trigger from inactivity, timestamp alone, a partial INI or repeated cached writes. Prototype explicit staged immutable request + submission record with schema, request ID, payload length/hash (CRC for accidental corruption; not authentication), operation/target, relevant config/media generation. Define exact user procedure and safe flush/commit semantics based on observed filesystem behavior; validate complete payload from coherent staging before dispatch. Host may reorder/retry writes; journal accepted request IDs and terminal states sufficiently to avoid unintended duplicate execution. Bind destructive confirmation to exact immutable request and media generation; separate explicit action, reject stale/mismatched/replayed token. Local trust model; malicious host can still submit, not password security. Do not automatically replay interrupted work on boot. If file-only commit cannot be made robust with chosen FAT implementation, escalate as V1 blocker, not reconnect-only workaround.
