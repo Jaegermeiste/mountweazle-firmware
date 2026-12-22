@@ -214,3 +214,28 @@ M1-root32-687de49-board and its -v1 and -tiles siblings. The initial
 unversioned run is historical. The small frames were exported via
 GdkPixbuf HYPER. The indexed set uses libimagequant with a 48-color
 limit per frame. No new dependency is required to replay those assets.
+
+## Fragmented and replacement saves
+
+2026-12-22 · #26/#28. The offline wide replay follows exactly eight FAT12
+clusters for the known 4 KiB temporary file and one for BENCH.INI. Only
+the profile's low cluster word may move beyond the previous timestamp
+exceptions. The allocation must terminate at 0xfff, be disjoint from
+project and OS files, and account for the complete FAT. Unclaimed dirty
+pages still fail. This fixture expects one specific edited value and
+does not accept arbitrary imports or activate a profile.
+
+Repeat with `python3 -B -W error -m unittest discover -s
+mountweazle/probes/diagnostic-volume` and the wide replay above. All ten
+probe tests passed. The three saved four-case Windows series each yielded
+the 5 ms candidate with active settings unchanged. In memory, moving
+cluster 8 to 40 and reordering scratch to 25,32,26,31,27,30,28,29 gave
+the same compact bank in all twelve. Partial data, orphan allocation and
+an unfreed original were refused. Tests also cover invalid links, cycles
+and cross-ownership. The interrupted cases are models, not observed
+Windows write ordering. On-device cold recovery remains unqualified.
+
+Local core checks passed including 16 diagnostic FAT tests, Valgrind and
+AddressSanitizer. LLVM recorded 3,952/3,974 lines and 1,049/1,140 branch
+outcomes. Both milestones used installed nightly 2026-12-09 for local
+branch and sanitizer checks. Hosted checks for these edits remain pending.

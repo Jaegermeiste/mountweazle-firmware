@@ -3,9 +3,10 @@ import struct
 import unittest
 
 from shared_icons import ASSET_ATTRIBUTES, FRAMES, read, views
-from sparse_volume import BASE, ICON_INFO, SECTOR, expand, icon, sector
+from sparse_volume import BASE, POOL, ICON_INFO, SECTOR, expand, icon, sector
 from sparse_replay import Overlay
-from wide_replay import project
+from metadata import CHILDREN, DIRECTORY, entry, link
+from wide_replay import TEMP, allocation, project
 
 
 class WideTests(unittest.TestCase):
@@ -48,6 +49,64 @@ class WideTests(unittest.TestCase):
         for index in (0, 4, 8, 17, 26, 43, 51):
             with self.assertRaises(ValueError):
                 overlay.write(index, bytes(SECTOR))
+
+    def test_fragmented_temporary_chain(self):
+        raw = bytearray(BASE + 52 * SECTOR)
+        chain = [40, 13, 25, 14, 34, 26, 39, 32]
+        for cluster, following in zip(chain, chain[1:] + [0xfff], strict=True):
+            link(raw, cluster, following)
+        self.assertEqual(allocation(raw, chain[0], POOL), chain)
+        for count in (0, POOL - 1, POOL + 1):
+            with self.assertRaises(ValueError):
+                allocation(raw, chain[0], count)
+        for cluster in chain:
+            for invalid in (0, 1, 2, 15, 24, 41, 0xff7, chain[0], 0xfff):
+                saved = link(raw, cluster, invalid)
+                if saved != invalid:
+                    with self.assertRaises(ValueError):
+                        allocation(raw, chain[0], POOL)
+                link(raw, cluster, saved)
+
+    def test_replacement_requires_complete_fat_and_directory(self):
+        before = bytearray(BASE + 52 * SECTOR)
+        profile = 8
+        replacement = 40
+        entry(sector(before, 2), 6, b"BENCH   INI", 32, profile, 17)
+        link(before, profile, 0xfff)
+        after = bytearray(before)
+        root = memoryview(after)[BASE + 2 * SECTOR:BASE + 4 * SECTOR]
+        entry(root, 11, b"SYSTEM~1   ", 0x16, 10, 0, DIRECTORY)
+        directory = sector(after, 12)
+        entry(directory, 0, b".          ", 16, 10)
+        entry(directory, 1, b"..         ", 16, 0)
+        entry(directory, 4, b"INDEXE~1   ", 32, 11, 76, CHILDREN[0])
+        entry(directory, 7, b"WPSETT~1DAT", 32, 12, 12, CHILDREN[1])
+        for cluster in (10, 11, 12):
+            link(after, cluster, 0xfff)
+        chain = [25, 32, 26, 31, 27, 30, 28, 29]
+        entry(root, 20, b"MOUNTW~1TMP", 32, chain[0], POOL * SECTOR, TEMP)
+        for cluster, following in zip(chain, chain[1:] + [0xfff], strict=True):
+            link(after, cluster, following)
+            sector(after, cluster + 2)[:] = b"x" * SECTOR
+        edited = b"head_settle_ms=5\n".ljust(SECTOR, b"\0")
+        sector(after, profile + 2)[:] = edited
+        expected, _, free = project(before, after, before)
+        self.assertEqual(free, 10)
+        sector(after, profile + 2)[:] = bytes(SECTOR)
+        sector(after, replacement + 2)[:] = edited
+        with self.assertRaises(ValueError):
+            project(before, after, before)
+        link(after, replacement, 0xfff)
+        with self.assertRaises(ValueError):
+            project(before, after, before)
+        entry(root, 6, b"BENCH   INI", 32, replacement, 17)
+        with self.assertRaises(ValueError):
+            project(before, after, before)
+        link(after, profile, 0)
+        self.assertEqual(project(before, after, before)[0], expected)
+        link(after, chain[-2], replacement)
+        with self.assertRaisesRegex(ValueError, "ownership"):
+            project(before, after, before)
 
     def test_partial_root_and_protected_data(self):
         base = bytes(BASE + 52 * SECTOR)

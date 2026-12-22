@@ -46,10 +46,14 @@ def entry(directory, slot, alias, attributes, cluster, size=0, long_name=None):
     for byte in alias:
         checksum = (((checksum >> 1) | (checksum << 7)) + byte) & 255
     name = (long_name + "\0").encode("utf-16le")
-    if not 26 < len(name) <= 52:
-        raise ValueError("fixture requires two name entries")
-    name = name.ljust(52, b"\xff")
-    for index, ordinal in enumerate((1, 0x42)):
+    slots = (len(name) + 25) // 26
+    if slots > min(slot, 20):
+        raise ValueError("insufficient directory slots for long name")
+    name = name.ljust(slots * 26, b"\xff")
+    for index in range(slots):
+        ordinal = index + 1
+        if ordinal == slots:
+            ordinal |= 0x40
         chunk = name[index * 26:(index + 1) * 26]
         struct.pack_into("<B10sBBB12sH4s", directory, offset - (index + 1) * ENTRY,
                          ordinal, chunk[:10], 15, 0, checksum, chunk[10:22], 0, chunk[22:])

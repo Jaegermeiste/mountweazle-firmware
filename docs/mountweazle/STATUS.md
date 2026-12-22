@@ -12,6 +12,11 @@ The installed MCU marking establishes 256 KiB nominal flash. The owner approved 
 
 ## M1 — Transport and early observability
 
+2026-12-22 · #26/#28. [Metadata replay](engineering/M1_OS_METADATA.md#child-order-replay)
+accepted 9 of 20 saved states. [Expanded staging](engineering/M1_SPARSE_VOLUME.md#fragmented-and-replacement-saves)
+recovered all twelve complete synthetic edits. Incomplete replacements
+were rejected. Local evidence only. Live recovery and persistence remain open.
+
 2026-12-21 · #26 · [Expanded Rust staging](engineering/STOCK_BENCH.md#expanded-rust-staging-over-synthetic-usb). The private SRAM device passed Windows hidden asset, long-name save, powered reconnect and offline cold replay checks. Stock operation was independently verified after reset. Persistent recovery and release qualification remain open.
 
 2026-12-21 · #26 · [32-entry root and controller icon](engineering/M1_SPARSE_VOLUME.md#expanded-root-and-controller-icon). Twelve detached synthetic captures passed host projection into Rust staging. Indexed board selected for evaluation. Firmware and Windows USB qualification remain open.

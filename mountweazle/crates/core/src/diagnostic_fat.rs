@@ -681,19 +681,20 @@ impl Volume<'_> {
                 return Err(Error::Corrupt);
             }
         }
-        if !windows_name(
-            &contents[2 * ENTRY..],
-            b"IndexerVolumeGuid",
-            b"INDEXE~1   ",
-            ARCHIVE,
-            76,
-        ) || !windows_name(
-            &contents[5 * ENTRY..],
-            b"WPSettings.dat",
-            b"WPSETT~1DAT",
-            ARCHIVE,
-            12,
-        ) || contents[8 * ENTRY..].iter().any(|&byte| byte != 0)
+        // Windows creates these children in either order. The first alias
+        // only selects the layout. Validate both complete records before
+        // changing the root or FAT, and require exactly one of each.
+        let first = &contents[2 * ENTRY..];
+        let second = &contents[5 * ENTRY..];
+        let settings_alias = b"WPSETT~1DAT";
+        let (indexer, settings) = if first[2 * ENTRY..][..11] == *settings_alias {
+            (second, first)
+        } else {
+            (first, second)
+        };
+        if !windows_name(indexer, b"IndexerVolumeGuid", b"INDEXE~1   ", ARCHIVE, 76)
+            || !windows_name(settings, b"WPSettings.dat", settings_alias, ARCHIVE, 12)
+            || contents[8 * ENTRY..].iter().any(|&byte| byte != 0)
         {
             return Err(Error::Corrupt);
         }

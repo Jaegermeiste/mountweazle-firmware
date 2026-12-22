@@ -867,47 +867,68 @@ fn frozen_windows_index_is_removed_only_when_isolated_and_complete() {
     file(&mut directory[4 * ENTRY..], b"INDEXE~1   ", 11, 76);
     names(&mut directory[5 * ENTRY..], "WPSettings.dat", 0xce);
     file(&mut directory[7 * ENTRY..], b"WPSETT~1DAT", 12, 12);
-    for lba in [DIR_LBA + 1, DIR_LBA + 2] {
-        volume.write(lba, &[0x77; 512]).unwrap();
-    }
-    for (lba, offset, value) in [
-        (2, FIRST + 13, 0),
-        (2, FIRST + 1, 0),
-        (2, SHORT + 26, 2),
-        (2, SHORT + ENTRY, 1),
-        (DIR_LBA, 26, 11),
-        (DIR_LBA, 2 * ENTRY + 11, 0),
-        (DIR_LBA, 4 * ENTRY + 26, 10),
-        (DIR_LBA, 7 * ENTRY + 26, 15),
-        (DIR_LBA, 8 * ENTRY, 1),
-        (1, 15, 0),
-        (2, CONFIG_ENTRY + 26, 11),
-    ] {
-        for (sector, mut bytes) in [(1, fat), (2, root), (DIR_LBA, directory)] {
-            if sector == lba {
-                bytes[offset] = value;
-                if offset == CONFIG_ENTRY + 26 {
-                    bytes[CONFIG_ENTRY + 28] = 1;
-                }
-            }
-            volume.write(sector, &bytes).unwrap();
+    let mut reversed = directory;
+    reversed[2 * ENTRY..8 * ENTRY].rotate_left(3 * ENTRY);
+    for directory in [directory, reversed] {
+        for lba in [DIR_LBA + 1, DIR_LBA + 2] {
+            volume.write(lba, &[0x77; 512]).unwrap();
         }
-        let before: Vec<_> = (0..SECTORS).map(|sector| read(&volume, sector)).collect();
+        for (lba, offset, value) in [
+            (2, FIRST + 13, 0),
+            (2, FIRST + 1, 0),
+            (2, SHORT + 26, 2),
+            (2, SHORT + ENTRY, 1),
+            (DIR_LBA, 26, 11),
+            (DIR_LBA, 2 * ENTRY + 11, 0),
+            (DIR_LBA, 4 * ENTRY + 26, 10),
+            (DIR_LBA, 7 * ENTRY + 26, 15),
+            (DIR_LBA, 8 * ENTRY, 1),
+            (1, 15, 0),
+            (2, CONFIG_ENTRY + 26, 11),
+        ] {
+            for (sector, mut bytes) in [(1, fat), (2, root), (DIR_LBA, directory)] {
+                if sector == lba {
+                    bytes[offset] = value;
+                    if offset == CONFIG_ENTRY + 26 {
+                        bytes[CONFIG_ENTRY + 28] = 1;
+                    }
+                }
+                volume.write(sector, &bytes).unwrap();
+            }
+            let before: Vec<_> = (0..SECTORS).map(|sector| read(&volume, sector)).collect();
+            assert_eq!(
+                volume.normalize_editor_stage(&[b"CONFIG  INI", b"COMMAND INI"]),
+                Err(Error::Corrupt)
+            );
+            for sector in 0..SECTORS {
+                assert_eq!(read(&volume, sector), before[sector as usize]);
+            }
+        }
+        volume.write(2, &root).unwrap();
+        for source in [2, 5] {
+            let mut duplicate = directory;
+            let target = if source == 2 { 5 } else { 2 };
+            duplicate.copy_within(source * ENTRY..(source + 3) * ENTRY, target * ENTRY);
+            // Duplicate the name without sharing the data cluster.
+            let cluster = (target + 2) * ENTRY + 26;
+            duplicate[cluster..cluster + 2].copy_from_slice(&directory[cluster..cluster + 2]);
+            volume.write(DIR_LBA, &duplicate).unwrap();
+            assert_eq!(
+                volume.normalize_editor_stage(&[b"CONFIG  INI", b"COMMAND INI"]),
+                Err(Error::Corrupt)
+            );
+            assert_eq!(read(&volume, DIR_LBA), duplicate);
+            assert_eq!(read(&volume, 1), fat);
+            assert_eq!(read(&volume, 2), root);
+        }
+        volume.write(DIR_LBA, &directory).unwrap();
         assert_eq!(
             volume.normalize_editor_stage(&[b"CONFIG  INI", b"COMMAND INI"]),
-            Err(Error::Corrupt)
+            Ok(true)
         );
         for sector in 0..SECTORS {
-            assert_eq!(read(&volume, sector), before[sector as usize]);
+            assert_eq!(read(&volume, sector), clean[sector as usize]);
         }
-    }
-    volume.write(2, &root).unwrap();
-    assert_eq!(
-        volume.normalize_editor_stage(&[b"CONFIG  INI", b"COMMAND INI"]),
-        Ok(true)
-    );
-    for sector in 0..SECTORS {
-        assert_eq!(read(&volume, sector), clean[sector as usize]);
     }
 }
 
@@ -934,4 +955,148 @@ fn editor_seal_excludes_slack_and_unreachable_directory_bytes() {
     let last = read(&volume, 13);
     assert_eq!(last[0], 0x22);
     assert_eq!(&last[1..], &[0; 511]);
+}
+
+#[test]
+fn report_limits_and_protected_allocations_survive_empty_snapshot() {
+    use mountweazle_core::{
+        diagnostic_fat::{Reports, Workspace},
+        record::MAX_PAYLOAD,
+    };
+    let mut workspace = Workspace::empty();
+    let oversized = [0; size_of::<Sector>() + 1];
+    let mut reports = Reports::default();
+    reports.files[0] = &oversized;
+    assert!(matches!(
+        Volume::with_reports(b"", b"", reports, &mut workspace),
+        Err(Error::Size)
+    ));
+    assert!(matches!(
+        Volume::new(&oversized, b"", &mut workspace),
+        Err(Error::Size)
+    ));
+    assert!(matches!(
+        Volume::new(b"", &[0; MAX_PAYLOAD + 1], &mut workspace),
+        Err(Error::Size)
+    ));
+    let mut volume = Volume::with_reports(b"", b"", Reports::default(), &mut workspace).unwrap();
+    let root = read(&volume, 2);
+    for entry in root
+        .as_chunks::<{ diagnostic_root::ENTRY_BYTES }>()
+        .0
+        .iter()
+        .take(2)
+    {
+        assert_eq!(entry[26..], [0; 6]);
+    }
+    let report = 2 * diagnostic_root::ENTRY_BYTES + 26;
+    let cluster = u16::from_le_bytes([root[report], root[report + 1]]);
+    let original = read(&volume, 1);
+    let mut reserved = original;
+    reserved[0] ^= 1;
+    let mut changed = original;
+    fat12(&mut changed, usize::from(cluster), 0);
+    for request in [reserved, changed] {
+        assert_eq!(volume.write(1, &request), Err(Error::Protected));
+        assert_eq!(read(&volume, 1), original);
+    }
+}
+
+#[test]
+fn staged_files_cannot_shadow_generated_names_or_use_non_file_entries() {
+    let mut workspace = mountweazle_core::diagnostic_fat::Workspace::empty();
+    let mut volume = Volume::new(b"", b"", &mut workspace).unwrap();
+    for alias in [b"reports    ", b"active  ini", b"status  txt"] {
+        let mut root = read(&volume, 2);
+        file(&mut root[EXTRA_ENTRY..], alias, 0, 0);
+        volume.write(2, &root).unwrap();
+        assert_eq!(volume.candidate(&mut []), Err(Error::Corrupt));
+    }
+    for (field, value) in [(11, 0x10), (20, 1)] {
+        let mut root = read(&volume, 2);
+        file(&mut root[EXTRA_ENTRY..], b"SAVE    TMP", 0, 0);
+        root[EXTRA_ENTRY + field] = value;
+        volume.write(2, &root).unwrap();
+        assert_eq!(volume.candidate(&mut []), Err(Error::Corrupt));
+    }
+}
+
+#[test]
+fn two_sector_replacement_at_zero_one_and_two_free_clusters() {
+    const FIRST: usize = 7;
+    const LAST: usize = 14;
+    const SECTOR_BYTES: usize = size_of::<Sector>();
+    const REPLACEMENT_BYTES: usize = SECTOR_BYTES + 1;
+    for free in 0..=2 {
+        let mut workspace = mountweazle_core::diagnostic_fat::Workspace::empty();
+        let mut volume = Volume::new(b"ok", b"original", &mut workspace).unwrap();
+        let mut root = read(&volume, 2);
+        let mut fat = read(&volume, 1);
+        // One old profile and a filler leave only the final clusters free.
+        file(&mut root[CONFIG_ENTRY..], b"CONFIG  INI", FIRST as u16, 1);
+        let last_used = LAST - free;
+        file(
+            &mut root[EXTRA_ENTRY..],
+            b"HOLD    TMP",
+            (FIRST + 1) as u16,
+            ((last_used - FIRST) * SECTOR_BYTES) as u32,
+        );
+        for cluster in FIRST..=last_used {
+            let terminal = cluster == FIRST || cluster == last_used;
+            fat12(
+                &mut fat,
+                cluster,
+                if terminal {
+                    0xfff
+                } else {
+                    (cluster + 1) as u16
+                },
+            );
+        }
+        volume.write(1, &fat).unwrap();
+        volume.write(2, &root).unwrap();
+        volume
+            .write((FIRST + 1) as u32, &[1; SECTOR_BYTES])
+            .unwrap();
+        let mut bytes = [0; REPLACEMENT_BYTES];
+        assert_eq!(volume.candidate(&mut bytes), Ok(1));
+        assert_eq!(bytes[0], 1);
+        let mut pending = fat;
+        for cluster in last_used + 1..=LAST {
+            volume
+                .write((cluster + 1) as u32, &[2; SECTOR_BYTES])
+                .unwrap();
+            fat12(
+                &mut pending,
+                cluster,
+                if cluster == LAST { 0xfff } else { LAST as u16 },
+            );
+        }
+        volume.write(1, &pending).unwrap();
+        if free > 0 {
+            assert_eq!(volume.candidate(&mut bytes), Err(Error::Corrupt));
+        }
+        let mut replaced = root;
+        file(
+            &mut replaced[CONFIG_ENTRY..],
+            b"CONFIG  INI",
+            (LAST - 1) as u16,
+            REPLACEMENT_BYTES as u32,
+        );
+        volume.write(2, &replaced).unwrap();
+        fat12(&mut pending, FIRST, 0);
+        volume.write(1, &pending).unwrap();
+        if free < 2 {
+            assert_eq!(volume.candidate(&mut bytes), Err(Error::Corrupt));
+            // Replay the editor's rollback. The controller never activates RAM edits.
+            volume.write(1, &fat).unwrap();
+            volume.write(2, &root).unwrap();
+            assert_eq!(volume.candidate(&mut bytes), Ok(1));
+            assert_eq!(bytes[0], 1);
+        } else {
+            assert_eq!(volume.candidate(&mut bytes), Ok(REPLACEMENT_BYTES));
+            assert_eq!(bytes, [2; REPLACEMENT_BYTES]);
+        }
+        assert_eq!(&read(&volume, 4)[..8], b"original");
+    }
 }

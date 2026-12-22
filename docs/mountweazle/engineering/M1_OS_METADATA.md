@@ -114,12 +114,32 @@ reader verified five entries. Series 1 before-images were reconstructed
 and checked against the SHA-256 values recorded before mounting. Series 2
 retained the original bytes directly. The harness now retains them by default.
 
+## Child order replay
+
+2026-12-22 · #26. The previous 7/20 result describes the original validator.
+Replaying the same two detached series with the updated Rust example
+accepted 9/20 states. Scratch remained 4/4, directory rose from 1/4 to
+3/4, synthetic remained 2/4, empty and readonly remained 0/4. These are
+paired observations, not twenty independent Windows installations.
+
+The first alias selects the order. Both children must pass the complete
+name, checksum, length, attribute and allocation checks before cleanup.
+Duplicate names fail even with independent clusters. Regression tests
+compare the unchanged sectors on rejection and the clean snapshot after
+success. No general allowance for arbitrary directories was added.
+
+A separate compact Rust model starts with an existing one-byte file
+and zero, one or two free clusters. A 513-byte replacement needs two.
+With fewer, a forced overlap failed validation and simulated editor
+rollback recovered the original. With two, the orphaned intermediate
+state failed and the complete swap succeeded. Active bytes never changed.
+This does not establish how a specific Windows editor handles a full disk.
+
 ## Next checks
 
-1. Accept both child orders only with identical name, checksum, size,
-   attribute, allocation and ownership checks. Keep unknown children,
-   malformed slots and live deleted-user content outside that exception.
-2. Exercise temporary saves at zero, one and two free clusters. Budget
+1. Investigate the remaining rejected layouts using fresh disposable
+   captures. Keep unknown children and ambiguous deleted content excluded.
+2. Measure actual editor saves at zero, one and two free clusters. Budget
    metadata separately from project staging and verify space reclamation.
 3. Compare fresh OS captures on removable USB media using synthetic RAM
    only, including denied writes, metadata churn and indexer behavior.
