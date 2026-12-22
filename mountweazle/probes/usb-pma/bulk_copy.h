@@ -22,4 +22,14 @@ uint16_t mw_cdc_plan(const volatile uint32_t *pma, uint16_t snapshot, uint8_t en
 bool     mw_cdc_stage_in(volatile uint32_t *pma, const uint8_t *data, unsigned length);
 bool mw_cdc_read_out(const volatile uint32_t *pma, uint8_t *data,
                      unsigned capacity, unsigned *length);
+
+// Split fixture only. Pass verified logical PMA capacity, never CPU aperture
+// size. Require an active split attachment, serialized ownership and a live
+// ticket. On rejection discard all pending plans and drain before reuse.
+bool mw_split_stage_in(volatile uint32_t *pma, unsigned logical_bytes, uint8_t endpoint,
+                       const uint8_t *data, unsigned length);
+bool mw_split_read_out(const volatile uint32_t *pma, unsigned logical_bytes, uint8_t endpoint,
+                       uint8_t *data, unsigned capacity, unsigned *length);
+uint16_t mw_split_plan(const volatile uint32_t *pma, unsigned logical_bytes,
+                       uint16_t snapshot, uint8_t endpoint, unsigned action);
 #endif

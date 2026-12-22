@@ -77,9 +77,53 @@ ARM link and emulator suite passed with 168 bytes free in the tightest
 48 KiB debug comparison. That suite exercises the settings change but
 does not retain the entire split device. Integrated flash and stack remain open.
 
-Next wire the adapter to both banks, validate endpoint halt isolation and
-fairness under simultaneous traffic, measure the retained image and emulate
-before any SRAM trial. Compare SCSI and UFI driver selection, reconnect,
+## Split packet banks, 2026-12-22
+
+Local probe for #24, #25 and #29 against development base `32ba68b`.
+MW-USB-01/02/03, MW-SCSI-01, MW-SEC-01, T-USB-01/02 and the ADRs above.
+Reviewed the cached AT32F403A RM 2.06 ch. 24, USB 2.0 §9.4.1 and
+Bulk-Only Transport 1.0 §§3, 5.3.4 and 6. Keep the shared path as a control.
+
+The [C planner](../../../mountweazle/probes/usb-pma/bulk_copy.c) checks
+all nine active buffer addresses before each split storage operation.
+The last bank occupies logical bytes 528–591. Reject the 512-byte layout,
+short extents, aliases and invalid counts on arm. The
+[Rust bridge](../../../mountweazle/probes/usb-pma/split_banks.rs) uses
+296 spaced words to model 592 logical bytes. This is a host representation,
+not an extra SRAM allocation on the target. Live integration must verify
+expanded capacity, table base, configuration and stopped bank ownership,
+serialize reset against each turn and drain if any plan fails. CDC still
+uses the original bank checks. A successful copy cannot retire a ticket.
+
+- `mountweazle/quality/host.sh check` and `sanitize` passed. GCC and
+  Clang exercised lengths 0–64, both bank pairs, descriptor corruption
+  and all 65,536 register values × four endpoints × three actions.
+- `python3 mountweazle/probes/journal-sram/probe_window.py --emulate`
+  passed. Its **host** recovery suite passed 12 tests. The
+  [split tests](../../../mountweazle/probes/usb-pma/split_recovery.rs)
+  interleave both INQUIRY responses, distinct status tags and CDC STATUS
+  for 32 rounds each with SCSI and UFI floppy commands. A diagnostic
+  reset allows the floppy completion during drain and rejects the late
+  ticket. A notification bank alias prevents staging without mutation.
+  Fixed turns demonstrate progress only under this simulated schedule.
+  They do not validate interrupt fairness or the full UFI command set.
+- `mountweazle/quality/rust.sh` check, coverage and nightly branches passed.
+  The existing retained ARM service builds still measure 64,660/66,268
+  flash bytes and 21,856/21,984 static SRAM bytes (production/debug).
+  Those emulations omit the split path.
+- Cortex-M4 Thumb GCC `-Os -ffunction-sections -fdata-sections -fstack-usage`
+  on `bulk_copy.c` measured 494 → 856 text bytes, zero data/BSS and
+  16/24/16-byte individual stage/read/plan frames. A local no_std Thumb
+  link check retaining both Rust channel specializations and the three C
+  entries passed. Neither measurement gives total integrated flash or
+  stack cost.
+
+## Next qualification
+
+Retain both channels in one Thumb fixture. Drive the register plans and
+ACKs from a bounded foreground loop, inject interrupts and reset under
+CDC load, measure flash and stack, then emulate before an SRAM trial.
+Compare SCSI and UFI driver selection, reconnect,
 sleep, restart, diagnostics access and recovery on the same host. Capture
 the selected INF and CDB lengths. Stop on missing binding. No forced driver
 installation. Keep the previous identity results separate and the 1.2 MB

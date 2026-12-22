@@ -12,6 +12,11 @@ The installed MCU marking establishes 256 KiB nominal flash. The owner approved 
 
 ## M1 — Transport and early observability
 
+2026-12-22 · #24, #25, #29 — [Split packet bank tests](engineering/M1_SPLIT_USB.md#split-packet-banks-2026-12-22)
+passed locally for interleaved floppy, diagnostics and CDC traffic and
+isolated diagnostic reset. Retained split execution, timing and Windows
+binding remain open. No new hardware evidence.
+
 2026-12-22 · #24 · MW-ENG-07, MW-TST-01. The local formatter audit
 reproduced the missed ASC columns at `3ee84fb`. Across 100 project source
 files, all 22 explicit Rust values and 115 inactive rows were recognized.

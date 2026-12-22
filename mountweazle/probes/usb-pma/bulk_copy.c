@@ -163,3 +163,75 @@ uint16_t mw_cdc_plan(const volatile uint32_t *pma, uint16_t snapshot, uint8_t en
     }
     return 0;
 }
+
+// Opt-in split fixture only. One descriptor per direction except EP0.
+// Never accept a bank selected by a mutable descriptor. Check every active
+// address before copying so another endpoint cannot alias the chosen bank.
+enum {
+    DIAG_IN       = 0x86,
+    DIAG_OUT      = 0x07,
+    DIAG_TX_ADDR  = 6 * TABLE_WORDS_PER_EP,
+    DIAG_RX_ADDR  = 7 * TABLE_WORDS_PER_EP + 2,
+    DIAG_IN_BANK  = OUT_BANK + PACKET_BYTES,
+    DIAG_OUT_BANK = DIAG_IN_BANK + PACKET_BYTES,
+    SPLIT_END     = DIAG_OUT_BANK + PACKET_BYTES
+};
+
+static bool split_layout(const volatile uint32_t *pma, unsigned logical_bytes)
+{
+    return pma && logical_bytes >= SPLIT_END
+        && (uint16_t)pma[0] == TABLE_BYTES
+        && (uint16_t)pma[2] == TABLE_BYTES + PACKET_BYTES
+        && (uint16_t)pma[TABLE_WORDS_PER_EP] == TABLE_BYTES + EP0_BYTES
+        && (uint16_t)pma[CDC_RX_ADDR] == CDC_OUT_BANK
+        && (uint16_t)pma[CDC_TX_ADDR] == CDC_IN_BANK
+        && (uint16_t)pma[IN_ADDR] == IN_BANK
+        && (uint16_t)pma[OUT_ADDR] == OUT_BANK
+        && (uint16_t)pma[DIAG_TX_ADDR] == DIAG_IN_BANK
+        && (uint16_t)pma[DIAG_RX_ADDR] == DIAG_OUT_BANK;
+}
+
+bool mw_split_stage_in(volatile uint32_t *pma, unsigned logical_bytes, uint8_t endpoint,
+                       const uint8_t *data, unsigned length)
+{
+    if (!split_layout(pma, logical_bytes))
+        return false;
+    if (endpoint == BOT_IN)
+        return mw_bulk_stage_in(pma, data, length);
+    return endpoint == DIAG_IN && stage_in(DIAG_TX_ADDR, DIAG_IN_BANK, pma, data, length);
+}
+
+bool mw_split_read_out(const volatile uint32_t *pma, unsigned logical_bytes, uint8_t endpoint,
+                       uint8_t *data, unsigned capacity, unsigned *length)
+{
+    if (!split_layout(pma, logical_bytes))
+        return false;
+    if (endpoint == BOT_OUT)
+        return mw_bulk_read_out(pma, data, capacity, length);
+    return endpoint == DIAG_OUT
+        && read_out(DIAG_RX_ADDR, DIAG_OUT_BANK, pma, data, capacity, length);
+}
+
+uint16_t mw_split_plan(const volatile uint32_t *pma, unsigned logical_bytes,
+                       uint16_t snapshot, uint8_t endpoint, unsigned action)
+{
+    if (!split_layout(pma, logical_bytes) || action < MW_HALT || action > MW_ARM)
+        return 0;
+    // A stale or damaged count must not extend a transfer into a neighbour.
+    if (action == MW_ARM) {
+        if (endpoint == BOT_IN || endpoint == DIAG_IN) {
+            unsigned addr = endpoint == BOT_IN ? IN_ADDR : DIAG_TX_ADDR;
+            if ((uint16_t)pma[addr + 1] > PACKET_BYTES)
+                return 0;
+        } else if (endpoint == BOT_OUT || endpoint == DIAG_OUT) {
+            unsigned addr = endpoint == BOT_OUT ? OUT_ADDR : DIAG_RX_ADDR;
+            unsigned count = (uint16_t)pma[addr + 1];
+            if (count < RX_SIZE_BITS || count > RX_SIZE_BITS + PACKET_BYTES)
+                return 0;
+        }
+    }
+    enum mw_bulk_change change = (enum mw_bulk_change)action;
+    if (endpoint == DIAG_IN || endpoint == DIAG_OUT)
+        return plan_change(snapshot, endpoint, endpoint == DIAG_IN, change);
+    return mw_bulk_plan(snapshot, endpoint, change);
+}

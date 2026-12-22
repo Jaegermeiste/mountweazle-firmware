@@ -3,23 +3,37 @@
 #include <string.h>
 #include "bulk_copy.h"
 
+enum {
+    SPLIT_BYTES = 592,
+    BANK_BYTES  =  64,
+    RX_ENCODING = 0x8400
+};
+
 // Independent table and bank offsets from configuration C, USB_PMA.md.
 // Exhaust all register snapshots against independent register bit masks.
-static void test_plan(void)
+static void test_plan(const uint32_t *split)
 {
     unsigned old, direction, action;
-    for (direction = 0; direction < 2; direction++) {
-        uint8_t  ep     = direction ? 0x05 : 0x84;
-        unsigned status = direction ? 0x3000 : 0x0030;
-        unsigned toggle = direction ? 0x4000 : 0x0040;
-        unsigned stall  = direction ? 0x1000 : 0x0010;
-        unsigned nak    = direction ? 0x2000 : 0x0020;
+    for (direction = 0; direction < 4; direction++) {
+        bool     receive = (direction & 1u) != 0;
+        uint8_t  ep      = (uint8_t)((receive ? 0x05u : 0x84u) + (direction & 2u));
+        unsigned status = receive ? 0x3000 : 0x0030;
+        unsigned toggle = receive ? 0x4000 : 0x0040;
+        unsigned stall  = receive ? 0x1000 : 0x0010;
+        unsigned nak    = receive ? 0x2000 : 0x0020;
         for (old = 0; old <= UINT16_MAX; old++) {
             unsigned fixed = old & ~(status | 0x4040u);
             for (action = MW_HALT; action <= MW_ARM; action++) {
                 unsigned plan     = mw_bulk_plan((uint16_t)old, ep, (enum mw_bulk_change)action);
                 unsigned expected = action == MW_ARM ? status : action == MW_HALT ? stall : nak;
                 unsigned after;
+                unsigned planned = mw_split_plan(split, SPLIT_BYTES, (uint16_t)old, ep,
+                                                 (enum mw_bulk_change)action);
+                if (direction < 2)
+                    MW_CHECK(planned == plan);
+                else
+                    MW_CHECK(!plan);
+                plan = planned;
                 if (fixed != (ep & 15u) || ((old & status) != nak &&
                     ((old & status) != stall || action == MW_ARM))) {
                     MW_CHECK(!plan);
@@ -88,12 +102,84 @@ static void test_cdc(void)
     MW_CHECK(!mw_cdc_read_out(words, copy, sizeof copy, &length));
 }
 
+// Independent oracle for both single-buffered BOT interfaces. A 32-bit word
+// exposes two payload bytes. The final OUT packet ends exactly at byte 592.
+static void test_split(void)
+{
+    static const unsigned addresses[] = {0, 2, 4, 10, 12, 16, 22, 24, 30};
+    static const unsigned banks[] = {64, 128, 192, 208, 272, 336, 400, 464, 528};
+    uint32_t              words[SPLIT_BYTES / 2] = {0}, expected[SPLIT_BYTES / 2];
+    uint8_t               packet[BANK_BYTES], copy[BANK_BYTES];
+    unsigned              index, channel, length, received;
+
+    for (index = 0; index < sizeof banks / sizeof banks[0]; ++index)
+        words[addresses[index]] = banks[index];
+    for (channel = 0; channel < 2; ++channel) {
+        uint8_t  tx = channel ? 0x86 : 0x84;
+        uint8_t  rx = channel ? 0x07 : 0x05;
+        unsigned tx_count = channel ? 25 : 17;
+        unsigned rx_count = channel ? 31 : 23;
+        unsigned tx_word = channel ? 232 : 168;
+        unsigned rx_word = channel ? 264 : 200;
+        for (index = 0; index < BANK_BYTES; ++index) {
+            packet[index]              =  (uint8_t)(index + 1 + channel * BANK_BYTES);
+            words[rx_word + index / 2] |= (uint32_t)packet[index] << (8 * (index % 2));
+        }
+        for (length = 0; length <= BANK_BYTES; ++length) {
+            words[rx_count] = RX_ENCODING | length;
+            memcpy(expected, words, sizeof words);
+            expected[tx_count] = length;
+            for (index = 0; index < length; index += 2) {
+                expected[tx_word + index / 2] = packet[index];
+                if (index + 1 < length)
+                    expected[tx_word + index / 2] |= (uint32_t)packet[index + 1] << 8;
+            }
+            MW_CHECK( mw_split_stage_in(words, SPLIT_BYTES, tx, packet, length));
+            MW_CHECK( mw_split_read_out(words, SPLIT_BYTES, rx, copy, BANK_BYTES, &received));
+            MW_CHECK( received == length && !memcmp(copy, packet, length));
+            MW_CHECK(!memcmp(expected, words, sizeof words));
+        }
+        uint16_t tx_nak = 0x20 | (tx & 15);
+        uint16_t rx_nak = 0x2000 | rx;
+        words[tx_count]++;
+        MW_CHECK(!mw_split_plan(words, SPLIT_BYTES, tx_nak, tx, MW_ARM));
+        MW_CHECK( mw_split_plan(words, SPLIT_BYTES, tx_nak, tx, MW_HALT));
+        words[tx_count]--;
+        words[rx_count]++;
+        MW_CHECK(!mw_split_plan(words, SPLIT_BYTES, rx_nak, rx, MW_ARM));
+        MW_CHECK(!mw_split_read_out(words, SPLIT_BYTES, rx, copy, BANK_BYTES, &received));
+        MW_CHECK(!mw_split_stage_in(words, SPLIT_BYTES, tx, packet, BANK_BYTES + 1));
+        words[rx_count] = 0;
+        MW_CHECK(!mw_split_plan(words, SPLIT_BYTES, rx_nak, rx, MW_ARM));
+        words[rx_count] = RX_ENCODING;
+        MW_CHECK(!mw_split_stage_in(words, SPLIT_BYTES, rx, packet, 1));
+        MW_CHECK(!mw_split_read_out(words, SPLIT_BYTES, tx, copy, BANK_BYTES, &received));
+        MW_CHECK(!mw_split_stage_in(words, SPLIT_BYTES - 1, tx, packet, 1));
+        MW_CHECK(!mw_split_read_out(words, 512, rx, copy, BANK_BYTES, &received));
+    }
+    memcpy(expected, words, sizeof words);
+    for (index = 0; index < sizeof banks / sizeof banks[0]; ++index) {
+        words[addresses[index]] = banks[index] == 464 ? 336 : 464;
+        MW_CHECK(!mw_split_plan(words, SPLIT_BYTES, 0x26, 0x86, MW_ARM));
+        MW_CHECK(!mw_split_stage_in(words, SPLIT_BYTES, 0x84, packet, 1));
+        MW_CHECK(!mw_split_read_out(words, SPLIT_BYTES, 0x07, copy, BANK_BYTES, &received));
+        words[addresses[index]] = banks[index];
+        MW_CHECK(!memcmp(expected, words, sizeof words));
+    }
+    MW_CHECK(!mw_split_plan(words, SPLIT_BYTES, 0x23, 0x83, MW_ARM));
+    MW_CHECK(!mw_split_plan(words, 512, 0x26, 0x86, MW_ARM));
+    MW_CHECK(!mw_bulk_plan(0x26, 0x86, MW_ARM));
+    MW_CHECK(!mw_split_plan(NULL, SPLIT_BYTES, 0x26, 0x86, MW_ARM));
+    MW_CHECK(!mw_split_plan(words, SPLIT_BYTES, 0x26, 0x86, 0x103));
+    test_plan(words);
+}
+
 int main(void)
 {
     uint32_t pma[256], expected[256];
     uint8_t  packet[64], output[66], reference[66];
     unsigned i, n, length;
-    test_plan();
+    test_split();
     test_cdc();
     for (i = 0; i < sizeof packet; i++)
         packet[i] = (uint8_t)(0xef - i);
