@@ -46,6 +46,10 @@ jobs:
             rustc --edition=2024 -Dwarnings -O "$replay" -o "$MW_OUT/stage32-replay"
             rustc --edition=2024 -Dwarnings --test "$stage" -o "$MW_OUT/stage32"
             "$MW_OUT/stage32"
+            floppy=../../probes/windows/floppy_overlay.rs
+            rustfmt --edition 2024 --check "$floppy"
+            rustc --edition=2024 -Dwarnings --test "$floppy" -o "$MW_OUT/floppy-overlay"
+            "$MW_OUT/floppy-overlay"
           )
           bash "$q/rust.sh" check
           for mode in check sanitize coverage fuzz; do

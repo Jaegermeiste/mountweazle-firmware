@@ -276,3 +276,100 @@ format behavior. A writable format fixture must bound storage, fail
 closed on unsupported operations and verify the result independently.
 No real drive, physical format, general Windows compatibility or release
 VID/PID was qualified.
+
+## Writable synthetic floppy and host restart
+
+2026-12-22 UTC · #29, MW-USB-02, T-USB-02, EXP-05. Private Windows
+build 26300 trial on 0da9838 plus a disposable SRAM fixture. Physical
+drives disconnected. The 6,460-byte image SHA-256 was
+`98a890263d3b830bc0e2bd0a233777adfb0d75eceb923be6d76369cff603b940`.
+The [overlay](../../../mountweazle/probes/windows/floppy_overlay.rs)
+uses 30,384 bytes plus a 512-byte assembly buffer. It holds uniform
+fills across 2,880 sectors and up to 48 arbitrary sectors. A partial
+sector is discarded on reset. Exhaustion must fail with residue.
+Host and emulator checks covered capacity, reuse and interrupted writes.
+
+The private harness matched the parent, port, single Microsoft floppy,
+device interface, volume GUID, geometry and synthetic boot sector.
+The operator approved dismount only for this disposable volume after
+two lock failures. Both format attempts targeted the rechecked GUID.
+
+- Quick FAT format exited 0 with 43 additional stored sectors and no
+  FORMAT UNIT. Raw readback confirmed both FAT12 copies and MWQUICK.
+  A flushed 8,193-byte MWCHECK.BIN matched via file API and independent
+  traversal of 17 clusters (SHAKE256 of ASCII "MW synthetic file verification"
+  with 8,193 output bytes).
+- Full format exited 4 at 0% with an IOCTL error. Five FORMAT UNIT
+  attempts hit the unsupported OUT path which stalls both endpoints.
+  USB resets rose from 2 to 12. Stored sectors stayed at 118 with no
+  pool exhaustion. All 1,474,560 bytes matched before and after failure,
+  SHA-256 `7b7d66f792335719369d9b74058b8584f87f24a84e03da9ab7ca86b0d1fae745`.
+  Next isolate parameter handling and BOT failure recovery in simulation.
+  Full formatting and physical media remain unqualified.
+
+**Bench hold.** Safe eject succeeded on retry (problem 47). The operator
+reported immediate PC restart on PC/hub-end removal. GW USB remains
+unplugged. Probe and external power continuity unknown. Windows booted
+at 21:53 local on Dec 21 with events 41 and 6008, bugcheck code zero,
+no new dump observed. Cause unknown. No stock reset or post-restart SWD
+verification. Reassess host stability and isolation before resuming.
+Private logs and images remain under ignored .session/format858.
+
+## Synthetic FORMAT UNIT follow-up
+
+2026-12-22 UTC · #24, #29, T-USB-02. The isolated board still ran the
+original SRAM probe after the PC boot. SWD counters agreed with the last
+readback. After verifying the image and guards, reset returned to the
+stock vector table with debug disabled. Independent stock preflight
+passed. No programming, physical drives or GW USB reconnect.
+
+The operator reports other USB-associated restarts and a similar incident
+predating the debugger. The other incidents' debugger states are unknown.
+Check host USB filters, cabling and independent supply paths separately.
+An earlier Plug and Play crash identified a USB monitor driver, while the
+four later unexpected boots provided no bugcheck code. No causal finding.
+Avoid repeated hot-plug on this host. Keep the live gate open pending an
+isolated setup. The detailed host inventory stays private.
+
+The [RAM overlay](../../../mountweazle/probes/windows/floppy_overlay.rs)
+implements a restricted UFI 1.0 §4.1 tables 5–8 operation. Verified
+ufi.pdf against the [reference manifest](reference-manifest.json),
+SHA-256 `f7348c60fa398fd6d733dcd0422d0bbe07219c4ef615decced6ffa697656ad18`.
+Only the 12-byte command plus explicit 12-byte list, matching 2,880 ×
+512 descriptor, default or 1:1 interleave, no certification and synchronous
+completion are supported. Require cylinder zero for whole disk. Fill
+with F6h as a fixture choice. This subset excludes implicit/no-list forms,
+other geometries, physical operations and general UFI compliance.
+
+Run from repository root (also in the host quality workflow):
+
+```sh
+rustc --edition 2024 -Dwarnings --test mountweazle/probes/windows/floppy_overlay.rs -o /tmp/mw-overlay-tests
+/tmp/mw-overlay-tests
+```
+
+Four host tests passed including 160 track/side combinations. The local
+private adapter advertises the descriptor, receives the parameter packet
+before sending status, and maps invalid command/parameter fields to
+05/24 and 05/26. Cortex-M4 emulation passed these cases, an interrupted
+OUT, invalid packet sizes with stall/reset, adjacent track preservation,
+whole-format read sampling and post-format rewrite. Image 6,952 bytes
+(+492, 1,240 remaining in the isolated code window), observed stack
+watermark 1,256 bytes, unchanged overlay. Private image SHA-256
+`9f59f549c3d237a741fbc346b003f57687e53f9724a21afc7d61a425819550d7`.
+The adapter, emulator log and non-distributable artifacts stay in ignored
+.session/unit867. The original host trace recorded the opcode only.
+Capture actual CDB and list shape before inferring Windows support.
+The new image has not run on hardware. No qualification or ADR change.
+
+The follow-up private trace build preserves the first FORMAT wrapper
+and its 12-byte list when accepted for OUT, across bus resets. It uses
+48 spare mailbox bytes. It does not log ordinary sector data. Repeated
+emulation also checked short/oversized parameter transfers, stalls, reset
+recovery and first-record retention. All 16 loader simulations passed.
+Image 7,028 bytes (1,164 spare), observed stack writes 1,264 bytes,
+SHA-256 `6bc28fa536e88d86e909761618f037979378d403a011e416d5b56736da58b853`.
+No probe execution of either new build. A USB isolator on one branch
+alone leaves a ground path via the other branch (debugger SWD ground or
+GW USB). Account for board mounting and supply returns before attributing
+any difference to isolation. Keep SWD ground intact during use.
