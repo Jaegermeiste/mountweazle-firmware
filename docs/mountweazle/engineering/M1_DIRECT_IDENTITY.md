@@ -610,3 +610,87 @@ reported PC reset, firmware flash or physical media operation. Private
 evidence in .session/occupied916 includes base-occupied.log, first and
 repeat geometry and verification logs, baseline.json, compare.json,
 stockpre.log and released.log.
+
+## Additional PC geometry probes
+
+2026-12-22 UTC · M1 #29 · MW-USB-02, T-USB-02, MW-SEC-01 · ADR-002,
+ADR-004. Offline only on 2d2c52d plus the local changes. These synthetic
+probes inform the later MW-MED-06 matrix. They authorize no physical
+drive profile, new codec, ED product commitment or write operation.
+
+| Target | Cylinders × heads × sectors | Blocks of 512 B | Windows MEDIA_TYPE to check |
+|---|---|---:|---|
+| 5.25 DD | 40 × 2 × 9 | 720 | 6 F5_360_512 |
+| 5.25 HD | 80 × 2 × 15 | 2400 | 1 F5_1Pt2_512 |
+| 3.5 DD control | 80 × 2 × 9 | 1440 | 5 F3_720_512 |
+| 3.5 HD control | 80 × 2 × 18 | 2880 | 2 F3_1Pt44_512 |
+| 3.5 ED experiment | 80 × 2 × 36 | 5760 | 3 F3_2Pt88_512 |
+
+### Windows discrimination test
+
+[Microsoft MEDIA_TYPE](https://learn.microsoft.com/en-us/windows/win32/api/winioctl/ne-winioctl-media_type)
+defines distinct media codes even for identical capacities. The
+[historical SFloppy sample](https://github.com/Systemofwindows/Windows-Driver-Samples/blob/master/storage/sfloppy/src/floppy.c)
+maps 2,400 × 512 in its USB table to 17 (F3_1Pt2_512, Toshiba 3.5-inch).
+That table also lacks the 360K and 2.88M tuples. This is a hypothesis
+source only. Confirm the installed Windows 11 driver independently.
+
+1. Use the isolated, externally powered bench and existing private SRAM
+   safeguards. Require separate live authorization and stock preflight.
+   Keep the physical drives disconnected. Start with the 1.2M and 360K
+   pair, then 2.88M and the 1.44M control, with diagnostics letterless.
+   Reset through stock between images after safe removal and confirmed
+   USB disconnect. Leave all devices read-only and decline format prompts.
+2. Capture each USB child, product, role VPD, driver/service, interface
+   path and actual letter. Match by interface before querying. Record
+   missing children, generic disk binding, errors and timeouts independently.
+3. Capture IOCTL_DISK_GET_DRIVE_GEOMETRY and every result from
+   IOCTL_DISK_GET_MEDIA_TYPES separately. Preserve numeric MediaType
+   and all geometry fields. Compare against READ CAPACITY, READ FORMAT
+   CAPACITIES, the boot sector and the table. A 1.2M result of 17 has
+   the correct block geometry but does not demonstrate 5.25-inch identity.
+   A single advertised size cannot demonstrate a multi-format mechanism.
+   No format or write inference follows from either query.
+4. Repeat after safe eject and a port cycle. Compare the two identity
+   chains and check letterless diagnostic file hashes and CDC binding.
+   An unsupported capacity must remain visible in the results. Never
+   substitute a different geometry to obtain a letter.
+
+### Offline results
+
+The Rust tests exercise 13,200 sectors across all five FAT12 layouts,
+including both FATs, capacity, bounds, write protection and rejection of
+the added formats by the existing UFI-only planner. The private 08/06/50
+fixture derives capacity from the selected medium. ARM emulation exercised
+the above pairs and the original 1.44M/720K control, including the matching
+LUN echo, format-capacity descriptor, out-of-range reads, OUT rejection,
+reset, CDC and the diagnostic partition. No live Windows results for the
+three new sizes. No production firmware, PMA or persistence change.
+
+| Private pair | Image bytes | SHA-256 |
+|---|---:|---|
+| Control | 6204 | 283556a2e5acc9fe1a70addf7e3f8385a7c25daa8420801062028661b05dc439 |
+| 1.2M / 360K | 6296 | 682cca7c490eeeda05d0503b36ff786931a244cef1b0977487c225ae65fffd8e |
+| 2.88M / 1.44M | 6304 | 002ff9776937699bd5c1779ac4082c63dd1615afd3a0ae5e480a6182c14b3b9d |
+
+Prior control 6,200 bytes. Maximum delta +104 bytes, 1,888 bytes left
+in the 8,192-byte loader envelope. Diagnostic spans unchanged. Exercised
+stack 1,256 bytes in each simulation. Private .session/geometry930 holds
+pairs.py, pin_pairs.py, pairs.log and 16 passing loader mocks per image.
+Run mountweazle/quality/rust.sh check and coverage for the durable host
+regressions. On Rust 1.100.1 both debug and release passed 31 synthetic
+tests, with 4,011/4,033 executable core lines covered. Only the line
+number of the existing defensive UFI rejection moved in the gate.
+
+### Flippy disks
+
+[Upstream flippy notes](https://github.com/keirf/greaseweazle/wiki/Flippy-Disks)
+describe independently recorded surfaces, index-hole alignment, head
+offset and reverse capture. A V4.1 alone cannot ensure the mechanism can
+read the reverse side. Preserve the upstream Flux path. A proposed later
+Mount simulation would change the media generation on one drive, discard
+stale reads, signal medium change and check distinct sector patterns on
+the same LUN across front/back/front. Do not infer the orientation, expose
+two simultaneous drives, or assume a PC filesystem from the capacity.
+A modified drive reading both surfaces in one pass needs separate reversal
+and alignment handling. This proposal adds no physical support.

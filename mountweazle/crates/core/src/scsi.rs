@@ -11,50 +11,118 @@ pub enum Medium {
     Diagnostic,
     Synthetic1440,
     Synthetic720,
+    Synthetic360,
+    Synthetic1200,
+    Synthetic2880,
 }
+
+/// Read-only FAT12 probe parameters. No drive timing or write capability.
+struct FloppyLayout {
+    cylinders: u16,
+    track_sectors: u8,
+    cluster_sectors: u8,
+    fat_sectors: u8,
+    root_entries: u8,
+    media_descriptor: u8,
+    serial: u8,
+}
+
+impl FloppyLayout {
+    const HEADS: u8 = 2;
+    const fn blocks(&self) -> u16 {
+        self.cylinders * Self::HEADS as u16 * self.track_sectors as u16
+    }
+}
+
 impl Medium {
+    const fn layout(self) -> Option<FloppyLayout> {
+        Some(match self {
+            Self::Scratch | Self::Diagnostic => return None,
+            Self::Synthetic1440 => FloppyLayout {
+                cylinders: 80,
+                track_sectors: 18,
+                cluster_sectors: 1,
+                fat_sectors: 9,
+                root_entries: 224,
+                media_descriptor: 0xf0,
+                serial: 1,
+            },
+            Self::Synthetic720 => FloppyLayout {
+                cylinders: 80,
+                track_sectors: 9,
+                cluster_sectors: 2,
+                fat_sectors: 3,
+                root_entries: 112,
+                media_descriptor: 0xf9,
+                serial: 2,
+            },
+            Self::Synthetic360 => FloppyLayout {
+                cylinders: 40,
+                track_sectors: 9,
+                cluster_sectors: 2,
+                fat_sectors: 2,
+                root_entries: 112,
+                media_descriptor: 0xfd,
+                serial: 3,
+            },
+            Self::Synthetic1200 => FloppyLayout {
+                cylinders: 80,
+                track_sectors: 15,
+                cluster_sectors: 1,
+                fat_sectors: 7,
+                root_entries: 224,
+                media_descriptor: 0xf9,
+                serial: 4,
+            },
+            Self::Synthetic2880 => FloppyLayout {
+                cylinders: 80,
+                track_sectors: 36,
+                cluster_sectors: 2,
+                fat_sectors: 9,
+                root_entries: 240,
+                media_descriptor: 0xf0,
+                serial: 5,
+            },
+        })
+    }
+
     pub const fn blocks(self) -> u32 {
-        match self {
-            Self::Scratch => 2,
-            Self::Diagnostic => crate::diagnostic_disk::DISK_SECTORS,
-            Self::Synthetic1440 => 2880,
-            Self::Synthetic720 => 1440,
+        match self.layout() {
+            Some(layout) => layout.blocks() as u32,
+            None if matches!(self, Self::Diagnostic) => crate::diagnostic_disk::DISK_SECTORS,
+            None => 2,
         }
     }
     pub const fn floppy(self) -> bool {
-        matches!(self, Self::Synthetic1440 | Self::Synthetic720)
+        self.layout().is_some()
     }
     /// Generate one sector of an empty, write-protected IBM PC FAT12 fixture.
     pub fn synthetic_sector(self, lba: u32, out: &mut [u8; BLOCK]) -> Result<(), Sense> {
-        if !self.floppy() || lba >= self.blocks() {
+        let layout = self.layout().ok_or(Sense::BAD_ADDRESS)?;
+        if lba >= u32::from(layout.blocks()) {
             return Err(Sense::BAD_ADDRESS);
         }
-        let hd = matches!(self, Self::Synthetic1440);
-        let fat = if hd { 9 } else { 3 };
-        let media = if hd { 0xf0 } else { 0xf9 };
         out.fill(0);
         if lba == 0 {
             out[..3].copy_from_slice(&[0xeb, 0x3c, 0x90]);
             out[3..11].copy_from_slice(b"MW TEST ");
-            out[11..13].copy_from_slice(&512u16.to_le_bytes());
-            out[13] = if hd { 1 } else { 2 };
+            out[11..13].copy_from_slice(&(BLOCK as u16).to_le_bytes());
+            out[13] = layout.cluster_sectors;
             out[14] = 1;
             out[16] = 2;
-            const HD_ROOT_ENTRIES: u8 = 224;
-            const DD_ROOT_ENTRIES: u8 = 112;
-            out[17] = if hd { HD_ROOT_ENTRIES } else { DD_ROOT_ENTRIES };
-            out[19..21].copy_from_slice(&(self.blocks() as u16).to_le_bytes());
-            out[21] = media;
-            out[22] = fat;
-            out[24] = if hd { 18 } else { 9 };
-            out[26] = 2;
+            out[17] = layout.root_entries;
+            out[19..21].copy_from_slice(&layout.blocks().to_le_bytes());
+            out[21] = layout.media_descriptor;
+            out[22] = layout.fat_sectors;
+            out[24] = layout.track_sectors;
+            out[26] = FloppyLayout::HEADS;
             out[38] = 0x29;
-            out[39] = if hd { 1 } else { 2 };
+            out[39] = layout.serial;
             out[43..54].copy_from_slice(b"MW RAM TEST");
             out[54..62].copy_from_slice(b"FAT12   ");
             out[510..].copy_from_slice(&[0x55, 0xaa]);
-        } else if lba == 1 || lba == 1 + u32::from(fat) {
-            out[..3].copy_from_slice(&[media, 0xff, 0xff]);
+        } else if lba == 1 || lba == 1 + u32::from(layout.fat_sectors) {
+            out[..3].copy_from_slice(&[layout.media_descriptor, 0xff, 0xff]);
         }
         Ok(())
     }
@@ -144,6 +212,9 @@ pub fn prepare(
                 Medium::Scratch => b"RAM SCRATCH     ",
                 Medium::Synthetic1440 => b"SYNTHETIC 1.44M ",
                 Medium::Synthetic720 => b"SYNTHETIC 720K  ",
+                Medium::Synthetic360 => b"SYNTHETIC 360K  ",
+                Medium::Synthetic1200 => b"SYNTHETIC 1.2M  ",
+                Medium::Synthetic2880 => b"SYNTHETIC 2.88M ",
             });
             reply[32..36].copy_from_slice(b"0001");
             Ok(Operation::Reply(
@@ -267,7 +338,7 @@ pub fn prepare_ufi_read(
     reply: &mut [u8; REPLY_BYTES],
 ) -> Result<Operation, Sense> {
     reply.fill(0);
-    if !medium.floppy() || cdb.len() != 12 {
+    if !matches!(medium, Medium::Synthetic720 | Medium::Synthetic1440) || cdb.len() != 12 {
         return Err(Sense::BAD_FIELD);
     }
     const READ_12: u8 = 0xa8;

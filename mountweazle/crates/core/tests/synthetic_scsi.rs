@@ -1592,3 +1592,130 @@ fn capacity_compatibility_preserves_strict_planner_rejections() {
         );
     }
 }
+
+#[test]
+fn read_only_pc_geometry_probes_agree_across_fat_and_scsi() {
+    use mountweazle_core::scsi::{self, Medium, Operation, Sense};
+    // Independent BPB vectors: total sectors, sectors/track, sectors/cluster,
+    // sectors/FAT, root entries, FAT media descriptor and INQUIRY product.
+    let cases = [
+        (
+            Medium::Synthetic360,
+            720u16,
+            9,
+            2,
+            2u8,
+            112,
+            0xfd,
+            b"SYNTHETIC 360K  ",
+        ),
+        (
+            Medium::Synthetic720,
+            1440,
+            9,
+            2,
+            3,
+            112,
+            0xf9,
+            b"SYNTHETIC 720K  ",
+        ),
+        (
+            Medium::Synthetic1200,
+            2400,
+            15,
+            1,
+            7,
+            224,
+            0xf9,
+            b"SYNTHETIC 1.2M  ",
+        ),
+        (
+            Medium::Synthetic1440,
+            2880,
+            18,
+            1,
+            9,
+            224,
+            0xf0,
+            b"SYNTHETIC 1.44M ",
+        ),
+        (
+            Medium::Synthetic2880,
+            5760,
+            36,
+            2,
+            9,
+            240,
+            0xf0,
+            b"SYNTHETIC 2.88M ",
+        ),
+    ];
+    let mut serials = std::collections::BTreeSet::new();
+    for (medium, total, track, cluster, fat, root, descriptor, product) in cases {
+        let blocks = u32::from(total);
+        let mut reply = [0; scsi::REPLY_BYTES];
+        let sense = Sense::default();
+        assert!(matches!(
+            scsi::prepare(&[0x12, 0, 0, 0, 36, 0], sense, medium, &mut reply),
+            Ok(Operation::Reply(36))
+        ));
+        assert_eq!(reply[1], 0x80);
+        assert_eq!(&reply[16..32], product);
+        assert!(matches!(
+            scsi::prepare(
+                &[0x25, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+                sense,
+                medium,
+                &mut reply
+            ),
+            Ok(Operation::Reply(8))
+        ));
+        assert_eq!(&reply[..4], &(blocks - 1).to_be_bytes());
+        assert_eq!(&reply[4..8], &512u32.to_be_bytes());
+        let mut sector = [0; BLOCK];
+        medium.synthetic_sector(0, &mut sector).unwrap();
+        assert_eq!(&sector[11..19], &[0, 2, cluster, 1, 0, 2, root, 0]);
+        assert_eq!(&sector[19..21], &total.to_le_bytes());
+        assert_eq!(&sector[21..28], &[descriptor, fat, 0, track, 0, 2, 0]);
+        assert_eq!(&sector[510..], &[0x55, 0xaa]);
+        assert!(serials.insert(sector[39..43].to_vec()));
+        let overhead = 1 + 2 * u32::from(fat) + u32::from(root) * 32 / 512;
+        let clusters = (blocks - overhead) / u32::from(cluster);
+        assert!(clusters < 4085 && (clusters + 2) * 12 <= u32::from(fat) * 512 * 8);
+        for lba in 1..blocks {
+            sector.fill(0xa5);
+            medium.synthetic_sector(lba, &mut sector).unwrap();
+            let mut expected = [0; BLOCK];
+            if lba == 1 || lba == 1 + u32::from(fat) {
+                expected[..3].copy_from_slice(&[descriptor, 255, 255]);
+            }
+            assert_eq!(sector, expected, "{blocks} sectors, LBA {lba}");
+        }
+        assert_eq!(
+            medium.synthetic_sector(blocks, &mut sector),
+            Err(Sense::BAD_ADDRESS)
+        );
+        let mut command = [0x28, 0, 0, 0, 0, 0, 0, 0, 1, 0];
+        command[2..6].copy_from_slice(&(blocks - 1).to_be_bytes());
+        assert!(
+            matches!(scsi::prepare(&command,sense,medium,&mut reply),Ok(Operation::Read{start,bytes:512}) if start==(blocks as usize-1)*512)
+        );
+        command[8] = 2;
+        assert_eq!(
+            scsi::prepare(&command, sense, medium, &mut reply).err(),
+            Some(Sense::BAD_ADDRESS)
+        );
+        command[8] = 1;
+        command[0] = 0x2a;
+        assert_eq!(
+            scsi::prepare(&command, sense, medium, &mut reply).err(),
+            Some(Sense::PROTECTED)
+        );
+        if !matches!(medium, Medium::Synthetic720 | Medium::Synthetic1440) {
+            assert_eq!(
+                scsi::prepare_ufi_read(&[0; 12], sense, medium, &mut reply).err(),
+                Some(Sense::BAD_FIELD)
+            );
+        }
+    }
+}
