@@ -303,3 +303,28 @@ impl Split {
         self.primary.notified(ticket, idle_and_acked)
     }
 }
+
+impl Attachment {
+    /// Construct one disposable complete-transfer simulator for a configured
+    /// floppy LUN. Keep the object across commands. Diagnostics never use it.
+    pub fn ram_floppy<'a>(
+        &self,
+        lun: u8,
+        medium: Medium,
+        protected: bool,
+        slots: &'a mut [scsi::floppy::Sector],
+    ) -> Result<scsi::floppy::RamFloppy<'a>, Sense> {
+        if lun > self.max_lun {
+            return Err(Sense::BAD_FIELD);
+        }
+        let drive = usize::from(self.first == Role::DriveB) + usize::from(lun);
+        scsi::floppy::RamFloppy::new(
+            self.subclass,
+            self.drives[drive].ok_or(Sense::BAD_FIELD)?,
+            lun,
+            medium,
+            protected,
+            slots,
+        )
+    }
+}

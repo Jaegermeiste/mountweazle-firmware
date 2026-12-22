@@ -1,0 +1,22 @@
+opcode,command,ufi_1_0_section,scsi_cdb_bytes,synthetic_behavior,limits
+00,TEST UNIT READY,4.16,6,Inserted RAM medium,No real readiness or change detection
+01,REZERO UNIT,4.12,6,Seek to zero,Historical command only
+03,REQUEST SENSE,4.11,6,Per-drive fixed sense,No physical LBA reporting
+04,FORMAT UNIT,4.1,12,Track or disk fill,USB floppy descriptor profile only
+12,INQUIRY,4.2,6,Standard identity,No new VPD support
+1B,START STOP UNIT,4.15,6,Motor state and implicit restart,Eject rejected
+1D,SEND DIAGNOSTIC,4.14,6,Check stored sectors,Default self-test only
+1E,PREVENT ALLOW MEDIUM REMOVAL,4.6,6,Allow succeeds and prevent fails,No lock hardware
+23,READ FORMAT CAPACITIES,4.10,10,Current geometry,Declined for generic SCSI policy
+25,READ CAPACITY,4.9,10,Last LBA and block length,PMI unsupported
+28,READ (10),4.7,10,Checked RAM read,Zero flags
+2A,WRITE (10),4.18,10,Staged RAM write,Bounded overlay
+2B,SEEK (10),4.13,10,Position within medium,Historical command only
+2E,WRITE AND VERIFY,4.20,10,Write then read and compare,ByteChk zero
+2F,VERIFY,4.17,10,Recompute stored CRC,ByteChk zero
+55,MODE SELECT (10),4.3,10,Validate immutable mode page,PF required and SP rejected
+5A,MODE SENSE (10),4.4,10,Fixed pages and WP,No saved values
+A8,READ (12),4.8,12,Checked RAM read,Zero flags
+AA,WRITE (12),4.19,12,Staged RAM write,Bounded overlay
+1A,MODE SENSE (6),-,6,Short header and same pages,No block descriptors
+35,SYNCHRONIZE CACHE (10),-,10,Synchronous RAM backing,Whole device only

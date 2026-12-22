@@ -524,3 +524,6 @@ impl DriveAttachment {
         }
     }
 }
+
+#[path = "floppy_commands.rs"]
+pub mod floppy;

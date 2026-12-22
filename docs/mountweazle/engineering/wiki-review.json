@@ -1,10 +1,10 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-22 · #52 reviewed What you can do today and Hardware setup. Private synthetic Windows bench records and split BOT host prototype only. The new INI option is not available in released firmware. No user setup or wiring changes.",
+  "review": "2026-12-22 · #52 reviewed What you can do today and Hardware setup. The command profiles write only simulated host RAM. No released features, installation steps, default subclass or hardware instructions change.",
   "reviewed": {
     "artwork": "d61f8fda2cad114ee56a96fa2b25619655e243480a0d518d0edfff7e80f596b9",
-    "engineering": "55ef1de2b4627270837124e1623bfee4cca6a01f6ed6c4cb24f814671b680de5",
-    "firmware": "2822f65c64a36977da15637c49c410c2cfbb766186bbc2f02f5c314f6539a92a",
+    "engineering": "434735a27dc64f3e1f9a5f36f07aad4941c11d778d6c2eb1a0805617f17eda26",
+    "firmware": "6321afe9f51de6291c990afad8543bbd2ac319dc6e17c9fcc7231cb5761a944b",
     "project and support": "09d2e2ddd77740a37a3a810b9654b7604cafec28c58893ee38a920264df5bb1f",
     "tools and delivery": "51f66db416a454cd6fec6e48d08ef04a05147be436c96ee9ed0cd28b9ff62a73",
     "wiki": "bad6d1cb54ab87137fdfea3f6ec16ee50ce7c0b7"

@@ -12,6 +12,12 @@ The installed MCU marking establishes 256 KiB nominal flash. The owner approved 
 
 ## M1 — Transport and early observability
 
+2026-12-22 · #24 / #29 · MW-SCSI-01 / T-SCSI-01.
+The [RAM command matrix](engineering/M1_COMMANDS.md) covers 19 UFI
+opcodes and 21 transparent-profile commands locally. Device integration,
+Windows binding and physical verification remain open. UFI is the
+preferred future default pending validation. SCSI remains active.
+
 2026-12-22 · #24 / #26 / #28 / #29 · [Split USB prototype](engineering/M1_SPLIT_USB.md).
 Host tests passed with two independent BOT channels and SCSI or UFI on
 the floppy interface. Windows binding and integrated resource checks

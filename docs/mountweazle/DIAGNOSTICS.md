@@ -55,7 +55,9 @@ floppy_subclass=SCSI
 ```
 
 Omission selects SCSI. Values SCSI and UFI are ASCII case-insensitive.
-Both drives share the choice. UFI is experimental and read-only. Leave
+Both drives share the choice. UFI remains experimental. The split USB
+planner is read-only. [Writable command tests](engineering/M1_COMMANDS.md)
+use disposable simulated sectors. Leave
 presentation at Floppy on both drives for UFI. Auto and Generic require
 SCSI. Diagnostics always use SCSI. Transport stays BOT. Duplicate or
 unsupported values invalidate the candidate. Use ordinary spaces or tabs
