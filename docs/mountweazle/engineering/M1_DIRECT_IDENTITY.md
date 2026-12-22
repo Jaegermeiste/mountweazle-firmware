@@ -995,3 +995,89 @@ and SWD readback. Each run ended with safe eject, physical data cable
 removal, reset to running stock with debug disabled and SWD preflight.
 Local scripts and captures in `.session/mixed970`. No flashing or
 physical drive operations. No production image changes.
+
+## Fresh FAT identifiers, indexing and binding after reconnect
+
+2026-12-22 UTC · M1 #29 · MW-USB-02, T-USB-02, MW-SEC-01 · ADR-002,
+ADR-004. Private SRAM-only probes on the same Windows host and USB
+port, based on `7702070` plus local instrumentation. No physical drives.
+
+### Fresh serials on writable generic storage
+
+Image 7,420 bytes, emulated stack 1,272 bytes, SHA-256
+`3e21093249052e14f911f959c27754ace6420cf08d3ece1d59468ffa2449b4fc`.
+Repeat the writable pair above with only FAT boot bytes 39–42 changed
+to new little-endian volume serials 0x4D5736A1 and 0x4D57EDA2. Same
+BPB layouts, labels, initial FATs, PROBE.TXT, USB and role identities,
+26 sector slots per role. No drive-letter override in this trial.
+
+Windows confirmed the new serials on H: (360K) and I: (ED), both
+Healthy/OK with dirty flags clear before controlled file creation.
+No operator warning. Even before test file creation the controller
+observed 18 write commands and 37 sector stores, 12/13 occupied
+slots. The same two exclusive 27-byte writes, flush and readback
+passed. Before eject, both volumes remained healthy, 32 cumulative
+write commands, 103 stores and 13/14 slots used. Both FAT copies
+agreed per volume and boot byte 37 was zero at both samples.
+A normal eject failed (23, veto type 0), with a corresponding
+SearchIndexer.exe event 225. A bounded normal retry succeeded (47
+after eject) with Windows Search still running.
+
+After physical same-port USB reconnect with power maintained both
+volumes remained healthy, clean and warning-free. H/I, both initial
+files, both new files and all 14 letterless diagnostic hashes matched.
+Two samples separated by a 30-second wait showed the same 456 reads
+(6,090 blocks), 32 writes and 103 stores. No OUT reject or full store.
+SearchIndexer again blocked the first eject. A normal retry succeeded
+without service changes. No data traffic in that interval did not
+guarantee release. The helper revalidated identity on each attempt.
+
+The scan warning did not reproduce. A single fresh pair cannot
+separate prior host state, serial reuse and timing. Retain the original
+failure and test repeated clean builds with reused versus fresh serials
+before adopting an identity change. Prefer a bounded normal retry with
+identity validation. Keep a persistent veto visible, wait for release
+and never infer safe removal from inactivity alone.
+
+### Driver choice across enumeration with changed media
+
+Image 7,000 bytes, emulated stack 1,264 bytes, SHA-256
+`468d496e83af68cea42403a77a0221011e7663c75d57edc754bc22e04d6d2a19`.
+Read-only, same USB and role identities, one current descriptor.
+LUN 0 keeps the synthetic 360K inquiry name as capacity changes.
+LUN 1 is a fixed 1.2M control with its own FAT serial and CTRL marker.
+Use the model string to track the logical device and the contents of
+PROBE.TXT to track its medium. Neither the name nor geometry alone
+identifies both. Power remains on through each data disconnect.
+
+| Observation | LUN 0 | LUN 1 |
+|---|---|---|
+| Initial enumeration | H: disk, 360K | A: sfloppy, CTRL |
+| Change to 1.2M in place | H: disk, 1200 | A: sfloppy, CTRL |
+| Reconnect at 1.2M | A: sfloppy, 1200 | B: sfloppy, CTRL |
+| Change to 360K in place | A: sfloppy, file unavailable | B: sfloppy, CTRL |
+| Reconnect at 360K | H: disk, 360K | B: sfloppy, CTRL |
+
+Both roles' recorded PnP classification chains returned to their
+initial values. LUN 0 went GenDisk → GenSFloppy → GenDisk at USB
+enumerations. LUN 1 retained its classification throughout, yet its
+letter changed and stayed B: even with A: free. The final logical
+drive list and file reads confirmed B/H. No letter override. In-place
+360K under sfloppy still returned error 1785 for both geometry queries
+despite correct BPB and final sector. Two swaps, two change attentions,
+three USB configurations, 581 completed reads at last sample. All
+14 letterless diagnostic hashes passed on the last connection.
+All three normal safe ejections succeeded on the first attempt.
+
+**Implications for T-USB-02.** Track mechanism roles independently of
+host letters. A USB reconnect with different media can reclassify the
+device and change a sibling's letter. A role identifier alone cannot
+guarantee A/B on this host. Do not automate reconnects around live
+volumes. Retain the separate evaluation of generic presentation as a
+policy decision. No evidence here of cross-host or reboot persistence.
+
+Both probes passed ARM emulation, 16 loader mock checks each, SWD
+readback and stock preflight after safe eject, physical disconnect
+and reset. Local scripts and private captures in `.session/rebind990`.
+No service changes, repair, flash writes or physical drive operations.
+No production build impact.

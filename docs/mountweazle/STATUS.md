@@ -12,6 +12,12 @@ The installed MCU marking establishes 256 KiB nominal flash. The owner approved 
 
 ## M1 — Transport and early observability
 
+2026-12-22 · #29. [Fresh serials and changed-media reconnect](engineering/M1_DIRECT_IDENTITY.md#fresh-fat-identifiers-indexing-and-binding-after-reconnect)
+did not reproduce the repair prompt. SearchIndexer vetoed each writable
+eject once, then normal retries worked. With changed media Windows
+reclassified LUN 0 from generic H: to floppy A: and back. The unchanged
+control moved A: to B: and stayed B: with A: free. Keep T-USB-02 open.
+
 2026-12-22 · #29. [Mixed and writable trials](engineering/M1_DIRECT_IDENTITY.md#mixed-device-order-changes-and-writable-fallback)
 gave A: to the floppy in either order. Generic H: read 360K → 1.2M
 → 360K, while floppy A: lost file access at 360K. Temporary A/B and
