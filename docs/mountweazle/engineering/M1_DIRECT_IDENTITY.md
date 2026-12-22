@@ -575,3 +575,38 @@ SHA-256 values for private.sram and spans.bin respectively
 This covers the combined letterless scenario from the dual-format record.
 Occupied letters, restart, resume, persistent configuration and the cause
 of earlier host resets remain separate. A port cycle leaves SRAM powered.
+
+## Occupied A and B on Windows
+
+2026-12-22 UTC · #29 · MW-USB-02, T-USB-02 · ADR-002, ADR-004.
+Repeated the preceding three-LUN experiment on the same Windows 11 host
+and port with the identical read-only SRAM image. Two newly generated
+4 MiB GPT VHDs occupied A: and B: before connection. Each was mounted
+read-only and checked by image path, disk and partition GUID, and FAT
+label. No letters were assigned manually to the GW.
+
+| Device | Free-letter control | Occupied | Occupied after port cycle |
+|---|---|---|---|
+| Synthetic 1.44 MB | A: | H: | H: |
+| Synthetic 720 KB | B: | I: | I: |
+| MOUNTWEAZLE | No letter | No letter | No letter |
+
+Both reservations retained their labels and volume paths. DOS device
+targets matched the respective floppy interfaces. Both Microsoft sfloppy
+geometries, identifier chains and driver bindings matched the free-letter
+control and the repeat. COM5 remained available. All 14 diagnostic hashes
+matched twice via the volume GUID. The controller reported 254 read
+completions, 2,998 blocks, 60 capacity commands and zero OUT rejects.
+Both normal ejections succeeded on the first attempt.
+
+Windows preserved the existing assignments on this host. H: and I: are
+observations, not reserved fallback letters. Identify drives by device
+and geometry before use. This run does not cover a single occupied
+letter, restart, resume or another host.
+
+After disconnect, SWD verified the return to stock. Both VHDs detached,
+both letters were released and both image hashes were unchanged. No
+reported PC reset, firmware flash or physical media operation. Private
+evidence in .session/occupied916 includes base-occupied.log, first and
+repeat geometry and verification logs, baseline.json, compare.json,
+stockpre.log and released.log.
