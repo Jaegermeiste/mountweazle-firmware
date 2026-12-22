@@ -12,12 +12,11 @@ The installed MCU marking establishes 256 KiB nominal flash. The owner approved 
 
 ## M1 — Transport and early observability
 
-2026-12-22 · #29. [Synthetic FAT12 quick format](engineering/M1_DIRECT_IDENTITY.md#writable-synthetic-floppy-and-host-restart)
-and independent file verification passed. Full format failed on unsupported
-FORMAT UNIT with the entire image unchanged. Bench on hold following host
-restart at USB removal. Stock return independently verified. The new
-[FORMAT UNIT subset](engineering/M1_DIRECT_IDENTITY.md#synthetic-format-unit-follow-up)
-passed host and ARM emulator tests. Live full format and T-USB-02 remain open.
+2026-12-22 · #24, #29. [Windows full format](engineering/M1_DIRECT_IDENTITY.md#live-windows-full-format)
+passed on one disposable 1.44 MB synthetic floppy following the earlier
+[quick format and failed full attempt](engineering/M1_DIRECT_IDENTITY.md#writable-synthetic-floppy-and-host-restart).
+Both FATs and a 17-cluster file were independently verified. Stock restored.
+Host reset cause unresolved. T-USB-02 remains open.
 
 2026-12-22 · #24–29. [Live synthetic drive](engineering/M1_DIRECT_IDENTITY.md#first-live-transparent-scsi-control)
 tests mapped A: and B: through Microsoft sfloppy alongside H: diagnostics

@@ -373,3 +373,45 @@ No probe execution of either new build. A USB isolator on one branch
 alone leaves a ground path via the other branch (debugger SWD ground or
 GW USB). Account for board mounting and supply returns before attributing
 any difference to isolation. Keep SWD ground intact during use.
+
+## Live Windows full format
+
+2026-12-22 UTC · #24, #29, MW-USB-02, T-USB-02. On 609526d and the private
+7,028-byte trace build above (6bc28fa5…), the isolated V4.1 passed a full
+Windows 11 FAT format on a single disposable SRAM floppy. No flash or
+physical drives. This supersedes the previous live failure for this case.
+
+1. Verified no active forwarding. Temporarily stopped and disabled
+   usbipd and VBoxUSBMon. Confirmed absence of the forwarding process and
+   checked both states before the trial. Stock preflight, 16 loader
+   simulations, Cortex-M4 replay and SRAM image readback passed.
+2. Verified the USB parent, hub port, Microsoft sfloppy child, volume GUID
+   mapping, writable 80 × 2 × 18 × 512 geometry and fresh synthetic boot
+   signature. Used the verified GUID for a full FAT format with dismount
+   and label MWFULL. Never select the target by drive letter alone.
+3. Windows exited 0. The first 12-byte CDB was
+   `04170000000000000c000000` and the OUT list was
+   `00b0000800000b4000000200` (single track, cylinder 0, side 0).
+   Counted 160 FORMAT UNIT commands, zero OUT rejections, zero pool
+   exhaustion and no USB resets beyond the two at enumeration.
+   Only the first command was retained. The count alone cannot prove
+   unique coverage of every cylinder and side.
+4. Read all 2,880 sectors through the matched floppy interface. Geometry,
+   boot signature, MWFULL root label and both FAT12 copies passed.
+   SHA-256 `ad3057b6be7347bf84078fa09c69fa34e7ea6da67956d78e90fa5715c3226e39`.
+   Of 2,845 free sectors, 2,844 contained F6h. LBA 2879 was zero and
+   SWD showed explicit fill tag 1, distinct from pristine tag 0. The
+   trace cannot determine which host operation wrote the zeros.
+5. Wrote and flushed the same 8,193-byte MWCHECK.BIN pattern as above.
+   File API and independent raw traversal of 17 FAT clusters agreed,
+   SHA-256 `5149116a521d21d5a8d4f4b5a58cc246d4817eebf54da8cad93010d3ef5b2daa`.
+   Safe eject succeeded on retry. After unplug, verified the test image,
+   reset to stock and passed independent preflight. Restored and compared
+   both original service configurations and confirmed both running.
+
+The PC stayed responsive across this single cycle. The fixture and host
+service state both changed, so no causal conclusion about earlier resets
+is warranted. No live multi-LUN format, physical format, post-format
+remount or general qualification claimed. Private evidence in ignored
+.session/unit867 includes full872, verify872, tags872, filecheck872,
+stock872, stockpre872 and restored872 logs.

@@ -1,9 +1,9 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-22 · #52 reviewed What you can do today and Hardware setup. Synthetic FORMAT UNIT probe and private host investigation leave released behavior and hardware setup unchanged.",
+  "review": "2026-12-22 · #52 reviewed What you can do today and Hardware setup. Single-LUN disposable SRAM format evidence leaves public setup and released functionality unchanged.",
   "reviewed": {
     "artwork": "d61f8fda2cad114ee56a96fa2b25619655e243480a0d518d0edfff7e80f596b9",
-    "engineering": "bc03fea15f115b3755e8cabc65e7126bdd63f20d5f9a73b22ebefd81986ed76f",
+    "engineering": "1921a6ec62a28e8430a8f43005b0095591826ce9240a5b02b7688ece956fb616",
     "firmware": "8012769022d440aa0b9652ef45d102e52057d16d5f7052d7fc283862299cc76a",
     "project and support": "09d2e2ddd77740a37a3a810b9654b7604cafec28c58893ee38a920264df5bb1f",
     "tools and delivery": "6b71bfb5c6bef8a7bef473cc521b3fc88608504b969300a50611bf15845173f4",
