@@ -566,3 +566,25 @@ The controller stores the target once. Each exported stamp carries the
 optional synchronization anchor. A snapshot includes that stamp, so do
 not add the two increases together. No firmware RAM or flash allocation
 follows from these model layouts.
+
+## Connector routing during safety and timer service
+
+2026-12-22 · #30–33 · MW-SYS-02, MW-DRV-06. The simulation branch now
+includes development through 27a33aa. Hosted CI and CodeQL passed on the
+merge 7b4078e. The following local changes were tested separately.
+
+Use `tick_units`, `poll_safety_units`, `dispatch_units` and `poll_units`
+for physical-order input. The role-order APIs remain available to model
+callers that already translated their samples. The shared mapper retains
+the configured indices, never previous pin values. Delayed delivery checks
+freshness before invoking the sample provider. Missing input fails closed.
+
+The swapped two-role cases distinguish losing write permission on the
+selected unit from an unrelated connector change. They also exercise
+authorization loss during safety-only service, missing input, stale timer
+delivery and cancellation. Reproduce with `bash mountweazle/quality/rust.sh
+check drive-sim` and the corresponding coverage, branches, asan and
+valgrind modes. All 80 tests passed. Local LLVM recorded 1,071/1,079 lines,
+113/113 functions and 329/346 branch outcomes. Four reviewed line locations
+moved with the mapper. No coverage limit changed. These simulated events
+do not establish actual wiring, interrupt latency or hardware timing.

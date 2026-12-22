@@ -1,10 +1,10 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-22 · #52 and #53 reviewed What you can do today and Hardware setup. Offline FAT recovery and drive simulation leave released behavior and setup unchanged.",
+  "review": "2026-12-22 · #52 and #53 reviewed What you can do today and Hardware setup. Connector-order simulations and offline FAT replay change no user-facing setup or released drive behavior.",
   "reviewed": {
     "artwork": "d61f8fda2cad114ee56a96fa2b25619655e243480a0d518d0edfff7e80f596b9",
-    "engineering": "480e5db0c9422c2a9a6625fc5a8144d98413109c9b161e1a5f7d073eb092c294",
-    "firmware": "9421ab5ad19878d81fc1976111e9032c398f308752591a27d9c645f52f1470eb",
+    "engineering": "31ca2368543ca060cd4c30e894d9be584b61fac684cfbc3e6257b1ce8f9753a0",
+    "firmware": "5e79f157d4bc57b19b2f753eaf6be990de1b64c8f8546bbbbf430cfd5ec029ad",
     "project and support": "c0705ae768d4f1f7dfe22033a2e926e62584bf6851049a64bc84f09d526a5dee",
     "tools and delivery": "2c69e7dea260a88596a183df829430faf2165bf28a221827ba196e57564c339c",
     "wiki": "bad6d1cb54ab87137fdfea3f6ec16ee50ce7c0b7"

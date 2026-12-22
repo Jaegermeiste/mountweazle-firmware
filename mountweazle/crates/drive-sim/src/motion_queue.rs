@@ -49,6 +49,20 @@ impl MotionQueue {
         }
     }
 
+    /// Deliver connector-order samples only for a current, due request.
+    pub fn dispatch_units<'sample, const UNITS: usize>(
+        &mut self,
+        controller: &mut Controller<UNITS>,
+        now_ms: u64,
+        observe: impl FnOnce() -> (Checks, &'sample [Option<Signals>]),
+    ) -> Result<Dispatch, Denied> {
+        let map = controller.unit_mapper();
+        self.dispatch(controller, now_ms, || {
+            let (checks, units) = observe();
+            (checks, map(units))
+        })
+    }
+
     /// Service at most one turn. Retain early wakes and discard obsolete
     /// ones before sampling. A failed turn must never replay automatically.
     pub fn dispatch<const UNITS: usize>(
@@ -82,6 +96,17 @@ pub enum Poll {
 }
 
 impl MotionQueue {
+    /// Foreground fallback for missing timers, with physical connector order.
+    pub fn poll_units<const UNITS: usize>(
+        &mut self,
+        controller: &mut Controller<UNITS>,
+        now_ms: u64,
+        checks: Checks,
+        units: &[Option<Signals>],
+    ) -> Result<Poll, Denied> {
+        self.poll(controller, now_ms, checks, controller.unit_mapper()(units))
+    }
+
     /// Periodic foreground fallback, including when no interrupt arrived.
     /// Reconcile from the controller after one turn, even after a stall.
     pub fn poll<const UNITS: usize>(

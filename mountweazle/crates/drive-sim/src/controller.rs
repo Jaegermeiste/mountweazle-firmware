@@ -605,15 +605,35 @@ impl<const UNITS: usize> Controller<UNITS> {
         checks: Checks,
         units: &[Option<Signals>],
     ) -> Result<(), Denied> {
-        let mapped = self.profiles.map(|profile| {
-            profile
-                .and_then(|profile| units.get(profile.unit()).copied().flatten())
-                .unwrap_or(Signals {
-                    fault: true,
-                    ..Signals::default()
-                })
-        });
-        self.tick(now_ms, checks, mapped)
+        self.tick(now_ms, checks, self.unit_mapper()(units))
+    }
+
+    /// Safety observations use the same connector order as ordinary turns.
+    pub fn poll_safety_units(
+        &mut self,
+        now_ms: u64,
+        checks: Checks,
+        units: &[Option<Signals>],
+    ) -> Result<(), Denied> {
+        self.poll_safety(now_ms, checks, self.unit_mapper()(units))
+    }
+
+    /// Capture only routing, never pin samples. A queued observation must
+    /// read the current connector state after the ticket and deadline checks.
+    pub(crate) fn unit_mapper(
+        &self,
+    ) -> impl Fn(&[Option<Signals>]) -> [Signals; UNITS] + use<UNITS> {
+        let connectors = self.profiles.map(|profile| profile.map(Profile::unit));
+        move |units| {
+            connectors.map(|connector| {
+                connector
+                    .and_then(|index| units.get(index).copied().flatten())
+                    .unwrap_or(Signals {
+                        fault: true,
+                        ..Signals::default()
+                    })
+            })
+        }
     }
 
     /// Signals are supplied in logical role order after the fixture maps pins.

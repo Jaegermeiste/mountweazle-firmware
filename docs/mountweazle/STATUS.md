@@ -1414,3 +1414,9 @@ identity unassigned. Local [#29 evidence review](engineering/M1_DIRECT_IDENTITY.
 now flags missing or conflicting parent observations across roles. All 57
 engineering and 28 synthetic SCSI tests passed. No live device observations
 were made. Direct Windows evidence and M1 exit remain open.
+
+### M2 physical-order simulation on 7b4078e
+
+2026-12-22 · #30–33. [Connector routing](engineering/M2_SIMULATION.md#connector-routing-during-safety-and-timer-service)
+now covers safety checks and delayed motion service. All 80 local tests
+passed. M1 integration and EXP-09–11 remain open.

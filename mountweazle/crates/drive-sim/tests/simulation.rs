@@ -2655,3 +2655,70 @@ fn observed_home_during_stall_exhausts_inward_travel_even_if_signal_then_drops()
         assert_eq!(motion.fault, Some(Fault::Travel));
     }
 }
+
+#[test]
+fn swapped_connectors_revoke_only_the_affected_write_during_stalls() {
+    for role in 0..2 {
+        for unavailable in [
+            None,
+            Some(NO_OWNER),
+            Some(Signals {
+                physical_wp: Some(true),
+                ..SIGNAL
+            }),
+        ] {
+            let mut sim = ready();
+            let ticket = sim
+                .begin(role, WRITE, TARGET.generation, SAMPLE.period_ms)
+                .unwrap();
+            let mut connectors = [Some(SIGNAL); 2];
+            connectors[1 - role] = unavailable;
+            sim.poll_safety_units(SAMPLE.observed_ms + 1, GOOD, &connectors)
+                .unwrap();
+            assert!(!sim.write_gate());
+            assert!(!sim.finish(ticket));
+            let peer = sim
+                .begin(1 - role, Access::Read, TARGET.generation, SAMPLE.period_ms)
+                .unwrap();
+            assert!(sim.finish(peer));
+        }
+    }
+}
+
+#[test]
+fn mapped_timer_and_fallback_sample_the_selected_connector_only_when_due() {
+    for role in 0..2 {
+        for fallback in [false, true] {
+            let mut sim = ready();
+            let mut queue = MotionQueue::default();
+            let request = sim.seek(role, 3).unwrap();
+            let wake = sim.motion_wake().unwrap();
+            let mut connectors = [Some(SIGNAL); 2];
+            connectors[1 - role] = Some(NO_OWNER);
+            assert_eq!(queue.enqueue(wake), Enqueue::Queued);
+            assert_eq!(
+                queue.dispatch_units(&mut sim, wake.due_ms() - 1, || panic!("early sample")),
+                Ok(Dispatch::Early)
+            );
+            if fallback {
+                assert_eq!(
+                    queue.poll_units(&mut sim, wake.due_ms(), GOOD, &connectors),
+                    Ok(Poll::Due)
+                );
+            } else {
+                assert_eq!(
+                    queue.dispatch_units(&mut sim, wake.due_ms(), || (GOOD, &connectors)),
+                    Ok(Dispatch::Ran)
+                );
+            }
+            assert_eq!(sim.selected_unit(), None);
+            assert_eq!(sim.motion(role).unwrap().steps, 0);
+            assert!(!sim.cancel_motion(request));
+            assert_eq!(queue.enqueue(wake), Enqueue::Queued);
+            assert_eq!(
+                queue.dispatch_units(&mut sim, wake.due_ms(), || panic!("stale sample")),
+                Ok(Dispatch::Stale)
+            );
+        }
+    }
+}
