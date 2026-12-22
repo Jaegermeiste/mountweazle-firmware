@@ -99,10 +99,14 @@ impl<const CRITICAL: usize, const ROUTINE: usize, const DEPTH: usize, const PAGE
     }
 
     pub fn emit(&mut self, kind: Kind) {
+        self.emit_with_sense(kind, None);
+    }
+
+    fn emit_with_sense(&mut self, kind: Kind, sense: Option<crate::sense::Sense>) {
         // Stream independently. A verbose terminal must never consume
         // journal sequence numbers or change either history filter.
         self.console
-            .observe(kind, self.boot_id, self.now_us, &self.runtime_filter);
+            .observe(kind, self.now_us, &self.runtime_filter, sense);
         let critical = kind.severity() == Severity::Critical;
         let live = self.runtime_filter.accepts(kind, false)
             && (critical || self.live.admit(kind, self.now_us, SECOND_US));
@@ -208,9 +212,9 @@ impl<const CRITICAL: usize, const ROUTINE: usize, const DEPTH: usize, const PAGE
     }
 
     /// Record the classification, never the CDB, LBA, settings or reply data.
-    pub fn check_condition(&mut self, sense: crate::scsi::Sense) {
-        use crate::scsi::Sense;
-        self.emit(if sense == Sense::PROTECTED {
+    pub fn check_condition(&mut self, sense: crate::sense::Sense) {
+        use crate::sense::Sense;
+        let kind = if sense == Sense::PROTECTED {
             Kind::ProtectedWrite
         } else if sense == Sense::WRITE_ERROR {
             Kind::StagingWriteFailed
@@ -218,7 +222,8 @@ impl<const CRITICAL: usize, const ROUTINE: usize, const DEPTH: usize, const PAGE
             Kind::TransferAborted
         } else {
             Kind::ScsiCheckCondition
-        });
+        };
+        self.emit_with_sense(kind, Some(sense));
     }
 
     pub fn archive(

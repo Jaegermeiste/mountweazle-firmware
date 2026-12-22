@@ -38,7 +38,7 @@ REVIEWED = {
     ("diagnostic_fat.rs", 441, "return Err(Error::Corrupt);"),
     ("flash_service.rs", 211, "self.failed(Fault::Readback);"),
     ("foreground.rs", 78, "return Err(Error::Stale);"),
-    ("scsi.rs", 297, "_ => return Err(Sense::BAD_FIELD),"),
+    ("scsi.rs", 282, "_ => return Err(Sense::BAD_FIELD),"),
     ("transport.rs", 191, "_ => return Err(Error::WrongPhase),"),
 }
 

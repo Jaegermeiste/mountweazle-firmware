@@ -133,13 +133,13 @@ impl Filter {
 /// Cooperative single-owner queue. The final free slot is reserved for a
 /// critical fault. A full queue preserves pending evidence and counts loss.
 /// Callers may peek, commit a batch, then pop only confirmed records.
-pub struct Queue<const QUEUE_DEPTH: usize> {
-    slots: [Option<Event>; QUEUE_DEPTH],
+pub struct Queue<const QUEUE_DEPTH: usize, Item: Copy = Event> {
+    slots: [Option<Item>; QUEUE_DEPTH],
     head: usize,
     count: usize,
     pub dropped: u32,
 }
-impl<const QUEUE_DEPTH: usize> Default for Queue<QUEUE_DEPTH> {
+impl<const QUEUE_DEPTH: usize, Item: Copy> Default for Queue<QUEUE_DEPTH, Item> {
     fn default() -> Self {
         Self {
             slots: [None; QUEUE_DEPTH],
@@ -151,23 +151,29 @@ impl<const QUEUE_DEPTH: usize> Default for Queue<QUEUE_DEPTH> {
 }
 impl<const QUEUE_DEPTH: usize> Queue<QUEUE_DEPTH> {
     pub fn push(&mut self, event: Event) -> bool {
+        self.push_item(event, event.kind)
+    }
+}
+
+impl<const QUEUE_DEPTH: usize, Item: Copy> Queue<QUEUE_DEPTH, Item> {
+    pub(crate) fn push_item(&mut self, item: Item, kind: Kind) -> bool {
         if self.count == QUEUE_DEPTH
-            || (event.kind.severity() < Severity::Critical && self.count == QUEUE_DEPTH - 1)
+            || (kind.severity() < Severity::Critical && self.count == QUEUE_DEPTH - 1)
         {
             self.dropped = self.dropped.saturating_add(1);
             return false;
         }
-        self.slots[(self.head + self.count) % QUEUE_DEPTH] = Some(event);
+        self.slots[(self.head + self.count) % QUEUE_DEPTH] = Some(item);
         self.count += 1;
         true
     }
-    pub fn peek(&self, offset: usize) -> Option<Event> {
+    pub fn peek(&self, offset: usize) -> Option<Item> {
         if offset >= self.count {
             return None;
         }
         self.slots[(self.head + offset) % QUEUE_DEPTH]
     }
-    pub fn pop(&mut self) -> Option<Event> {
+    pub fn pop(&mut self) -> Option<Item> {
         let event = self.peek(0)?;
         self.slots[self.head] = None;
         self.head = (self.head + 1) % QUEUE_DEPTH;

@@ -129,3 +129,6 @@ under both drivers. Record absent or translated detail. No guarantee
 that Windows logs every condition or renders vendor text. Never force
 a failed command during normal use for logging. Keep detailed diagnostics
 on the controller and CDC.
+
+The [shared sense catalog](M1_RETAINED_LOGGING.md#centralized-scsi-and-ufi-sense)
+reserves 09/80/00 for local experiments. No command emits this condition.

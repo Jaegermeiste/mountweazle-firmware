@@ -1,10 +1,10 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-22 · #52 reviewed What you can do today and Hardware setup. The command profiles write only simulated host RAM. No released features, installation steps, default subclass or hardware instructions change.",
+  "review": "2026-12-22 · #52 reviewed What you can do today and Hardware setup. Sense descriptions in the private diagnostic stream leave released setup, firmware availability and wiring unchanged.",
   "reviewed": {
     "artwork": "d61f8fda2cad114ee56a96fa2b25619655e243480a0d518d0edfff7e80f596b9",
-    "engineering": "434735a27dc64f3e1f9a5f36f07aad4941c11d778d6c2eb1a0805617f17eda26",
-    "firmware": "6321afe9f51de6291c990afad8543bbd2ac319dc6e17c9fcc7231cb5761a944b",
+    "engineering": "443c4dc9543ce2f12ca0ca23edd3e974ec39248aabd45ebdf344e625ae87ccaa",
+    "firmware": "7a9c6233acc166dbc4a0f22e417b6709ef60564c8bc9ab58fa32fb33dfa73576",
     "project and support": "09d2e2ddd77740a37a3a810b9654b7604cafec28c58893ee38a920264df5bb1f",
     "tools and delivery": "51f66db416a454cd6fec6e48d08ef04a05147be436c96ee9ed0cd28b9ff62a73",
     "wiki": "bad6d1cb54ab87137fdfea3f6ec16ee50ce7c0b7"

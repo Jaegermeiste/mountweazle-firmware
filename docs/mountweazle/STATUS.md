@@ -12,6 +12,11 @@ The installed MCU marking establishes 256 KiB nominal flash. The owner approved 
 
 ## M1 — Transport and early observability
 
+2026-12-22 · #24/#29 · MW-SCSI-01, MW-SCSI-03, T-SCSI-01.
+[Shared sense and CDC diagnostics](engineering/M1_RETAINED_LOGGING.md#centralized-scsi-and-ufi-sense)
+passed host response checks and ARM emulation. Windows delivery and the
+1.2 MB format failure remain open. Transport defaults are unchanged.
+
 2026-12-22 · #24 / #29 · MW-SCSI-01 / T-SCSI-01.
 The [RAM command matrix](engineering/M1_COMMANDS.md) covers 19 UFI
 opcodes and 21 transparent-profile commands locally. Device integration,

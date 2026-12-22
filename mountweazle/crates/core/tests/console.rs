@@ -191,3 +191,57 @@ fn class_reset_preserves_subscription_close_and_bus_reset_revoke_it() {
     assert!(!io.sent(late));
     assert!(io.send_console(&mut log.console).is_none());
 }
+
+#[test]
+fn sense_stream_pairs_codes_with_descriptions_at_max_uptime() {
+    use mountweazle_core::sense::Sense;
+    let mut io = DiagnosticIo::default();
+    let mut log = logger();
+    receive(&mut io, b"FOLLOW TRACE\n");
+    read(&mut io, &mut log);
+    assert!(log.sample(u64::MAX));
+    for condition in Sense::ALL.iter().copied() {
+        log.check_condition(condition);
+        let text = read(&mut io, &mut log);
+        assert!(text.starts_with(&format!("{}us ", u64::MAX)));
+        assert!(text.ends_with(&format!(" {condition}\r\n")));
+    }
+    log.check_condition(Sense::BecomingReady);
+    log.emit(Kind::BotReset);
+    log.check_condition(Sense::NeedsInitialization);
+    assert!(read(&mut io, &mut log).contains("DEBUG 02/04/01 Becoming ready"));
+    assert!(read(&mut io, &mut log).ends_with("WARNING BotReset\r\n"));
+    assert!(read(&mut io, &mut log).contains("DEBUG 02/04/02 Initialize required"));
+    receive(&mut io, b"FOLLOW ERROR\n");
+    read(&mut io, &mut log);
+    log.check_condition(Sense::BAD_OPCODE);
+    log.check_condition(Sense::WRITE_ERROR);
+    assert!(read(&mut io, &mut log).ends_with("ERROR 03/0C/00 Write error\r\n"));
+    assert!(io.send_console(&mut log.console).is_none());
+}
+
+#[test]
+fn sense_overflow_and_restart_never_relabel_another_event() {
+    use mountweazle_core::sense::Sense;
+    let mut io = DiagnosticIo::default();
+    let mut log = logger();
+    receive(&mut io, b"FOLLOW TRACE\n");
+    read(&mut io, &mut log);
+    // Match the stream contract: 15 routine slots plus a reserved critical one.
+    for _ in 0..15 {
+        log.check_condition(Sense::NoMedium);
+    }
+    log.check_condition(Sense::InternalFailure);
+    log.emit(Kind::UsbControllerFault);
+    assert_eq!(read(&mut io, &mut log), "WARN stream dropped=1\r\n");
+    for _ in 0..15 {
+        assert!(read(&mut io, &mut log).ends_with("02/3A/00 No medium\r\n"));
+    }
+    assert!(read(&mut io, &mut log).ends_with("CRITICAL UsbControllerFault\r\n"));
+    log.check_condition(Sense::BadParameter);
+    receive(&mut io, b"FOLLOW DEBUG\n");
+    read(&mut io, &mut log);
+    log.check_condition(Sense::Miscompare);
+    assert!(read(&mut io, &mut log).ends_with("0E/1D/00 Verify mismatch\r\n"));
+    assert!(io.send_console(&mut log.console).is_none());
+}

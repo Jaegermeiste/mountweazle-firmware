@@ -25,6 +25,7 @@ pub mod persistence;
 pub mod record;
 pub mod retained;
 pub mod scsi;
+pub mod sense;
 pub mod settings;
 pub mod snapshot;
 pub mod split_usb;

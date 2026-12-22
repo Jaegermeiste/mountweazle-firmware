@@ -44,13 +44,6 @@ const ERASED: u8 = 0xf6;
 const FORMAT_BYTES: usize = FORMAT_LENGTH as usize;
 const HEADER: usize = 8;
 const WP: u8 = 0x80;
-const BAD_LIST: Sense = Sense { key: 5, asc: 0x26 };
-const UNREADABLE: Sense = Sense { key: 3, asc: 0x11 };
-const MISMATCH: Sense = Sense {
-    key: 0x0e,
-    asc: 0x1d,
-};
-
 /// Caller supplies a fixed slice. No eviction or writeback.
 #[derive(Clone, Copy)]
 pub struct Sector {
@@ -66,7 +59,7 @@ impl Sector {
     };
     fn check(&self) -> Result<(), Sense> {
         if checksum(&self.bytes) != self.crc {
-            return Err(UNREADABLE);
+            return Err(Sense::Unreadable);
         }
         Ok(())
     }
@@ -314,12 +307,13 @@ impl<'a> RamFloppy<'a> {
         if data.is_empty() {
             return Ok(());
         }
-        let page = *data.get(HEADER).ok_or(BAD_LIST)?;
-        self.mode(page, u16::MAX, reply).map_err(|_| BAD_LIST)?;
+        let page = *data.get(HEADER).ok_or(Sense::BadParameter)?;
+        self.mode(page, u16::MAX, reply)
+            .map_err(|_| Sense::BadParameter)?;
         let length = usize::from(reply[1]) + 2;
         reply[..HEADER].fill(0);
         if page >= ALL_PAGES || data != &reply[..length] {
-            return Err(BAD_LIST);
+            return Err(Sense::BadParameter);
         }
         Ok(())
     }
@@ -336,16 +330,16 @@ impl<'a> RamFloppy<'a> {
             return Err(Sense::PROTECTED);
         }
         let &[0, options, 0, 8, msb, high, low, lsb, 0, 0, 2, 0] = data else {
-            return Err(BAD_LIST);
+            return Err(Sense::BadParameter);
         };
         if u32::from_be_bytes([msb, high, low, lsb]) != self.medium.blocks() {
-            return Err(BAD_LIST);
+            return Err(Sense::BadParameter);
         }
         let track = usize::from(cylinder) * HEADS + usize::from(options & 1);
         let tracks = match options {
             DISK if cylinder == 0 => 0..TRACKS,
             SIDE_ZERO | SIDE_ONE if track < TRACKS => track..track + 1,
-            _ => return Err(BAD_LIST),
+            _ => return Err(Sense::BadParameter),
         };
         let first = tracks.start as u32 * self.track_blocks;
         let end = tracks.end as u32 * self.track_blocks;
@@ -442,7 +436,7 @@ impl<'a> RamFloppy<'a> {
 
 fn compare(actual: &[u8], expected: &[u8]) -> Result<(), Sense> {
     if actual != expected {
-        return Err(MISMATCH);
+        return Err(Sense::Miscompare);
     }
     Ok(())
 }
@@ -469,7 +463,7 @@ mod tests {
     use super::*;
     #[test]
     fn readback_and_self_test_detect_corruption() {
-        assert_eq!(compare(&[1], &[2]), Err(MISMATCH));
+        assert_eq!(compare(&[1], &[2]), Err(Sense::Miscompare));
         let mut slots = [Sector::EMPTY];
         let mut drive = RamFloppy::new(
             FloppySubclass::Scsi,
@@ -496,7 +490,7 @@ mod tests {
             &[DIAGNOSTIC, SELF_TEST, 0, 0, 0, 0],
         ] {
             command.cdb = cdb;
-            assert_eq!(drive.execute(&command, &mut []), Err(UNREADABLE));
+            assert_eq!(drive.execute(&command, &mut []), Err(Sense::Unreadable));
         }
     }
 }

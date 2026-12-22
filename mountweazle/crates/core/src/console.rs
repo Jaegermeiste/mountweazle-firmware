@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Opt-in native diagnostic CDC stream. Never dispatch on legacy GW endpoints.
-use crate::events::{Event, Filter, Kind, Queue, Severity};
+use crate::events::{Filter, Kind, Queue, Severity};
 use crate::native_usb::BULK_PACKET;
 use core::fmt::{self, Write};
 
@@ -55,10 +55,19 @@ enum Subscription {
     Threshold(Severity),
 }
 
+// Only store what the live stream renders. Boot and sequence belong to
+// journal records, whose persistent layout remains unchanged.
+#[derive(Clone, Copy)]
+struct StreamEvent {
+    kind: Kind,
+    uptime_us: u64,
+    sense: Option<crate::sense::Sense>,
+}
+
 #[derive(Default)]
 pub struct Console {
     subscription: Subscription,
-    queue: Queue<STREAM_DEPTH>,
+    queue: Queue<STREAM_DEPTH, StreamEvent>,
     line: Line,
     observed: u32,
     reported: u32,
@@ -77,9 +86,9 @@ impl Console {
     pub(crate) fn observe(
         &mut self,
         kind: Kind,
-        boot_id: u32,
         uptime_us: u64,
         configured: &Filter,
+        sense: Option<crate::sense::Sense>,
     ) {
         let accept = match self.subscription {
             Subscription::Off => false,
@@ -89,12 +98,14 @@ impl Console {
         if accept {
             // Subscription-local counters never consume the journal sequence.
             self.observed = self.observed.saturating_add(1);
-            self.queue.push(Event {
+            self.queue.push_item(
+                StreamEvent {
+                    kind,
+                    uptime_us,
+                    sense,
+                },
                 kind,
-                uptime_us,
-                boot_id,
-                sequence: self.observed,
-            });
+            );
         }
     }
 
@@ -145,6 +156,12 @@ impl Console {
         let event = self.queue.pop()?;
         self.sent_notice = false;
         let level = LEVELS[event.kind.severity() as usize].1;
+        if let Some(condition) = event.sense {
+            return Some(self.line.render(format_args!(
+                "{}us {level} {condition}\r\n",
+                event.uptime_us
+            )));
+        }
         Some(self.line.render(format_args!(
             "{}us {} {}\r\n",
             event.uptime_us,

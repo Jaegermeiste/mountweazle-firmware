@@ -192,7 +192,8 @@ interface. There is no console on the installed stock board.
 
 Each valid FOLLOW starts fresh. Invalid commands preserve the previous
 selection. Output contains monotonic sample time in microseconds, severity
-and the event name, for example `0us TRACE CommandAccepted`. No raw host
+and an event name such as `0us TRACE CommandAccepted` or a sense triple
+with its description, such as `0us DEBUG 02/04/01 Becoming ready`. No raw host
 input, identity, settings or disk contents are echoed. There is no history
 replay or guarantee a terminal panic will reach USB. See CRASH.TXT instead.
 
@@ -323,3 +324,37 @@ and recovery reporting, plus defensive checks. One foreground line would
 require a validated ACK to become invalid inside a serialized operation.
 Keep the guard. Use branch-specific evidence, particularly for failure
 outcomes, alongside the line metric. No exclusions or thresholds changed.
+
+## Centralized SCSI and UFI sense
+
+2026-12-22 · #24 and #29 · MW-SCSI-01, MW-SCSI-03, T-SCSI-01, MW-SEC-01
+
+[The shared catalog](../../../mountweazle/crates/core/src/sense.rs) names
+all 16 key values and the ASC and ASCQ values used by the controller.
+REQUEST SENSE places the key in byte 2, ASC in byte 12 and ASCQ in byte 13
+of an 18-byte fixed response. Existing codes retain their wire values.
+Review against the pinned UFI 1.0 §§4.11 and 5 and T10 sense key and ASC
+lists in the reference manifest. The project reserves 09/80/00 locally.
+No command selects it. Keep standard errors for host recovery.
+
+For events routed through `check_condition`, FOLLOW prints hexadecimal
+key/ASC/ASCQ and a fixed description at the selected severity threshold.
+The bounded queue keeps only time, event kind and optional catalog entry.
+Descriptions never interpolate host data. The 18-byte journal record stays
+unchanged. Live delivery, Windows event logging and physical media remain
+unverified.
+
+Host tests in `tests/sense.rs` check 18 conditions × 256 allocation lengths
+× two profiles (9,216 cases), including truncation and untouched tails.
+Console tests cover filtering, interleaving, overflow and restart. Host
+quality, AddressSanitizer, Valgrind and ARM emulation passed. Coverage
+measured 4,664/4,686 lines and 1,211/1,302 branch outcomes. The reviewed
+unreachable SCSI arm moved from line 297 to 282. Thresholds are unchanged.
+
+Retained service links from `probe_window.py --emulate` compared with
+218dfb5, in bytes. Static SRAM excludes dynamic high-water measurements.
+
+| Build | Flash before | Flash after | Static SRAM before | Static SRAM after |
+|---|---:|---:|---:|---:|
+| Production | 64,064 | 64,860 | 21,984 | 21,856 |
+| Debug | 65,672 | 66,468 | 22,112 | 21,984 |

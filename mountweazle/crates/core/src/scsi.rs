@@ -134,21 +134,8 @@ impl Medium {
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Sense {
-    key: u8,
-    asc: u8,
-}
-
-impl Sense {
-    pub const WRITE_ERROR: Self = Self { key: 3, asc: 0x0c };
-    pub const PROTECTED: Self = Self { key: 7, asc: 0x27 };
-    pub const BAD_OPCODE: Self = Self { key: 5, asc: 0x20 };
-    pub const BAD_FIELD: Self = Self { key: 5, asc: 0x24 };
-    pub const NO_SAVED_PARAMETERS: Self = Self { key: 5, asc: 0x39 };
-    pub const BAD_ADDRESS: Self = Self { key: 5, asc: 0x21 };
-    pub const ABORTED: Self = Self { key: 0xb, asc: 0 };
-}
+// Existing integrations import scsi::Sense.
+pub use crate::sense::Sense;
 
 pub enum Operation {
     Ready,
@@ -231,11 +218,9 @@ pub fn prepare(
             ))
         }
         [3, 0, 0, 0, alloc, 0] => {
-            reply[0] = 0x70;
-            reply[2] = sense.key;
-            reply[7] = 10;
-            reply[12] = sense.asc;
-            Ok(Operation::Sense(usize::from(*alloc).min(18)))
+            let fixed = sense.fixed();
+            reply[..fixed.len()].copy_from_slice(&fixed);
+            Ok(Operation::Sense(usize::from(*alloc).min(fixed.len())))
         }
         [0x25, 0, 0, 0, 0, 0, 0, 0, 0, 0] => {
             reply[..4].copy_from_slice(&(blocks - 1).to_be_bytes());
