@@ -855,3 +855,49 @@ Keep the capacity honest. Do not advertise an incompatible format to
 obtain a letter. Investigate truthful fallback presentation separately
 for Windows 360K and ED. The ED trial included alternatives throughout,
 so it does not measure ED-only binding.
+
+## Generic disk fallback and temporary Windows letters
+
+2026-12-22 UTC · M1 #29 · MW-USB-02, T-USB-02, MW-SEC-01 · ADR-002,
+ADR-004. Same isolated Windows and AT32 bench. Private read-only SRAM
+fixture based on `b40cb1f` with local instrumentation, 6,920 bytes,
+SHA-256 `4a2934603a18a3a0d9fbc96d94413d464f02d7f5b2757dce3f8882b3fecfcad5`.
+ARM emulation passed (1,264 stack bytes) including both FAT copies,
+root entries, payloads, end reads, bounds and reset. All 16 loader
+checks and live upload readback passed. No production footprint change.
+
+Expose a single formatted descriptor per removable LUN, no alternatives.
+Return the real logical count in both capacity commands. Use the prior
+FAT12 layouts with one read-only PROBE.TXT in cluster 2 on each.
+The files contain the ASCII prefix `MountWeazle `, then `360K` or
+`2880` respectively and CRLF. Keep the fixed diagnostic LUN separate.
+
+| Role | Blocks × bytes | Automatic | Temporary | Restored |
+|---|---:|---|---|---|
+| A, 360 KB | 720 × 512 | H: | A: | H: |
+| B, 2.88 MB | 5760 × 512 | I: | B: | I: |
+
+A: and B: were free before connection. Both devices bound to Microsoft's
+generic disk driver, with removable type 11 and synthetic 1 head and
+1 sector per track. The supported media query returned error 50.
+Unprivileged raw handles returned error 5. Windows nevertheless mounted
+both as FAT and read each distinct 18-byte file through its automatic
+letter. COM5 and letterless MOUNTWEAZLE passed all 14 diagnostic hashes.
+
+With operator approval, an elevated Windows mountvol helper rechecked
+the pinned parent, storage nodes, read-only state, exact capacities,
+unique volumes, free destinations and file contents. It changed both
+letters, checked each file under A: and B: and restored H: and I:.
+A separate unprivileged check confirmed both restored file reads and
+free A: and B:. No other volumes were reassigned. The last pre-eject
+sample showed 775 completed reads (8,782 blocks), zero OUT rejects,
+and one 12-byte format-capacity response per removable LUN. Safe eject
+succeeded. After cable removal, reset returned to stock, debug disabled,
+and SWD preflight passed. No flash writes or physical media. Local
+logs under `.session/generic961/fallback`.
+
+**Decision pending.** Generic disk fallback supports file reads here.
+Windows chose the letters. The temporary host changes did not confer
+floppy classification. No automatic A/B, persistence, hot switching,
+formatting or write qualification follows. Keep T-USB-02 open. Test
+a mixed floppy and generic pair before deciding presentation policy.

@@ -12,6 +12,11 @@ The installed MCU marking establishes 256 KiB nominal flash. The owner approved 
 
 ## M1 — Transport and early observability
 
+2026-12-22 · #29. [Generic fallback](engineering/M1_DIRECT_IDENTITY.md#generic-disk-fallback-and-temporary-windows-letters)
+read distinct FAT12 files at H: (360 KB) and I: (2.88 MB). A: and
+B: worked after temporary Windows assignment. Original letters restored,
+stock reset verified. Automatic A/B and writable fallback remain open.
+
 2026-12-22 · #29. [Multi-format SRAM probes](engineering/M1_DIRECT_IDENTITY.md#read-only-multi-format-results)
 gave A: and B: with sfloppy even for an empty drive, 360K or 2.88M
 when recognized alternatives or a recognized maximum were present.
