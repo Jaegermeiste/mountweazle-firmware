@@ -13,7 +13,8 @@ from sparse_volume import BASE, POOL, SECTOR, TILES, WIDE_CASES, digest, link, s
 TEMP = "MountWeazle diagnostic editor temporary replacement file for testing a second directory sector.tmp"
 DATA_OFFSET = 2  # One FAT and two root sectors after the boot sector. Cluster 2 starts at 4.
 PROFILE = 8
-TEMP_FIRST = 25
+PROFILE_SLOT = 6
+TEMP_SLOT = 20
 INDEX_DIR = 10
 WORKSPACE = (1, 2, *range(8, 16))
 
@@ -41,6 +42,24 @@ def record(directory, slot, alias, attributes, cluster, length, name=None):
             raise ValueError("unexpected long name")
 
 
+def allocation(raw, first, count):
+    """Follow one exact-length FAT12 chain, bounded by the staging quota."""
+    if not 1 <= count <= POOL:
+        raise ValueError("invalid chain length")
+    chain = []
+    cluster = first
+    for _ in range(count):
+        # Check ownership before indexing the FAT, even for a corrupt link.
+        quotas([], [cluster + 1], [])
+        if cluster in chain:
+            raise ValueError("cycle")
+        chain.append(cluster)
+        cluster = link(raw, cluster)
+    if cluster != 0xfff:
+        raise ValueError("unexpected chain end")
+    return chain
+
+
 def project(before, after, original):
     """Check every mutable region before projecting the captured edit into the Rust bank."""
     if (len(before) != len(after) or before[:BASE] != after[:BASE]
@@ -51,14 +70,19 @@ def project(before, after, original):
         if sector(before, index) != sector(after, index):
             overlay.write(index, sector(after, index))
     root = overlay.read(2) + overlay.read(3)
+    profile_cluster, = struct.unpack_from("<H", root, PROFILE_SLOT * ENTRY + 26)
+    allocation(after, profile_cluster, 1)
     for offset in range(0, 9 * ENTRY, ENTRY):
-        for start, end in ((0, 13), (20, 22), (26, ENTRY)):
+        # A replacement save may move only the profile's low cluster word.
+        tail = 28 if offset == PROFILE_SLOT * ENTRY else 26
+        for start, end in ((0, 13), (20, 22), (tail, ENTRY)):
             field = slice(offset + start, offset + end)
             if root[field] != sector(before, 2)[field]:
                 raise ValueError("changed project or asset entry")
     record(root, 11, b"SYSTEM~1   ", 0x16, INDEX_DIR, 0, DIRECTORY)
-    record(root, 20, b"MOUNTW~1TMP", 0x20, TEMP_FIRST, POOL * SECTOR, TEMP)
-    if any(root[21 * ENTRY:]):
+    first, = struct.unpack_from("<H", root, TEMP_SLOT * ENTRY + 26)
+    record(root, TEMP_SLOT, b"MOUNTW~1TMP", 0x20, first, POOL * SECTOR, TEMP)
+    if any(root[(TEMP_SLOT + 1) * ENTRY:]):
         raise ValueError("unknown root entry")
     directory = overlay.read(INDEX_DIR + DATA_OFFSET)
     record(directory, 0, b".          ", 16, INDEX_DIR, 0)
@@ -76,23 +100,25 @@ def project(before, after, original):
         cluster, = struct.unpack_from("<H", directory, offset + 26)
         record(directory, slot, alias, 32, cluster, length, name)
         metadata.append(cluster)
-    scratch = range(TEMP_FIRST, TEMP_FIRST + POOL)
+    scratch = allocation(after, first, POOL)
     # quotas() uses original partition coordinates, one sector before this layout.
     free = quotas(*[[cluster + 1 for cluster in group]
-                    for group in ((7, PROFILE, 9), scratch, metadata)])
+                    for group in ((7, profile_cluster, 9), scratch, metadata)])
     expected = bytearray(before)
+    link(expected, PROFILE, 0)
+    link(expected, profile_cluster, 0xfff)
     for cluster in metadata:
         link(expected, cluster, 0xfff)
-    for cluster in scratch:
-        link(expected, cluster, cluster + 1 if cluster < scratch[-1] else 0xfff)
+    for cluster, following in zip(scratch, scratch[1:] + [0xfff], strict=True):
+        link(expected, cluster, following)
         if overlay.read(cluster + DATA_OFFSET) != b"x" * SECTOR:
             raise ValueError("incomplete scratch")
     if overlay.read(1) != sector(expected, 1):
         raise ValueError("unexpected FAT")
-    if set(overlay.pages) - {1, 2, 3, PROFILE + DATA_OFFSET,
+    if set(overlay.pages) - {1, 2, 3, profile_cluster + DATA_OFFSET,
                             *(cluster + DATA_OFFSET for cluster in (*metadata, *scratch))}:
         raise ValueError("unowned data")
-    profile = overlay.read(PROFILE + DATA_OFFSET)
+    profile = overlay.read(profile_cluster + DATA_OFFSET)
     if profile != b"head_settle_ms=5\n".ljust(SECTOR, b"\0"):
         raise ValueError("incomplete edit")
     for cluster in (7, PROFILE, 9):
