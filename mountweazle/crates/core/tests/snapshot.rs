@@ -19,7 +19,7 @@ fn committed(generation: u32) -> [u8; 256] {
     let mut scratch = [0; 256];
     let candidate = assemble(
         7,
-        file(CFG),
+        file(&[CFG, b"\npresentation=Auto"].concat()),
         &[profile(b"head_settle_ms=12")],
         &mut scratch,
         &LIMIT,
@@ -121,6 +121,10 @@ fn backup_round_trip_file_readback_and_portable_destination_generation() {
     dest[254..].fill(0);
     let (destination_generation, set) = settings::recover(&dest, &empty, &LIMIT).unwrap().unwrap();
     assert_eq!(destination_generation, 3);
+    assert_eq!(
+        set.drives()[0].unwrap().presentation,
+        settings::Presentation::Auto
+    );
     assert_eq!(set.drives(), imported.candidate.drives());
     let mut buffer = [0; 512];
     let fresh = export(

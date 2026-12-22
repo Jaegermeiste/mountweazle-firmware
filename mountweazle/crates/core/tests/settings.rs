@@ -541,3 +541,154 @@ mod diagnostic_attach {
         check_layout(&failed, true);
     }
 }
+
+#[test]
+fn presentation_is_optional_and_scoped_to_a_logical_drive() {
+    use settings::Presentation;
+    let original = sealed(ONE, 1);
+    let upgraded = sealed(
+        &ONE.replace("[drive_a]", "[drive_a]\npresentation=gEnErIc"),
+        2,
+    );
+    for (slot, expected) in [
+        (&original, Presentation::Floppy),
+        (&upgraded, Presentation::Generic),
+    ] {
+        let (_, active) = settings::recover(slot, &[0xff; SIZE], &LIMITS)
+            .unwrap()
+            .unwrap();
+        assert_eq!(active.drives()[0].unwrap().presentation, expected);
+    }
+    for (section, field, problem) in [
+        ("drive_a", "presentation=Disk", Problem::InvalidValue),
+        (
+            "drive_a",
+            "presentation=Auto\npresentation=Floppy",
+            Problem::Duplicate,
+        ),
+        ("profile.bench", "presentation=Auto", Problem::Unsupported),
+        ("system", "presentation=Generic", Problem::Unsupported),
+    ] {
+        let header = format!("[{section}]");
+        let text = ONE.replace(&header, &format!("{header}\n{field}"));
+        assert_eq!(
+            validate(text.as_bytes(), &LIMITS).unwrap_err().problem,
+            problem
+        );
+    }
+}
+
+#[test]
+fn transparent_presentation_is_frozen_until_reattach_but_capacity_is_current() {
+    use mountweazle_core::{
+        bot::{Command, HostTransfer},
+        scsi::{DriveAttachment, Medium::*, Operation, REPLY_BYTES, Sense},
+    };
+    let text = format!("{ONE}{TWO}")
+        .replace("[drive_a]", "[drive_a]\npresentation=Floppy")
+        .replace("[drive_b]", "[drive_b]\npresentation=aUtO");
+    let candidate = validate(text.as_bytes(), &LIMITS).unwrap();
+    let [Some(first), Some(second)] = candidate.drives() else {
+        panic!("expected both drives")
+    };
+    let mut reply = [0xff; REPLY_BYTES];
+    let formats = Command {
+        tag: [0; 4],
+        transfer: HostTransfer::In(12),
+        lun: 1,
+        cdb: &[0x23, 0, 0, 0, 0, 0, 0, 0, 12, 0],
+    };
+    let capacity = Command {
+        transfer: HostTransfer::In(8),
+        cdb: &[0x25, 0x20, 0, 0, 0, 0, 0, 0, 0, 0],
+        ..formats
+    };
+    let sense = Sense::default();
+    assert!(DriveAttachment::attach(first, Some(Diagnostic)).is_none());
+    let generic = settings::Drive {
+        presentation: settings::Presentation::Generic,
+        ..*first
+    };
+    for drive in [
+        DriveAttachment::attach(&generic, Some(Synthetic1440)).unwrap(),
+        DriveAttachment::attach(second, Some(Synthetic360)).unwrap(),
+        DriveAttachment::attach(second, Some(Synthetic2880)).unwrap(),
+    ] {
+        for medium in [Synthetic360, Synthetic1200, Synthetic2880] {
+            assert!(matches!(
+                drive.prepare(&formats, sense, medium, &mut reply),
+                Err(Sense::BAD_OPCODE)
+            ));
+            assert_eq!(reply, [0; REPLY_BYTES]);
+            assert!(matches!(
+                drive.prepare(&capacity, sense, medium, &mut reply),
+                Ok(Operation::Reply(8))
+            ));
+            assert_eq!(reply[..4], (medium.blocks() - 1).to_be_bytes());
+        }
+    }
+    for drive in [
+        DriveAttachment::attach(first, Some(Synthetic360)).unwrap(),
+        DriveAttachment::attach(second, None).unwrap(),
+        DriveAttachment::attach(second, Some(Synthetic1200)).unwrap(),
+    ] {
+        for medium in [
+            Synthetic360,
+            Synthetic720,
+            Synthetic1200,
+            Synthetic1440,
+            Synthetic2880,
+        ] {
+            assert!(matches!(
+                drive.prepare(&formats, sense, medium, &mut reply),
+                Ok(Operation::Reply(12))
+            ));
+            assert_eq!(reply[4..8], medium.blocks().to_be_bytes());
+            assert_eq!(reply[8..12], [2, 0, 2, 0]);
+        }
+        assert!(matches!(
+            drive.prepare(&formats, sense, Scratch, &mut reply),
+            Err(Sense::BAD_FIELD)
+        ));
+        let malformed = Command {
+            transfer: HostTransfer::In(12),
+            cdb: &[0x23, 1, 0, 0, 0, 0, 0, 0, 12, 0],
+            ..formats
+        };
+        assert!(matches!(
+            drive.prepare(&malformed, sense, Synthetic720, &mut reply),
+            Err(Sense::BAD_FIELD)
+        ));
+        let short = Command {
+            transfer: HostTransfer::In(4),
+            cdb: &[0x23, 0, 0, 0, 0, 0, 0, 0, 4, 0],
+            ..formats
+        };
+        assert!(matches!(
+            drive.prepare(&short, sense, Synthetic720, &mut reply),
+            Ok(Operation::Reply(4))
+        ));
+        assert_eq!(reply[..4], [0, 0, 0, 8]);
+    }
+}
+
+#[test]
+fn horizontal_padding_preserves_section_and_comment_rules() {
+    let padded = format!(
+        " \t; settings\n\t# test\n \t \n{}",
+        ONE.lines()
+            .map(|line| format!(" \t{line}\t \r\n"))
+            .collect::<String>()
+    );
+    assert_eq!(
+        validate(padded.as_bytes(), &LIMITS).unwrap().drives(),
+        validate(ONE.as_bytes(), &LIMITS).unwrap().drives()
+    );
+    for field in ["presentation=", "presentation=generic extra"] {
+        let text = ONE.replace("[drive_a]", &format!("[drive_a]\n{field}"));
+        assert_eq!(
+            validate(text.as_bytes(), &LIMITS).unwrap_err().problem,
+            Problem::InvalidValue
+        );
+    }
+}

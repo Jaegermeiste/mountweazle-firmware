@@ -1,10 +1,10 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-22 · #52 reviewed What you can do today and Hardware setup. Private SRAM identity and safe-eject tests change no supported user setup or release behavior. No automatic letter guarantee or service workaround.",
+  "review": "2026-12-22 · #52 reviewed What you can do today and Hardware setup. Per-drive presentation is a synthetic parser and command experiment only. No released INI or letter assignment change.",
   "reviewed": {
     "artwork": "d61f8fda2cad114ee56a96fa2b25619655e243480a0d518d0edfff7e80f596b9",
-    "engineering": "fed84d2b47db817395cc03ffe7b01f8cefd089b2ee4bb9cb59f6a853094c9b41",
-    "firmware": "7d422f1af35a8d19a826a970d4b3dd3df45083455882be105a54c43989518ce6",
+    "engineering": "9ede079a53d500245c0e35d0db54acdcf44991ed46b009e18ea6bd8d95de57a3",
+    "firmware": "69aa4761f904a91a9bb779efe26ec06296d75605a52a4400a367f06bbebb2768",
     "project and support": "09d2e2ddd77740a37a3a810b9654b7604cafec28c58893ee38a920264df5bb1f",
     "tools and delivery": "e1d7f5e44d27430c55df6dcbf3b8d4b868e25afdd78202bf05a57cccc852eb60",
     "wiki": "bad6d1cb54ab87137fdfea3f6ec16ee50ce7c0b7"

@@ -14,10 +14,12 @@ Illustrative INI (not implemented):
 schema_version=1
 [drive_a]
 physical_unit=0
+presentation=Floppy
 profile=teac_fd505_525
 instance_id=fd505-original-525
 [drive_b]
 physical_unit=1
+presentation=Auto
 profile=teac_fd505_35
 [drive_b.overrides]
 # head_settle_ms=<validated value>
@@ -42,6 +44,33 @@ threshold=INFO
 threshold=WARNING
 ```
 Additional sections: usb, maintenance, post, motors, profile definitions, per-drive WP, media detection overrides, cache budget/bypass, logging subsystem overrides, telemetry sampling, health controller/drive/media thresholds and privacy options. Exact defaults for physical values measured. Settings activation: log threshold/sampling explicit live reload; motor timeout idle boundary; cache changes after quiescence; drive profile next safe initialization; USB topology reenum; persistent layout firmware migration only.
+
+### Per-drive presentation (M1 synthetic prototype)
+
+In CONFIG.INI, put one optional `presentation` line in each logical drive
+section, as illustrated above. It stays with that drive even when Windows
+changes its letter. Keep the mechanism profile and instance ID separate.
+The schema 1 validator accepts these values without regard to case.
+
+| Value | Request at USB attachment |
+|---|---|
+| Floppy (default when omitted) | Answer READ FORMAT CAPACITIES with the real current block count and 512-byte sector size. |
+| Generic | Request removable disk handling by declining that optional command on transparent SCSI. |
+| Auto | Choose Generic for known 360 KB or 2.88 MB media at attachment. Otherwise use Floppy, including when empty or unknown. |
+
+An invalid or duplicate setting rejects the candidate. Backups retain the
+validated bytes. Older parsers can reject the new key. Omit it for the old
+default. Only active settings at a fresh attachment select the policy.
+Changing media updates capacity without reselecting the policy. Never
+disconnect automatically to change drivers. Safely eject the whole controller
+before reconnecting. Windows chooses the driver and letters. Even Floppy can
+yield a generic disk. Neither presentation grants write or format access.
+
+The [Windows measurements](engineering/M1_DIRECT_IDENTITY.md#fresh-fat-identifiers-indexing-and-binding-after-reconnect)
+motivate this experiment. The [synthetic dispatcher](../../mountweazle/crates/core/src/scsi.rs)
+keeps diagnostic storage and UFI separate. Live configuration activation,
+Windows handling of the declined command and empty-drive transitions still
+need qualification. No released firmware exposes this setting.
 
 ## Live maintenance contract (V1 hard gate)
 Use ordinary files and inbox OS operations (Explorer, PowerShell/terminal) without custom driver/application or reconnect. Host writes blocks, not file-close events. Do not trigger from inactivity, timestamp alone, a partial INI or repeated cached writes. Prototype explicit staged immutable request + submission record with schema, request ID, payload length/hash (CRC for accidental corruption; not authentication), operation/target, relevant config/media generation. Define exact user procedure and safe flush/commit semantics based on observed filesystem behavior; validate complete payload from coherent staging before dispatch. Host may reorder/retry writes; journal accepted request IDs and terminal states sufficiently to avoid unintended duplicate execution. Bind destructive confirmation to exact immutable request and media generation; separate explicit action, reject stale/mismatched/replayed token. Local trust model; malicious host can still submit, not password security. Do not automatically replay interrupted work on boot. If file-only commit cannot be made robust with chosen FAT implementation, escalate as V1 blocker, not reconnect-only workaround.

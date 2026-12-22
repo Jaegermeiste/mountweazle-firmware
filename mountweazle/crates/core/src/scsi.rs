@@ -388,15 +388,7 @@ pub fn prepare_ufi_read(
         [0x5a, 0, selector, 0, 0, 0, 0, hi, lo, 0, 0, 0] => {
             mode_sense(medium, *selector, u16::from_be_bytes([*hi, *lo]), reply)
         }
-        [0x23, 0, 0, 0, 0, 0, 0, hi, lo, 0, 0, 0] => {
-            reply[3] = 8;
-            reply[4..8].copy_from_slice(&medium.blocks().to_be_bytes());
-            reply[8] = 2; // current formatted medium
-            reply[10..12].copy_from_slice(&(BLOCK as u16).to_be_bytes());
-            Ok(Operation::Reply(
-                usize::from(u16::from_be_bytes([*hi, *lo])).min(12),
-            ))
-        }
+        [0x23, 0, 0, 0, 0, 0, 0, hi, lo, 0, 0, 0] => format_capacities(medium, [*hi, *lo], reply),
         [0x25 | 0x28 | WRITE_10, .., 0, 0] => prepare(&cdb[..10], Sense::default(), medium, reply),
         [
             0 | 3 | 0x12 | 0x23 | 0x25 | 0x28 | 0x5a | READ_12 | WRITE_10 | WRITE_12,
@@ -466,5 +458,68 @@ pub fn floppy_capacity_cdb<'a>(command: &crate::bot::Command<'a>, medium: Medium
             &CAPACITY
         }
         _ => command.cdb,
+    }
+}
+
+fn format_capacities(
+    medium: Medium,
+    allocation: [u8; 2],
+    reply: &mut [u8; REPLY_BYTES],
+) -> Result<Operation, Sense> {
+    reply[3] = 8;
+    reply[4..8].copy_from_slice(&medium.blocks().to_be_bytes());
+    reply[8] = 2; // current formatted medium
+    reply[10..12].copy_from_slice(&(BLOCK as u16).to_be_bytes());
+    Ok(Operation::Reply(
+        usize::from(u16::from_be_bytes(allocation)).min(12),
+    ))
+}
+
+/// One logical synthetic drive on transparent SCSI. Retain across media
+/// changes. Rebuild only on fresh attachment from the active settings.
+pub struct DriveAttachment {
+    report_formats: bool,
+}
+
+impl DriveAttachment {
+    pub fn attach(drive: &crate::settings::Drive<'_>, initial: Option<Medium>) -> Option<Self> {
+        use crate::settings::Presentation;
+        if initial.is_some_and(|medium| !medium.floppy()) {
+            return None;
+        }
+        let report_formats = match drive.presentation {
+            Presentation::Floppy => true,
+            Presentation::Generic => false,
+            Presentation::Auto => match initial {
+                #[cfg(any(not(target_os = "none"), feature = "geometry-probes"))]
+                Some(Medium::Synthetic360 | Medium::Synthetic2880) => false,
+                _ => true,
+            },
+        };
+        Some(Self { report_formats })
+    }
+
+    /// The caller selects by logical role and handles absent media separately.
+    /// Generic declines the optional query. Capacity and write policy are unchanged.
+    pub fn prepare(
+        &self,
+        command: &crate::bot::Command<'_>,
+        sense: Sense,
+        medium: Medium,
+        reply: &mut [u8; REPLY_BYTES],
+    ) -> Result<Operation, Sense> {
+        const READ_FORMAT_CAPACITIES: u8 = 0x23;
+        reply.fill(0);
+        if !medium.floppy() {
+            return Err(Sense::BAD_FIELD);
+        }
+        match floppy_capacity_cdb(command, medium) {
+            [READ_FORMAT_CAPACITIES, ..] if !self.report_formats => Err(Sense::BAD_OPCODE),
+            [READ_FORMAT_CAPACITIES, 0, 0, 0, 0, 0, 0, hi, lo, 0] => {
+                format_capacities(medium, [*hi, *lo], reply)
+            }
+            [READ_FORMAT_CAPACITIES, ..] => Err(Sense::BAD_FIELD),
+            cdb => prepare(cdb, sense, medium, reply),
+        }
     }
 }

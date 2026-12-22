@@ -12,6 +12,15 @@ pub enum Diagnostics {
     AutoLetter,
 }
 
+/// Transparent SCSI presentation request for one logical drive.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Presentation {
+    #[default]
+    Floppy,
+    Generic,
+    Auto,
+}
+
 pub(crate) const MAX_PROFILES: usize = 8;
 pub(crate) const MAX_PAYLOAD: usize = record::MAX_PAYLOAD;
 
@@ -45,6 +54,7 @@ pub type Limits = [Option<core::ops::RangeInclusive<u16>>; 2];
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Drive<'a> {
     pub unit: usize,
+    pub presentation: Presentation,
     pub instance: &'a str,
     pub profile: &'a str,
     pub head_settle_ms: u16,
@@ -73,6 +83,7 @@ impl<'a> Candidate<'a> {
 struct Binding<'a> {
     line: usize,
     unit: Option<usize>,
+    presentation: Option<Presentation>,
     instance: Option<&'a str>,
     profile: Option<&'a str>,
     settle: Option<u16>,
@@ -167,6 +178,18 @@ impl<'a> Parser<'a> {
             }
             (Section::System, "schema_version") if value == "1" => assign(&mut self.version, ()),
             (Section::System, "schema_version") => Err(Problem::Unsupported),
+            (Section::Drive(drive_index), "presentation") => {
+                let policy = if value.eq_ignore_ascii_case("Floppy") {
+                    Presentation::Floppy
+                } else if value.eq_ignore_ascii_case("Generic") {
+                    Presentation::Generic
+                } else if value.eq_ignore_ascii_case("Auto") {
+                    Presentation::Auto
+                } else {
+                    return Err(Problem::InvalidValue);
+                };
+                assign(&mut self.drives[drive_index].presentation, policy)
+            }
             (Section::Drive(drive_index), "physical_unit") => assign(
                 &mut self.drives[drive_index].unit,
                 value.parse().map_err(|_| Problem::InvalidValue)?,
@@ -207,6 +230,7 @@ impl<'a> Parser<'a> {
             instance: binding.instance.ok_or(Problem::Missing)?,
             profile: name,
             head_settle_ms: effective,
+            presentation: binding.presentation.unwrap_or_default(),
         })
     }
 }
@@ -229,8 +253,16 @@ pub fn validate<'a>(bytes: &'a [u8], limits: &Limits) -> Result<Candidate<'a>, I
     for (index, raw) in text.lines().enumerate() {
         let line = index + 1;
         let error = |problem| Invalid { line, problem };
-        let raw = raw.trim_matches([' ', '\t']);
-        if raw.is_empty() || raw.starts_with(['#', ';']) {
+        // Strip only ASCII space and tab. Direct prefix and suffix checks
+        // keep the Thumb build within the stock comparison slot.
+        let mut raw = raw;
+        while let Some(rest) = raw.strip_prefix(' ').or_else(|| raw.strip_prefix('\t')) {
+            raw = rest;
+        }
+        while let Some(rest) = raw.strip_suffix(' ').or_else(|| raw.strip_suffix('\t')) {
+            raw = rest;
+        }
+        if raw.is_empty() || matches!(raw.as_bytes().first(), Some(b'#' | b';')) {
             continue;
         }
         if raw.starts_with('[') {

@@ -12,6 +12,17 @@ The installed MCU marking establishes 256 KiB nominal flash. The owner approved 
 
 ## M1 — Transport and early observability
 
+2026-12-22 · #28 / #29 · MW-CFG-01/02 and MW-USB-02.
+[Drive presentation](DIAGNOSTICS.md#per-drive-presentation-m1-synthetic-prototype)
+is owner-selected per logical drive. Floppy defaults, Generic and attach-time
+Auto are covered in the host parser, backup and transparent SCSI model.
+Direct ASCII padding checks keep the retained services comparison with PMA
+copies at 47,476 B production and 49,084 B debug (previous debug 49,120 B)
+of 49,152 B. Static SRAM 19,880 / 20,008 B respectively. These links retain
+settings validation and exclude the new synthetic attachment entry point.
+Test the integrated dispatcher on Windows before accepting a binding policy.
+The published reconnect evidence is in 747a376. T-USB-02 remains open.
+
 2026-12-22 · #29. [Fresh serials and changed-media reconnect](engineering/M1_DIRECT_IDENTITY.md#fresh-fat-identifiers-indexing-and-binding-after-reconnect)
 did not reproduce the repair prompt. SearchIndexer vetoed each writable
 eject once, then normal retries worked. With changed media Windows
