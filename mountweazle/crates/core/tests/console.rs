@@ -206,12 +206,12 @@ fn sense_stream_pairs_codes_with_descriptions_at_max_uptime() {
         assert!(text.starts_with(&format!("{}us ", u64::MAX)));
         assert!(text.ends_with(&format!(" {condition}\r\n")));
     }
-    log.check_condition(Sense::BecomingReady);
+    log.check_condition(Sense::BadAddress);
     log.emit(Kind::BotReset);
-    log.check_condition(Sense::NeedsInitialization);
-    assert!(read(&mut io, &mut log).contains("DEBUG 02/04/01 Becoming ready"));
+    log.check_condition(Sense::BadField);
+    assert!(read(&mut io, &mut log).contains("DEBUG 05/21/00 LBA out of range"));
     assert!(read(&mut io, &mut log).ends_with("WARNING BotReset\r\n"));
-    assert!(read(&mut io, &mut log).contains("DEBUG 02/04/02 Initialize required"));
+    assert!(read(&mut io, &mut log).contains("DEBUG 05/24/00 Invalid CDB field"));
     receive(&mut io, b"FOLLOW ERROR\n");
     read(&mut io, &mut log);
     log.check_condition(Sense::BAD_OPCODE);
@@ -229,13 +229,13 @@ fn sense_overflow_and_restart_never_relabel_another_event() {
     read(&mut io, &mut log);
     // Match the stream contract: 15 routine slots plus a reserved critical one.
     for _ in 0..15 {
-        log.check_condition(Sense::NoMedium);
+        log.check_condition(Sense::Unreadable);
     }
-    log.check_condition(Sense::InternalFailure);
+    log.check_condition(Sense::Miscompare);
     log.emit(Kind::UsbControllerFault);
     assert_eq!(read(&mut io, &mut log), "WARN stream dropped=1\r\n");
     for _ in 0..15 {
-        assert!(read(&mut io, &mut log).ends_with("02/3A/00 No medium\r\n"));
+        assert!(read(&mut io, &mut log).ends_with("03/11/00 Unrecoverable read\r\n"));
     }
     assert!(read(&mut io, &mut log).ends_with("CRITICAL UsbControllerFault\r\n"));
     log.check_condition(Sense::BadParameter);

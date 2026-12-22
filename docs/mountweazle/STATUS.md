@@ -12,6 +12,11 @@ The installed MCU marking establishes 256 KiB nominal flash. The owner approved 
 
 ## M1 — Transport and early observability
 
+2026-12-22 · #24 · [Active sense catalog](engineering/M1_RETAINED_LOGGING.md#active-sense-catalog-and-footprint)
+saved 184 flash bytes versus fb0bbc4 with unchanged static SRAM.
+[Maintenance review](engineering/M1_COMMANDS.md#maintenance-review-after-fb0bbc4)
+identifies command and geometry cleanup before expanding writable formats.
+
 2026-12-22 · #24/#29 · MW-SCSI-01, MW-SCSI-03, T-SCSI-01.
 [Shared sense and CDC diagnostics](engineering/M1_RETAINED_LOGGING.md#centralized-scsi-and-ufi-sense)
 passed host response checks and ARM emulation. Windows delivery and the

@@ -193,7 +193,7 @@ interface. There is no console on the installed stock board.
 Each valid FOLLOW starts fresh. Invalid commands preserve the previous
 selection. Output contains monotonic sample time in microseconds, severity
 and an event name such as `0us TRACE CommandAccepted` or a sense triple
-with its description, such as `0us DEBUG 02/04/01 Becoming ready`. No raw host
+with its description, such as `0us DEBUG 05/21/00 LBA out of range`. No raw host
 input, identity, settings or disk contents are echoed. There is no history
 replay or guarantee a terminal panic will reach USB. See CRASH.TXT instead.
 
@@ -327,7 +327,7 @@ outcomes, alongside the line metric. No exclusions or thresholds changed.
 
 ## Centralized SCSI and UFI sense
 
-2026-12-22 · #24 and #29 · MW-SCSI-01, MW-SCSI-03, T-SCSI-01, MW-SEC-01
+2026-12-22 · fb0bbc4 · #24 and #29 · MW-SCSI-01, MW-SCSI-03, T-SCSI-01, MW-SEC-01
 
 [The shared catalog](../../../mountweazle/crates/core/src/sense.rs) names
 all 16 key values and the ASC and ASCQ values used by the controller.
@@ -358,3 +358,43 @@ Retained service links from `probe_window.py --emulate` compared with
 |---|---:|---:|---:|---:|
 | Production | 64,064 | 64,860 | 21,984 | 21,856 |
 | Debug | 65,672 | 66,468 | 22,112 | 21,984 |
+
+### Active sense catalog and footprint
+
+2026-12-22 · #24 · MW-SCSI-03, T-SCSI-01, MW-SEC-01
+
+The synthetic command paths use 11 conditions, six keys, ten ASCs and
+qualifier zero. The remaining entries are marked `UNUSED`. This removes
+seven test-only or reserved conditions from the Rust API. Before adding
+real media transitions, enable the required not-ready, change and reset
+entries together with their keys and qualifiers. Recheck per-LUN lifetime,
+host recovery and space. Keep 09/80/00 inactive.
+
+Run `python3 -B docs/mountweazle/engineering/check_sense_catalog.py` from
+the repository root with the pinned references cached. It checks the
+digests and compares the comments and active values with T10 sense keys
+(2012-05-18) and the ASC/ASCQ list (2024-11-28). All 16 key positions
+(including unassigned 0Ch), 112 families and 766 entries matched.
+Three parameterized rows use NN. The index covers device types beyond
+floppies and does not imply command support. Offline mutations of a key
+name, missing qualifier, parameterized row and overlapping range all
+failed the check as expected.
+
+The active response tests cover 11 × 256 × 2 = 5,632 combinations. A
+separate fixed-format test checks nonzero qualifiers 01 and 02 in byte
+13. A disposable host copy with the commented assignments and conditions
+enabled passed the original fb0bbc4 console and sense tests (9,216
+combinations). No untrusted code-to-enum conversion, new host command,
+or persistent format change was introduced.
+
+Repeated `probe_window.py --emulate` retained-service measurements in bytes.
+
+| Build | fb0bbc4 flash | Six unused key names removed | Active conditions only | Static SRAM in all three |
+|---|---:|---:|---:|---:|
+| Production | 64,860 | 64,860 | 64,676 | 21,856 |
+| Debug | 66,468 | 66,468 | 66,284 | 21,984 |
+
+Numeric key names alone cost zero measured bytes. Excluding unused
+conditions and their descriptions saved 184 flash bytes in each link.
+Host quality and Thumb emulation passed. Rust coverage was 4,671/4,693
+lines and 1,211/1,302 branch outcomes. No board or host USB trial.

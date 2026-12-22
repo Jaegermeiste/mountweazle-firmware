@@ -5,39 +5,25 @@ use mountweazle_core::{
 };
 
 #[test]
-fn keys_are_the_complete_four_bit_field() {
+fn active_keys_keep_their_wire_values() {
     use SenseKey::*;
     let keys = [
-        NoSense,
-        RecoveredError,
-        NotReady,
-        MediumError,
-        HardwareError,
-        IllegalRequest,
-        UnitAttention,
-        DataProtect,
-        BlankCheck,
-        VendorSpecific,
-        CopyAborted,
-        AbortedCommand,
-        Reserved,
-        VolumeOverflow,
-        Miscompare,
-        Completed,
+        (NoSense, 0),
+        (MediumError, 3),
+        (IllegalRequest, 5),
+        (DataProtect, 7),
+        (AbortedCommand, 11),
+        (Miscompare, 14),
     ];
-    for (code, key) in keys.into_iter().enumerate() {
-        assert_eq!(key as usize, code);
+    for (key, code) in keys {
+        assert_eq!(key as u8, code);
     }
     assert_eq!(size_of::<SenseKey>(), 1);
     assert_eq!(size_of::<Sense>(), 1);
     assert_eq!(Sense::default(), Sense::NoSense);
     assert_eq!(
-        Sense::NeedsInitialization.codes(),
-        (
-            NotReady,
-            Asc::LogicalUnitNotReady,
-            Ascq::InitializationRequired
-        )
+        Sense::Protected.codes(),
+        (DataProtect, Asc::WriteProtected, Ascq::Unqualified)
     );
 }
 
@@ -46,8 +32,6 @@ fn golden_fixed_sense_across_both_planners() {
     // Independently specified octets, including the historical planner aliases.
     let cases = [
         (Sense::NoSense, [0, 0, 0]),
-        (Sense::BecomingReady, [2, 4, 1]),
-        (Sense::NeedsInitialization, [2, 4, 2]),
         (Sense::WRITE_ERROR, [3, 0x0c, 0]),
         (Sense::Unreadable, [3, 0x11, 0]),
         (Sense::Miscompare, [0x0e, 0x1d, 0]),
@@ -56,13 +40,8 @@ fn golden_fixed_sense_across_both_planners() {
         (Sense::BAD_FIELD, [5, 0x24, 0]),
         (Sense::BadParameter, [5, 0x26, 0]),
         (Sense::PROTECTED, [7, 0x27, 0]),
-        (Sense::MediaChanged, [6, 0x28, 0]),
-        (Sense::Reset, [6, 0x29, 0]),
         (Sense::NO_SAVED_PARAMETERS, [5, 0x39, 0]),
-        (Sense::NoMedium, [2, 0x3a, 0]),
-        (Sense::InternalFailure, [4, 0x44, 0]),
         (Sense::ABORTED, [0xb, 0, 0]),
-        (Sense::MountWeazleReserved, [9, 0x80, 0]),
     ];
     assert_eq!(cases.len(), Sense::ALL.len());
     for (index, (condition, [key, asc, ascq])) in cases.into_iter().enumerate() {

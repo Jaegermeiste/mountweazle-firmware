@@ -132,3 +132,36 @@ on the controller and CDC.
 
 The [shared sense catalog](M1_RETAINED_LOGGING.md#centralized-scsi-and-ufi-sense)
 reserves 09/80/00 for local experiments. No command emits this condition.
+
+## Maintenance review after fb0bbc4
+
+2026-12-22 · #24, #26, #29 · Recommendations in priority order.
+Keep the [active sense catalog](M1_RETAINED_LOGGING.md#active-sense-catalog-and-footprint)
+and literal independent test vectors as the pattern for future reviews.
+
+1. **Command names and widths.** In `floppy_commands.rs`, READ_LONG
+   and WRITE_LONG are READ(12) and WRITE(12). Use the explicit width.
+   Share opcode constants with `scsi.rs`, which mixes numeric patterns
+   and local constants. Keep UFI packet padding and profile-specific
+   eligibility separate. Run the command CSV, invalid-field and BOT
+   direction tests before moving any dispatch logic.
+2. **Geometry before adding writable formats.** The RAM backend accepts
+   only 720 KB and 1.44 MB. Its 80 × 2 track map is valid for both.
+   Derive track count and sectors per track from the validated layout
+   before extending the allowlist, especially for 40-cylinder media.
+   Keep a separate static maximum and test the last valid and first
+   invalid cylinder, both heads, format and untouched neighbors.
+3. **Diagnostic sector units.** Derive the sector size in
+   `diagnostic_fat.rs` and `diagnostic_store.rs` from one definition.
+   Name the eight-sector bank boundary and assert it against flash page
+   geometry. Preserve fixed on-disk offsets and verify historical
+   checkpoint imports and exact FAT/GPT image bytes.
+4. **USB setup fields.** Share request direction and class/interface
+   masks across `composite.rs`, `control.rs` and `native_usb.rs`.
+   Separate request type 21h from CDC request code 21h even though they
+   share a number. Preserve recipient validation and reset routing.
+   Replay malformed setup packets and interrupted control transfers.
+
+No change to the planners, geometry allowlist or USB routing in this
+review. Preserve the existing event table in `events.rs`, which already
+derives severity, label and subsystem from the same declaration.
