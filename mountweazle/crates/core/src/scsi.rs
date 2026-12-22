@@ -11,8 +11,11 @@ pub enum Medium {
     Diagnostic,
     Synthetic1440,
     Synthetic720,
+    #[cfg(any(not(target_os = "none"), feature = "geometry-probes"))]
     Synthetic360,
+    #[cfg(any(not(target_os = "none"), feature = "geometry-probes"))]
     Synthetic1200,
+    #[cfg(any(not(target_os = "none"), feature = "geometry-probes"))]
     Synthetic2880,
 }
 
@@ -56,6 +59,7 @@ impl Medium {
                 media_descriptor: 0xf9,
                 serial: 2,
             },
+            #[cfg(any(not(target_os = "none"), feature = "geometry-probes"))]
             Self::Synthetic360 => FloppyLayout {
                 cylinders: 40,
                 track_sectors: 9,
@@ -65,6 +69,7 @@ impl Medium {
                 media_descriptor: 0xfd,
                 serial: 3,
             },
+            #[cfg(any(not(target_os = "none"), feature = "geometry-probes"))]
             Self::Synthetic1200 => FloppyLayout {
                 cylinders: 80,
                 track_sectors: 15,
@@ -74,6 +79,7 @@ impl Medium {
                 media_descriptor: 0xf9,
                 serial: 4,
             },
+            #[cfg(any(not(target_os = "none"), feature = "geometry-probes"))]
             Self::Synthetic2880 => FloppyLayout {
                 cylinders: 80,
                 track_sectors: 36,
@@ -94,7 +100,7 @@ impl Medium {
         }
     }
     pub const fn floppy(self) -> bool {
-        self.layout().is_some()
+        !matches!(self, Self::Scratch | Self::Diagnostic)
     }
     /// Generate one sector of an empty, write-protected IBM PC FAT12 fixture.
     pub fn synthetic_sector(self, lba: u32, out: &mut [u8; BLOCK]) -> Result<(), Sense> {
@@ -212,8 +218,11 @@ pub fn prepare(
                 Medium::Scratch => b"RAM SCRATCH     ",
                 Medium::Synthetic1440 => b"SYNTHETIC 1.44M ",
                 Medium::Synthetic720 => b"SYNTHETIC 720K  ",
+                #[cfg(any(not(target_os = "none"), feature = "geometry-probes"))]
                 Medium::Synthetic360 => b"SYNTHETIC 360K  ",
+                #[cfg(any(not(target_os = "none"), feature = "geometry-probes"))]
                 Medium::Synthetic1200 => b"SYNTHETIC 1.2M  ",
+                #[cfg(any(not(target_os = "none"), feature = "geometry-probes"))]
                 Medium::Synthetic2880 => b"SYNTHETIC 2.88M ",
             });
             reply[32..36].copy_from_slice(b"0001");

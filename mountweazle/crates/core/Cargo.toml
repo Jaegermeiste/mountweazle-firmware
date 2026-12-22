@@ -5,6 +5,10 @@ edition = "2024"
 license = "MIT"
 publish = false
 
+[features]
+# Extra read-only synthetic geometries are for private ARM probes and host tests.
+geometry-probes = []
+
 [lints.clippy]
 min_ident_chars = "warn"
 
