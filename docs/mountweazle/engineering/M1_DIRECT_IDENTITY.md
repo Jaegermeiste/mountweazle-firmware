@@ -415,3 +415,71 @@ is warranted. No live multi-LUN format, physical format, post-format
 remount or general qualification claimed. Private evidence in ignored
 .session/unit867 includes full872, verify872, tags872, filecheck872,
 stock872, stockpre872 and restored872 logs.
+
+## Dual synthetic full formats and port cycle
+
+2026-12-22 UTC · #29, #24, #11 · MW-USB-02 / T-USB-02 amendment 1,
+MW-USB-01 and MW-SCSI-01. Private Windows 11 build 26300 trial on
+785bede. AT32F403A V4.1, SWD and external power, no physical drives or
+flash operation. Both host USB forwarding services remained running
+with no device forwarded. The PC stayed responsive through this cycle.
+This does not isolate a cause for earlier host restarts.
+
+The isolated dual SRAM variant of the probe shares one transparent-SCSI
+BOT pair and exposes CDC. No diagnostic LUN in this layout. Two separate
+overlays each reserve 2,880 tags and 18 nonuniform sectors. A 512-byte
+assembly buffer is shared serially. B limits addressing and format to
+1,440 sectors and nine sectors per track. Code 7,400 of 8,192 bytes,
+SHA-256 `bc36ddf99c47fafa35a8846b5e9aa2e0f9bc9caaf365aea7a3f97ba95fe6ced8`.
+The 16 loader simulations and Cortex-M4 replay passed. Replay covered
+sense separation, wrong geometry, interrupted data phases, last cylinder,
+neighboring sectors, pool exhaustion and writes after formatting.
+Observed stack watermark 1,264 bytes. The private adapter is experimental.
+
+| Observation | LUN 0 | LUN 1 |
+|---|---|---|
+| Windows letter, before and after cycle | A: | B: |
+| Product | MW TEST SYNTHETIC 1.44M | MW TEST SYNTHETIC 720K |
+| Sectors × bytes | 2,880 × 512 | 1,440 × 512 |
+| FAT12 label | MWDUALA | MWDUALB |
+| Full format exit / FORMAT UNIT count | 0 / 160 | 0 / 160 |
+| First 12-byte list (hex) | 00b0000800000b4000000200 | 00b00008000005a000000200 |
+| File / 2,049-byte chain | MWA.BIN / 5 clusters | MWB.BIN / 3 clusters |
+
+Both first CDBs were `04170000000000000c000000`. Only the first was
+retained per role. Counts alone do not establish unique track coverage.
+
+Verified the private USB parent, hub port, distinct child device objects,
+Microsoft sfloppy 10.0.26100.10068, letter-to-volume GUID mappings,
+geometry, boot signatures and initial serials before full FAT formats
+with dismount on the matched volume GUIDs. After formatting and flushing
+a different file on each disk, compared the entire other disk against
+its pre-operation bytes. B stayed identical across the A operations and
+A stayed identical across the B operations. File API and raw FAT chain
+reads matched the first 2,049 SHAKE256 bytes of ASCII "MountWeazle dual test "
+followed by the uppercase role. Both FAT copies matched on both disks.
+
+After successful eject on retry, cycled only the verified GW hub port.
+Controller path, child instance and hardware IDs, containers, parents
+and driver versions matched the original capture. Child IDs were
+distinct. Both files and all 4,320 sectors matched after re-enumeration.
+Final SHA-256 values for A and B respectively:
+
+- `da2e1ec1eae5c9eb49aa393f89526608f29b71b251ff20556c24eea5089d0c44`
+- `d46eef067ba5a445f33809861c865b68d49bf061c2098c65715606b1e8cb4750`
+
+**Open transport observation.** Between the pre-B snapshot and the end
+of the B format run the last failed opcode changed from 0 to 37 decimal
+(READ CAPACITY(10), 25h). This counter does not retain the failing LUN,
+CDB, count or sense. Do not infer a B failure or dismiss it. Capture those
+fields plus transfer length and status in the next fixture. No OUT rejects
+or slot exhaustion observed. All 919 READ(10) requests completed by the
+post-cycle snapshot. Safe eject succeeded on retry. After USB removal
+the image check, guarded reset and independent stock preflight passed.
+
+Private evidence in ignored .session/multi881 includes dual.py, sim.log,
+mock.log, host.py, verify.py, initial.id, repeat.id, before/first/both/remount
+images, per-step SWD logs and stockpre.log. Retain raw identifiers privately.
+This covers one same-port re-enumeration. Still separate are restart,
+resume, occupied letters, device serial correlation and the combined
+letterless diagnostic case. No persistent or physical-media qualification.

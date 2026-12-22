@@ -12,6 +12,12 @@ The installed MCU marking establishes 256 KiB nominal flash. The owner approved 
 
 ## M1 — Transport and early observability
 
+2026-12-22 · #24, #29. [Dual SRAM full formats](engineering/M1_DIRECT_IDENTITY.md#dual-synthetic-full-formats-and-port-cycle)
+passed on Windows A: and B: with independent file verification. Both
+images and child identities survived one port cycle. Investigate the
+recorded READ CAPACITY(10) failure before transport acceptance. The
+controller returned to stock. M1 remains open.
+
 2026-12-22 · #24, #29. [Windows full format](engineering/M1_DIRECT_IDENTITY.md#live-windows-full-format)
 passed on one disposable 1.44 MB synthetic floppy following the earlier
 [quick format and failed full attempt](engineering/M1_DIRECT_IDENTITY.md#writable-synthetic-floppy-and-host-restart).
