@@ -6,6 +6,7 @@ import re
 import subprocess
 
 from column_layout import LIMIT, Row, layout
+from enum_layout import align_enum
 from source_structure import arguments, end_line, field, line_number, parse, text, verify, walk
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -283,7 +284,12 @@ def indent_calls(source):
 def columns(source, rust=True):
     root = parse(source, rust)
     lines = source.split("\n")
-    rows = [row for node in walk(root) for row in recognize(node, lines, rust)]
+    rows = []
+    for node in walk(root):
+        if node.type in ("enum_variant_list", "enumerator_list"):
+            align_enum(node, lines)
+        else:
+            rows.extend(recognize(node, lines, rust))
     layout(lines, [row for row in rows if row.kind != "indexed"])
     layout(lines, [row for row in rows if row.kind == "indexed"])
     if rust:

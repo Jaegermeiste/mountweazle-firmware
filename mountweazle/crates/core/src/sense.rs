@@ -8,21 +8,21 @@ use core::fmt;
 #[repr(u8)]
 #[rustfmt::skip]
 pub enum SenseKey {
-    NoSense                   = 0x00,
+               NoSense        = 0x00,
     // UNUSED: RecoveredError = 0x01,
     // UNUSED: NotReady       = 0x02,
-    MediumError               = 0x03,
+               MediumError    = 0x03,
     // UNUSED: HardwareError  = 0x04,
-    IllegalRequest            = 0x05,
+               IllegalRequest = 0x05,
     // UNUSED: UnitAttention  = 0x06,
-    DataProtect               = 0x07,
+               DataProtect    = 0x07,
     // UNUSED: BlankCheck     = 0x08,
     // UNUSED: VendorSpecific = 0x09,
     // UNUSED: CopyAborted    = 0x0a,
-    AbortedCommand            = 0x0b,
+               AbortedCommand = 0x0b,
     // UNUSED: Reserved       = 0x0c,
     // UNUSED: VolumeOverflow = 0x0d,
-    Miscompare                = 0x0e,
+               Miscompare     = 0x0e,
     // UNUSED: Completed      = 0x0f,
 }
 
@@ -34,7 +34,7 @@ pub enum SenseKey {
 #[repr(u8)]
 #[rustfmt::skip]
 pub enum Asc {
-    NoAdditionalInformation               = 0x00, // UNUSED: ASCQ 01-07,11-23
+               NoAdditionalInformation    = 0x00, // UNUSED: ASCQ 01-07,11-23
     // UNUSED: MissingIndex               = 0x01, // ASCQ 00
     // UNUSED: SeekIncomplete             = 0x02, // ASCQ 00
     // UNUSED: PeripheralWriteFault       = 0x03, // ASCQ 00-02
@@ -46,12 +46,12 @@ pub enum Asc {
     // UNUSED: TrackingError              = 0x09, // ASCQ 00-05
     // UNUSED: LogOverflow                = 0x0a, // ASCQ 00
     // UNUSED: Warning                    = 0x0b, // ASCQ 00-14
-    WriteError                            = 0x0c, // UNUSED: ASCQ 01-12
+               WriteError                 = 0x0c, // UNUSED: ASCQ 01-12
     // UNUSED: ExternalCopyError          = 0x0d, // ASCQ 00-05
     // UNUSED: BadInformationUnit         = 0x0e, // ASCQ 00-03
     // UNUSED: 0x0f unassigned
     // UNUSED: IdentityCheck              = 0x10, // ASCQ 00-05
-    UnrecoveredRead                       = 0x11, // UNUSED: ASCQ 01-15
+               UnrecoveredRead            = 0x11, // UNUSED: ASCQ 01-15
     // UNUSED: MissingIdMark              = 0x12, // ASCQ 00
     // UNUSED: MissingDataMark            = 0x13, // ASCQ 00
     // UNUSED: MissingRecord              = 0x14, // ASCQ 00-07
@@ -63,17 +63,17 @@ pub enum Asc {
     // UNUSED: ParameterLength            = 0x1a, // ASCQ 00
     // UNUSED: SyncTransfer               = 0x1b, // ASCQ 00
     // UNUSED: MissingDefectList          = 0x1c, // ASCQ 00-02
-    VerifyMiscompare                      = 0x1d, // UNUSED: ASCQ 01
+               VerifyMiscompare           = 0x1d, // UNUSED: ASCQ 01
     // UNUSED: CorrectedId                = 0x1e, // ASCQ 00
     // UNUSED: PartialDefects             = 0x1f, // ASCQ 00
-    InvalidOpcode = 0x20, // UNUSED: ASCQ 01-0F
-    LbaOutOfRange = 0x21, // UNUSED: ASCQ 01-09
+               InvalidOpcode              = 0x20, // UNUSED: ASCQ 01-0F
+               LbaOutOfRange              = 0x21, // UNUSED: ASCQ 01-09
     // UNUSED: IllegalFunction            = 0x22, // ASCQ 00
     // UNUSED: InvalidToken               = 0x23, // ASCQ 00-0A
-    InvalidCommandField                   = 0x24, // UNUSED: ASCQ 01-09
+               InvalidCommandField        = 0x24, // UNUSED: ASCQ 01-09
     // UNUSED: UnsupportedLun             = 0x25, // ASCQ 00
-    InvalidParameterField = 0x26, // UNUSED: ASCQ 01-16
-    WriteProtected        = 0x27, // UNUSED: ASCQ 01-08
+               InvalidParameterField      = 0x26, // UNUSED: ASCQ 01-16
+               WriteProtected             = 0x27, // UNUSED: ASCQ 01-08
     // UNUSED: MediumMayHaveChanged       = 0x28, // ASCQ 00-03
     // UNUSED: Reset                      = 0x29, // ASCQ 00-07
     // UNUSED: ParametersChanged          = 0x2a, // ASCQ 00-0D,10-16
@@ -91,7 +91,7 @@ pub enum Asc {
     // UNUSED: PrinterSupply              = 0x36, // ASCQ 00
     // UNUSED: Rounding                   = 0x37, // ASCQ 00
     // UNUSED: Notification               = 0x38, // ASCQ 00,02,04,06-09
-    SavingUnsupported                     = 0x39,
+               SavingUnsupported          = 0x39,
     // UNUSED: MediumAbsent               = 0x3a, // ASCQ 00-04
     // UNUSED: SequentialPosition         = 0x3b, // ASCQ 00-0F,11-1C,20
     // UNUSED: 0x3c unassigned
@@ -161,7 +161,7 @@ pub enum Asc {
 #[repr(u8)]
 #[rustfmt::skip]
 pub enum Ascq {
-    Unqualified                       = 0,
+               Unqualified            = 0,
     // UNUSED: 0x01-0xff by ASC above. Named examples for 04h follow.
     // UNUSED: BecomingReady          = 1,
     // UNUSED: InitializationRequired = 2,

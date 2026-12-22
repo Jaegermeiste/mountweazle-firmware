@@ -91,6 +91,32 @@ call. If the group becomes too wide, move the expression below `=` first.
 Retain rustfmt indentation when even that would exceed the width budget
 or moving the block could alter a multiline literal or comment.
 
+For multiline Rust and C enums, align explicit names and equals signs in
+one table. Right-align decimal and hexadecimal literals in separate runs,
+keep commas attached and align trailing comments. An implicit or compound
+variant ends the group. Leave single-line enums alone. Keep attributes and
+ordinary comments in place.
+
+In Rust, reserve the width of `// UNUSED: ` when any row in the group is a
+commented numeric variant. Only a standalone `// UNUSED: Name = number,`
+inside an enum participates. Preserve the marker, names, numbers, trailing
+notes and reserved ranges. Never activate an unused entry. The marker occupies
+its own column.
+
+```rust
+#[rustfmt::skip]
+enum Key {
+               Valid  =  1, // present
+    // UNUSED: Longer = 23, // inactive
+    // UNUSED: 24-25 reserved
+}
+```
+
+`#[rustfmt::skip]` disables rustfmt normalization for that item. The project
+formatter still checks its columns. Keep the enum code within 100 columns.
+A long registry note may extend past that guideline. An overwide code row
+requires review before the formatter can write the table.
+
 Use spaces for column padding. Reserve a position for unary operators
 when a group mixes forms such as `!layout` and `layout`. Right-align signed
 numbers. For related method calls on one receiver with matching arity,
@@ -115,6 +141,7 @@ env_dir="$PWD/docs/mountweazle/.session/format-env"
 bash .github/ci/python.sh "$env_dir" format
 export MW_FORMAT_PYTHON="$env_dir/bin/python"
 "$MW_FORMAT_PYTHON" -B mountweazle/quality/readability.py --write
+"$MW_FORMAT_PYTHON" -B mountweazle/quality/test_readability.py
 "$MW_FORMAT_PYTHON" -B mountweazle/quality/readability.py
 ```
 
@@ -126,7 +153,17 @@ separate. Review long rows and correct reported missing blank lines manually.
 Retain clang-format for the M0 proof and C quality harness. Preserve
 inherited upstream formatting.
 
-The check without `--write` is the CI gate. The formatter checks syntax
+Host CI checks two independent properties. For **conformance**, use an
+explicit expected layout or measure actual columns independently of the
+renderer. Include a deliberately misaligned example that must be repaired
+and a case the rule must leave untouched. Test hand-maintained table
+layouts directly, including skipped tables and macro rows. For
+**idempotence**, format the result again and require byte-identical output.
+A formatter that does nothing can pass the second test alone. Run both
+checks when adding or changing a rule.
+
+The check without `--write` also detects changes needed in tracked source.
+The formatter checks syntax
 trees, tokens, literals, comments and repeatability before writing pending
 edits. Review any requested token changes separately. Inspect the diff and
 run the affected tests because whitespace can influence source locations
