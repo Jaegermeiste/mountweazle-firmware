@@ -12,6 +12,12 @@ The installed MCU marking establishes 256 KiB nominal flash. The owner approved 
 
 ## M1 — Transport and early observability
 
+2026-12-22 · #29, #26. [Three read-only SRAM LUNs](engineering/M1_DIRECT_IDENTITY.md#three-luns-with-letterless-diagnostics)
+passed on Windows 11 before and after one port cycle. A: and B: retained
+their identities. MOUNTWEAZLE stayed letterless with all 14 file hashes
+verified twice. Stock restored. Occupied letters, restart and resume
+remain open.
+
 2026-12-22 · #24, #26, #29. [Corrected dual replay](engineering/M1_DIRECT_IDENTITY.md#dual-capacity-trace-and-corrected-replay)
 accepted the matching B LUN echo. All 83 capacity requests succeeded.
 Both complete images and binding chains matched after one port cycle.

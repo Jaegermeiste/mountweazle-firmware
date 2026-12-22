@@ -534,3 +534,44 @@ of the control and corrected images respectively
 The Rust host adapter uses the same compatibility rule. Its regression
 tests cover all 4,096 wrapper LUN and second-byte combinations. The
 private SRAM fixture and this host adapter have separate integration paths.
+
+## Three LUNs with letterless diagnostics
+
+2026-12-22 UTC · #29, #26 · MW-USB-02, T-USB-02, T-DIAG-02 · ADR-002,
+ADR-004. Windows 11, same V4.1 bench, drives disconnected. Private
+1209:0001 read-only SRAM fixture built against 2317d91. Both letters
+were free before attachment. A fresh GPT disk and partition identity
+avoided reusing the opt-in fixture's identifiers. Both Windows services
+remained running. No host letter assignments were made manually.
+
+| Observation | First connection | After safe eject and single-port cycle |
+|---|---|---|
+| A: | 1.44 MB, 80 × 2 × 18 × 512 | Same |
+| B: | 720 KB, 80 × 2 × 9 × 512 | Same |
+| Fixed USB diagnostic disk | 4 MiB GPT, FAT MOUNTWEAZLE, no letter | Same |
+| File hashes via volume GUID | 14 matched | 14 matched |
+| CDC / storage | usbser COM5 / USBSTOR | Same |
+
+Both floppy device and binding chains matched across captures. The
+diagnostic partition returned GPT attributes `0x8000000000000000` and
+Windows reported NoDefaultDriveLetter. MWCTRL05.ICO and AUTORUN.INF
+both matched expected hashes and had read-only, hidden and system flags.
+Across both observations the controller counted 254 READ(10) commands,
+2,998 blocks, 254 read completions, 60 capacity commands and zero OUT
+rejects. Both normal eject requests succeeded on the first attempt.
+After cable removal SWD reset returned to stock and preflight passed.
+No host reset was reported. No flash writes or physical media operations.
+
+Private evidence in .session/tri905 includes assemble.py, sim.log,
+mock.log, load.log, first/repeat geometry, verify and observer logs,
+compare.json, cycle.log and stockpre.log. The 6,200-byte image and
+5,440-byte padded sparse data passed readback. Emulator stack use was
+1,256 bytes on the tested path. All 16 loader mock cases passed.
+SHA-256 values for private.sram and spans.bin respectively
+
+- `a789cb368ba4642ee52a300256f8a04f5986b48a99ff20c6e25d50ab78507ec7`
+- `1b1921c290b09ee656a05b4aa231d752390caac9f2dff9dea3540e7d89bc34b6`
+
+This covers the combined letterless scenario from the dual-format record.
+Occupied letters, restart, resume, persistent configuration and the cause
+of earlier host resets remain separate. A port cycle leaves SRAM powered.
