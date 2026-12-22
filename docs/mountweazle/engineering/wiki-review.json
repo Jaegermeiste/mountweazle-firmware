@@ -1,9 +1,9 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-22 · #52 reviewed What you can do today and Hardware setup. Private read-only generic disks and temporary Windows letters do not change released setup or automatic drive assignment.",
+  "review": "2026-12-22 · #52 reviewed What you can do today and Hardware setup. The private mixed and writable SRAM experiments change no supported user behavior. No repair or Search service workaround is recommended.",
   "reviewed": {
     "artwork": "d61f8fda2cad114ee56a96fa2b25619655e243480a0d518d0edfff7e80f596b9",
-    "engineering": "931e74d1f1380da85bb794236afc65c9fc85320bb94faa8457167aaaf46344a1",
+    "engineering": "21aa76908e5924c18009abda8c798751f9c5b2baa546694790cf6e7e6e34ef15",
     "firmware": "7d422f1af35a8d19a826a970d4b3dd3df45083455882be105a54c43989518ce6",
     "project and support": "09d2e2ddd77740a37a3a810b9654b7604cafec28c58893ee38a920264df5bb1f",
     "tools and delivery": "e1d7f5e44d27430c55df6dcbf3b8d4b868e25afdd78202bf05a57cccc852eb60",

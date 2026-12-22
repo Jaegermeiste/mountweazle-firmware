@@ -12,6 +12,13 @@ The installed MCU marking establishes 256 KiB nominal flash. The owner approved 
 
 ## M1 — Transport and early observability
 
+2026-12-22 · #29. [Mixed and writable trials](engineering/M1_DIRECT_IDENTITY.md#mixed-device-order-changes-and-writable-fallback)
+gave A: to the floppy in either order. Generic H: read 360K → 1.2M
+→ 360K, while floppy A: lost file access at 360K. Temporary A/B and
+distinct files survived a same-port reconnect with SRAM powered. H/I
+restored. Keep the 360K scan warning and SearchIndexer eject vetoes
+open. No physical write or automatic role-letter qualification.
+
 2026-12-22 · #29. [Generic fallback](engineering/M1_DIRECT_IDENTITY.md#generic-disk-fallback-and-temporary-windows-letters)
 read distinct FAT12 files at H: (360 KB) and I: (2.88 MB). A: and
 B: worked after temporary Windows assignment. Original letters restored,

@@ -901,3 +901,97 @@ Windows chose the letters. The temporary host changes did not confer
 floppy classification. No automatic A/B, persistence, hot switching,
 formatting or write qualification follows. Keep T-USB-02 open. Test
 a mixed floppy and generic pair before deciding presentation policy.
+
+## Mixed device order, changes and writable fallback
+
+2026-12-22 UTC · M1 #29 · MW-USB-02, T-USB-02, MW-SEC-01 · ADR-002,
+ADR-004. Private SRAM images based on `48da055` with local instrumentation.
+Same isolated Windows bench, true capacity only, no extra formats,
+letterless diagnostic LUN and COM5. Sizes in bytes and SHA-256
+
+| LUN 0 then LUN 1 | Image | Emulated stack | Digest |
+|---|---:|---:|---|
+| 1.2M then 360K | 6988 | 1264 | `c92a63536155784efd97d10bafb03ab5dbe8d2dd756ac87e319de712ed74352d` |
+| 360K then 1.2M | 6984 | 1264 | `a6910d3e9aaebd48aa388cdd2ee15128c78f2b5569d25ac557dd1f5d36986266` |
+| Writable 360K and 2.88M | 7384 | 1272 | `0ee9c27840c613cbacc89fdfc739f3b730e2d3d78d957105aae677acc30484a8` |
+
+Keep INQUIRY and the role identifiers fixed during each in-place change.
+Return one change attention per transition. As above, read PROBE.TXT
+from cluster 2 with a distinct capacity token (1200 for 1.2M).
+
+**Floppy first.** Windows assigned A: to 1.2M and H: to generic 360K.
+Both files matched. Changing LUN 0 to 360K without reconnecting left
+A: on sfloppy. Both geometry queries failed with 1785. Raw BPB (720
+blocks, 9 sectors per track) and final sector were readable, file open
+failed. The initial collection command failed after the change ACK.
+Confirmed one swap by SWD and reran only the query. Changing back
+restored type 17 and the 1200 file. H: remained readable throughout.
+
+After safe eject and physical USB data reconnect on the same port
+without a power cycle, A: and H: returned with identical Windows
+identity chains and correct files. 452 reads completed by last sample.
+
+**Generic first.** Windows still gave A: to 1.2M, now LUN 1, and H:
+to 360K on LUN 0. The floppy letter did not track the mechanism role.
+Changing H: to 1.2M kept the generic driver and H: with 1,228,800
+bytes and the 1200 file. A: remained readable. The two 1.2M images
+are identical during this intermediate state, so use the capacity
+transition and return to 360K to distinguish them.
+H: returned to 368,640 bytes with the 360K file. The reverse run
+recorded two swaps, two change attentions and 267 completed reads.
+Both mixed fixtures kept one descriptor per drive and verified the
+14 diagnostic hashes. Repeatability on this host does not guarantee
+a Windows drive letter or a binding policy on another host.
+
+**Writable fixture.** Keep the generic pair's capacity descriptors.
+Allocate 26 independent 512-byte sector slots per role plus a 32-bit
+key per slot and one shared 512-byte packet assembly buffer (27,344
+bytes in the existing guarded window). Only complete sectors enter
+the overlay. Reject invalid ranges and diagnostic writes. Report
+failure on exhaustion. No physical backing. Emulator exercised
+independent same-LBA data, reset during a partial sector, bounds,
+full stores and overwrite, diagnostic protection and readback.
+
+Windows mounted H: (360K) and I: (2.88M) as writable FAT. Before
+creation, verify the exact pinned parent and both child models,
+Microsoft drivers, unique non-system volumes, lengths, paths and
+original file contents. Create MWCHECK.TXT exclusively on each,
+flush and read back 27 distinct bytes per file. First sample recorded
+27 write commands and 95 sector stores. Temporarily move H/I to A/B
+with approval and validate the original files. The operator observed
+scan-and-fix on H: and again on A: for the same 360K volume, dismissed
+without repair. Windows reported only the 360K volume dirty and later
+showed Full Repair Needed. The SRAM samples showed matching FAT copies
+on each volume, boot flag byte 37 zero, 10 and 14 occupied slots,
+stable write counter, no exhaustion. This is not a consistency proof.
+
+Four normal eject attempts returned 23 with veto type 0. Four
+matching Windows event 225 records identified SearchIndexer.exe.
+With approval, stopped WSearch temporarily, safely ejected (status 47)
+and verified Search running again with automatic startup unchanged.
+After physical data reconnect on the same port with uninterrupted
+controller power, A/B persisted, both original files and both new files
+matched, and all 14 diagnostic hashes passed. Both volumes reported
+Healthy/OK without a new prompt. The warning's cause is unresolved.
+
+Restored and rechecked H/I and the original file contents. Both
+reported Healthy and A/B were free. Final pre-eject sample showed
+877 completed reads, 32 write commands, 102 sector stores, 12 and
+14 occupied slots, matching FAT copies and no OUT rejects or full
+stores. SearchIndexer blocked both final normal attempts even with
+healthy volumes. Keep the eject issue separate from the scan warning.
+A second authorized temporary Search stop allowed normal eject.
+Verified WSearch running and Automatic after both interventions.
+This is a bench observation, not a recommended user procedure.
+
+Keep T-USB-02 open. Test cold-start repeatability with fresh volume
+IDs, check Windows dirty-state and indexer behavior independently,
+and investigate binding across reconnect with changed media. Do not
+assume generic binding survives a new enumeration or that host letters
+follow a mechanism. No driver or indexing policy change proposed.
+
+All three images passed ARM simulation, 16 loader mock checks each
+and SWD readback. Each run ended with safe eject, physical data cable
+removal, reset to running stock with debug disabled and SWD preflight.
+Local scripts and captures in `.session/mixed970`. No flashing or
+physical drive operations. No production image changes.
