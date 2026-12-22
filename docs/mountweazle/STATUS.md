@@ -12,6 +12,13 @@ The installed MCU marking establishes 256 KiB nominal flash. The owner approved 
 
 ## M1 — Transport and early observability
 
+2026-12-22 · #29 · MW-USB-02 / T-USB-02.
+[Empty drive and 2.88 MB Auto](engineering/M1_DIRECT_IDENTITY.md#auto-on-an-empty-drive-and-ed-media)
+on 28c17d4 passed insertion, removal, software port cycle, cable reconnect
+and reinsertion. A: used sfloppy and H: used generic disk. All three
+identity chains matched. Diagnostics remained letterless. Stock verified.
+Keep separate reset, restart, resume and native ED limitations open.
+
 2026-12-22 · #28 / #29 · MW-CFG-01/02 and MW-USB-02.
 [Drive presentation](DIAGNOSTICS.md#per-drive-presentation-m1-synthetic-prototype)
 is owner-selected per logical drive. Floppy defaults, Generic and attach-time

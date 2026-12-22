@@ -1139,3 +1139,100 @@ These observations support Generic on a normally recognized geometry
 and Auto for this pair on one host. Keep Floppy as the default. No
 guarantee for other hosts, empty drives, 2.88 MB Auto, or persistent letters.
 Keep T-USB-02 open for the remaining identity and qualification review.
+
+## Auto on an empty drive and ED media
+
+M1 #29 · MW-USB-02 / T-USB-02 amendment 1 · MW-SEC-01. Private
+read-only fixture on 28c17d4. Repeat the per-drive experiment with
+Auto on both roles. LUN 0 starts empty with the 1.2 MB drive profile.
+The private adapter supplies a no-medium descriptor (code 3) and
+NOT READY / medium absent until insertion. LUN 1 starts with 2.88 MB
+(5,760 sectors). Keep the same letterless diagnostic sibling. At attach,
+Auto uses Floppy for the empty drive and Generic for ED. No forced
+disconnect, letter override, flash write or physical drive access.
+
+The bench controller accepts a bounded synthetic insertion or removal
+only while its bulk path is idle. A transition changes LUN 0 alone and
+queues medium change UNIT ATTENTION. ARM emulation checked absence,
+insertion, removal, reset, write rejection, all three VPD page 80h
+responses, the real ED capacity and the failed optional format query.
+Private SRAM image 8,000 of 8,192 bytes, simulated stack peak 1,264 bytes.
+All 16 loader checks passed. Fingerprint the three distinct role serials
+together and count full serial replies independently of Windows PnP IDs.
+Keep raw captures private in .session/policy1005/ed. Build with ed.py in
+the parent directory from the repository root. No production size change.
+
+### Initial enumeration and media change
+
+On Windows 11 build 26300, the empty drive bound to Microsoft sfloppy
+10.0.26100.10068 on A:. Current geometry returned error 21 while the
+supported geometry was 80 cylinders, type 17, two heads, 15 sectors
+per track and 512 bytes per sector. The ED sibling used disk
+10.0.26100.9974 on H: with 2,949,120 bytes, type 11 and the correct
+2880 marker. Its supported geometry query returned error 50. Treat
+this as working generic FAT read access, not native ED floppy support.
+
+Insertion produced the expected 1.2 MB current geometry, 2,400-block
+boot sector with 55AA signature, zero-filled final sector and 1200
+marker. Removal restored error 21. The two changes produced two
+UNIT ATTENTION responses, no additional bus reset and no configuration
+change. H: still read correctly. All three role fingerprints together,
+Windows instance and container IDs, driver versions and full identity
+chains stayed stable. The letterless diagnostic volume matched all 14
+hashes in each state. Snapshot after removal: 223/223 reads completed.
+
+### Same-port comparisons
+
+With the synthetic drive empty, safely eject the whole controller, cycle
+only the verified GW port, then repeat safe eject and physically disconnect
+and reconnect the data cable on that port. Leave SWD and external power
+unchanged. Compare all three devices against the initial observation using
+review.py and the schema-1 comparator. Keep raw identifiers local.
+
+| Capture | Windows drive view | USB resets / configurations | Full VPD 80h replies per role | Completed reads |
+|---|---|---|---|---|
+| First | A: empty, H: ED | 2 / 1 | 1 | 212 |
+| Inserted | A: 1.2 MB, H: ED | 2 / 1 | 1 | 223 |
+| Removed | A: empty, H: ED | 2 / 1 | 1 | 223 |
+| Software cycle | A: empty, H: ED | 4 / 2 | 2 | 435 |
+| Physical reconnect | A: empty, H: ED | 6 / 3 | 3 | 645 |
+| Reinserted | A: 1.2 MB, H: ED | 6 / 3 | 3 | 656 |
+
+Counts are cumulative samples. The firmware counted complete 28-byte
+responses prepared for the endpoint, without tracing Windows' internal
+use of those values. Each enumeration added one per role. The aggregate
+fingerprint of the three distinct serials matched. The device instances,
+containers, driver versions and collected chain fields matched as well.
+
+| Role | First Windows hardware ID | Compatible token |
+|---|---|---|
+| Empty-capable drive | `USBSTOR\SFloppyMW_TEST_SYNTHETIC_1.2M__0001` | GenSFloppy |
+| ED drive | `USBSTOR\DiskMW_TEST_SYNTHETIC_2.88M_0001` | GenDisk |
+| Diagnostics | `USBSTOR\DiskMW_TEST_DIAGNOSTIC_RAM__0001` | GenDisk |
+
+All six snapshots retained the expected 2.88 MB file, 14 matching
+diagnostic file hashes and both protected assets. Reinsertion read
+the 1.2 MB marker and both boundary sectors again. The final observation
+had three changes, three attention responses, 656/656 completed reads
+and no rejected OUT transactions. Three normal safe ejections succeeded.
+After final disconnect the image matched, reset returned to stock and
+independent SWD preflight passed. No change to host services or power.
+
+### T-USB-02 acceptance review
+
+- **Observed on one host.** Stable controller and LUN evidence under
+  same-port reconnect and software port cycle. The latter includes USB
+  resets and re-enumeration. It is not an isolated reset or a power cycle.
+  The comparisons share captures, so these are pair results only.
+- **Letter and format evidence.** The [occupied-letter test](#occupied-a-and-b-on-windows)
+  preserved existing assignments. [Dual synthetic full formats](#dual-synthetic-full-formats-and-port-cycle)
+  cover 1.44 MB and 720 KB. [Capacity replay](#dual-capacity-trace-and-corrected-replay)
+  addresses the earlier capacity error. No new format was attempted here.
+- **Keep open.** 360 KB and ED have generic access only in the tested
+  fallback cases. No native format or A:/B: guarantee for those media.
+  The full comparison series still needs separate reset, Windows restart
+  and suspend/resume observations with independently timed captures.
+  Host restart and sleep interrupt the bench and require owner coordination.
+  Keep the private test identity separate from any authorized public ID.
+  Separate configuration activation (#28), actual media and production
+  driver qualification from this experiment.

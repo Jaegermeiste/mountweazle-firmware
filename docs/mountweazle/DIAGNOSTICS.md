@@ -69,9 +69,13 @@ yield a generic disk. Neither presentation grants write or format access.
 In a [Windows 11 SRAM trial](engineering/M1_DIRECT_IDENTITY.md#per-drive-presentation-on-windows-11),
 Generic made the synthetic 1.2 MB disk appear as USB storage. Auto restored
 floppy handling for that disk and selected generic handling for 360 KB.
+With [Auto on both drives](engineering/M1_DIRECT_IDENTITY.md#auto-on-an-empty-drive-and-ed-media),
+Windows recognized an empty floppy and read a synthetic 1.2 MB disk
+after insertion without reconnecting. The 2.88 MB disk appeared as USB
+storage. These results are limited to one Windows 11 host.
 The [dispatcher](../../mountweazle/crates/core/src/scsi.rs) keeps diagnostics
 and UFI separate. The host validated and embedded the settings. On-device
-activation and empty-drive transitions still need qualification.
+activation and physical media transitions still need qualification.
 No released firmware exposes this setting.
 
 ## Live maintenance contract (V1 hard gate)
