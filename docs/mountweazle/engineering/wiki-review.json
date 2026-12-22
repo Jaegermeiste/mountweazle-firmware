@@ -1,9 +1,9 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-22 · #52 reviewed What you can do today and Hardware setup. Opt-in bare-metal geometry probes preserve released behavior and hardware setup.",
+  "review": "2026-12-22 · #52 reviewed What you can do today and Hardware setup. Private 5.25-inch classification results leave release claims and physical setup unchanged.",
   "reviewed": {
     "artwork": "d61f8fda2cad114ee56a96fa2b25619655e243480a0d518d0edfff7e80f596b9",
-    "engineering": "16872a08aad76b1703415f32c5b7c5548fcb7cee3bc07e9ea1812df226497101",
+    "engineering": "d907778784184ae75409051493e7d2efc63f1546ecd0d06707019f3354cbe8bd",
     "firmware": "7d422f1af35a8d19a826a970d4b3dd3df45083455882be105a54c43989518ce6",
     "project and support": "09d2e2ddd77740a37a3a810b9654b7604cafec28c58893ee38a920264df5bb1f",
     "tools and delivery": "e1d7f5e44d27430c55df6dcbf3b8d4b868e25afdd78202bf05a57cccc852eb60",

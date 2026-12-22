@@ -12,6 +12,12 @@ The installed MCU marking establishes 256 KiB nominal flash. The owner approved 
 
 ## M1 — Transport and early observability
 
+2026-12-22 · #29. [Read-only 5.25-inch pair](engineering/M1_DIRECT_IDENTITY.md#windows-525-inch-pair-observations)
+repeated after one port cycle. Windows bound 1.2M as a floppy at A:
+with correct geometry but 3.5-inch type 17. The 360K device appeared
+at H: as a generic removable disk. T-USB-02 remains open. Diagnostics
+stayed letterless. Stock verified after disconnect.
+
 2026-12-22 · #29. [Occupied A: and B:](engineering/M1_DIRECT_IDENTITY.md#occupied-a-and-b-on-windows)
 remained assigned to two read-only VHDs. Windows used H: and I: for the
 synthetic floppies on both enumerations. Diagnostics remained letterless.

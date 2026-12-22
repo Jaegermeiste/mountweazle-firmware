@@ -694,3 +694,54 @@ the same LUN across front/back/front. Do not infer the orientation, expose
 two simultaneous drives, or assume a PC filesystem from the capacity.
 A modified drive reading both surfaces in one pass needs separate reversal
 and alignment handling. This proposal adds no physical support.
+
+## Windows 5.25-inch pair observations
+
+2026-12-22 UTC · M1 #29 · MW-USB-02, T-USB-02, MW-SEC-01 · ADR-002,
+ADR-004. Same Windows 11 bench and private 08/06/50 three-LUN firmware
+as the 1.2M / 360K pair above. Both letters initially free. Physical
+drives disconnected. Only synthetic read-only media. Operator saw a
+floppy at A: and a USB drive at H:. The following results repeated after
+normal eject and one software cycle of the GW port.
+
+| Intended geometry | Windows binding | Current geometry (cylinders × heads × sectors) | Media type | Supported formats query |
+|---|---|---|---|---|
+| 1.2M on LUN 0 | A: · GenSFloppy · sfloppy | 80 × 2 × 15 | 17 F3_1Pt2_512 | Only the same type and geometry |
+| 360K on LUN 1 | H: · GenDisk · disk | 720 × 1 × 1 | 11 RemovableMedia | Error 50 |
+
+Both returned 512 bytes per sector. A: had the correct 2,400-block
+capacity in its boot sector and a readable zero-filled final block.
+Type 17 means 3.5-inch in the Windows API. Type 1 was never observed.
+Windows reported a read-only 368,640-byte disk for H: by matching the
+exact storage child to the disk and partition. Its generic geometry
+does not describe the intended 40 × 2 × 9 floppy. Opening that disk
+interface for a raw read returned access denied (5). No elevation for
+raw reads, no filesystem acceptance claim and no format or write trial.
+
+The initial capture searched for a floppy interface for both children.
+After identifying the second as DiskDrive, we repeated the query using
+the disk interface for that child and selected diagnostics by its own
+product and GPT IDs. Both three-node identity and binding chains were
+stable. The comparison tool correctly flagged the generic disk for
+review. MOUNTWEAZLE stayed letterless, all 14 file hashes matched twice
+and the CDC interface remained on COM5. Both ejections succeeded on the
+first attempt. After disconnect, a reset returned to stock. Independent
+SWD preflight passed and the operator reported no PC reset.
+
+The observations agree with the historical capacity-table hypothesis
+above. They do not establish how the installed Windows driver made its
+decision. The same LUN positions previously bound as floppies for
+1.44M and 720K. Next isolate 360K as the sole storage LUN, then reverse
+the pair to distinguish capacity from ordering. Keep these tests
+read-only. Neither result establishes 5.25-inch format/write support.
+The 360K native floppy gate stays open.
+
+Private evidence in .session/geometry930/five includes bind.log,
+first/repeat geometry and verification logs, compare.json, cycle.log,
+stock.log and stockpre.log. The additional profiles in 37bf80e overflowed
+the stock 48 KiB debug comparison with PMA copies and no compact helpers.
+3a4bb7e keeps the profiles enabled on hosts and opt-in on bare metal
+(Cargo feature `geometry-probes`, direct rustc `--cfg 'feature="geometry-probes"'`).
+The same local debug link now uses 49,120 of 49,152 bytes with unchanged
+limits. The opt-in SRAM build matched the tested 6,296-byte image byte
+for byte. No flash was programmed.
