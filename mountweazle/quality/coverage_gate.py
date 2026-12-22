@@ -23,7 +23,6 @@ LIMITS = {
     "persistence.rs": (5, 10),
     "record.rs": (0, 2),
     "retained.rs": (0, 7),
-    "scsi.rs": (1, 0),
     "settings.rs": (2, 2),
     "snapshot.rs": (0, 3),
     "status_submission.rs": (0, 13),
@@ -34,11 +33,10 @@ LIMITS = {
 # Keep the location AND text so other gains cannot mask a new missed line.
 REVIEWED = {
     ("bulk_io.rs", 251, "Kind::Out => Err(Error::WrongPhase),"),
-    ("composite.rs", 232, "return None;"),
-    ("diagnostic_fat.rs", 441, "return Err(Error::Corrupt);"),
+    ("composite.rs", 231, "return None;"),
+    ("diagnostic_fat.rs", 443, "return Err(Error::Corrupt);"),
     ("flash_service.rs", 211, "self.failed(Fault::Readback);"),
     ("foreground.rs", 78, "return Err(Error::Stale);"),
-    ("scsi.rs", 282, "_ => return Err(Sense::BAD_FIELD),"),
     ("transport.rs", 191, "_ => return Err(Error::WrongPhase),"),
 }
 

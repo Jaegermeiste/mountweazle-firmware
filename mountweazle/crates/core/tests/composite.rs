@@ -290,3 +290,24 @@ fn only_confirmed_recovery_crosses_a_full_drain_once() {
         }
     }
 }
+
+#[test]
+fn only_class_interface_requests_are_claimed_even_with_reversed_direction() {
+    let mut composite = Composite::default();
+    assert!(composite.configure(2));
+    for request_type in 0..=u8::MAX {
+        let mut storage = MAX;
+        let mut serial = GET;
+        storage[0] = request_type;
+        serial[0] = request_type;
+        let expected = match request_type {
+            0xa1 => (Reply::MaxLun(2), Reply::LineCoding(DEFAULT)),
+            0x21 => (Reply::Stall, Reply::Stall),
+            _ => (Reply::Unhandled, Reply::Unhandled),
+        };
+        assert_eq!(
+            (composite.setup(storage), composite.setup(serial)),
+            expected
+        );
+    }
+}

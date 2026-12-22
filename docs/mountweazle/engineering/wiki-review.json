@@ -1,10 +1,10 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-22 · #52 reviewed What you can do today and Hardware setup. Unused sense mappings and the offline registry check leave released setup, diagnostic access and wiring unchanged.",
+  "review": "2026-12-22 · #52 reviewed What you can do today and Hardware setup. Shared opcodes, geometry, sector and USB definitions preserve supported synthetic formats, diagnostic access and setup guidance.",
   "reviewed": {
     "artwork": "d61f8fda2cad114ee56a96fa2b25619655e243480a0d518d0edfff7e80f596b9",
-    "engineering": "22c992b3f8342e7f8c98b3a306d72b50ad0ecb6f1d9014e07b2998db43bb0140",
-    "firmware": "1cfb12979392b37537fd446f3df6467928ed50f054c59c008037aaf523fcdd2e",
+    "engineering": "cc30b39361a8a1862d6f3794c298eaaabaef8dde05d868a46c4f9c954bc1f14c",
+    "firmware": "9a2749a2f6331eae6533238d31b8241ad8ed15cd289839e6f296ac5b15c118c4",
     "project and support": "09d2e2ddd77740a37a3a810b9654b7604cafec28c58893ee38a920264df5bb1f",
     "tools and delivery": "51f66db416a454cd6fec6e48d08ef04a05147be436c96ee9ed0cd28b9ff62a73",
     "wiki": "bad6d1cb54ab87137fdfea3f6ec16ee50ce7c0b7"

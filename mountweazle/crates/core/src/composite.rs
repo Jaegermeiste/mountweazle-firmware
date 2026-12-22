@@ -7,14 +7,13 @@ use crate::{
     completion::{Slot, Ticket},
     control::{self, Action},
     native_usb::{
-        CDC_NOTIFY, DiagnosticIo, MASS_STORAGE, PortReply, SERIAL_STATE_BYTES, SET_LINE_CODING,
+        CDC_NOTIFY, DiagnosticIo, LineCoding, MASS_STORAGE, PortReply, SERIAL_STATE_BYTES,
+        SET_LINE_CODING_SETUP,
     },
     transport::Transport,
 };
 
 const EP0: u8 = 0;
-const CLASS_INTERFACE: u8 = 0x21;
-const DIRECTION_IN: u8 = 0x80;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CodingTicket(Ticket<EP0>);
@@ -25,7 +24,7 @@ pub enum Reply {
     Stall,
     Ack,
     MaxLun(u8),
-    LineCoding([u8; 7]),
+    LineCoding(LineCoding),
     ReceiveCoding(CodingTicket),
     /// Stop storage work and defer the status stage until drain completes.
     CancelStorage,
@@ -158,10 +157,10 @@ impl Composite {
     /// through after retiring any superseded class observation.
     pub fn setup(&mut self, setup: [u8; 8]) -> Reply {
         self.new_setup();
-        if setup[0] & !DIRECTION_IN != CLASS_INTERFACE {
+        if !control::is_class_interface(setup[0]) {
             return Reply::Unhandled;
         }
-        if setup == SET_LINE_CODING && self.diagnostics().is_some() {
+        if setup == SET_LINE_CODING_SETUP && self.diagnostics().is_some() {
             return self
                 .coding
                 .submit()
@@ -197,7 +196,7 @@ impl Composite {
         if !self.coding.complete(ticket.0, true) {
             return None;
         }
-        Some(match self.port.control(SET_LINE_CODING, bytes) {
+        Some(match self.port.control(SET_LINE_CODING_SETUP, bytes) {
             PortReply::Ack => Reply::Ack,
             _ => Reply::Stall,
         })

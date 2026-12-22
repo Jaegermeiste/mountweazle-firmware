@@ -474,3 +474,53 @@ fn every_track_side_on_both_geometries() {
         }
     }
 }
+
+#[test]
+fn writable_geometry_stops_at_the_last_side_and_preserves_its_neighbor() {
+    for profile in ["UFI", "SCSI"] {
+        let owner = attach(profile, "Floppy");
+        for unsupported in [
+            Medium::Synthetic360,
+            Medium::Synthetic1200,
+            Medium::Synthetic2880,
+        ] {
+            assert!(owner.ram_floppy(0, unsupported, false, &mut []).is_err());
+        }
+        for (medium, capacity, sectors) in [
+            (Medium::Synthetic720, 1440u32, 9),
+            (Medium::Synthetic1440, 2880, 18),
+        ] {
+            let mut slots = [Sector::EMPTY; 2];
+            let mut disk = owner.ram_floppy(0, medium, false, &mut slots).unwrap();
+            let mut format = FORMAT;
+            let mut descriptor = TRACK;
+            descriptor[4..8].copy_from_slice(&capacity.to_be_bytes());
+            descriptor[1] = 0xb1;
+            let boundary = capacity - sectors;
+            let width = if profile == "UFI" { 12 } else { 10 };
+            for address in [boundary - 1, boundary] {
+                let mut write = padded(&WRITE);
+                write[2..6].copy_from_slice(&address.to_be_bytes());
+                run(&mut disk, &write[..width], &mut [0x75; BLOCK]).unwrap();
+            }
+            format[2] = 79;
+            run(&mut disk, &format, &mut descriptor).unwrap();
+            format[2] = 80;
+            assert_eq!(
+                run(&mut disk, &format, &mut descriptor),
+                Err(Sense::BadParameter)
+            );
+            assert_eq!(disk.motion(), (true, boundary));
+            disk.reset();
+            for (address, expected) in
+                [(boundary - 1, 0x75), (boundary, 0xf6), (capacity - 1, 0xf6)]
+            {
+                let mut read = padded(&READ);
+                read[2..6].copy_from_slice(&address.to_be_bytes());
+                let mut block = [0; BLOCK];
+                run(&mut disk, &read[..width], &mut block).unwrap();
+                assert_eq!(block, [expected; BLOCK]);
+            }
+        }
+    }
+}

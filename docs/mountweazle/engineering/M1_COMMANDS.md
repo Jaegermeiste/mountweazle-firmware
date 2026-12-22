@@ -165,3 +165,59 @@ and literal independent test vectors as the pattern for future reviews.
 No change to the planners, geometry allowlist or USB routing in this
 review. Preserve the existing event table in `events.rs`, which already
 derives severity, label and subsystem from the same declaration.
+
+## Shared command and storage definitions
+
+2026-12-22 · #24, #26, #29 · MW-SCSI-01, MW-USB-02, MW-DIAG-02 through
+MW-DIAG-04, MW-SEC-01 · T-SCSI-01, T-USB-02 · ADR-002, ADR-004.
+Local comparison with 20325d0 on mountweazle-dev. ARM probe stock base
+e6396e9ca5fa8b58b8bfbb76805443cc215c339c.
+
+1. [Opcode definitions](../../../mountweazle/crates/core/src/opcode.rs)
+   cover the 19 UFI and two additional transparent commands in the CSV.
+   The full simulator checks meaningful width, then the profile's packet
+   length and padding before slicing. Restricted planners retain their
+   own allowlists. READ(12) and WRITE(12) now have explicit names.
+2. Flexible disk mode pages and format tracking use the same layouts as
+   the BPB. The static limit is 160 tracks. Only 720 KB and 1.44 MB can
+   enter the RAM writer. Both profiles reject cylinder 80, preserve a
+   written sector on the neighboring side and erase the first and last
+   sector of the final side at cylinder 79. Other geometries stay excluded.
+3. SCSI, FAT, GPT and diagnostic checkpoints share the sector byte count.
+   The checkpoint pins the original eight-sector boundary across two
+   pages. The final page holds CRCs and the remaining sectors in a
+   sealed record. The firmware never imports a host-selected geometry.
+4. EP0 routing shares the class/interface mask and both directions.
+   CDC requests, notifications and BOT requests keep separate names.
+   Tests vary all 256 request types for GET MAX LUN and GET LINE CODING,
+   including wrong-direction stalls and unhandled recipients. Existing
+   malformed-request, cancellation and reset tests also passed.
+
+Checked cached digests for UFI 1.0 §§3–5, T10 operation codes (2015-05-26),
+USB 2.0 §9.3, MSC BOT 1.0 §3 and CDC/PSTN 1.2 §§6.3, 6.5. No change
+to defaults, host authorization, physical ownership or media policy.
+
+### Local verification
+
+* Ran `bash mountweazle/quality/rust.sh` in check, coverage, branches,
+  asan and valgrind modes with the existing stable and nightly tools.
+  Across 31 modules LLVM measured 4,688/4,709 lines and 1,209/1,300
+  branch outcomes. Shared profile rejection now exercises the invalid
+  medium path. Removed the SCSI exception and updated two line positions.
+* Compared the full 4 MiB output of `cargo run --frozen --example diagnostic_partition --`
+  with disk ID `00112233445566778899aabbccddeeff`, partition ID
+  `112233445566778899aabbccddeeff00`, each of auto and letterless and
+  each of valid, rejected, broken-chain and lost-seal. All eight SHA-256
+  hashes matched the corresponding 20325d0 image.
+* An isolated 20325d0 host build wrote sectors 8–15 with each byte equal
+  to the LBA, prepared generation one and simulated the committed marker.
+  The new build reproduced all 6,144 bytes, then restored the prior bank
+  and checked every staged sector. SHA-256 of that synthetic bank was
+  `3b986a39e68f299bc651630f8046d013da4641269918c7ace550cd8e254464da`.
+* `probe_window.py --emulate` passed. Retained production flash changed
+  from 64,676 to 64,660 bytes and debug from 66,284 to 66,268 bytes.
+  Static SRAM stayed at 21,856 and 21,984 bytes respectively. The
+  separate tight 48 KiB debug comparison had 224 bytes free.
+
+These checks cover synthetic host fixtures and emulated links. Windows
+1.2 MB formatting, live USB behavior and physical operation remain open.

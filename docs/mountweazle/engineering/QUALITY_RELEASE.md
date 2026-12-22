@@ -241,8 +241,10 @@ Nightly separately limits missed branch outcomes per file. Equal-count
 swaps within a file can escape that branch check. Inspect the annotated
 true/false outcomes at changes to reset, ownership, write and recovery paths.
 
-The 2026-12-21 [M1 measurements](M1_IRQ_COVERAGE.md) include 22 missed
-LLVM lines. Seven distinct zero-count source rows appear in the merged
+The 2026-12-21 [M1 measurements](M1_IRQ_COVERAGE.md) included 22 missed
+LLVM lines. The [shared command refactor](M1_COMMANDS.md#local-verification)
+covers the rejected medium through the shared profile check and retires
+the old SCSI exception. Of 21 remaining missed lines, six appear in the merged
 listing. The additional summary counts are in device_recovery (1),
 flash_service (2), journal_pools (1), persistence (5), settings (2) and
 telemetry (4). Keep those counts open. A merged listing can combine
@@ -252,12 +254,11 @@ not proofs of unreachability.
 
 | Core source and line | Review |
 | --- | --- |
-| bulk_io 243 | The IN completion path checks packet direction before dispatch. |
-| composite 219 | Reset starts cancellation before the all-idle drain. Revisit if cancellation can race a producer. |
-| diagnostic_fat 368 | Directory validation rejects duplicate names before the second matching lookup. |
+| bulk_io 251 | The IN completion path checks packet direction before dispatch. |
+| composite 231 | Reset starts cancellation before the all-idle drain. Revisit if cancellation can race a producer. |
+| diagnostic_fat 443 | Directory validation rejects duplicate names before the second matching lookup. |
 | flash_service 211 | Acknowledgement rechecks the page just verified through the same immutable borrow. |
 | foreground 78 | The serialized turn validates the ticket before retiring it. Revisit if IRQs can mutate the port mid-turn. |
-| scsi 217 | Non-floppy requests are filtered before the floppy mode page builder. |
 | transport 191 | Expected endpoint and phase are checked before clearing a halt. |
 
 Exercise public failure paths before adding private test scaffolding.

@@ -2,8 +2,27 @@
 //! Experimental full-speed configuration C (engineering/USB_PMA.md).
 //! Diagnostic CDC is separate from the BOT interface. Device identification
 //! and the stock legacy configuration are owned by the integration layer.
+use crate::control::{CLASS_INTERFACE_IN, CLASS_INTERFACE_OUT, is_class_interface};
+
+// CDC PSTN 1.2 ACM requests and device notification use separate namespaces.
+const SET_LINE_CODING_REQUEST: u8 = 0x20;
+const GET_LINE_CODING_REQUEST: u8 = 0x21;
+const SET_CONTROL_LINE_STATE: u8 = 0x22;
+const SERIAL_STATE_NOTIFICATION: u8 = 0x20;
+const LINE_CODING_BYTES: u8 = 7;
+pub type LineCoding = [u8; LINE_CODING_BYTES as usize];
+
 pub const CDC_CONTROL: u8 = 0;
-pub(crate) const SET_LINE_CODING: [u8; 8] = [0x21, 0x20, 0, 0, CDC_CONTROL, 0, 7, 0];
+pub(crate) const SET_LINE_CODING_SETUP: [u8; 8] = [
+    CLASS_INTERFACE_OUT,
+    SET_LINE_CODING_REQUEST,
+    0,
+    0,
+    CDC_CONTROL,
+    0,
+    LINE_CODING_BYTES,
+    0,
+];
 pub const CDC_DATA: u8 = 1;
 pub const MASS_STORAGE: u8 = 2;
 pub const SERIAL_STATE_BYTES: usize = 10;
@@ -40,7 +59,7 @@ const UNKNOWN: &[u8] = b"ERROR unknown command\r\n";
 /// Diagnostic-only ACM control state. No baud value is a firmware command.
 /// Complete SET_LINE_CODING only after receiving its exact seven-byte payload.
 pub struct DiagnosticPort {
-    coding: [u8; 7],
+    coding: LineCoding,
     control_lines: u8,
     line: [u8; COMMAND_BYTES],
     extension_len: Option<usize>,
@@ -69,21 +88,25 @@ pub enum PortReply {
     Unhandled,
     Stall,
     Ack,
-    LineCoding([u8; 7]),
+    LineCoding(LineCoding),
 }
 impl DiagnosticPort {
     pub fn control(&mut self, setup: [u8; 8], data: &[u8]) -> PortReply {
         let [kind, request, lo, hi, iface, index_hi, len, len_hi] = setup;
-        if kind & 0x7f != 0x21 || iface != CDC_CONTROL {
+        if !is_class_interface(kind) || iface != CDC_CONTROL {
             return PortReply::Unhandled;
         }
         if index_hi != 0 || len_hi != 0 || hi != 0 {
             return PortReply::Stall;
         }
         match (kind, request, lo, len) {
-            (0xa1, 0x21, 0, 7) if data.is_empty() => PortReply::LineCoding(self.coding),
-            (0x21, 0x20, 0, 7) => {
-                let Ok(coding) = <[u8; 7]>::try_from(data) else {
+            (CLASS_INTERFACE_IN, GET_LINE_CODING_REQUEST, 0, LINE_CODING_BYTES)
+                if data.is_empty() =>
+            {
+                PortReply::LineCoding(self.coding)
+            }
+            (CLASS_INTERFACE_OUT, SET_LINE_CODING_REQUEST, 0, LINE_CODING_BYTES) => {
+                let Ok(coding) = LineCoding::try_from(data) else {
                     return PortReply::Stall;
                 };
                 if coding[4] > 2 || coding[5] > 4 || !matches!(coding[6], 5..=8 | 16) {
@@ -92,7 +115,9 @@ impl DiagnosticPort {
                 self.coding = coding;
                 PortReply::Ack
             }
-            (0x21, 0x22, lines, 0) if lines <= 3 && data.is_empty() => {
+            (CLASS_INTERFACE_OUT, SET_CONTROL_LINE_STATE, lines, 0)
+                if lines <= 3 && data.is_empty() =>
+            {
                 self.control_lines = lines;
                 PortReply::Ack
             }
@@ -103,7 +128,18 @@ impl DiagnosticPort {
     /// Prepare a CDC SERIAL_STATE notification (CDC PSTN 1.2 §6.5.4).
     /// This virtual port has no physical modem or UART fault inputs.
     pub const fn serial_state(&self) -> [u8; SERIAL_STATE_BYTES] {
-        [0xa1, 0x20, 0, 0, CDC_CONTROL, 0, 2, 0, 0, 0]
+        [
+            CLASS_INTERFACE_IN,
+            SERIAL_STATE_NOTIFICATION,
+            0,
+            0,
+            CDC_CONTROL,
+            0,
+            2,
+            0,
+            0,
+            0,
+        ]
     }
 
     pub fn dtr(&self) -> bool {

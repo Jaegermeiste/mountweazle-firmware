@@ -12,6 +12,11 @@ The installed MCU marking establishes 256 KiB nominal flash. The owner approved 
 
 ## M1 — Transport and early observability
 
+2026-12-22 · #24/#26/#29 · [Shared command and storage definitions](engineering/M1_COMMANDS.md#shared-command-and-storage-definitions)
+passed host checks and ARM emulation. All eight diagnostic images and the
+synthetic checkpoint matched 20325d0. No expansion of writable formats or
+change to transport defaults. Live Windows qualification remains open.
+
 2026-12-22 · #24 · [Active sense catalog](engineering/M1_RETAINED_LOGGING.md#active-sense-catalog-and-footprint)
 saved 184 flash bytes versus fb0bbc4 with unchanged static SRAM.
 [Maintenance review](engineering/M1_COMMANDS.md#maintenance-review-after-fb0bbc4)

@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: MIT
 //! M1 transparent SCSI planner. All media are synthetic in this milestone.
+#[path = "opcode.rs"]
+mod opcode;
 use crate::bot::HostTransfer;
+use opcode::*;
 
 /// UFI mode header and all four pages, table 14.
 pub const REPLY_BYTES: usize = 8 + 12 + 32 + 12 + 8;
-pub const BLOCK: usize = 512;
+pub const BLOCK: usize = crate::SECTOR_BYTES;
 #[derive(Clone, Copy)]
 pub enum Medium {
     Scratch,
@@ -32,33 +35,81 @@ struct FloppyLayout {
 
 impl FloppyLayout {
     const HEADS: u8 = 2;
+    const PC_1440: Self = Self {
+        cylinders: 80,
+        track_sectors: 18,
+        cluster_sectors: 1,
+        fat_sectors: 9,
+        root_entries: 224,
+        media_descriptor: 0xf0,
+        serial: 1,
+    };
+    const PC_720: Self = Self {
+        cylinders: 80,
+        track_sectors: 9,
+        cluster_sectors: 2,
+        fat_sectors: 3,
+        root_entries: 112,
+        media_descriptor: 0xf9,
+        serial: 2,
+    };
+
+    const fn tracks(&self) -> u16 {
+        self.cylinders * Self::HEADS as u16
+    }
     const fn blocks(&self) -> u16 {
-        self.cylinders * Self::HEADS as u16 * self.track_sectors as u16
+        self.tracks() * self.track_sectors as u16
     }
 }
 
+/// Only the two validated command fixtures have a flexible disk mode page.
+/// Other layouts are read-only experiments and cannot enter the RAM writer.
+struct CommandProfile {
+    layout: FloppyLayout,
+    medium_type: u8,
+    rate_kbps: u16,
+}
+
+impl CommandProfile {
+    // Each approved profile must fit the static format map.
+    const MAX_TRACKS: usize = 160;
+    const PC_1440: Self = Self {
+        layout: FloppyLayout::PC_1440,
+        medium_type: 0x94,
+        rate_kbps: 500,
+    };
+    const PC_720: Self = Self {
+        layout: FloppyLayout::PC_720,
+        medium_type: 0x1e,
+        rate_kbps: 250,
+    };
+}
+
+const _: () = {
+    let profiles = [CommandProfile::PC_1440, CommandProfile::PC_720];
+    let mut index = 0;
+    while index < profiles.len() {
+        let layout = &profiles[index].layout;
+        assert!(layout.tracks() > 0 && layout.tracks() as usize <= CommandProfile::MAX_TRACKS);
+        assert!(layout.track_sectors > 0);
+        index += 1;
+    }
+};
+
 impl Medium {
+    fn command_profile(self) -> Result<CommandProfile, Sense> {
+        match self {
+            Self::Synthetic1440 => Ok(CommandProfile::PC_1440),
+            Self::Synthetic720 => Ok(CommandProfile::PC_720),
+            _ => Err(Sense::BAD_FIELD),
+        }
+    }
+
     const fn layout(self) -> Option<FloppyLayout> {
         Some(match self {
             Self::Scratch | Self::Diagnostic => return None,
-            Self::Synthetic1440 => FloppyLayout {
-                cylinders: 80,
-                track_sectors: 18,
-                cluster_sectors: 1,
-                fat_sectors: 9,
-                root_entries: 224,
-                media_descriptor: 0xf0,
-                serial: 1,
-            },
-            Self::Synthetic720 => FloppyLayout {
-                cylinders: 80,
-                track_sectors: 9,
-                cluster_sectors: 2,
-                fat_sectors: 3,
-                root_entries: 112,
-                media_descriptor: 0xf9,
-                serial: 2,
-            },
+            Self::Synthetic1440 => FloppyLayout::PC_1440,
+            Self::Synthetic720 => FloppyLayout::PC_720,
             #[cfg(any(not(target_os = "none"), feature = "geometry-probes"))]
             Self::Synthetic360 => FloppyLayout {
                 cylinders: 40,
@@ -193,8 +244,8 @@ pub fn prepare(
     let blocks = medium.blocks();
     reply.fill(0);
     match cdb {
-        [0, 0, 0, 0, 0, 0] => Ok(Operation::Ready),
-        [0x12, 0, 0, hi, lo, 0] => {
+        [TEST_UNIT_READY, 0, 0, 0, 0, 0] => Ok(Operation::Ready),
+        [INQUIRY, 0, 0, hi, lo, 0] => {
             reply[..5].copy_from_slice(&[0, 0, 5, 2, 31]);
             reply[8..16].copy_from_slice(b"MW TEST ");
             if medium.floppy() {
@@ -217,18 +268,18 @@ pub fn prepare(
                 usize::from(u16::from_be_bytes([*hi, *lo])).min(36),
             ))
         }
-        [3, 0, 0, 0, alloc, 0] => {
+        [REQUEST_SENSE, 0, 0, 0, alloc, 0] => {
             let fixed = sense.fixed();
             reply[..fixed.len()].copy_from_slice(&fixed);
             Ok(Operation::Sense(usize::from(*alloc).min(fixed.len())))
         }
-        [0x25, 0, 0, 0, 0, 0, 0, 0, 0, 0] => {
+        [READ_CAPACITY_10, 0, 0, 0, 0, 0, 0, 0, 0, 0] => {
             reply[..4].copy_from_slice(&(blocks - 1).to_be_bytes());
             reply[4..8].copy_from_slice(&(BLOCK as u32).to_be_bytes());
             Ok(Operation::Reply(8))
         }
         [
-            op @ (0x28 | 0x2a),
+            op @ (READ_10 | WRITE_10),
             0,
             lba_msb,
             lba_mid_high,
@@ -241,9 +292,12 @@ pub fn prepare(
         ] => {
             let lba = u32::from_be_bytes([*lba_msb, *lba_mid_high, *lba_mid_low, *lba_lsb]);
             let count = u32::from(u16::from_be_bytes([*count_msb, *count_lsb]));
-            block_operation(medium, lba, count, *op == 0x2a)
+            block_operation(medium, lba, count, *op == WRITE_10)
         }
-        [0 | 0x12 | 3 | 0x25 | 0x28 | 0x2a, ..] => Err(Sense::BAD_FIELD),
+        [
+            TEST_UNIT_READY | INQUIRY | REQUEST_SENSE | READ_CAPACITY_10 | READ_10 | WRITE_10,
+            ..,
+        ] => Err(Sense::BAD_FIELD),
         _ => Err(Sense::BAD_OPCODE),
     }
 }
@@ -276,11 +330,11 @@ fn mode_sense(
     if control == SAVED {
         return Err(Sense::NO_SAVED_PARAMETERS);
     }
-    let (medium_type, rate, sectors) = match medium {
-        Medium::Synthetic1440 => (0x94, 500u16, 18),
-        Medium::Synthetic720 => (0x1e, 250u16, 9),
-        _ => return Err(Sense::BAD_FIELD),
-    };
+    let CommandProfile {
+        layout,
+        medium_type,
+        rate_kbps,
+    } = medium.command_profile()?;
     let mut used = HEADER;
     for (code, size) in PAGES {
         if wanted != ALL && wanted != code {
@@ -295,15 +349,14 @@ fn mode_sense(
         }
         match code {
             FLEXIBLE => {
-                const CYLINDERS: u16 = 80;
                 const RPM: u16 = 300;
                 const MOTOR_ON_TENTHS: u8 = 5;
                 const MOTOR_OFF_TENTHS: u8 = 30;
-                page[2..4].copy_from_slice(&rate.to_be_bytes());
-                page[4] = 2;
-                page[5] = sectors;
+                page[2..4].copy_from_slice(&rate_kbps.to_be_bytes());
+                page[4] = FloppyLayout::HEADS;
+                page[5] = layout.track_sectors;
                 page[6..8].copy_from_slice(&(BLOCK as u16).to_be_bytes());
-                page[8..10].copy_from_slice(&CYLINDERS.to_be_bytes());
+                page[8..10].copy_from_slice(&layout.cylinders.to_be_bytes());
                 page[19] = MOTOR_ON_TENTHS;
                 page[20] = MOTOR_OFF_TENTHS;
                 page[28..30].copy_from_slice(&RPM.to_be_bytes());
@@ -332,12 +385,9 @@ pub fn prepare_ufi_read(
     reply: &mut [u8; REPLY_BYTES],
 ) -> Result<Operation, Sense> {
     reply.fill(0);
-    if !matches!(medium, Medium::Synthetic720 | Medium::Synthetic1440) || cdb.len() != 12 {
+    if medium.command_profile().is_err() || cdb.len() != UFI_BYTES {
         return Err(Sense::BAD_FIELD);
     }
-    const READ_12: u8 = 0xa8;
-    const WRITE_12: u8 = 0xaa;
-    const WRITE_10: u8 = 0x2a;
     // A valid zero-block write has no data phase. Every nonempty write
     // fails before data acceptance on these write-protected fixtures.
     match cdb {
@@ -360,23 +410,43 @@ pub fn prepare_ufi_read(
             u32::from_be_bytes([*count_msb, *count_mid_high, *count_mid_low, *count_lsb]),
             *op == WRITE_12,
         ),
-        [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] => Ok(Operation::Ready),
-        [0x12, 0, 0, 0, allocation_bytes, 0, 0, 0, 0, 0, 0, 0] => {
+        [TEST_UNIT_READY, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] => Ok(Operation::Ready),
+        [INQUIRY, 0, 0, 0, allocation_bytes, 0, 0, 0, 0, 0, 0, 0] => {
             // UFI has its own version and response format, even when
             // sharing the fixture's vendor and product text.
-            let op = prepare(&[0x12, 0, 0, 0, *allocation_bytes, 0], sense, medium, reply)?;
+            let op = prepare(
+                &[INQUIRY, 0, 0, 0, *allocation_bytes, 0],
+                sense,
+                medium,
+                reply,
+            )?;
             reply[2..4].copy_from_slice(&[0, 1]);
             reply[32..36].copy_from_slice(b"0.01");
             Ok(op)
         }
-        [3, 0, 0, 0, _, 0, 0, 0, 0, 0, 0, 0] => prepare(&cdb[..6], sense, medium, reply),
-        [0x5a, 0, selector, 0, 0, 0, 0, hi, lo, 0, 0, 0] => {
+        [REQUEST_SENSE, 0, 0, 0, _, 0, 0, 0, 0, 0, 0, 0] => {
+            prepare(&cdb[..CDB_6], sense, medium, reply)
+        }
+        [MODE_SENSE_10, 0, selector, 0, 0, 0, 0, hi, lo, 0, 0, 0] => {
             mode_sense(medium, *selector, u16::from_be_bytes([*hi, *lo]), reply)
         }
-        [0x23, 0, 0, 0, 0, 0, 0, hi, lo, 0, 0, 0] => format_capacities(medium, [*hi, *lo], reply),
-        [0x25 | 0x28 | WRITE_10, .., 0, 0] => prepare(&cdb[..10], Sense::default(), medium, reply),
+        [READ_FORMAT_CAPACITIES, 0, 0, 0, 0, 0, 0, hi, lo, 0, 0, 0] => {
+            format_capacities(medium, [*hi, *lo], reply)
+        }
+        [READ_CAPACITY_10 | READ_10 | WRITE_10, .., 0, 0] => {
+            prepare(&cdb[..CDB_10], Sense::default(), medium, reply)
+        }
         [
-            0 | 3 | 0x12 | 0x23 | 0x25 | 0x28 | 0x5a | READ_12 | WRITE_10 | WRITE_12,
+            TEST_UNIT_READY
+            | REQUEST_SENSE
+            | INQUIRY
+            | READ_FORMAT_CAPACITIES
+            | READ_CAPACITY_10
+            | READ_10
+            | MODE_SENSE_10
+            | READ_12
+            | WRITE_10
+            | WRITE_12,
             ..,
         ] => Err(Sense::BAD_FIELD),
         _ => Err(Sense::BAD_OPCODE),
@@ -399,7 +469,7 @@ impl UnitSerial {
         const HEX: &[u8; 16] = b"0123456789abcdef";
         const HEADER: usize = 4;
         reply.fill(0);
-        let &[0x12, 1, page, hi, lo, 0] = cdb else {
+        let &[INQUIRY, 1, page, hi, lo, 0] = cdb else {
             return Err(Sense::BAD_FIELD);
         };
         let len = match page {
@@ -434,9 +504,9 @@ impl UnitSerial {
 /// first. Leave every other encoding to the strict command planner.
 pub fn floppy_capacity_cdb<'a>(command: &crate::bot::Command<'a>, medium: Medium) -> &'a [u8] {
     const LEGACY_LUN_SHIFT: u32 = 5;
-    const CAPACITY: [u8; 10] = [0x25, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    const CAPACITY: [u8; CDB_10] = [READ_CAPACITY_10, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     match command.cdb {
-        [0x25, field, 0, 0, 0, 0, 0, 0, 0, 0]
+        [READ_CAPACITY_10, field, 0, 0, 0, 0, 0, 0, 0, 0]
             if medium.floppy()
                 && u16::from(*field) == u16::from(command.lun) << LEGACY_LUN_SHIFT =>
         {
@@ -494,7 +564,6 @@ impl DriveAttachment {
         medium: Medium,
         reply: &mut [u8; REPLY_BYTES],
     ) -> Result<Operation, Sense> {
-        const READ_FORMAT_CAPACITIES: u8 = 0x23;
         reply.fill(0);
         if !medium.floppy() {
             return Err(Sense::BAD_FIELD);

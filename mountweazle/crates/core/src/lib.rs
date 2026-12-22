@@ -3,6 +3,9 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+/// Logical sector shared by the synthetic SCSI media and diagnostic partition.
+pub(crate) const SECTOR_BYTES: usize = 512;
+
 pub mod arena;
 pub mod backup_identity;
 pub mod bot;

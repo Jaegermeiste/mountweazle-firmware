@@ -3,25 +3,40 @@
 //! overlay. One owner serializes preparation and commit to the inactive bank.
 //! Never submit, activate settings, or replay commands during restoration.
 use crate::{
-    diagnostic_fat::{STAGED_SECTORS, Volume},
+    SECTOR_BYTES,
+    diagnostic_fat::{SAVED_ROOT, STAGED_SECTORS, Volume},
     record::{self, Store},
 };
 pub type Page = [u8; record::PAGE_BYTES];
 const MARKER: usize = record::PAGE_BYTES - record::MARKER_BYTES;
-pub type Bank = [Page; 3];
-const PREFIX: usize = 8; // two CRC32 values in the final, marked page
-const TAIL: usize = (STAGED_SECTORS - 8) * 512;
-const _: () = assert!(PREFIX + TAIL <= record::MAX_PAYLOAD);
+// Checkpoint v1: two complete pages, then their CRCs and the remaining
+// sectors in one sealed record. Changing these boundaries requires migration.
+const DATA_PAGES: usize = 2;
+const SEAL_PAGE: usize = DATA_PAGES;
+pub type Bank = [Page; DATA_PAGES + 1];
+const SECTORS_PER_PAGE: usize = record::PAGE_BYTES / SECTOR_BYTES;
+const DATA_SECTORS: usize = DATA_PAGES * SECTORS_PER_PAGE;
+const CRC_BYTES: usize = size_of::<u32>();
+const PREFIX: usize = DATA_PAGES * CRC_BYTES;
+const TAIL: usize = (STAGED_SECTORS - DATA_SECTORS) * SECTOR_BYTES;
+const _: () = {
+    assert!(record::PAGE_BYTES.is_multiple_of(SECTOR_BYTES));
+    assert!(DATA_SECTORS == 8 && SECTOR_BYTES == 512);
+    assert!(SAVED_ROOT < SECTORS_PER_PAGE);
+    assert!(PREFIX + TAIL <= record::MAX_PAYLOAD);
+};
 
 fn generation(bank: &Bank) -> Result<Option<u32>, record::Error> {
-    let Some(seal) = record::inspect(&bank[2], Store::DiagnosticStaging)? else {
+    let Some(seal) = record::inspect(&bank[SEAL_PAGE], Store::DiagnosticStaging)? else {
         return Ok(None);
     };
     if seal.payload.len() != PREFIX + TAIL {
         return Ok(None);
     }
-    for (i, page) in bank[..2].iter().enumerate() {
-        if seal.payload[4 * i..4 * i + 4] != record::checksum(page).to_le_bytes() {
+    for (page_index, page) in bank[..DATA_PAGES].iter().enumerate() {
+        if seal.payload[page_index * CRC_BYTES..(page_index + 1) * CRC_BYTES]
+            != record::checksum(page).to_le_bytes()
+        {
             return Ok(None);
         }
     }
@@ -78,30 +93,31 @@ pub fn prepare(
         .unwrap_or(0)
         .checked_add(1)
         .ok_or(Error::Exhausted)?;
-    for (sector_index, sector) in image[..2]
+    for (sector_index, sector) in image[..DATA_PAGES]
         .iter_mut()
-        .flat_map(|page| page.as_chunks_mut::<512>().0)
+        .flat_map(|page| page.as_chunks_mut::<SECTOR_BYTES>().0)
         .enumerate()
     {
         volume.export_stage(sector_index, sector);
     }
-    let (data, seal) = image.split_at_mut(2);
+    let (data, seal) = image.split_at_mut(DATA_PAGES);
     record::prepare_with(
         &mut seal[0],
         Store::DiagnosticStaging,
         next,
         PREFIX + TAIL,
         |payload| {
-            for (i, page) in data.iter().enumerate() {
-                payload[4 * i..4 * i + 4].copy_from_slice(&record::checksum(page).to_le_bytes());
+            for (page_index, page) in data.iter().enumerate() {
+                payload[page_index * CRC_BYTES..(page_index + 1) * CRC_BYTES]
+                    .copy_from_slice(&record::checksum(page).to_le_bytes());
             }
-            for (i, slot) in payload[PREFIX..]
-                .as_chunks_mut::<512>()
+            for (tail_index, slot) in payload[PREFIX..]
+                .as_chunks_mut::<SECTOR_BYTES>()
                 .0
                 .iter_mut()
                 .enumerate()
             {
-                volume.export_stage(i + 8, slot);
+                volume.export_stage(DATA_SECTORS + tail_index, slot);
             }
         },
     )
@@ -111,10 +127,10 @@ pub fn prepare(
 /// Require complete independent readback of all three pages before permitting
 /// marker programming; repeat after the marker before acknowledging durability.
 pub fn verify(image: &Bank, readback: &Bank, committed: bool) -> Result<(), Error> {
-    if image[..2] != readback[..2]
-        || image[2][..MARKER] != readback[2][..MARKER]
-        || image[2][MARKER..] != [0xff; 2]
-        || readback[2][MARKER..] != [if committed { 0 } else { 0xff }; 2]
+    if image[..DATA_PAGES] != readback[..DATA_PAGES]
+        || image[SEAL_PAGE][..MARKER] != readback[SEAL_PAGE][..MARKER]
+        || image[SEAL_PAGE][MARKER..] != [0xff; record::MARKER_BYTES]
+        || readback[SEAL_PAGE][MARKER..] != [if committed { 0 } else { 0xff }; record::MARKER_BYTES]
     {
         return Err(Error::Readback);
     }
@@ -132,17 +148,17 @@ pub fn restore(volume: &mut Volume<'_>, banks: [&Bank; 2]) -> Result<Option<u32>
         };
     };
     let bank = banks[bank_index];
-    let seal = record::inspect(&bank[2], Store::DiagnosticStaging)
+    let seal = record::inspect(&bank[SEAL_PAGE], Store::DiagnosticStaging)
         .map_err(Error::Record)?
         .ok_or(Error::Unrecoverable)?;
-    let root = &bank[0].as_chunks::<512>().0[1];
+    let root = &bank[0].as_chunks::<SECTOR_BYTES>().0[SAVED_ROOT];
     if !crate::diagnostic_fat::compatible_saved_root(root) {
         return Err(Error::IncompatibleDirectory);
     }
-    let sectors = bank[..2]
+    let sectors = bank[..DATA_PAGES]
         .iter()
-        .flat_map(|page| page.as_chunks::<512>().0)
-        .chain(seal.payload[PREFIX..].as_chunks::<512>().0);
+        .flat_map(|page| page.as_chunks::<SECTOR_BYTES>().0)
+        .chain(seal.payload[PREFIX..].as_chunks::<SECTOR_BYTES>().0);
     for (sector_index, sector) in sectors.enumerate() {
         volume.import_stage(sector_index, sector);
     }

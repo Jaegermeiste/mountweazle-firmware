@@ -2,7 +2,9 @@
 //! Small RAM-only FAT12 diagnostic partition fixture. Its sector API has no
 //! address path into executable flash, active settings, or the event journal.
 //! Keep the supplied status/active slices immutable throughout a mount.
-pub type Sector = [u8; 512];
+use crate::SECTOR_BYTES;
+
+pub type Sector = [u8; SECTOR_BYTES];
 const FIRST_DATA: u32 = 3;
 const FIRST_WRITABLE: usize = 7; // status plus up to four active settings sectors
 const STAGING_LBA: u32 = FIRST_DATA + FIRST_WRITABLE as u32 - 2;
@@ -128,9 +130,9 @@ pub struct Workspace {
 impl Workspace {
     pub const fn empty() -> Self {
         Self {
-            fat: [0; 512],
-            root: [0; 512],
-            staging: [[0; 512]; STAGING],
+            fat: [0; SECTOR_BYTES],
+            root: [0; SECTOR_BYTES],
+            staging: [[0; SECTOR_BYTES]; STAGING],
         }
     }
 }
@@ -200,8 +202,8 @@ impl<'a> Volume<'a> {
         reports: Reports<'a>,
         memory: &'a mut Workspace,
     ) -> Result<Self, Error> {
-        if reports.files.iter().any(|bytes| bytes.len() > 512)
-            || status.len() > 512
+        if reports.files.iter().any(|bytes| bytes.len() > SECTOR_BYTES)
+            || status.len() > SECTOR_BYTES
             || active.len() > crate::settings::MAX_PAYLOAD
         {
             return Err(Error::Size);
@@ -270,7 +272,7 @@ impl<'a> Volume<'a> {
             0 => {
                 out[..3].copy_from_slice(&[0xeb, 0x3c, 0x90]);
                 out[3..11].copy_from_slice(b"MWTEST  ");
-                put16(out, 11, 512);
+                put16(out, 11, SECTOR_BYTES as u16);
                 out[13] = 1;
                 put16(out, 14, 1);
                 out[16] = 1;
@@ -289,9 +291,9 @@ impl<'a> Volume<'a> {
             2 => *out = self.memory.root,
             3 => out[..self.status.len()].copy_from_slice(self.status),
             sector_lba if (4..STAGING_LBA).contains(&sector_lba) => {
-                let start = (sector_lba - 4) as usize * 512;
+                let start = (sector_lba - 4) as usize * SECTOR_BYTES;
                 if let Some(bytes) = self.active.get(start..) {
-                    let len = bytes.len().min(512);
+                    let len = bytes.len().min(SECTOR_BYTES);
                     out[..len].copy_from_slice(&bytes[..len]);
                 }
             }
@@ -388,7 +390,7 @@ impl<'a> Volume<'a> {
     pub fn staged_file(&self, name: &[u8; 11], out: &mut [u8]) -> Result<usize, Error> {
         let (mut cluster, size) = self.lookup(name)?.ok_or(Error::Missing)?;
         let dest = out.get_mut(..size).ok_or(Error::Size)?;
-        for chunk in dest.chunks_mut(512) {
+        for chunk in dest.chunks_mut(SECTOR_BYTES) {
             chunk.copy_from_slice(&self.memory.staging[cluster - FIRST_WRITABLE][..chunk.len()]);
             cluster = link(&self.memory.fat, cluster);
         }
@@ -434,19 +436,19 @@ impl<'a> Volume<'a> {
             }
             let size = u32::from_le_bytes(entry[28..32].try_into().unwrap()) as usize;
             let mut cluster = usize::from(word(entry, 26));
-            if size > STAGING * 512 || (size == 0 && cluster != 0) {
+            if size > STAGING * SECTOR_BYTES || (size == 0 && cluster != 0) {
                 return Err(Error::Corrupt);
             }
             if entry[..11].eq_ignore_ascii_case(name) && found.replace((cluster, size)).is_some() {
                 return Err(Error::Corrupt);
             }
-            for i in 0..size.div_ceil(512) {
+            for i in 0..size.div_ceil(SECTOR_BYTES) {
                 if !(FIRST_WRITABLE..=LAST).contains(&cluster) || claimed & (1 << cluster) != 0 {
                     return Err(Error::Corrupt);
                 }
                 claimed |= 1 << cluster;
                 cluster = link(&self.memory.fat, cluster);
-                if i + 1 == size.div_ceil(512) && cluster < 0xff8 {
+                if i + 1 == size.div_ceil(SECTOR_BYTES) && cluster < 0xff8 {
                     return Err(Error::Corrupt);
                 }
             }
@@ -472,7 +474,7 @@ impl<'a> Volume<'a> {
             2,
             if self.status.is_empty() { 0xff7 } else { 0xfff },
         );
-        let used = self.active.len().div_ceil(512);
+        let used = self.active.len().div_ceil(SECTOR_BYTES);
         for cluster_index in 0..4 {
             let next = if cluster_index >= used {
                 0xff7
@@ -506,39 +508,44 @@ impl<'a> Volume<'a> {
                 if file.is_empty() { 0xff7 } else { 0xfff },
             );
         }
-        self.memory.staging.fill([0; 512]);
+        self.memory.staging.fill([0; SECTOR_BYTES]);
     }
 }
 
 // Only staging metadata and writable clusters enter a durable checkpoint.
 // Canonicalize protected bytes so a different generated snapshot on reboot
 // cannot reactivate stale file entries or change reserved cluster ownership.
-pub(crate) const STAGED_SECTORS: usize = STAGING + 2;
+const SAVED_FAT: usize = 0;
+pub(crate) const SAVED_ROOT: usize = 1;
+const SAVED_METADATA_SECTORS: usize = SAVED_ROOT + 1;
+pub(crate) const STAGED_SECTORS: usize = STAGING + SAVED_METADATA_SECTORS;
 impl Volume<'_> {
     pub(crate) fn export_stage(&self, sector_index: usize, out: &mut Sector) {
         match sector_index {
-            0 => {
+            SAVED_FAT => {
                 out.fill(0);
                 for cluster in FIRST_WRITABLE..=LAST {
                     set_link(out, cluster, link(&self.memory.fat, cluster) as u16);
                 }
             }
-            1 => {
+            SAVED_ROOT => {
                 out.fill(0);
                 out[SAVED_FILES..SAVED_END].copy_from_slice(&self.memory.root[FIXED_ROOT..]);
             }
-            _ => *out = self.memory.staging[sector_index - 2],
+            _ => *out = self.memory.staging[sector_index - SAVED_METADATA_SECTORS],
         }
     }
     pub(crate) fn import_stage(&mut self, sector_index: usize, bytes: &Sector) {
         match sector_index {
-            0 => {
+            SAVED_FAT => {
                 for cluster in FIRST_WRITABLE..=LAST {
                     set_link(&mut self.memory.fat, cluster, link(bytes, cluster) as u16);
                 }
             }
-            1 => self.memory.root[FIXED_ROOT..].copy_from_slice(&bytes[SAVED_FILES..SAVED_END]),
-            _ => self.memory.staging[sector_index - 2] = *bytes,
+            SAVED_ROOT => {
+                self.memory.root[FIXED_ROOT..].copy_from_slice(&bytes[SAVED_FILES..SAVED_END])
+            }
+            _ => self.memory.staging[sector_index - SAVED_METADATA_SECTORS] = *bytes,
         }
     }
 }

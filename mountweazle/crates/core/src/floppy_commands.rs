@@ -2,38 +2,16 @@
 //! M1 complete-transfer simulator. UFI 1.0 §§3–5 and a restricted SCSI
 //! profile. No target pointers, USB acknowledgements or physical operations.
 //! One instance per attached floppy. Drop incomplete OUT data on reset.
-use super::{BLOCK, DriveAttachment, Medium, Operation, REPLY_BYTES, Sense};
+use super::opcode::*;
+use super::{
+    BLOCK, CommandProfile, DriveAttachment, FloppyLayout, Medium, Operation, REPLY_BYTES, Sense,
+};
 use crate::{
     bot::{Command, HostTransfer},
     record::checksum,
     settings::FloppySubclass,
 };
 
-const READY: u8 = 0;
-const REZERO: u8 = 1;
-const REQUEST_SENSE: u8 = 3;
-const FORMAT: u8 = 4;
-const INQUIRY: u8 = 0x12;
-const MODE_SHORT: u8 = 0x1a;
-const MOTOR: u8 = 0x1b;
-const DIAGNOSTIC: u8 = 0x1d;
-const REMOVAL: u8 = 0x1e;
-const FORMATS: u8 = 0x23;
-const CAPACITY: u8 = 0x25;
-const READ: u8 = 0x28;
-const WRITE: u8 = 0x2a;
-const SEEK: u8 = 0x2b;
-const WRITE_VERIFY: u8 = 0x2e;
-const VERIFY: u8 = 0x2f;
-const SYNC: u8 = 0x35;
-const SELECT: u8 = 0x55;
-const MODE: u8 = 0x5a;
-const READ_LONG: u8 = 0xa8;
-const WRITE_LONG: u8 = 0xaa;
-const UFI_BYTES: usize = 12;
-const CYLINDERS: usize = 80;
-const HEADS: usize = 2;
-const TRACKS: usize = CYLINDERS * HEADS;
 const FORMAT_WITH_DESCRIPTOR: u8 = 0x17;
 const FORMAT_LENGTH: u8 = 12;
 const PAGE_FORMAT: u8 = 0x10;
@@ -72,8 +50,9 @@ pub struct RamFloppy<'a> {
     report_formats: bool,
     protected: bool,
     slots: &'a mut [Sector],
-    formatted: [bool; TRACKS],
-    track_blocks: u32,
+    formatted: [bool; CommandProfile::MAX_TRACKS],
+    track_count: u16,
+    track_blocks: u8,
     sense: Sense,
     motor: bool,
     position: u32,
@@ -88,9 +67,7 @@ impl<'a> RamFloppy<'a> {
         protected: bool,
         slots: &'a mut [Sector],
     ) -> Result<Self, Sense> {
-        if !matches!(medium, Medium::Synthetic720 | Medium::Synthetic1440) {
-            return Err(Sense::BAD_FIELD);
-        }
+        let layout = medium.command_profile()?.layout;
         slots.fill(Sector::EMPTY);
         Ok(Self {
             medium,
@@ -99,8 +76,9 @@ impl<'a> RamFloppy<'a> {
             report_formats: attachment.report_formats,
             protected,
             slots,
-            formatted: [false; TRACKS],
-            track_blocks: medium.blocks() / TRACKS as u32,
+            formatted: [false; CommandProfile::MAX_TRACKS],
+            track_count: layout.tracks(),
+            track_blocks: layout.track_sectors,
             sense: Sense::default(),
             motor: false,
             position: 0,
@@ -122,7 +100,7 @@ impl<'a> RamFloppy<'a> {
         let opcode = command.cdb.first().copied().ok_or(Sense::BAD_FIELD)?;
         if self.subclass == FloppySubclass::Ufi
             && self.sense != Sense::default()
-            && !matches!(opcode, REQUEST_SENSE | INQUIRY | DIAGNOSTIC)
+            && !matches!(opcode, REQUEST_SENSE | INQUIRY | SEND_DIAGNOSTIC)
         {
             return Err(self.sense);
         }
@@ -142,15 +120,7 @@ impl<'a> RamFloppy<'a> {
         opcode: u8,
     ) -> Result<usize, Sense> {
         let ufi = self.subclass == FloppySubclass::Ufi;
-        let width = match opcode {
-            READY | REZERO | REQUEST_SENSE | INQUIRY | MOTOR | DIAGNOSTIC | REMOVAL => 6,
-            MODE_SHORT if !ufi => 6,
-            FORMATS | CAPACITY | READ | WRITE | SEEK | WRITE_VERIFY | VERIFY | SELECT | MODE => 10,
-            SYNC if !ufi => 10,
-            // USB floppy descriptor form on both profiles. No implicit SBC format.
-            FORMAT | READ_LONG | WRITE_LONG => 12,
-            _ => return Err(Sense::BAD_OPCODE),
-        };
+        let width = command_width(opcode, ufi)?;
         let raw = if ufi {
             command.cdb
         } else {
@@ -167,12 +137,12 @@ impl<'a> RamFloppy<'a> {
         ]);
         let mut reply = [0; REPLY_BYTES];
         let operation = match cdb {
-            [REZERO, 0, 0, 0, 0, 0] => {
+            [REZERO_UNIT, 0, 0, 0, 0, 0] => {
                 no_data(command, data)?;
                 self.seek(0);
                 return Ok(0);
             }
-            [SEEK, 0, _, _, _, _, 0, 0, 0, 0] => {
+            [SEEK_10, 0, _, _, _, _, 0, 0, 0, 0] => {
                 no_data(command, data)?;
                 let address = lba(cdb);
                 if address >= self.medium.blocks() {
@@ -181,15 +151,16 @@ impl<'a> RamFloppy<'a> {
                 self.seek(address);
                 return Ok(0);
             }
-            [MOTOR, 0..=1, 0, 0, start @ 0..=1, 0] => {
+            [START_STOP_UNIT, 0..=1, 0, 0, start @ 0..=1, 0] => {
                 no_data(command, data)?;
                 self.motor = *start == 1;
                 return Ok(0);
             }
-            [REMOVAL, 0, 0, 0, 0, 0] | [SYNC, 0, 0, 0, 0, 0, 0, 0, 0, 0] => {
+            [PREVENT_ALLOW_REMOVAL, 0, 0, 0, 0, 0]
+            | [SYNCHRONIZE_CACHE_10, 0, 0, 0, 0, 0, 0, 0, 0, 0] => {
                 return no_data(command, data);
             }
-            [DIAGNOSTIC, SELF_TEST, 0, 0, 0, 0] => {
+            [SEND_DIAGNOSTIC, SELF_TEST, 0, 0, 0, 0] => {
                 no_data(command, data)?;
                 for sector in self.slots.iter().filter(|sector| sector.address.is_some()) {
                     sector.check()?
@@ -197,7 +168,7 @@ impl<'a> RamFloppy<'a> {
                 return Ok(0);
             }
             [
-                FORMAT,
+                FORMAT_UNIT,
                 FORMAT_WITH_DESCRIPTOR,
                 cylinder,
                 0,
@@ -214,13 +185,13 @@ impl<'a> RamFloppy<'a> {
                 self.format(*cylinder, data)?;
                 return Ok(FORMAT_BYTES);
             }
-            [SELECT, PAGE_FORMAT, 0, 0, 0, 0, 0, _, _, 0] => {
+            [MODE_SELECT_10, PAGE_FORMAT, 0, 0, 0, 0, 0, _, _, 0] => {
                 expect_out(command, data, usize::from(count))?;
                 self.select(data, &mut reply)?;
                 return Ok(data.len());
             }
-            [MODE, 0, page, 0, 0, 0, 0, _, _, 0] => self.mode(*page, count, &mut reply)?,
-            [MODE_SHORT, 0 | 8, page, 0, allocation, 0] => {
+            [MODE_SENSE_10, 0, page, 0, 0, 0, 0, _, _, 0] => self.mode(*page, count, &mut reply)?,
+            [MODE_SENSE_6, 0 | 8, page, 0, allocation, 0] => {
                 self.mode(*page, u16::MAX, &mut reply)?;
                 let size = usize::from(reply[1]) + 2;
                 reply.copy_within(HEADER..size, MODE_SHORT_HEADER);
@@ -230,7 +201,7 @@ impl<'a> RamFloppy<'a> {
                 Operation::Reply(short_size.min(usize::from(*allocation)))
             }
             [
-                READ | WRITE | WRITE_VERIFY | VERIFY,
+                READ_10 | WRITE_10 | WRITE_AND_VERIFY_10 | VERIFY_10,
                 0,
                 _,
                 _,
@@ -242,7 +213,7 @@ impl<'a> RamFloppy<'a> {
                 0,
             ] => return self.blocks(command, data, opcode, lba(cdb), u32::from(count)),
             [
-                READ_LONG | WRITE_LONG,
+                READ_12 | WRITE_12,
                 0,
                 _,
                 _,
@@ -263,11 +234,14 @@ impl<'a> RamFloppy<'a> {
                     u32::from_be_bytes([*high, *mid, *low, *last]),
                 );
             }
-            [FORMATS, ..] if !self.report_formats => return Err(Sense::BAD_OPCODE),
-            [FORMATS, 0, 0, 0, 0, 0, 0, high, low, 0] => {
+            [READ_FORMAT_CAPACITIES, ..] if !self.report_formats => return Err(Sense::BAD_OPCODE),
+            [READ_FORMAT_CAPACITIES, 0, 0, 0, 0, 0, 0, high, low, 0] => {
                 super::format_capacities(self.medium, [*high, *low], &mut reply)?
             }
-            [READY | INQUIRY | REQUEST_SENSE | CAPACITY, ..] => {
+            [
+                TEST_UNIT_READY | INQUIRY | REQUEST_SENSE | READ_CAPACITY_10,
+                ..,
+            ] => {
                 if ufi {
                     super::prepare_ufi_read(raw, self.sense, self.medium, &mut reply)?
                 } else {
@@ -326,6 +300,8 @@ impl<'a> RamFloppy<'a> {
         const DISK: u8 = 0xa0;
         const SIDE_ZERO: u8 = 0xb0;
         const SIDE_ONE: u8 = 0xb1;
+        // FORMAT UNIT encodes the head in a single bit.
+        const _: () = assert!(FloppyLayout::HEADS == 2);
         if self.protected {
             return Err(Sense::PROTECTED);
         }
@@ -335,14 +311,16 @@ impl<'a> RamFloppy<'a> {
         if u32::from_be_bytes([msb, high, low, lsb]) != self.medium.blocks() {
             return Err(Sense::BadParameter);
         }
-        let track = usize::from(cylinder) * HEADS + usize::from(options & 1);
+        let track_count = usize::from(self.track_count);
+        let track =
+            usize::from(cylinder) * usize::from(FloppyLayout::HEADS) + usize::from(options & 1);
         let tracks = match options {
-            DISK if cylinder == 0 => 0..TRACKS,
-            SIDE_ZERO | SIDE_ONE if track < TRACKS => track..track + 1,
+            DISK if cylinder == 0 => 0..track_count,
+            SIDE_ZERO | SIDE_ONE if track < track_count => track..track + 1,
             _ => return Err(Sense::BadParameter),
         };
-        let first = tracks.start as u32 * self.track_blocks;
-        let end = tracks.end as u32 * self.track_blocks;
+        let first = tracks.start as u32 * u32::from(self.track_blocks);
+        let end = tracks.end as u32 * u32::from(self.track_blocks);
         for slot in self.slots.iter_mut() {
             if slot
                 .address
@@ -359,7 +337,7 @@ impl<'a> RamFloppy<'a> {
         if let Some(slot) = self.slots.iter().find(|slot| slot.address == Some(address)) {
             slot.check()?;
             *block = slot.bytes;
-        } else if self.formatted[(address / self.track_blocks) as usize] {
+        } else if self.formatted[(address / u32::from(self.track_blocks)) as usize] {
             block.fill(ERASED);
         } else {
             self.medium.synthetic_sector(address, block)?;
@@ -383,7 +361,7 @@ impl<'a> RamFloppy<'a> {
         }
         let size = count as usize * BLOCK;
         let range = start..start + count;
-        let write = matches!(opcode, WRITE | WRITE_LONG | WRITE_VERIFY);
+        let write = matches!(opcode, WRITE_10 | WRITE_12 | WRITE_AND_VERIFY_10);
         if write {
             if self.protected {
                 return Err(Sense::PROTECTED);
@@ -398,7 +376,7 @@ impl<'a> RamFloppy<'a> {
             if available < count as usize {
                 return Err(Sense::WRITE_ERROR);
             }
-        } else if opcode == VERIFY {
+        } else if opcode == VERIFY_10 {
             no_data(command, data)?;
         } else if command.transfer != HostTransfer::In(size as u32) || data.len() != size {
             return Err(Sense::ABORTED);
@@ -406,7 +384,7 @@ impl<'a> RamFloppy<'a> {
         self.seek(start);
         let mut block = [0; BLOCK];
         for (index, address) in range.enumerate() {
-            if opcode == VERIFY {
+            if opcode == VERIFY_10 {
                 self.read(address, &mut block)?;
                 continue;
             }
@@ -422,7 +400,7 @@ impl<'a> RamFloppy<'a> {
                 slot.address = Some(address);
                 slot.crc = checksum(buffer);
                 slot.bytes.copy_from_slice(buffer);
-                // Always verify writes in this profile, even ordinary WRITE.
+                // Always verify writes in this profile, even ordinary WRITE_10.
                 self.read(address, &mut block)?;
                 compare(&block, buffer)?;
             } else {
@@ -479,15 +457,15 @@ mod tests {
         let mut command = Command {
             tag: [0; 4],
             lun: 0,
-            cdb: &[WRITE_VERIFY, 0, 0, 0, 0, 0, 0, 0, 1, 0],
+            cdb: &[WRITE_AND_VERIFY_10, 0, 0, 0, 0, 0, 0, 0, 1, 0],
             transfer: HostTransfer::Out(BLOCK as u32),
         };
         drive.execute(&command, &mut [0; BLOCK]).unwrap();
         drive.slots[0].bytes[0] ^= 1;
         command.transfer = HostTransfer::None;
         for cdb in [
-            &[VERIFY, 0, 0, 0, 0, 0, 0, 0, 1, 0][..],
-            &[DIAGNOSTIC, SELF_TEST, 0, 0, 0, 0],
+            &[VERIFY_10, 0, 0, 0, 0, 0, 0, 0, 1, 0][..],
+            &[SEND_DIAGNOSTIC, SELF_TEST, 0, 0, 0, 0],
         ] {
             command.cdb = cdb;
             assert_eq!(drive.execute(&command, &mut []), Err(Sense::Unreadable));

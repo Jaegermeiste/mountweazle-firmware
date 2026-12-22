@@ -2,12 +2,15 @@
 //! Sparse GPT wrapper for the M1 synthetic diagnostic partition. No disk APIs.
 //! Identifiers are GPT wire-order bytes, supplied by the experiment owner.
 use crate::{
+    SECTOR_BYTES,
     diagnostic_fat::{Error, SECTORS, Sector, Volume},
     record,
 };
 pub const DISK_SECTORS: u32 = 8192;
 pub const START: u32 = 2048;
-const ENTRIES: u32 = 32; // 128 entries, 128 bytes each
+const ENTRY_COUNT: usize = 128;
+const ENTRY_BYTES: usize = 128;
+const TABLE_SECTORS: u32 = (ENTRY_COUNT * ENTRY_BYTES).div_ceil(SECTOR_BYTES) as u32;
 const LAST: u32 = DISK_SECTORS - 1;
 const BASIC_DATA: [u8; 16] = [
     0xa2, 0xa0, 0xd0, 0xeb, 0xe5, 0xb9, 0x33, 0x44, 0x87, 0xc0, 0x68, 0xb6, 0xb7, 0x26, 0x99, 0xc7,
@@ -15,7 +18,7 @@ const BASIC_DATA: [u8; 16] = [
 
 pub struct Layout {
     disk: [u8; 16],
-    entry: [u8; 128],
+    entry: [u8; ENTRY_BYTES],
     table_crc: u32,
 }
 impl Layout {
@@ -44,7 +47,7 @@ impl Layout {
         if disk == [0; 16] || partition == [0; 16] || disk == partition {
             return Err(Error::Corrupt);
         }
-        let mut entry = [0; 128];
+        let mut entry = [0; ENTRY_BYTES];
         entry[..16].copy_from_slice(&BASIC_DATA);
         entry[16..32].copy_from_slice(&partition);
         entry[32..40].copy_from_slice(&u64::from(START).to_le_bytes());
@@ -61,8 +64,8 @@ impl Layout {
             *word = ch.to_le_bytes();
         }
         let mut crc = record::crc32_update(!0, &entry);
-        for _ in 1..128 {
-            crc = record::crc32_update(crc, &[0; 128]);
+        for _ in 1..ENTRY_COUNT {
+            crc = record::crc32_update(crc, &[0; ENTRY_BYTES]);
         }
         Ok(Self {
             disk,
@@ -89,21 +92,21 @@ impl Layout {
                 for (at, field_value) in [
                     (24, lba),
                     (32, if lba == 1 { LAST } else { 1 }),
-                    (40, 2 + ENTRIES),
-                    (48, LAST - ENTRIES - 1),
-                    (72, if lba == 1 { 2 } else { LAST - ENTRIES }),
+                    (40, 2 + TABLE_SECTORS),
+                    (48, LAST - TABLE_SECTORS - 1),
+                    (72, if lba == 1 { 2 } else { LAST - TABLE_SECTORS }),
                 ] {
                     out[at..at + 8].copy_from_slice(&u64::from(field_value).to_le_bytes());
                 }
                 out[56..72].copy_from_slice(&self.disk);
-                out[80..84].copy_from_slice(&128u32.to_le_bytes());
-                out[84..88].copy_from_slice(&128u32.to_le_bytes());
+                out[80..84].copy_from_slice(&(ENTRY_COUNT as u32).to_le_bytes());
+                out[84..88].copy_from_slice(&(ENTRY_BYTES as u32).to_le_bytes());
                 out[88..92].copy_from_slice(&self.table_crc.to_le_bytes());
                 let crc = record::checksum(&out[..92]);
                 out[16..20].copy_from_slice(&crc.to_le_bytes());
             }
-            sector_lba if sector_lba == 2 || sector_lba == LAST - ENTRIES => {
-                out[..128].copy_from_slice(&self.entry)
+            sector_lba if sector_lba == 2 || sector_lba == LAST - TABLE_SECTORS => {
+                out[..ENTRY_BYTES].copy_from_slice(&self.entry)
             }
             sector_lba if (START..START + SECTORS).contains(&sector_lba) => {
                 volume.read(sector_lba - START, out)?;
