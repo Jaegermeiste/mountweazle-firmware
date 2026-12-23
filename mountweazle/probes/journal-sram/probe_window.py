@@ -271,15 +271,15 @@ def measure_services(root, app, make, profile, compare, emulate):
                                    "archive", "telemetry", "split")
             script = app / "services.ld"
             template = script.read_text()
-            for writable in (False, True):
+            for writable, diagnostic_ram in ((False, False), (True, False), (True, True)):
                 script.write_text(template)
                 link_services(app, extra, profile, split_roots, accounted, upper, opt, "s",
-                              helpers, writable=writable)
+                              helpers, writable=writable, diagnostic_ram=diagnostic_ram)
                 verify_split(profile, app, symbols(app / "services.elf"), APP_BASE, GROWTH_BYTES,
-                             SRAM_BASE, STATIC_BYTES, writable=writable)
+                             SRAM_BASE, STATIC_BYTES, writable=writable, diagnostic_ram=diagnostic_ram)
 
 
-def link_services(app, extra, profile, roots, accounted, upper, opt, level, helpers, *, writable=False):
+def link_services(app, extra, profile, roots, accounted, upper, opt, level, helpers, *, writable=False, diagnostic_ram=False):
     crate = REPO / "mountweazle/crates/core"
     footprint = HERE.parent / "diagnostic-volume/footprint.rs"
     archive = app / "footprint.a"
@@ -294,6 +294,9 @@ def link_services(app, extra, profile, roots, accounted, upper, opt, level, help
     if writable:
         assert "split" in roots
         options.extend(["--cfg", "split_ram"])
+    if diagnostic_ram:
+        assert writable
+        options.extend(["--cfg", "split_diag"])
     limit = APP_BASE + capacity
     run("rustc", *options, "--edition=2024", "--target", "thumbv7em-none-eabi", "--crate-type=staticlib",
         f"-Copt-level={level}", "-Clto=fat", "-Ccodegen-units=1", "-Cpanic=abort", footprint,

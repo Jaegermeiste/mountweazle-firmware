@@ -54,7 +54,9 @@ pub struct Source<'a> {
     pub scratch   : &'a mut [scratch::Overlay; 2],
     pub senses    : &'a mut [Sense; 3],
     pub attachment: &'a mountweazle_core::split_usb::Attachment,
-    pub volume    : &'a super::Volume<'a>,
+    #[cfg(split_diag)]
+    pub stage : &'a mut scratch::Stage,
+    pub volume: &'a mut super::Volume<'static>,
 }
 
 // Reply cursors stay below the first block boundary. Reads end on block boundaries.
@@ -132,12 +134,21 @@ fn advance<const TX: u8, const RX: u8>(
 
     let payload: &[u8] = match observed.event {
         #[cfg(split_ram)]
-        Event::Command
-            if interface == FLOPPY && transport.phase() == Phase::Transfer(Pipe::Out) =>
-        {
+        Event::Command if transport.phase() == Phase::Transfer(Pipe::Out) => {
             let (packet, size) = split_banks::receive(words, observed.output, channel, transport)?;
 
-            if scratch::accept(source, sector, transport, &packet[..size])? {
+            let more = match interface {
+                FLOPPY => scratch::accept(source, sector, transport, &packet[..size])?,
+
+                #[cfg(split_diag)]
+                DIAGNOSTICS => {
+                    scratch::accept_diagnostic(source, sector, transport, &packet[..size])?
+                }
+
+                _ => return Err(Error::Bank),
+            };
+
+            if more {
                 return Ok(Submit::Output(split_banks::plan(
                     words,
                     observed.output,
@@ -180,6 +191,8 @@ fn advance<const TX: u8, const RX: u8>(
                     reply,
                 )
             } else {
+                #[cfg(split_diag)]
+                let result = scratch::prepare_diagnostic(&packet[..size], result, reply);
                 result
             };
 
@@ -230,11 +243,26 @@ fn advance<const TX: u8, const RX: u8>(
 
                     #[cfg(split_ram)]
                     Operation::Write { start, bytes }
-                        if interface == FLOPPY && pipe.phase() == Phase::Transfer(Pipe::Out) =>
+                        if pipe.phase() == Phase::Transfer(Pipe::Out) =>
                     {
-                        sector.next    = start;
-                        sector.end     = start.checked_add(bytes).ok_or(Error::Bank)?;
-                        sector.drive_b = index;
+                        match interface {
+                            FLOPPY => {
+                                sector.next    = start;
+                                sector.end     = start.checked_add(bytes).ok_or(Error::Bank)?;
+                                sector.drive_b = index;
+                            }
+
+                            #[cfg(split_diag)]
+                            DIAGNOSTICS => {
+                                // A fresh OUT always overwrites from byte zero, even after reset.
+                                source.stage.offset = start;
+                                sector.next         = 0;
+                                sector.end          = bytes;
+                            }
+
+                            _ => return Err(Error::Bank),
+                        }
+
                         return Ok(Submit::Output(split_banks::plan(
                             words,
                             observed.output,

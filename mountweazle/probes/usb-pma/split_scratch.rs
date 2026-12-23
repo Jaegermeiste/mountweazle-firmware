@@ -134,3 +134,98 @@ pub(super) fn accept(
 
     Ok(true)
 }
+
+#[cfg(split_diag)]
+use mountweazle_core::diagnostic_disk::Layout;
+
+#[cfg(split_diag)]
+const STAGE_BYTES: usize = 2 * BLOCK;
+
+/// Exclusive diagnostic storage in the private upper SRAM reservation.
+/// No packet may reach the FAT until the whole command has arrived.
+#[cfg(split_diag)]
+#[repr(C, align(8))]
+pub(crate) struct Stage {
+    pub(super) offset: usize,
+               data  : [u8; STAGE_BYTES],
+}
+
+#[cfg(split_diag)]
+pub(super) fn prepare_diagnostic(
+    wrapper: &[u8],
+    result : Result<Operation, Sense>,
+    reply  : &mut [u8; REPLY_BYTES],
+) -> Result<Operation, Sense> {
+    use mountweazle_core::scsi::{self, Medium};
+
+    let command = decode(wrapper, 0).map_err(|_| Sense::BAD_FIELD)?;
+
+    match (&result, command.cdb) {
+        (Ok(Operation::Reply(_)), [MODE_SENSE_6, ..])  => reply[2] &= !WRITE_PROTECT,
+        (Ok(Operation::Reply(_)), [MODE_SENSE_10, ..]) => reply[3] &= !WRITE_PROTECT,
+
+        (Err(Sense::Protected), [WRITE_10, ..]) => {
+            // Use the same CDB and medium bounds as the shared host adapter.
+            let operation =
+                scsi::prepare(command.cdb, Sense::default(), Medium::Diagnostic, reply)?;
+            let Operation::Write { start, bytes } = operation else {
+                return Err(Sense::BAD_FIELD);
+            };
+
+            if     bytes > STAGE_BYTES
+                || matches!(command.transfer, HostTransfer::Out(size) if size as usize > bytes)
+            {
+                return Err(Sense::BAD_FIELD);
+            }
+
+            Layout::write_start(start, bytes).map_err(|_| Sense::PROTECTED)?;
+            // Short and reversed transfers still need the BOT phase-error path.
+            return Ok(operation);
+        }
+
+        _ => {}
+    }
+
+    result
+}
+
+#[cfg(split_diag)]
+pub(super) fn accept_diagnostic(
+    source   : &mut Source,
+    sector   : &mut Sector,
+    transport: &mut Transport,
+    packet   : &[u8],
+) -> Result<bool, Error> {
+    let stage = source.stage.data.get_mut(..sector.end).ok_or(Error::Bank)?;
+
+    let reason = if packet.len() != PACKET {
+        Sense::ABORTED
+    } else {
+        let destination = stage
+                              .get_mut(sector.next..)
+                              .and_then(|tail| tail.first_chunk_mut::<PACKET>())
+                              .ok_or(Error::Bank)?;
+        destination.copy_from_slice(packet);
+        sector.next += PACKET;
+
+        if sector.next < sector.end {
+            return Ok(true);
+        }
+
+        // Credit no bytes on a policy rejection, including a protected tail.
+        if Layout::write_ram(source.volume, source.stage.offset, stage).is_ok() {
+            transport
+                .progress(Pipe::Out, sector.end as u32)
+                .map_err(|_| Error::Bank)?;
+            transport.finish(true).map_err(|_| Error::Bank)?;
+            return Ok(false);
+        }
+
+        Sense::PROTECTED
+    };
+
+    source.senses[2]          = reason;
+    sector.clear_after_status = source.senses.len();
+    transport.finish(false).map_err(|_| Error::Bank)?;
+    Ok(false)
+}

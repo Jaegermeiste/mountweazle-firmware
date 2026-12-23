@@ -271,3 +271,79 @@ environment. This is host evidence. The split ARM diagnostic interface
 remains read-only. A bounded receive buffer, reset handling in the ARM
 adapter and live editor qualification remain open. No new static buffer,
 flash operation or physical disk access is required by this change.
+
+## Bounded ARM diagnostic staging
+
+2026-12-23 UTC · #24/#25/#26 · MW-DIAG-03, MW-USB-03, ADR-004/011.
+Partial T-DIAG-03 evidence on development base
+`ac6ad1d076f163f572d141b587f4795eb2663d09`. Synthetic Thumb execution only.
+
+The [link matrix](../../../mountweazle/probes/journal-sram/probe_window.py)
+adds a separate SCSI build with `split_probe`, `split_ram` and `split_diag`.
+The existing read-only builds and writable-floppy control keep diagnostics
+write-protected. In the new build, MODE SENSE(6/10) advertises writable
+diagnostics. Only a complete, validated WRITE(10) of one or two sectors
+can change RAM. Larger requests fail before data OUT. A host may submit
+larger writes, so this limit needs live qualification before deployment.
+
+The [adapter](../../../mountweazle/probes/usb-pma/split_scratch.rs)
+uses a 1,024-byte payload, disk offset and alignment padding in upper SRAM.
+Each admitted transfer starts at byte zero. Class and bus resets retire
+the transport, so residual bytes cannot be published by the next command.
+A protected tail fails the entire request with full residue. A complete
+RAM change survives loss of its status acknowledgement. This says nothing
+about flash durability, power loss or activation of settings.
+
+### Emulator results
+
+Run `python3 -Bu mountweazle/probes/journal-sram/probe_window.py --emulate`
+in the pinned emulator environment with `MW_STACK_REPORT` set to a fresh
+output directory. The [replay](../../../mountweazle/probes/journal-sram/emulate_split.py)
+passed on production and debug links.
+
+- The foreground replay rejected GPT and partition crossings, excessive
+  lengths and direction mismatches. It checked 0-, 1- and 63-byte short
+  final packets, sense, residue and rejection of a protected second sector.
+- Sixteen bus and sixteen diagnostic class resets coincident with OUT
+  preserved the previous two sectors. Concurrent floppy and diagnostic
+  writes retained distinct data across a reset before status acknowledgement
+  while the host held a CDC reply.
+- Modeled IRQ20 and endpoint registers drove a two-sector file write,
+  FAT12 allocation, temporary file save, rename to CONFIG.INI and readback.
+  Generated report access dates were accepted and discarded. These
+  synthetic file bytes exercise storage only. No settings were applied.
+
+| Measurement in bytes | Production | Debug |
+|---|---:|---:|
+| Published writable floppy link at ac6ad1d | 85,184 | 86,792 |
+| Writable floppy control with shared changes | 86,008 | 87,616 |
+| Diagnostic RAM link | 87,056 | 88,664 |
+| Free in 128 KiB growth link | 44,016 | 42,408 |
+| Lower static RAM | 21,128 | 21,256 |
+| Upper buffer use of 32,768 | 31,976 | 31,976 |
+| Startup stack peak of 4,096 | 1,776 | 1,776 |
+| Integrated service stack peak of 4,096 | 1,012 | 1,012 |
+
+The initial report-directory echo required 18,438 modeled instructions.
+Validate the whole batch once under an exclusive borrow, preserve fixed
+directory bounds through inlining and normalize permitted access dates
+only in scratch entries. The measured maximum across the final IRQ and
+service replay was 7,985 of 8,192 instructions in both builds. The 207
+instruction margin applies only to the exercised inputs. The emulator
+measured eight bytes of handler stack excluding hardware exception frames.
+No elapsed hardware timing or worst-case execution bound is implied.
+
+The rebuilt baseline used the same compiler, stock input and link options.
+The diagnostic build adds 1,872 linked bytes over the published writable
+floppy link, including 1,048 beyond the new control. Upper SRAM increases
+by 1,032 bytes, leaving 792. Lower static RAM is unchanged. The dormant
+8 KiB service stays separate. No additional heap, PMA, endpoints, IRQs,
+DMA channels, timers or persistent pages are allocated. The independent
+48 KiB debug PMA comparison has only 80 bytes free, down from 224.
+A local comparison using fixed-size slot parameters without forced
+inlining left 168 bytes but required 9,522 instructions on the production
+report echo and failed the service gate. Keep the passing implementation.
+
+Next qualify the actual SRAM image and host request sizes before any
+Windows editor trial. Keep the 96 KiB image and upper buffer guards.
+The growth link alone does not establish loader fit.

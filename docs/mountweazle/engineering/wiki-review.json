@@ -1,12 +1,12 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-23 · #52 reviewed current features and disk safety. Protected diagnostic write preflight is used by the host simulator only. The ARM diagnostic volume stays read-only, with no change to user instructions.",
+  "review": "2026-12-23 · #52 reviewed current features, disk safety and safe eject. The bounded diagnostic writer is confined to a separate emulator build. Shipped behavior, host instructions and generated-file protections are unchanged.",
   "reviewed": {
     "artwork": "ba65debb6563b1729561687eca07a760c683b0448633869a42aba119d4fc38fc",
-    "engineering": "62aa3e6138ca084e35847ad205103fef225497504f6c0e9c504e51e625be6e31",
-    "firmware": "4eb4a883985d54184a66380e82a0d010b0905c51a9ff1905684328a90d42cd70",
+    "engineering": "4827ed4e9ed0d354bf304698ced185bcbc381610a4bc2583a2c61cd59e7f0041",
+    "firmware": "8b3a3fd16740ed63fc1798490dc9bae3af3c1cca4404e070e0ac4cf9e41964a7",
     "project and support": "8e24b53c2d5697062bad4a3f904adc2f568e03baed5efad50798df6e45d7c149",
-    "tools and delivery": "610f59e5b6b5825e574de44c67fb8aafbc92ab7e47ebcd91113358706526c01c",
+    "tools and delivery": "071f018f1f3e46caab53ecc8b4c48934edf50af46d6200e687cb961070dcb3ec",
     "wiki": "1d94ff80f573209a7dc80a566b833a0019619aea"
   },
   "media": {

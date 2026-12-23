@@ -258,7 +258,7 @@ not proofs of unreachability.
 | --- | --- |
 | bulk_io 280 | The IN completion path checks packet direction before dispatch. |
 | composite 246 | Reset starts cancellation before the all-idle drain. Revisit if cancellation can race a producer. |
-| diagnostic_fat 499 | Directory validation rejects duplicate names before the second matching lookup. |
+| diagnostic_fat 529 | Directory validation rejects duplicate names before the second matching lookup. |
 | flash_service 240 | Acknowledgement rechecks the page just verified through the same immutable borrow. |
 | foreground 85 | The serialized turn validates the ticket before retiring it. Revisit if IRQs can mutate the port mid-turn. |
 | transport 203 | Expected endpoint and phase are checked before clearing a halt. |

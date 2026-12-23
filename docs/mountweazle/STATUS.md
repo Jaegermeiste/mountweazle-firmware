@@ -12,6 +12,12 @@ The installed MCU marking establishes 256 KiB nominal flash. The owner approved 
 
 ## M1 — Transport and early observability
 
+2026-12-23 UTC · #24/#25/#26 · [Bounded ARM diagnostic staging](engineering/M1_DIAGNOSTIC_INTEGRATION.md#bounded-arm-diagnostic-staging).
+Both Thumb links passed a RAM-only two-sector editor replay, 32 reset
+cuts and concurrent writes with a held CDC reply. The peak modeled IRQ
+and service turn used 7,985 of 8,192 instructions. Live qualification
+and durable settings remain open.
+
 2026-12-23 UTC · #24/#26 · [Protected diagnostic writes](engineering/M1_DIAGNOSTIC_INTEGRATION.md#protected-multi-sector-writes-in-ram).
 The host BOT harness now uses the shared Rust disk adapter. All 16
 interrupted two-sector transfers preserved live data and both simulated

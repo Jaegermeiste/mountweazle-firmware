@@ -171,6 +171,8 @@ struct Ports {
 // the log, fixture and stacks. Freeze content before the first USB turn.
 #[repr(C)]
 pub(super) struct Buffers {
+    #[cfg(split_diag)]
+    stage: super::split_loop::scratch::Stage,
     #[cfg(split_ram)]
     scratch: [super::split_loop::scratch::Overlay; 2],
     sectors: [super::split_loop::Sector; 2],
@@ -186,6 +188,8 @@ pub(super) struct Fixture {
 }
 
 struct Runtime {
+    #[cfg(split_diag)]
+    stage  : &'static mut super::split_loop::scratch::Stage,
     link   : registers::ep0::Link,
     notify : Option<Ticket<{ mountweazle_core::native_usb::CDC_NOTIFY }>>,
     ep0    : registers::ep0::Phase,
@@ -235,6 +239,8 @@ extern "C" fn mw_split_init(
         attachment,
         #[cfg(split_ram)]
         &mut buffers.scratch,
+        #[cfg(split_diag)]
+        &mut buffers.stage,
         &mut buffers.sectors,
         volume,
     )
@@ -277,6 +283,7 @@ fn start_ports(
     state     : &mut MaybeUninit<Fixture>,
     attachment: Attachment,
     #[cfg(split_ram)] scratch: &'static mut [super::split_loop::scratch::Overlay; 2],
+    #[cfg(split_diag)] stage: &'static mut super::split_loop::scratch::Stage,
     sectors: &'static mut [super::split_loop::Sector; 2],
     volume : super::Volume<'static>,
 ) -> u32 {
@@ -296,6 +303,8 @@ fn start_ports(
             control: control::Control::default(),
             #[cfg(split_ram)]
             scratch,
+            #[cfg(split_diag)]
+            stage,
             sectors,
             volume,
             senses: [Sense::default(); 3],
@@ -448,7 +457,9 @@ fn dispatch(
             scratch: state.scratch,
             senses    : &mut state.senses,
             attachment: &state.attachment,
-            volume    : &state.volume,
+            #[cfg(split_diag)]
+            stage: state.stage,
+            volume: &mut state.volume,
         },
     ) else {
         return 0;

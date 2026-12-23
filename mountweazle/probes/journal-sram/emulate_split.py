@@ -29,7 +29,7 @@ CONTROL_LIMIT = 2500
 SERVICE_LIMIT = 8192
 
 
-def verify_split(build, app, linked, base, capacity, ram, ram_bytes, *, writable=False):
+def verify_split(build, app, linked, base, capacity, ram, ram_bytes, *, writable=False, diagnostic_ram=False):
     binary = app / "split.bin"
     run("arm-none-eabi-objcopy", "-O", "binary", app / "services.elf", binary)
     image = binary.read_bytes()
@@ -40,14 +40,14 @@ def verify_split(build, app, linked, base, capacity, ram, ram_bytes, *, writable
     peaks = {}
     for ufi in ((False,) if writable else (False, True)):
         profile = Profile(linked["_thread_stacktop"], run("arm-none-eabi-nm", "-nC", app / "services.elf"))
-        exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile, writable)
+        exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile, writable, diagnostic_ram)
         protocol = "ufi" if ufi else "scsi"
-        profile.report(build, "scsi-ram" if writable else protocol)
+        profile.report(build, "diagnostic-ram" if diagnostic_ram else "scsi-ram" if writable else protocol)
     print(f"Thumb split peaks {peaks} B, thread budget "
           f"{linked['_thread_stacktop'] - linked['_thread_stackbottom']} B")
 
 
-def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile, writable):
+def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile, writable, diagnostic_ram):
     cpu = uc.Uc(uc.UC_ARCH_ARM, uc.UC_MODE_THUMB | uc.UC_MODE_MCLASS)
     cpu.ctl_set_cpu_model(arm.UC_CPU_ARM_CORTEX_M4)
     cpu.mem_map(base, capacity, uc.UC_PROT_READ | uc.UC_PROT_EXEC)
@@ -354,12 +354,90 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile,
             if actual & mask:
                 armed_in[index] = (actual & mask) == (FIRST_IN, SECOND_IN)[index]
 
+    # Integrated path: only ISTR, EPRs and packet bytes are supplied by
+    # the host. No fabricated foreground snapshots or returned plan unpacking.
+    def ep(index):
+        return port + 4 * index
+
+    enabled, unrelated = 0xc400, 0x0800
+    wrap_events = False
+
+    def step(expected=1, workload="foreground"):
+        nonlocal pending_vectors, servicing
+        if not wrap_events or not peripheral[istr] & 0x8000:
+            result = call("mw_split_turn", state, log, pma, usbd, workload=workload)
+            assert result == expected, (ufi, peripheral, result, expected)
+            return
+
+        # Simulate exception acceptance followed by re-pending while held.
+        assert peripheral[cntr] == enabled and nvic == peer_irq | usb_low
+        pending_vectors = peer_irq
+        token = call("mw_split_irq", usbd)
+        total = instructions
+        assert token == enabled and peripheral[cntr] == 0
+        assert nvic == peer_irq and peripheral[istr] & 0x8000
+        pending_vectors |= usb_low
+        prior = cpu.reg_read(arm.UC_ARM_REG_PRIMASK)
+        servicing = True
+        result = call("mw_split_service", state, log, pma, usbd, token, workload=workload)
+        servicing = False
+        assert result == expected, (ufi, peripheral, result, expected)
+        assert cpu.reg_read(arm.UC_ARM_REG_PRIMASK) == prior
+        assert peripheral[cntr] == (enabled if expected else 0)
+        assert nvic == peer_irq | (usb_low if expected else 0)
+        assert pending_vectors == peer_irq | (0 if expected == 1 else usb_low)
+        total += instructions
+        key = "irq_service_" + workload
+        profile.instructions[key] = max(profile.instructions.get(key, 0), total)
+        assert total <= (SERVICE_LIMIT if workload == "foreground" else CONTROL_LIMIT), (key, total)
+
+    def configure(enumerate_device=False):
+        nonlocal nvic
+        nvic = usb_low | peer_irq
+        peripheral.clear()
+        peripheral.update({"live": True, istr: 0, "after": 0, port: 0x3220,
+                           cntr: enabled})
+        word(3, RX_SIZE)
+        for index in range(2, 8):
+            peripheral[ep(index)] = index | (0x2000 if index in (2, 5, 7) else 0x20)
+        if enumerate_device:
+            peripheral[ep(1)] = 0x621
+            peripheral[port + 0x4c] = 128
+            assert call("mw_split_attach", state) == 1
+            step()
+            assert peripheral[ep(5)] == 0x2005
+            return
+        step()
+        for index in (2, 5, 7):
+            assert peripheral[ep(index)] == index | 0x3000
+
+    def latch_completion(index, after=0):
+        address = ep(index)
+        receive = index in (2, 5, 7)
+        shift = 12 if receive else 4
+        assert peripheral[address] & (3 << shift) == 3 << shift
+        peripheral[address] ^= 5 << shift  # VALID to NAK and new DATA toggle
+        peripheral[address] |= 0x8000 if receive else 0x80
+        peripheral.update({istr: 0x8000 | index | (16 if receive else 0),
+                           "selected": address, "after": after})
+
+    def complete(index, after=0, expected=1):
+        latch_completion(index, after)
+        step(expected)
+
     turn.sequence = 0
     if writable:
         def secondary_halt():
             return registers.unpack(cpu.mem_read(frame, registers.size))[-4]
 
-        exercise_writes(turn, inject, packet, secondary_halt, console)
+        if diagnostic_ram:
+            exercise_diagnostic_ram(turn, inject, packet, console)
+            turn(BUS_RESET, 1)
+            configure()
+            wrap_events = True
+            exercise_editor_irq(complete, inject, packet)
+        else:
+            exercise_writes(turn, inject, packet, secondary_halt, console)
         assert cpu.mem_read(end, 5) == b"GUARD"
         return
 
@@ -686,77 +764,6 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile,
     turn(BOTH, FIRST_IN | SECOND_IN, hold=0)
     turn(BOTH, 0, bad_rx=True)
     turn(BUS_RESET, 1)
-
-    # Integrated path: only ISTR, EPRs and packet bytes are supplied by
-    # the host. No fabricated foreground snapshots or returned plan unpacking.
-    def ep(index):
-        return port + 4 * index
-
-    enabled, unrelated = 0xc400, 0x0800
-    wrap_events = False
-
-    def step(expected=1, workload="foreground"):
-        nonlocal pending_vectors, servicing
-        if not wrap_events or not peripheral[istr] & 0x8000:
-            result = call("mw_split_turn", state, log, pma, usbd, workload=workload)
-            assert result == expected, (ufi, peripheral, result, expected)
-            return
-
-        # Simulate exception acceptance followed by re-pending while held.
-        assert peripheral[cntr] == enabled and nvic == peer_irq | usb_low
-        pending_vectors = peer_irq
-        token = call("mw_split_irq", usbd)
-        total = instructions
-        assert token == enabled and peripheral[cntr] == 0
-        assert nvic == peer_irq and peripheral[istr] & 0x8000
-        pending_vectors |= usb_low
-        prior = cpu.reg_read(arm.UC_ARM_REG_PRIMASK)
-        servicing = True
-        result = call("mw_split_service", state, log, pma, usbd, token, workload=workload)
-        servicing = False
-        assert result == expected, (ufi, peripheral, result, expected)
-        assert cpu.reg_read(arm.UC_ARM_REG_PRIMASK) == prior
-        assert peripheral[cntr] == (enabled if expected else 0)
-        assert nvic == peer_irq | (usb_low if expected else 0)
-        assert pending_vectors == peer_irq | (0 if expected == 1 else usb_low)
-        total += instructions
-        key = "irq_service_" + workload
-        profile.instructions[key] = max(profile.instructions.get(key, 0), total)
-        assert total <= (SERVICE_LIMIT if workload == "foreground" else CONTROL_LIMIT), (key, total)
-
-    def configure(enumerate_device=False):
-        nonlocal nvic
-        nvic = usb_low | peer_irq
-        peripheral.clear()
-        peripheral.update({"live": True, istr: 0, "after": 0, port: 0x3220,
-                           cntr: enabled})
-        word(3, RX_SIZE)
-        for index in range(2, 8):
-            peripheral[ep(index)] = index | (0x2000 if index in (2, 5, 7) else 0x20)
-        if enumerate_device:
-            peripheral[ep(1)] = 0x621
-            peripheral[port + 0x4c] = 128
-            assert call("mw_split_attach", state) == 1
-            step()
-            assert peripheral[ep(5)] == 0x2005
-            return
-        step()
-        for index in (2, 5, 7):
-            assert peripheral[ep(index)] == index | 0x3000
-
-    def latch_completion(index, after=0):
-        address = ep(index)
-        receive = index in (2, 5, 7)
-        shift = 12 if receive else 4
-        assert peripheral[address] & (3 << shift) == 3 << shift
-        peripheral[address] ^= 5 << shift  # VALID to NAK and new DATA toggle
-        peripheral[address] |= 0x8000 if receive else 0x80
-        peripheral.update({istr: 0x8000 | index | (16 if receive else 0),
-                           "selected": address, "after": after})
-
-    def complete(index, after=0, expected=1):
-        latch_completion(index, after)
-        step(expected)
 
     configure()
     inject(208, 11, b"FOLLOW DEBUG\n")
@@ -1459,3 +1466,213 @@ def exercise_writes(turn, inject, packet, secondary_halt, console):
     assert read(0, 33) == second
     write(1, 34, first)
     assert read(1, 34) == first
+
+
+def exercise_diagnostic_ram(turn, inject, packet, console):
+    """Replay a bounded RAM-only editor transfer through the split Thumb adapter."""
+    block = 512
+    root = 2048 + 2
+    first = 2048 + 8
+    halt_out = 0xb087 << 16
+    clear_out = 7 << 16
+
+    def command(cdb, size, direction=0):
+        inject(528, 31, struct.pack("<4sIIBBB16s", b"USBC", DIAGNOSTIC, size,
+                                    direction, 0, len(cdb), cdb))
+
+    def rw(lba, count, *, write=True, size=None, direction=None):
+        cdb = struct.pack(">BBIBHB", 0x2a if write else 0x28, 0, lba, 0, count, 0)
+        command(cdb, count * block if size is None else size,
+                (0 if write else 128) if direction is None else direction)
+
+    def status(residue=0, result=0):
+        actual = packet(464, 25)
+        assert actual == struct.pack("<4sIIB", b"USBS", DIAGNOSTIC, residue, result), actual
+        turn(DIAGNOSTIC, (0x80b6 << 16) if result == 2 else SECOND_OUT)
+
+    def reply():
+        turn(DIAGNOSTIC, SECOND_IN)
+        response = packet(464, 25)
+        turn(DIAGNOSTIC, SECOND_IN)
+        status()
+        return response
+
+    def failed(size, key, asc):
+        turn(clear_out, SECOND_IN)
+        status(size, 1)
+        command(bytes([3, 0, 0, 0, 18, 0]), 18, 128)
+        sense = reply()
+        assert (sense[2], sense[12], sense[13]) == (key, asc, 0), sense
+
+    def read(lba, count=1):
+        rw(lba, count, write=False)
+        data = bytearray()
+        for _ in range(count * 8):
+            turn(DIAGNOSTIC, SECOND_IN)
+            data.extend(packet(464, 25))
+        turn(DIAGNOSTIC, SECOND_IN)
+        status()
+        assert len(data) == count * block
+        return data
+
+    def write(lba, data, final=SECOND_IN):
+        rw(lba, len(data) // block)
+        turn(DIAGNOSTIC, SECOND_OUT)
+        for offset in range(0, len(data), 64):
+            inject(528, 31, data[offset:offset+64])
+            turn(DIAGNOSTIC, final if offset + 64 == len(data) else SECOND_OUT)
+
+    turn(BUS_RESET, 1)
+    command(bytes([0x1a, 0, 63, 0, 4, 0]), 4, 128)
+    assert reply() == bytes([3, 0, 0, 0])
+    command(bytes([0x5a, 0, 63, 0, 0, 0, 0, 0, 8, 0]), 8, 128)
+    assert reply() == bytes([0, 6]) + bytes(6)
+    original = bytes(range(256)) * 2 + b"Z" * block
+    write(first, original)
+    status()
+    assert read(first, 2) == original
+
+    # Reject GPT, crossing the end of FAT, an oversized data phase and
+    # an oversized command before OUT. Never truncate an editor write.
+    for lba, count, size, key, asc in ((1, 1, 512, 7, 0x27), (2048+25, 2, 1024, 7, 0x27),
+                                       (first, 1, 1024, 5, 0x24), (first, 3, 1536, 5, 0x24)):
+        rw(lba, count, size=size)
+        turn(DIAGNOSTIC, halt_out)
+        failed(size, key, asc)
+
+    for size, direction in ((64, 0), (512, 128), (0, 0)):
+        rw(first, 1, size=size, direction=direction)
+        if size:
+            turn(DIAGNOSTIC, (0x80b6 << 16) if direction else halt_out)
+            turn((0x86 << 16) if direction else clear_out, SECOND_IN)
+        else:
+            turn(DIAGNOSTIC, SECOND_IN)
+        status(size, 2)
+        turn(CLASS_RESET, 0)
+    assert read(first, 2) == original
+
+    # Preserve the editable root when a write also covers generated status.
+    before = read(root, 2)
+    proposal = bytearray(before)
+    proposal[192] = 0xe5
+    proposal[512] ^= 1
+    write(root, proposal, halt_out)
+    failed(1024, 7, 0x27)
+    assert read(root, 2) == before
+    write(root, proposal[:block])
+    status()
+    assert read(root) == proposal[:block]
+
+    for reset in (CLASS_RESET, BUS_RESET):
+        for cut in range(16):
+            rw(first, 2)
+            turn(DIAGNOSTIC, SECOND_OUT)
+            for index in range(cut):
+                inject(528, 31, bytes([index]) * 64)
+                turn(DIAGNOSTIC, SECOND_OUT)
+            # Even a simultaneous final OUT completion loses to reset.
+            inject(528, 31, b"X" * 64)
+            turn(reset | DIAGNOSTIC, int(reset == BUS_RESET))
+            assert read(first, 2) == original
+
+    for short in (0, 1, 63):
+        rw(first, 2)
+        turn(DIAGNOSTIC, SECOND_OUT)
+        for _ in range(15):
+            inject(528, 31, b"Y" * 64)
+            turn(DIAGNOSTIC, SECOND_OUT)
+        inject(528, 31, b"Y" * short)
+        turn(DIAGNOSTIC, halt_out)
+        failed(1024, 11, 0)
+        assert read(first, 2) == original
+
+    # Hold a live CDC reply while both storage channels accept distinct data.
+    turn(BUS_RESET, 1)
+    turn(0, 0)
+    inject(208, 11, b"STOP\n")
+    turn(0, 0)
+    rw(first, 2)
+    floppy = struct.pack(">BBIBHB", 0x2a, 0, 10, 0, 2, 0)
+    inject(400, 23, struct.pack("<4sIIBBB16s", b"USBC", FLOPPY, 1024, 0, 0, 10, floppy))
+    turn(BOTH, FIRST_OUT | SECOND_OUT, hold=1)
+    for index in range(16):
+        inject(400, 23, b"F" * 64)
+        inject(528, 31, b"D" * 64)
+        turn(BOTH, (FIRST_IN | SECOND_IN) if index == 15 else (FIRST_OUT | SECOND_OUT), hold=1)
+        assert console[1] and packet(272, 13) == b"OK stopped\r\n"
+    for offset, count, tag in ((336, 17, FLOPPY), (464, 25, DIAGNOSTIC)):
+        assert packet(offset, count) == struct.pack("<4sIIB", b"USBS", tag, 0, 0)
+    # Loss of the status ACK does not roll back a fully published RAM batch.
+    turn(BUS_RESET, 1)
+    assert read(first, 2) == b"D" * 1024
+    inject(400, 23, struct.pack("<4sIIBBB16s", b"USBC", FLOPPY, 1024, 128, 0, 10,
+                                bytes([0x28]) + floppy[1:]))
+    for _ in range(16):
+        turn(FLOPPY, FIRST_IN)
+        assert packet(336, 17) == b"F" * 64
+    turn(FLOPPY, FIRST_IN)
+    assert packet(336, 17) == struct.pack("<4sIIB", b"USBS", FLOPPY, 0, 0)
+    turn(FLOPPY, FIRST_OUT)
+    print("Diagnostic RAM: protected batch, 32 reset cuts, short OUT, concurrent writes and CDC passed")
+
+
+def exercise_editor_irq(complete, inject, packet):
+    """Use register completions through IRQ20 and foreground, without synthetic plans."""
+    def command(lba, write):
+        cdb = struct.pack(">BBIBHB", 0x2a if write else 0x28, 0, lba, 0, 2, 0)
+        inject(528, 31, struct.pack("<4sIIBBB16s", b"USBC", DIAGNOSTIC, 1024,
+                                    0 if write else 128, 0, 10, cdb))
+        complete(7)
+
+    def status():
+        assert packet(464, 25) == struct.pack("<4sIIB", b"USBS", DIAGNOSTIC, 0, 0)
+        complete(6)
+
+    def read(lba):
+        command(lba, False)
+        data = bytearray()
+        for _ in range(16):
+            data.extend(packet(464, 25))
+            complete(6)
+        status()
+        assert len(data) == 1024
+        return data
+
+    def save(lba, data):
+        command(lba, True)
+        for offset in range(0, len(data), 64):
+            inject(528, 31, data[offset:offset+64])
+            complete(7)
+        status()
+        assert read(lba) == data
+
+    # Two FAT12 clusters and one root directory entry, then rename in place.
+    metadata = read(2049)
+    content = b"editor\r\n" * 128
+    save(2056, content)
+    # Odd cluster 7 shares its low nibble with protected cluster 6.
+    metadata[10] = (metadata[10] & 15) | 0x80
+    metadata[11:14] = bytes([0, 255, (metadata[13] & 0xf0) | 15])
+    config = 512 + 128
+    entry = 512 + 192
+    assert metadata[config:config+11] == b"CONFIG  INI"
+    assert metadata[entry] in (0, 0xe5)
+    metadata[entry:entry+32] = struct.pack("<11sB14xHI", b"EDITOR  TMP", 32, 7, len(content))
+    save(2049, metadata)
+    metadata[config] = 0xe5
+    metadata[entry:entry+11] = b"CONFIG  INI"
+    save(2049, metadata)
+    assert read(2056) == content
+    # Include the generated report directory in a metadata echo.
+    reports = read(2048 + 15)
+    echo = bytearray(reports)
+    for offset in range(512, 1024, 32):
+        if echo[offset + 11] == 1:
+            echo[offset+18:offset+20] = b"\x95\x5d"
+    command(2048 + 15, True)
+    for offset in range(0, len(echo), 64):
+        inject(528, 31, echo[offset:offset+64])
+        complete(7)
+    status()
+    assert read(2048 + 15) == reports
+    print("IRQ20 diagnostic RAM: two-sector data, FAT12, directory save and rename passed")

@@ -169,16 +169,7 @@ impl Layout {
         let first        = Self::write_start(offset, data.len())?;
         let (sectors, _) = data.as_chunks::<SECTOR_BYTES>();
 
-        // A protected tail must reject the whole request before its first copy.
-        for (index, sector) in sectors.iter().enumerate() {
-            volume.check_write(first + index as u32, sector)?;
-        }
-
-        for (index, sector) in sectors.iter().enumerate() {
-            volume.write(first + index as u32, sector)?;
-        }
-
-        Ok(())
+        volume.write_batch(first, sectors)
     }
 
     /// Translate a disk LBA only inside the diagnostic partition, excluding GPT metadata.
