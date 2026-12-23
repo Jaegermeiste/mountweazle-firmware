@@ -106,9 +106,56 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks):
                                           0, width, b"\x12\0\0\0\x24"))
     inject(208, 11, b"STATUS\n")
 
-    def turn(flags, expected):
-        actual = call("mw_measure_split", state, log, pma, flags)
+    frame = pma + 2 * PMA_BYTES
+    registers = struct.Struct("<I10H")
+    assert frame + registers.size <= ram + ram_bytes
+    armed_in = [False, False]
+    console = [False, False]
+
+    def completion(index):
+        # Alternate DTOG across transactions. Only the addressed CTR clears.
+        toggle = (turn.sequence & 1)
+        if armed_in[index]:
+            stopped = 0x24 + 2 * index + (toggle << 6)
+            return stopped | 0x80, stopped
+        stopped = 0x2005 + 2 * index + (toggle << 14)
+        return stopped | 0x8000, stopped
+
+    def turn(flags, expected, override=None, hold=None, bad_rx=False):
+        turn.sequence += 1
+        primary = completion(0) if flags & FLOPPY else (0, 0)
+        secondary = completion(1) if flags & DIAGNOSTIC else (0, 0)
+        captures = []
+        for index, (stopped, ctr) in enumerate(((0x2002, 0x8000), (0x23, 0x80))):
+            if flags & HOLD_CONSOLE or hold == index:
+                captures.extend((0, 0))
+            else:
+                pending = stopped | ctr if console[index] else 0
+                captures.extend((pending, stopped))
+        if bad_rx:
+            captures[0] = 0x2082
+        cpu.mem_write(frame, registers.pack(flags & ~(BOTH | HOLD_CONSOLE),
+                                           *(override or primary), *secondary, *captures, 0, 0))
+        actual = call("mw_measure_split", state, log, pma, frame)
         assert actual == expected, (ufi, flags, hex(actual), hex(expected))
+        if flags & BUS_RESET:
+            console[:] = [False, False]
+            armed_in[:] = [False, False]
+            return
+        plans = registers.unpack(cpu.mem_read(frame, registers.size))[-2:]
+        for index, (write, arm_word) in enumerate(zip(plans, (0x9082, 0x8093), strict=True)):
+            if flags & HOLD_CONSOLE or hold == index:
+                assert not write
+            else:
+                assert write in (0, arm_word), hex(write)
+                console[index] = bool(write)
+        if flags & CLASS_RESET:
+            armed_in[1] = False
+        for index, mask in enumerate((0xffff, 0xffff0000)):
+            if actual & mask:
+                armed_in[index] = (actual & mask) == (FIRST_IN, SECOND_IN)[index]
+
+    turn.sequence = 0
 
     for delayed in (False, True):
         turn(BOTH, FIRST_IN | SECOND_IN)
@@ -206,3 +253,96 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks):
     for offset, count, tag in ((336, 17, FLOPPY), (464, 25, DIAGNOSTIC)):
         assert packet(offset, count) == struct.pack("<4sIIB", b"USBS", tag, 0, 0)
     turn(BOTH, FIRST_OUT | SECOND_OUT)
+
+    # Drive B must not inherit A's cached sector. While B crosses into
+    # its FAT, diagnostics independently cross from the MBR to the GPT.
+    def request(lun, length, cdb):
+        for offset, count, tag in ((400, 23, FLOPPY), (528, 31, DIAGNOSTIC)):
+            width = 12 if ufi and tag == FLOPPY else len(cdb)
+            inject(offset, count, struct.pack("<4sIIBBB16s", b"USBC", tag, length,
+                                              128 if length else 0,
+                                              lun if tag == FLOPPY else 0, width, cdb))
+
+    def status():
+        for offset, count, tag in ((336, 17, FLOPPY), (464, 25, DIAGNOSTIC)):
+            assert packet(offset, count) == struct.pack("<4sIIB", b"USBS", tag, 0, 0)
+        turn(BOTH, FIRST_OUT | SECOND_OUT)
+
+    request(1, 1024, struct.pack(">BBIBHB", 0x28, 0, 0, 0, 2, 0))
+    for cut in (packets - 1, packets, packets + 1, 2 * packets):
+        for _ in range(cut):
+            turn(BOTH, FIRST_IN | SECOND_IN)
+        turn(BUS_RESET | BOTH, 1)
+    drive_b = bytearray()
+    diagnostics = bytearray()
+    for _ in range(2 * packets):
+        turn(BOTH | HOLD_CONSOLE, FIRST_IN | SECOND_IN)
+        drive_b.extend(packet(336, 17))
+        diagnostics.extend(packet(464, 25))
+    assert struct.unpack_from("<HB", drive_b, 19) == (1440, 0xf9)
+    assert drive_b[510:] == b"\x55\xaa\xf9\xff\xff" + bytes(509)
+    assert diagnostics[450] == 0xee
+    assert diagnostics[510:520] == b"\x55\xaaEFI PART"
+    turn(BOTH, FIRST_IN | SECOND_IN)
+    status()
+
+    # TEST UNIT READY goes directly to CSW, with no zero-length data IN.
+    request(1, 0, bytes(6))
+    turn(BOTH, FIRST_IN | SECOND_IN)
+    status()
+    request(1, 18, b"\x03\0\0\0\x12\0")
+    turn(BOTH, FIRST_IN | SECOND_IN)
+    for offset, count in ((336, 17), (464, 25)):
+        sense = packet(offset, count)
+        assert len(sense) == 18 and sense[0] == 0x70 and sense[2] == 0
+    turn(BOTH, FIRST_IN | SECOND_IN)
+    status()
+
+    # No ticket for a stray TX, wrong direction, uncleared or coalesced
+    # CTR, changed DTOG, wrong address or a still-valid bank. Drain first.
+    for invalid in ((0xa4, 0x24), (0x2085, 0x2005), (0xa005, 0xa005),
+                    (0xa085, 0x2005), (0xe005, 0x2005), (0xa007, 0x2007),
+                    (0xb005, 0x3005)):
+        turn(BOTH, 0, invalid)
+        turn(BOTH, 0)
+        turn(BUS_RESET, 1)
+    turn(BOTH, FIRST_IN | SECOND_IN)
+    turn(BOTH, 0, (0xa005, 0x2005))
+    turn(BUS_RESET | BOTH, 1)
+
+    # Unknown no-data opcode on B yields failed CSW, independent of A.
+    # Losing the REQUEST SENSE status ACK must not consume the reason.
+    def sense_for(lun, key, interrupted=False):
+        request(lun, 18, b"\x03\0\0\0\x12\0")
+        turn(FLOPPY, FIRST_IN)
+        reply = packet(336, 17)
+        assert len(reply) == 18 and reply[2] == key, reply.hex()
+        turn(FLOPPY, FIRST_IN)
+        assert packet(336, 17) == struct.pack("<4sIIB", b"USBS", FLOPPY, 0, 0)
+        if interrupted:
+            turn(BUS_RESET | FLOPPY, 1)
+        else:
+            turn(FLOPPY, FIRST_OUT)
+
+    request(1, 0, b"\xff" + bytes(5))
+    turn(FLOPPY, FIRST_IN)
+    assert packet(336, 17) == struct.pack("<4sIIB", b"USBS", FLOPPY, 0, 1)
+    turn(FLOPPY, FIRST_OUT)
+    sense_for(0, 0)
+    sense_for(1, 5, interrupted=True)
+    sense_for(1, 5)
+    sense_for(1, 0)
+
+    # ACK only the console RX. Park the reply across a second command,
+    # and only retire its ticket once the matching TX capture arrives.
+    request(0, 0, bytes(6))
+    turn(BOTH, FIRST_IN | SECOND_IN)
+    assert console[0]
+    turn(BOTH, FIRST_OUT | SECOND_OUT, hold=1)
+    turn(BOTH, FIRST_IN | SECOND_IN, hold=0)
+    assert console[1]
+    turn(BOTH, FIRST_OUT | SECOND_OUT, hold=1)
+    assert console[1]
+    turn(BOTH, FIRST_IN | SECOND_IN, hold=0)
+    turn(BOTH, 0, bad_rx=True)
+    turn(BUS_RESET, 1)

@@ -203,3 +203,62 @@ restart. Keep the shared Windows results distinct. Stop on missing
 binding and do not force a driver. Integrated diagnostic edits, durable
 acknowledgement, journal and settings power interruption still require
 target evidence. Keep #3 and #11 open through evidence review.
+
+## Captured endpoint completions and multi-sector reads · 2026-12-23 UTC
+
+Base `2468a88`, #24/#25, MW-USB-01/03, MW-SCSI-01 and MW-SEC-01.
+The [Thumb fixture](../../../mountweazle/probes/usb-pma/split_fixture.rs)
+accepts frozen endpoint register pairs before and after CTR acknowledgement.
+The producer must serialize capture through rearm, bind the armed ticket
+to its original transaction and discard plans on reset or error. A missing
+capture leaves its channel alone. CDC receive and transmit can wait
+independently. An idle console bank has a stopped snapshot without a
+pending CTR. A ready storage transfer requires the correct direction,
+address, NAK and unchanged toggle across the clear.
+
+The [dispatcher](../../../mountweazle/probes/usb-pma/split_loop.rs) now
+generates successive sectors for A, B and the diagnostic layout on demand.
+Each channel uses one sector buffer. Small replies reuse that space.
+Sense is separate per role. Failed no-data commands produce failed CSWs.
+A nonempty REQUEST SENSE retires the saved condition only on status ACK.
+A reset before that ACK leaves the condition available to retry.
+
+Run the pinned emulator environment's Python with
+`-B mountweazle/probes/journal-sram/probe_window.py --emulate` and
+the project build environment on PATH. The [register schedules](../../../mountweazle/probes/journal-sram/emulate_split.py)
+exercise both floppy subclasses and both ARM profiles. They cross the
+720 KB boot/FAT and diagnostic MBR/GPT boundaries concurrently, interrupt
+the reads around a sector boundary, park CDC tickets, reject invalid
+CTR pairs and check failed command, sense isolation and interrupted
+status. The existing alias and reset tests still run.
+
+| Retained split link | Flash bytes | Static SRAM bytes | Flash free | Static free |
+|---|---:|---:|---:|---:|
+| Production | 74,724 | 26,528 | 56,348 | 6,240 |
+| Debug | 76,332 | 26,656 | 54,740 | 6,112 |
+
+Compared with the previous split probe both profiles added 1,316 bytes
+of flash and 112 static bytes. Startup reached 2,212 of 3,072 bytes.
+Reusing reply storage reduced observed foreground stack from 932 to 860
+of 1,024 bytes. Forcing a separate storage call had reached 940 bytes.
+The 164 remaining bytes are not an interrupt margin measurement.
+
+**Boundary.** This is an emulator ABI. The register producer is synthetic.
+No live interrupt vector or register writer was installed. It still needs
+a serialized peripheral adapter, independent halt/clear handling for
+data-phase errors, timing and Windows qualification. The padded
+[loader trial](STOCK_BENCH.md#guarded-16-kib-window--2026-12-23-utc)
+used a different, shared-interface control. Neither link fits that window.
+
+### Settings and journal recovery (#27 and #28)
+
+MW-LOG-02, MW-CFG-01/02, ADR-012/015. The [persistence test](../../../mountweazle/crates/core/tests/persistence.rs)
+fills two settings slots and two journal pages before reusing generation
+one's space. It commits one store fully and interrupts the other at each
+byte prefix of erase and programming, including between marker bytes.
+Both possible orders passed, 4,097 states per order. Recovery selected
+generation two until the final marker and generation three afterwards.
+The fully committed store stayed at generation three. Settings validation
+also compared the recovered profile contents. Journal evidence covers
+generation selection. This is a serialized prefix model, with no claim
+about physical flash fault patterns, wear, timing or cold boot activation.

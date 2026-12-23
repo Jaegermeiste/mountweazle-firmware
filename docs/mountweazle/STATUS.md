@@ -12,6 +12,14 @@ The installed MCU marking establishes 256 KiB nominal flash. The owner approved 
 
 ## M1 — Transport and early observability
 
+2026-12-23 UTC · #24/#25/#27/#28/#29 · [Split ARM completion tests](engineering/M1_SPLIT_USB.md#captured-endpoint-completions-and-multi-sector-reads--2026-12-23-utc)
+covered concurrent sector boundaries, CDC backpressure and per-role
+sense in emulation. Settings and journal recovery passed 8,194 simulated
+cut points. The [larger private SRAM control](engineering/STOCK_BENCH.md#guarded-16-kib-window--2026-12-23-utc)
+ran isolated and returned to verified stock. Recommend accepting the
+[shared identity evidence](engineering/M1_DIRECT_IDENTITY.md#t-usb-02-evidence-disposition--2026-12-23-utc)
+separately from split binding. No default or issue state changed.
+
 2026-12-23 UTC · #24–29 — [Split foreground ARM experiment](engineering/M1_SPLIT_USB.md#retained-arm-foreground-loop-2026-12-23-utc)
 passed dual synthetic sector reads, independent completion and recovery
 in emulation. Host tests cover torn USB settings, journal overload and

@@ -840,3 +840,42 @@ or automatic activation. The Rust replay restored generation 2 with
 a 5 ms head-settle candidate and unchanged active settings. See private
 fix891/replay.log (15 dirty, 10 free). Arbitrary editor histories and
 persistent recovery remain open.
+
+## Guarded 16 KiB window · 2026-12-23 UTC
+
+M1 #24/#25, MW-USB-01/03, MW-SEC-01. Development base `2468a88`.
+The owner confirmed the isolated V4.1 bench. GW USB data and physical
+drives stayed disconnected. External power and SWD remained connected.
+No flash or option programming. The private controls stay outside Git.
+
+The 8 KiB path remains available. The larger experiment borrows another
+8 KiB of the stock stream ring only while stock is halted with DMA idle.
+Keep exclusive ownership through reset. No concurrent Flux operation.
+
+* Relink the previous read-only three-LUN control with RAM origin
+  `0x20022000`, length 16 KiB, 512 vector bytes and 8,192 bytes of
+  intentional linker padding before code. Compare all vectors and the
+  remaining 5,732 bytes to the previous 6,244-byte control. Entry
+  `0x200244B1` and MSP `0x20028000` stay fixed. This tests placement
+  across the old boundary. It adds no new executable feature.
+* Use a pinned flat image only. The ELF LOAD segment starts below the
+  window. The logical limit is the mailbox at `0x20026000`, followed by
+  the guard at `0x20027000`. The independent span table occupies
+  `[0x20030000, 0x20031540)`. Verify offline with
+  `python3 mountweazle/probes/usb-pma/check_sram_control.py private.sram spans.bin`.
+  The checker pins both digests. It has no SWD transport.
+* Cortex-M4 emulation passed for all three LUNs, with a 1,256-byte
+  observed stack peak. Nineteen private loader simulations passed,
+  including interruption, corrupt code and corrupt span readback.
+  A separate offline check rejected 520 altered or out-of-range inputs.
+* The stock preflight passed. The loader verified all 14,436 image bytes,
+  span data, vector and guard before execution. With the qualified timer
+  and interrupt isolation sequence, the SRAM heartbeat advanced without
+  host traffic. A second full code comparison passed before reset.
+  Stock vectors, running CPU, disabled debug and independent preflight
+  passed. Private evidence is in the split1077 session under
+  `split-adapter/next/guard` (pre, load, back and stock logs).
+
+Only this padded control ran on target. A full 16 KiB fill passed in
+emulation only. The integrated split link needs a separate startup,
+resource review and hardware qualification.

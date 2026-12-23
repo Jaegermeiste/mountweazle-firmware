@@ -1471,3 +1471,22 @@ It cannot establish an ATA operation, attribute the earlier rejection,
 or distinguish shutdown from startup. Preserve refusal of unsupported
 requests. Separate malformed wrappers from valid unsupported commands
 in the next trace. No split-interface or physical media claim follows.
+
+## T-USB-02 evidence disposition · 2026-12-23 UTC
+
+**Recommend accepting the shared-interface experiment under amendment 1.**
+The observed device and LUN identities, inbox driver selections, available
+and occupied letters, reconnects, port cycle, S3 and Windows restart cover
+the requested observations on this Windows 11 host. See the [independent
+comparisons](#independent-read-only-captures), [dual formats](#dual-synthetic-full-formats-and-port-cycle)
+and [1.2 MB replay](#windows-marker-replay-on-the-private-shared-interface-24-29).
+Driver tables provide context. The direct observations support the finding.
+A reference drive is optional.
+
+The formatting result is qualified by geometry. Keep the 1.2 MB failure
+visible, with generic access only for the tested 360 KB and ED fallback.
+The experiment establishes neither universal drive letters nor universal
+format support. Track isolated reset under transport recovery, retain the
+diagnostic prerequisite on #29 and repeat binding on the split topology
+before selecting a default. This assessment does not close an issue,
+ratify a new criterion or authorize physical formatting.

@@ -7,13 +7,14 @@ use super::{
     split_banks::{self, Image},
 };
 use mountweazle_core::{
+    backup_identity::Role,
     bulk_io::{Channel, PACKET},
     completion::Ticket,
     foreground::Error,
     native_usb::{BOT_IN, BOT_OUT},
     scsi::{BLOCK, Medium, Operation, REPLY_BYTES, Sense},
     split_usb::{DIAGNOSTIC_IN, DIAGNOSTIC_OUT, DIAGNOSTICS, FLOPPY, Split},
-    transport::Transport,
+    transport::{Phase, Transport},
 };
 
 const ARM: u32 = 3;
@@ -39,20 +40,52 @@ pub enum Submit<const TX: u8> {
 type Access<const TX: u8, const RX: u8> =
     fn(&mut Split) -> Option<(&mut Channel<TX, RX>, &mut Transport)>;
 
-/// One frozen boot sector per synthetic role. Index only after its
-/// complete READ has been checked. Advance only on the original ACK.
+/// Frozen media and independent pending sense for each logical role.
+pub struct Source<'a> {
+    pub senses    : &'a mut [Sense; 3],
+    pub attachment: &'a mountweazle_core::split_usb::Attachment,
+    pub volume    : &'a super::Volume<'a>,
+}
+
+// Reply cursors stay below the first block boundary. Reads end on block boundaries.
+const _: () = assert!(REPLY_BYTES < BLOCK && BLOCK.is_multiple_of(PACKET));
+const MEDIA: [Medium; 2] = [Medium::Synthetic1440, Medium::Synthetic720];
+
+/// The emulator provides zeroed storage. Keep only integer fields here.
+/// One sector per channel suffices regardless of the requested block count.
 #[repr(C)]
 pub struct Sector {
-    pub data: [u8; BLOCK],
-    pub next: usize,
+    data              : [u8; BLOCK],
+    next              : usize,
+    end               : usize,
+    drive_b           : usize,
+    clear_after_status: usize,
 }
 
 impl Sector {
-    fn chunk(&self) -> Result<&[u8], Error> {
-        self.data
-            .get(self.next..)
-            .and_then(|rest| rest.get(..PACKET))
-            .ok_or(Error::Bank)
+    fn chunk(&mut self, source: &Source, diagnostic: bool) -> Result<&[u8], Error> {
+        let offset = self.next % BLOCK;
+
+        if offset == 0 {
+            let lba = (self.next / BLOCK) as u32;
+
+            if diagnostic {
+                source
+                    .attachment
+                    .layout()
+                    .ok_or(Error::Offline)?
+                    .read(source.volume, lba, &mut self.data)
+                    .map_err(|_| Error::Bank)?;
+            } else {
+                MEDIA
+                    .get(self.drive_b)
+                    .ok_or(Error::Bank)?
+                    .synthetic_sector(lba, &mut self.data)
+                    .map_err(|_| Error::Bank)?;
+            }
+        }
+
+        self.data.get(offset..offset + PACKET).ok_or(Error::Bank)
     }
 }
 
@@ -63,55 +96,81 @@ fn advance<const TX: u8, const RX: u8>(
     access   : Access<TX, RX>,
     observed : Observation<TX>,
     sector   : &mut Sector,
+    source   : &mut Source,
 ) -> Result<Submit<TX>, Error> {
-    let     (channel, transport) = access(owner).ok_or(Error::Offline)?;
-    let mut reply                = [0; REPLY_BYTES];
+    let (channel, transport) = access(owner).ok_or(Error::Offline)?;
 
     let payload: &[u8] = match observed.event {
         Event::Command => {
-            sector.next = BLOCK;
+            sector.next = 0;
+            sector.end  = 0;
             let (packet, size) = split_banks::receive(words, observed.output, channel, transport)?;
-            let (_, result)    = owner
-                                     .prepare(
-                                         interface,
-                                         &packet[..size],
-                                         [Medium::Synthetic1440, Medium::Synthetic720],
-                                         [Sense::default(); 3],
-                                         &mut reply,
-                                     )
-                                     .map_err(|_| Error::Bank)?;
-            let operation      = result.map_err(|_| Error::Bank)?;
+            // While awaiting a CBW there is no active sector. Keep command
+            // replies in this same bank through the final IN completion.
+            let reply          = sector
+                                     .data
+                                     .first_chunk_mut::<REPLY_BYTES>()
+                                     .ok_or(Error::Bank)?;
+            let (role, result) =
+                owner
+                    .prepare(interface, &packet[..size], MEDIA, *source.senses, reply)
+                    .map_err(|_| Error::Bank)?;
 
-            let payload = match operation {
-                Operation::Reply(length) => reply.get(..length).ok_or(Error::Bank)?,
+            let index = match role {
+                Role::DriveA      => 0,
+                Role::DriveB      => 1,
+                Role::Diagnostics => 2,
+            };
 
-                Operation::Read {
-                    start,
-                    bytes: BLOCK,
-                } => {
-                    let lba = if interface == FLOPPY {
-                        0
-                    } else {
-                        mountweazle_core::diagnostic_disk::START as usize
-                    };
+            let pipe = access(owner).ok_or(Error::Offline)?.1;
 
-                    if start != lba * BLOCK {
+            // A rejected no-data command still earns a failed CSW. Never
+            // credit data on errors or bypass the transport's halt policy.
+            let (operation, success) = match result {
+                Ok(operation) => (operation, true),
+
+                Err(reason) => {
+                    source.senses[index] = reason;
+                    (Operation::Ready, false)
+                }
+            };
+
+            sector.clear_after_status = if matches!(operation, Operation::Sense(1..)) {
+                index
+            } else {
+                source.senses.len()
+            };
+
+            pipe.plan(operation.transfer()).map_err(|_| Error::Bank)?;
+
+            match operation {
+                Operation::Ready | Operation::Reply(0) | Operation::Sense(0) => {
+                    pipe.finish(success).map_err(|_| Error::Bank)?;
+                    &[]
+                }
+
+                Operation::Reply(length) | Operation::Sense(length) => {
+                    if length > REPLY_BYTES {
                         return Err(Error::Bank);
                     }
 
-                    sector.next = 0;
-                    sector.chunk()?
+                    sector.end = length;
+                    &sector.data[..length.min(PACKET)]
+                }
+
+                Operation::Read { start, bytes } if bytes > 0 && bytes.is_multiple_of(BLOCK) => {
+                    if !matches!(pipe.phase(), Phase::Transfer(_)) {
+                        return Err(Error::Bank);
+                    }
+
+                    sector.next    = start;
+                    sector.end     = start.checked_add(bytes).ok_or(Error::Bank)?;
+                    sector.drive_b = usize::from(role == Role::DriveB);
+                    sector.chunk(source, interface == DIAGNOSTICS)?
                 }
 
                 _ => return Err(Error::Bank),
-            };
-
-            access(owner)
-                .ok_or(Error::Offline)?
-                .1
-                .plan(operation.transfer())
-                .map_err(|_| Error::Bank)?;
-            payload
+            }
         }
 
         Event::Ack(ticket) => {
@@ -123,6 +182,11 @@ fn advance<const TX: u8, const RX: u8>(
                     return Err(Error::Bank);
                 }
 
+                // A reset or stale completion must not consume pending sense.
+                if let Some(saved) = source.senses.get_mut(sector.clear_after_status) {
+                    *saved = Sense::default();
+                }
+
                 return Ok(Submit::Output(split_banks::plan(
                     words,
                     observed.output,
@@ -131,16 +195,18 @@ fn advance<const TX: u8, const RX: u8>(
                 )?));
             };
 
-            if sector.next < BLOCK {
-                if sent != PACKET {
-                    return Err(Error::Bank);
-                }
-
-                sector.next += sent;
+            if sent != PACKET.min(sector.end.saturating_sub(sector.next)) {
+                return Err(Error::Bank);
             }
 
-            if sector.next < BLOCK {
-                sector.chunk()?
+            sector.next += sent;
+
+            if sector.next < sector.end {
+                if sector.end < BLOCK {
+                    &sector.data[sector.next..sector.end]
+                } else {
+                    sector.chunk(source, interface == DIAGNOSTICS)?
+                }
             } else {
                 transport.finish(true).map_err(|_| Error::Bank)?;
                 &[]
@@ -179,6 +245,7 @@ pub fn poll(
     words    : &mut Image,
     batch    : Batch,
     sectors  : &mut [Sector; 2],
+    source   : &mut Source,
 ) -> Result<Plans, Error> {
     if !split_banks::valid(words) {
         return Err(Error::Bank);
@@ -194,6 +261,7 @@ pub fn poll(
                                  Split::floppy_io,
                                  event,
                                  &mut sectors[0],
+                                 source,
                              )
                          })
                          .transpose()?;
@@ -207,6 +275,7 @@ pub fn poll(
                                  Split::diagnostic_io,
                                  event,
                                  &mut sectors[1],
+                                 source,
                              )
                          })
                          .transpose()?;
