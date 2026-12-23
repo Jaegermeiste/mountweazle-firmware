@@ -166,6 +166,14 @@ impl<const QUEUE_DEPTH: usize> Queue<QUEUE_DEPTH> {
 }
 
 impl<const QUEUE_DEPTH: usize, Item: Copy> Queue<QUEUE_DEPTH, Item> {
+    /// Only for disposable stream subscriptions. No slots can be read
+    /// beyond count, and each new push overwrites its slot before exposure.
+    pub(crate) fn discard_stream(&mut self) {
+        self.head    = 0;
+        self.count   = 0;
+        self.dropped = 0;
+    }
+
     pub(crate) fn push_item(&mut self, item: Item, kind: Kind) -> bool {
         if     self.count == QUEUE_DEPTH
             || (kind.severity() < Severity::Critical && self.count == QUEUE_DEPTH - 1)

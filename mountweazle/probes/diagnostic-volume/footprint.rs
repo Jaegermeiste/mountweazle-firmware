@@ -288,7 +288,14 @@ size_symbol!(mw_size_layout, mountweazle_core::diagnostic_disk::Layout);
 
 #[unsafe(no_mangle)]
 fn mw_measure_arena(layout: ArenaLayout, window: &mut [u8]) -> Option<Storage<'_>> {
-    Arena::new(layout, BASE, window)?.storage()
+    let mut arena   = Arena::new(layout, BASE, window)?;
+    let     storage = arena.storage()?;
+    #[cfg(split_probe)]
+    ARENA_PEAK.fetch_max(
+        (mountweazle_core::arena::CAPACITY - arena.remaining()) as u32,
+        core::sync::atomic::Ordering::Relaxed,
+    );
+    Some(storage)
 }
 
 /// Disposable target link only. The C owner verifies the silicon, linker
@@ -464,6 +471,13 @@ mod fatal {
     static RETAINED: Retained = Retained::empty();
     static LOG     : CrashLog = CrashLog::empty();
 
+    #[cfg(split_probe)]
+    pub(super) fn guard_failure(message: &[u8]) -> ! {
+        // Best effort only. Preserve the first fault and never resume USB.
+        let _captured = RETAINED.capture(message);
+        mw_crash_stop()
+    }
+
     #[panic_handler]
     fn panic(info: &core::panic::PanicInfo<'_>) -> ! {
         LOG.panic(info);
@@ -614,3 +628,6 @@ mod split_loop;
 size_symbol!(mw_size_split, split_fixture::Fixture);
 #[cfg(split_probe)]
 size_symbol!(mw_size_split_buffers, split_fixture::Buffers);
+
+#[cfg(split_probe)]
+static ARENA_PEAK: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);

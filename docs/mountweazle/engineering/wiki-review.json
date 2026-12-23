@@ -1,12 +1,12 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-23 · #52 reviewed What you can do today and Hardware setup. The retained Rust register adapter and M1 planning estimates change no supported behavior, wiring or user instructions.",
+  "review": "2026-12-23 · #52 reviewed What you can do today and Hardware setup. Stack profiles and experimental FOLLOW memory reports are confined to the ARM probe. Stock setup and supported commands are unchanged.",
   "reviewed": {
     "artwork": "d61f8fda2cad114ee56a96fa2b25619655e243480a0d518d0edfff7e80f596b9",
-    "engineering": "b22a1b64a2926ff951973319b904d7951367c698e49fa3c4767bf50da0f061f6",
-    "firmware": "13246d0ea61d67c6d75e0dfd5aa6e48c9f81911256c5955e6356aec9f7410674",
-    "project and support": "4b553827be74422f6317444e74dc94a0131a61392cf37b08850f0e9744bbd221",
-    "tools and delivery": "1326c8dd28b84b075f7e4b4d566ec7a921a7cdf1d9d6a4dd9364bc3231c36e98",
+    "engineering": "46a3339bdcec8a00f59072f0ee8d1f61269391d85333ae7caf1e630b96cec214",
+    "firmware": "82279fd21d927893242f8dd6b7a25dd0f71d6b52f1f1f2add39a3fa51fd47bb2",
+    "project and support": "8e24b53c2d5697062bad4a3f904adc2f568e03baed5efad50798df6e45d7c149",
+    "tools and delivery": "8d0c6d66ed4f39b2d137768a48b5f26ce64933c96a49842b06b50252ec94a0c9",
     "wiki": "bad6d1cb54ab87137fdfea3f6ec16ee50ce7c0b7"
   },
   "media": {

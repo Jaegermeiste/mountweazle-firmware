@@ -269,3 +269,35 @@ fn sense_overflow_and_restart_never_relabel_another_event() {
     assert!(read(&mut io, &mut log).ends_with("0E/1D/00 Verify mismatch\r\n"));
     assert!(io.send_console(&mut log.console).is_none());
 }
+
+#[test]
+fn memory_samples_require_explicit_verbose_follow_and_do_not_enter_history() {
+    let mut io     = DiagnosticIo::default();
+    let mut log    = logger();
+    let     sample = mountweazle_core::console::MemorySample {
+        thread_peak: 2212,
+        irq_peak   : 144,
+        arena_peak : 8192,
+    };
+
+    for level in [
+        b"FOLLOW\n".as_slice(),
+        b"follow error\n",
+        b"follow debug\n",
+        b"follow trace\n",
+    ] {
+        receive(&mut io, level);
+        read(&mut io, &mut log);
+        log.console.memory_sample(sample);
+
+        if level == b"follow debug\n" || level == b"follow trace\n" {
+            assert_eq!(
+                read(&mut io, &mut log),
+                "DEBUG peak_B thread=2212 irq=144 arena=8192\r\n"
+            );
+        }
+
+        assert!(io.send_console(&mut log.console).is_none());
+        assert!(log.runtime.peek(0).is_none());
+    }
+}

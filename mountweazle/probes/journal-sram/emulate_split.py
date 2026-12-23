@@ -7,6 +7,7 @@ from unicorn import arm_const as arm
 
 from emulate_services import ARGS, WORD
 from size_layout import run
+from stack_profile import Profile, IRQ_BYTES, THREAD_BYTES, GUARD_BYTES
 
 FLOPPY, DIAGNOSTIC = 1, 2
 BOTH = FLOPPY | DIAGNOSTIC
@@ -17,13 +18,12 @@ FIRST_OUT, SECOND_OUT = 0x9085, 0x9087 << 16
 RESET_FLOPPY = 64
 PMA_BYTES = 592
 RX_SIZE = 0x8400
-STARTUP_BYTES = 3 * 1024
 # Validation and initial record checksums cost more than a single poll.
 STARTUP_STEPS = 2_000_000
 POLL_STEPS = 100_000
 
 
-def verify_split(app, linked, base, capacity, ram, ram_bytes):
+def verify_split(build, app, linked, base, capacity, ram, ram_bytes):
     binary = app / "split.bin"
     run("arm-none-eabi-objcopy", "-O", "binary", app / "services.elf", binary)
     image = binary.read_bytes()
@@ -33,51 +33,64 @@ def verify_split(app, linked, base, capacity, ram, ram_bytes):
         assert base < linked[name] < base + len(image)
     peaks = {}
     for ufi in (False, True):
-        exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks)
+        profile = Profile(linked["_thread_stacktop"], run("arm-none-eabi-nm", "-nC", app / "services.elf"))
+        exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile)
+        profile.report(build, "ufi" if ufi else "scsi")
     print(f"Thumb split peaks {peaks} B, thread budget "
           f"{linked['_thread_stacktop'] - linked['_thread_stackbottom']} B")
 
 
-def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks):
+def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile):
     cpu = uc.Uc(uc.UC_ARCH_ARM, uc.UC_MODE_THUMB | uc.UC_MODE_MCLASS)
     cpu.ctl_set_cpu_model(arm.UC_CPU_ARM_CORTEX_M4)
     cpu.mem_map(base, capacity, uc.UC_PROT_READ | uc.UC_PROT_EXEC)
     cpu.mem_write(base, image)
     cpu.mem_map(ram, ram_bytes, uc.UC_PROT_READ | uc.UC_PROT_WRITE)
     cpu.mem_write(linked["_sdat"], image[linked["_ldat"] - base:])
-    # Independent synthetic arguments in idle memory. Bootstrap on a
-    # separate measured stack to expose oversize constructors safely.
+    # Startup returns before foreground execution on the same thread stack.
+    for role, size in (("thread", THREAD_BYTES), ("irq", IRQ_BYTES)):
+        low = linked[f"_{role}_stackbottom"]
+        guard = linked[f"_{role}_guard"]
+        assert linked[f"_{role}_stacktop"] - low == size
+        assert guard % GUARD_BYTES == 0 and low - guard == GUARD_BYTES
+    assert linked["_irq_stacktop"] == linked["_thread_guard"]
+    top = linked["_thread_stacktop"]
+    bottom = linked["_thread_stackbottom"]
     pma = linked["u_buf"]
     state = linked["mw_split_storage"]
     log = linked["mw_log_storage"]
     assert pma + 2 * PMA_BYTES <= ram + ram_bytes
-    # The last reservation before u_buf is charged to the split link.
-    # Only startup may use it. Poll on the actual linked thread stack.
-    top = pma
-    bottom = top - STARTUP_BYTES
-    assert linked["_thread_stacktop"] <= linked["mw_split_buffers"] < state < log < bottom
+    assert top <= linked["mw_split_buffers"] < state < log < pma
     assert all(address % 8 == 0 for address in (state, log, bottom, top))
     lowest = top
 
     def observe(machine, _pc, _size, _data):
         nonlocal lowest
         current = machine.reg_read(arm.UC_ARM_REG_SP)
-        assert bottom <= current <= top, (hex(current), hex(bottom))
+        profile.sample(current, _pc)
         lowest = min(lowest, current)
 
     cpu.hook_add(uc.UC_HOOK_CODE, observe)
 
-    def call(name, *args):
+    def call(name, *args, fatal=False):
         nonlocal lowest
         lowest = top
+        profile.begin()
         cpu.reg_write(arm.UC_ARM_REG_SP, top)
         cpu.reg_write(arm.UC_ARM_REG_LR, base | 1)
-        for register, value in zip(ARGS, args, strict=True):
+        assert len(args) <= len(ARGS)
+        for register, value in zip(ARGS, args):
             cpu.reg_write(register, value)
         steps = STARTUP_STEPS if name == "mw_split_init" else POLL_STEPS
-        cpu.emu_start(linked[name] | 1, base, count=steps)
+        until = linked["mw_crash_stop"] & ~1 if fatal else base
+        cpu.emu_start(linked[name] | 1, until, count=steps)
+        if fatal:
+            assert cpu.reg_read(arm.UC_ARM_REG_PC) == until
+            profile.finish(name + "_fault")
+            return
         assert cpu.reg_read(arm.UC_ARM_REG_PC) == base, (name, hex(cpu.reg_read(arm.UC_ARM_REG_PC)), top - lowest)
         assert cpu.reg_read(arm.UC_ARM_REG_SP) == top
+        profile.finish(name)
         peaks[name] = max(peaks.get(name, 0), top - lowest)
         return cpu.reg_read(ARGS[0])
 
@@ -95,9 +108,14 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks):
         return b"".join(cpu.mem_read(pma + 2 * (offset + pos), 2)
                         for pos in range(0, size, 2))[:size]
 
+    # The stackless reset entry must refuse to paint with IRQs enabled.
+    assert call("mw_split_paint") == 0
+    cpu.reg_write(arm.UC_ARM_REG_PRIMASK, 1)
+    assert call("mw_split_paint") == 1
+    cpu.reg_write(arm.UC_ARM_REG_PRIMASK, 0)
+    start = linked["_irq_guard"]
+    assert cpu.mem_read(start, top - start) == WORD.pack(0xa55ac33c) * ((top - start) // WORD.size)
     assert call("mw_split_init", state, log, int(ufi), linked["mw_split_buffers"]) == 1
-    top = linked["_thread_stacktop"]
-    bottom = linked["_thread_stackbottom"]
     for index, offset in ((0, 64), (2, 128), (4, 192), (10, 208), (12, 272),
                           (16, 336), (22, 400), (24, 464), (30, 528)):
         word(index, offset)
@@ -485,6 +503,35 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks):
         step(expected)
 
     configure()
+    inject(208, 11, b"FOLLOW DEBUG\n")
+    complete(2)
+    step()
+    assert packet(272, 13).startswith(b"OK following")
+    complete(3)
+    for seconds in range(1, 61):
+        assert call("mw_split_tick", state, log, seconds) == 1
+    assert call("mw_split_tick", state, log, 60) == 0
+    step()
+    line = packet(272, 13)
+    assert line.startswith(b"DEBUG peak_B thread=") and b" irq=0 arena=0" in line, line
+    assert 0 < int(line.split(b"=")[1].split()[0]) <= THREAD_BYTES
+    complete(3)
+    # Simulate one IRQ touching its stack and exercise the real arena lease
+    # initialization in separately mapped synthetic RAM.
+    irq_touch = 144
+    cpu.mem_write(linked["_irq_stacktop"] - irq_touch, WORD.pack(0))
+    upper = linked["mw_upper_start"]
+    cpu.mem_map(upper, linked["mw_upper_end"] - upper, uc.UC_PROT_READ | uc.UC_PROT_WRITE)
+    assert call("mw_upper_init", upper, pma, 128 * 1024) == 1
+    for seconds in range(61, 121):
+        assert call("mw_split_tick", state, log, seconds) == 1
+    step()
+    assert b" irq=144 arena=8192" in packet(272, 13), packet(272, 13)
+    complete(3)
+    inject(208, 11, b"STOP\n")
+    complete(2)
+    step()
+    complete(3)
     for reserved in (0, 1):
         peripheral[istr] = 0x8000 | reserved
         step(2)
@@ -539,3 +586,15 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks):
     complete(5, expected=0)
     assert cpu.mem_read(pma + 2 * 336, len(sentinel)) == sentinel
     step(0)
+
+    # Independent cold starts for each injected guard fault.
+    output = frame
+    for role, label in (("thread", b"thread"), ("irq", b"IRQ")):
+        call("mw_crash_cold")
+        guard = linked[f"_{role}_guard"]
+        cpu.mem_write(guard, WORD.pack(0))
+        call("mw_split_turn", state, log, pma, usbd, fatal=True)
+        length = call("mw_crash_report", output)
+        message = b"CRITICAL Rust assert " + label + b" guard\r\nsplit_memory\r\n"
+        assert length == len(message) and cpu.mem_read(output, length) == message
+        cpu.mem_write(guard, WORD.pack(0xa55ac33c))

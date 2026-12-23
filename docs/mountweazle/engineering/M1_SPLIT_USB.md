@@ -480,3 +480,85 @@ margin on these paths only. Before live qualification, integrate EP0,
 verified drain, IRQ ownership and real timing, remeasure stack and qualify
 a suitable image loading path. This full probe exceeds the 16 KiB loader.
 Keep SCSI as the Windows baseline given the UFI Code 28 result.
+
+## Stack and memory monitor
+
+2026-12-23 UTC · #24, #25, #27 · local comparison against 7586dcc.
+MW-USB-01/02/03, MW-SEC-01, MW-TST-01. See the
+[reproduction procedure](QUALITY_RELEASE.md#mount-stack-gates).
+
+The split Mount link alone replaces the 1,024-byte thread and 3,072-byte
+startup reservations with one 4,096-byte thread region. Startup must
+return before polling. The separate IRQ stack grows from 512 to 1,024
+bytes. Each has an aligned 64-byte guard below it. Stock, Flux and
+bootloader linker inputs are unchanged. A stackless reset-only leaf checks
+interrupt masking and initial SP before painting. The harness calls it
+before constructors. Never call it from an active application.
+
+| Retained split image | Flash / 131072 B | Static SRAM / 32768 B | Static free |
+|---|---:|---:|---:|
+| Production | 78,824 | 27,264 | 5,504 |
+| Debug | 80,432 | 27,392 | 5,376 |
+
+Both cost 744 B flash and 696 B static SRAM over 7586dcc. Stack and guard
+reservations account for 640 B of that SRAM change. The 128 KiB stream
+reservation and 64 KiB upper arena remain separate.
+
+In each production/debug and SCSI/UFI run, instruction-level SP sampling
+measured startup at 2,212 B, foreground at 824 B (previously 924),
+monitor at 40 B and the injected guard failure path at 120 B. The emulator
+starts each entry with an empty thread stack. These are observed peaks,
+not whole-device bounds. Names attribute SP changes to nearby compiled
+symbols, including inlined code. The foreground peak moved to formatting.
+The startup chain includes 688 B at entry, 1,472 B in start_log and 52 B
+of copy helpers. The logger already has a borrowed destination. Assembly
+shows intermediate queue copies, including 192 and 384 byte transfers.
+Preserve final ownership and measure direct construction before changing
+the ABI. Avoid moving this cost to a general heap.
+
+A local arm-none-eabi-objdump -d -C --no-show-raw-insn traversal of
+direct BL/BLX targets and unconditional tail branches found no recursive
+call cycle in either split ELF. Indirect register transfers including Rust
+formatting and diagnostic layout callbacks limit the result. It cannot
+exclude recursion on every path.
+
+### Runtime ownership and limits
+
+- The foreground checks the painted guards even with NDEBUG. Damage
+  triggers a bounded first-fault assertion record in retained SRAM and
+  stops the probe. Corrupting each guard independently recovered the
+  expected report. This does not establish recoverability with an exhausted
+  SP. Software checking can miss a write jumping past the guard.
+- Supply monotonic seconds to mw_split_tick once per second. Each tick
+  examines up to 32 words per stack in addition to guard checks. It keeps
+  maximum touched depth across sweeps including startup. Untouched frames,
+  matching data and delayed samples can underreport depth. The arena
+  metric records the highest successful storage reservation, including
+  padding. It does not measure heap activity or active payload bytes.
+- Every 60 elapsed seconds, explicit FOLLOW DEBUG or FOLLOW TRACE may
+  receive one coalesced line when the normal stream drains. No flash,
+  journal sequence or background USB traffic is required. Tests verified
+  suppression outside these levels, a simulated 144 B IRQ touch and
+  an 8,192 B arena reservation. Actual IRQ peak remains unknown.
+- STOP, replacement subscriptions and port closure revoke only disposable
+  subscriber state. Resetting head, count and loss counters suffices
+  because peek bounds by count and push replaces each slot before publication.
+  This is logical discard, not data sanitization. Journal history is independent.
+
+### MPU assessment
+
+Verified the [pinned sources](reference-manifest.json) with reference_cache.py
+for ds.pdf, rm.pdf, arm.pdf and bsp.zip. Artery DS 2.04 p. 12 and firmware
+library 2.2.3 at32f403a_407.h define MPU support for the AT32F403A.
+Arm DUI 0553B sections 2.1 and 4.5 describe stack pointers and MPU configuration.
+CMSIS cmsis_gcc.h exposes __get_PSP and __get_MSP for instantaneous SP.
+The allocator owns arena accounting. The CPU cannot infer its reservations.
+
+Do not enable the MPU implicitly. Before enabling, verify MPU_TYPE.DREGION
+on the installed part, reconcile existing regions and privilege settings,
+and test two no-access, execute-never guards with a working fault stack.
+No-access guards conflict with software reads of those words. Replace
+those reads when enabling protection. Verify MemManage handling, stacking
+faults, reset recovery, DMA exclusions and Flux handoff separately. A
+64-byte guard can be skipped by a large frame. Keep the profiling gates.
+The reset, clock and IRQ owners still need integrated board qualification.

@@ -249,3 +249,25 @@ case. Compare apparent runtime leaks with a minimal control built using
 the same compiler. A compiler-wide suppression or disabling a sanitizer
 would conceal future regressions. Keep host-only test instrumentation
 out of firmware and compare linked images when touching target helpers.
+
+## Stack and memory
+
+- Budget the maximum simultaneously live frames. Include caller frames,
+  register spills, temporaries, copies, interrupt entry and nested handlers.
+  Review the optimized target assembly when source-level size is misleading.
+- Prefer references into caller-owned storage for large objects and slices
+  for buffers. Use generation-checked handles for asynchronous ownership.
+  Pass small independent values directly. Prefer constructing large objects
+  in their final location. Verify generated copies and stack cost before
+  introducing extra pointers, unsafe initialization or lifetime complexity.
+- Prefer iteration. Existing owner review for recursion applies even for a
+  tree. Bound depth independently of input, enforce the bound before descent,
+  test the maximum and one beyond, and measure the full chain. Include
+  indirect callbacks. No reliance on tail-call optimization.
+- Revoke disposable session state at its ownership boundary. Metadata-only
+  reset is appropriate only when readers are count-bounded and new writes
+  precede exposure. It is neither secure erasure nor a journal commit.
+- Keep guard checks active in optimized Mount builds. Paint only unused
+  regions before stack use. Keep failure reporting bounded and terminal.
+  Routine memory telemetry must be bounded, opt-in and volatile. Do not
+  format or persist it from an interrupt or a transfer completion.

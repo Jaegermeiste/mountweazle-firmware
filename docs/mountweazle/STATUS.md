@@ -12,6 +12,12 @@ The installed MCU marking establishes 256 KiB nominal flash. The owner approved 
 
 ## M1 — Transport and early observability
 
+2026-12-23 UTC · #24/#25/#27 · [Split stack budgets and memory telemetry](engineering/M1_SPLIT_USB.md#stack-and-memory-monitor).
+Four ARM profiles passed locally. Thread peak 2,212 B at startup and
+824 B in foreground. Real IRQ nesting, MPU and timing remain unqualified.
+This advances the existing timing and observability work, with no change
+to the grouped bench estimate or accepted hardware scope.
+
 ### M1 remaining work and operator time · 2026-12-23 UTC
 
 Eight open packages plus parent #3. About 75% complete by estimated effort.

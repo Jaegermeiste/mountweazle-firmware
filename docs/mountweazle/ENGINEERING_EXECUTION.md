@@ -33,6 +33,14 @@ Label each material assumption or conclusion **documented** (publisher or source
 
 For material resource changes compare before/after on the same target and build settings using the [resource ledger](engineering/M0_RESOURCE_BUDGET.md). Account for application load, bootloader and flash reservations, static SRAM, stack, heap, persistent storage and erase constraints; PMA, endpoint registers, DMA channels, timers, IRQ priority/latency; flux, track/cache and codec buffers; CPU load and timing margin. Record units, owners, peak simultaneous use, assumptions and remaining margin. Separate measured costs from estimated demand. Check alternate peripheral configurations and silicon limits before declaring a default capacity absolute.
 
+For changes affecting stack usage, ownership or callback depth, apply the
+[stack and memory standard](engineering/CODING_STANDARD.md#stack-and-memory).
+Compare production and debug peaks per entry, report static SRAM and flash
+deltas and retain the [ARM evidence](engineering/QUALITY_RELEASE.md#mount-stack-gates).
+Distinguish simulated IRQ inputs from observed exception nesting. Carry
+unmeasured paths forward explicitly. Report estimated M1 work and grouped
+operator interventions at handoff.
+
 ## Verification and release gates
 
 Select checks against the [test plan](TEST_PLAN.md), [development environment](DEV_SETUP.md) and [quality and release procedure](engineering/QUALITY_RELEASE.md). For every increment inspect the source/documentation diff and record commands, inputs, revision, environment, expected and observed results, exit status, artifact paths and hashes as applicable. Record omitted checks and their reason.

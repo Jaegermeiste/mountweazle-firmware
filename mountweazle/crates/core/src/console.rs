@@ -70,8 +70,18 @@ struct StreamEvent {
     sense    : Option<crate::sense::Sense>,
 }
 
+/// One coalesced debug sample in bytes. Arena peak counts successful
+/// reservations including alignment, not the contents of those buffers.
+#[derive(Clone, Copy)]
+pub struct MemorySample {
+    pub thread_peak: u16,
+    pub irq_peak   : u16,
+    pub arena_peak : u32,
+}
+
 #[derive(Default)]
 pub struct Console {
+    memory      : Option<MemorySample>,
     subscription: Subscription,
     queue       : Queue<STREAM_DEPTH, StreamEvent>,
     line        : Line,
@@ -84,10 +94,21 @@ impl Console {
     /// Discard the subscription and its backlog so a reopened port starts clean.
     pub(crate) fn stop(&mut self) {
         self.subscription = Subscription::Off;
-        self.queue        = Queue::default();
-        self.observed     = 0;
-        self.reported     = 0;
-        self.sent_notice  = false;
+        self.queue.discard_stream();
+        self.memory      = None;
+        self.observed    = 0;
+        self.reported    = 0;
+        self.sent_notice = false;
+    }
+
+    /// Never queue memory samples in the journal or displace stream events.
+    pub fn memory_sample(&mut self, sample: MemorySample) {
+        if matches!(
+            self.subscription,
+            Subscription::Threshold(Severity::Debug | Severity::Trace)
+        ) {
+            self.memory = Some(sample);
+        }
     }
 
     pub(crate) fn observe(
@@ -168,7 +189,13 @@ impl Console {
             );
         }
 
-        let event = self.queue.pop()?;
+        let Some(event) = self.queue.pop() else {
+            let sample = self.memory.take()?;
+            return Some(self.line.render(format_args!(
+                "DEBUG peak_B thread={} irq={} arena={}\r\n",
+                sample.thread_peak, sample.irq_peak, sample.arena_peak
+            )));
+        };
         self.sent_notice = false;
         let level = LEVELS[event.kind.severity() as usize].1;
 
@@ -191,6 +218,52 @@ impl Console {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn replaced_subscription_discards_backlog_and_coalesces_samples() {
+        let mut console = Console::default();
+        let     sample  = MemorySample {
+            thread_peak: 2212,
+            irq_peak   : 160,
+            arena_peak : 65536,
+        };
+        console.command(b"FOLLOW DEBUG");
+        let event = StreamEvent {
+            kind     : Kind::UsbConfigured,
+            uptime_us: 7,
+            sense    : None,
+        };
+
+        for _ in 0..STREAM_DEPTH {
+            console.queue.push_item(event, event.kind);
+        }
+
+        assert_eq!(console.queue.dropped, 1);
+        console.memory_sample(sample);
+        console.command      (b"FOLLOW INFO");
+        console.memory_sample(sample);
+        assert_eq!(console.next_line(),   None);
+        assert_eq!(console.queue.dropped, 0);
+        console.command(b"FOLLOW TRACE");
+        console.memory_sample(MemorySample {
+            irq_peak: 0,
+            ..sample
+        });
+        console.memory_sample(sample);
+        assert!(console.queue.push_item(
+            StreamEvent {
+                uptime_us: 8,
+                ..event
+            },
+            event.kind
+        ));
+        assert!(console.next_line().unwrap().starts_with(b"8us "));
+        assert_eq!(
+            console.next_line().unwrap(),
+            b"DEBUG peak_B thread=2212 irq=160 arena=65536\r\n"
+        );
+        assert_eq!(console.next_line(), None);
+    }
+
     #[test]
     fn oversize_output_never_sends_a_prefix_or_poisons_the_next_reply() {
         let mut line   = Line::default();

@@ -266,3 +266,25 @@ not proofs of unreachability.
 Exercise public failure paths before adding private test scaffolding.
 Keep production guards and the original coverage filters. Measure branch,
 region and line results independently. None demonstrates bench safety.
+
+## Mount stack gates
+
+Run from the root with the pinned emulator Python and a fresh output
+directory. The M0 linkage workflow runs these checks for the split M1 link.
+
+```sh
+probe=mountweazle/probes/journal-sram
+export MW_STACK_REPORT="$(mktemp -d)"
+python3 -B "$probe/test_stack_profile.py"
+python3 -Bu "$probe/probe_window.py" --emulate
+```
+
+Retain all four JSON reports (prod/debug × SCSI/UFI). Inspect per-entry
+peak bytes and compiled-symbol chains, including startup, transfer, monitor
+and injected fault paths. Warn at 70% and fail at 80% inclusive. Out-of-range
+SP fails immediately. A missing profile fails CI. Compare stack usage and
+layout against the prior link before accepting a change. Do not increase
+limits just to pass. The split probe covers thread execution. An unknown
+IRQ peak is recorded as null. Real caller depth, interrupt nesting, guard
+behavior under exhaustion and latency require separate qualification.
+See [implementation limits](M1_SPLIT_USB.md#stack-and-memory-monitor).

@@ -108,9 +108,11 @@ unsafe extern "C" fn mw_split_turn(
     words: &mut Image,
     usbd : *mut u32,
 ) -> u32 {
+    super::memory::guards();
     let Fixture {
         runtime: state,
         frame,
+        ..
     } = state;
 
     if state.stopped || usbd.is_null() {
@@ -184,6 +186,8 @@ unsafe extern "C" fn mw_split_turn(
         state.stopped = true;
         return 0;
     }
+
+    super::memory::guards();
 
     if !publish_all(&registers, words, frame, plans, first) {
         state.stopped = true;

@@ -178,6 +178,7 @@ pub(super) struct Buffers {
 // Retain one frame outside the recurrent thread stack. The layout probe
 // charges its full size to static SRAM. It never aliases a USB bank.
 pub(super) struct Fixture {
+    monitor: memory::Monitor,
     runtime: Runtime,
     frame  : Interrupts,
 }
@@ -193,7 +194,7 @@ struct Runtime {
     stopped   : bool,
 }
 
-/// Startup is measured separately from the recurrent foreground stack.
+/// Return from startup before entering the recurrent foreground loop.
 /// The harness only passes a live Fixture and ControllerLog after success.
 #[unsafe(no_mangle)]
 extern "C" fn mw_split_init(
@@ -202,6 +203,8 @@ extern "C" fn mw_split_init(
     ufi    : u32,
     buffers: &'static mut Buffers,
 ) -> u32 {
+    memory::guards();
+
     if !start_log(log) {
         return 0;
     }
@@ -263,6 +266,7 @@ fn start_ports(
     }
 
     state.write(Fixture {
+        monitor: memory::Monitor::default(),
         frame  : Interrupts::default(),
         runtime: Runtime {
             sectors,
@@ -474,3 +478,6 @@ fn clear_reset<const TX: u8, const RX: u8>(
 
 #[path = "split_registers.rs"]
 mod registers;
+
+#[path = "split_memory.rs"]
+mod memory;
