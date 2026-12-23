@@ -39,6 +39,23 @@ unsafe extern "C" fn mw_split_irq(usbd: *mut u32) -> u32 {
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn mw_split_resume(usbd: *mut u32, saved: u32, handled: u32) -> u32 {
+    // SAFETY: same serialized handoff, preserve the original control path.
+    unsafe { resume(usbd, saved, handled, false) }
+}
+
+const PENDING      : *mut u32 = 0xe000_e200 as *mut u32;
+const CLEAR_PENDING: *mut u32 = 0xe000_e280 as *mut u32;
+
+// Experimental alternative for the isolated three-source control only.
+// PRIMASK stays set from before this call through the caller's DSB/ISB.
+// No CAN, remap, shared IRQ owner or additional CNTR enables are permitted.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn mw_split_resume_quiet(usbd: *mut u32, saved: u32, handled: u32) -> u32 {
+    // SAFETY: same aperture and ownership requirements as mw_split_resume.
+    unsafe { resume(usbd, saved, handled, true) }
+}
+
+unsafe fn resume(usbd: *mut u32, saved: u32, handled: u32, quiet: bool) -> u32 {
     let reg    = Registers(usbd);
     let masked = reg.read(CNTR);
 
@@ -51,6 +68,23 @@ unsafe extern "C" fn mw_split_resume(usbd: *mut u32, saved: u32, handled: u32) -
         return 0;
     }
 
+    if quiet {
+        if masked != 0 || saved != u32::from(SOURCES) {
+            return 0;
+        }
+
+        // Retire only a pending exception with no outstanding USB work.
+        // The source may arrive between the ISTR sample and ICPR write.
+        // SAFETY: only the default IRQ20 bit is owned and touched here.
+        unsafe {
+            if PENDING.read_volatile() & USB_LOW != 0 && reg.read(ISTR) & SOURCES == 0 {
+                CLEAR_PENDING.write_volatile(USB_LOW);
+                #[cfg(target_arch = "arm")]
+                core::arch::asm!("dsb", options(nostack, preserves_flags));
+            }
+        }
+    }
+
     // SAFETY: serialized restore. Interrupts arriving after the health
     // check stay latched, including bus faults. Never clear ISTR here.
     unsafe {
@@ -59,6 +93,12 @@ unsafe extern "C" fn mw_split_resume(usbd: *mut u32, saved: u32, handled: u32) -
     }
 
     if u32::from(reg.read(ISTR)) & saved != 0 {
+        if quiet {
+            // SAFETY: re-pend only IRQ20. This closes the clear race even
+            // if an edge was lost while CNTR was masked. Never clear ISTR.
+            unsafe { PENDING.write_volatile(USB_LOW) };
+        }
+
         2
     } else {
         1

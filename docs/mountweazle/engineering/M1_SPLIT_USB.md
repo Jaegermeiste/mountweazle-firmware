@@ -818,3 +818,108 @@ the entire 7,172-byte control. Reset returned execution to stock at VTOR
 clock and timer state, then disconnected. See timing2/stock-return.log
 and timing2/stock-confirm.log in the private harness. No flash writes
 or physical media operations occurred. Stock USB was left disconnected.
+
+## IRQ20 pending-state comparison
+
+M1 #25 and #24, MW-USB-01/02/03, MW-SEC-01, ADR-002/004. Baseline
+[351a343](https://github.com/Jaegermeiste/mountweazle-firmware/commit/351a34339fd9a9746f7db5c3dc2ba486b67fe0d1).
+All five hosted workflows passed. [CodeQL](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/51254761004) reported zero results, warnings or errors for all four languages.
+Reverified the pinned Arm Cortex-M4 guide (NVIC §§4.2.9–10) and Artery
+RM 2.06 (USBFS_L, CRM_INTMAP §4.3.15).
+
+In the earlier trial the extra entries tracked transfers. Between the two
+samples, 17,606 useful entries accompanied 16,993 entries with no enabled
+source. One explanation is that the USB signal remains asserted on
+exception return. IRQ20 can become pending even while disabled. When
+foreground finishes the transfer, the USB source can be gone but the
+NVIC pending bit can still trigger one more entry. A second transfer
+arriving before restore could instead make that entry useful.
+
+### Conditional pending clear
+
+Keep the original resume entry for comparison. The optional
+mw_split_resume_quiet entry requires exclusive privileged ownership,
+default IRQ mapping, CAN off, only CTR, RESET and PMA overrun enabled,
+and PRIMASK held through restore and barriers. Require a successful turn
+and a healthy peripheral. Only when IRQ20 is pending and none of those
+USB flags is set, write just bit 20 to ICPR0. Order the write with DSB.
+Restore CNTR and IRQ20, then resample ISTR. Explicitly set the IRQ20
+pending bit for outstanding work, including any new flag that raced
+the clear. This routine never clears a peripheral event. Its argument
+and register checks do not establish board wiring or vector exclusivity.
+
+### Reproduction and limits
+
+Run probe_window.py --emulate with MW_STACK_REPORT. The NVIC model
+separates enable and pending masks and retains the independent IRQ19
+bit. Test held and released sources on both paths. Inject six source
+combinations before inspection, at clear, just after clear, during CNTR
+restore and after enabling. Verify delivery or a latched stop for each,
+including a pulse lost at the NVIC while ISTR retains it. Reject a partial
+mask, unrelated enabled source or failed turn. Production and debug,
+SCSI and UFI passed all 30 arrival schedules. Maxima were 56 Thumb
+instructions for the optional resume and 37 for the original path in
+this link, within the 64 instruction budget. Both used 16 B stack.
+Peak thread use stayed at 1,776 B startup and 904 B foreground.
+Retaining both paths added 96 B flash and no static SRAM. Production
+used 82,992 B flash and 27,296 B lower SRAM, debug 84,600 B and 27,424 B.
+
+The separate disposable 7,476 B timing control alternates paths every
+128 handled events. Private artifacts under the prior harness's sibling
+repend directory remain outside Git. Flat image SHA-256
+`0cebc4875fe77bb011aa90435d801c58d848958a6dfa5501f2b11e443aa770d9`.
+With re-pending deliberately injected after every transfer, the modeled
+control preserved 512 stale requests in 512 turns. The alternative left
+zero in 447. All three synthetic LUNs, CDC overlap, reset isolation and
+write rejection passed. Stack reached 2,016 B including the modeled
+exception frame. Sixteen loader simulations passed. This constructed
+schedule establishes mechanism only. Compare actual early pending, stale
+pending, remaining pending and empty-entry counts before deployment.
+
+### Windows IRQ20 comparison · 2026-12-23 UTC
+
+On the isolated V4.1, SRAM readback matched the image above. Before USB
+attachment neither path recorded an interrupt. Windows build 26300 bound
+both synthetic floppies through sfloppy, the letterless diagnostic disk
+through disk and COM5 through usbser. All 14 diagnostic hashes and the
+two hidden asset checks passed. Two reads of the first 192 KiB of each
+floppy matched. All 512 echoes (63, 64, 65 and 128 B) completed before
+either read job finished. The device counted 768 echo packets, 178
+READ(10) completions for 3,023 blocks and zero OUT rejects.
+
+Cumulative samples after traffic were unchanged four seconds later.
+Empty entries are additional exceptions attributed to the most recent
+128-event path, excluded from the handled count.
+
+| Observation | Original | Conditional clear |
+|---|---:|---:|
+| Handled events | 13,780 | 13,696 |
+| Pending at foreground pickup | 13,778 | 13,696 |
+| Pending with no visible source before restore | 13,357 | 13,283 |
+| Source visible before restore | 421 | 413 |
+| Source visible on restore recheck | 436 | 439 |
+| Pending after restore | 13,778 | 439 |
+| Empty entries | 13,337 | 0 |
+| Peak sampled interval in ticks | 2,354 | 2,357 |
+
+During the traffic interval alone, empty entries per handled event were
+6,941/7,252 and 0/7,186 respectively. This supports re-pending while
+the source is held. A pending exception can acquire real work before
+entry. The counts cannot identify individual races or distinguish each
+explicit re-pend from hardware delivery. The sampled peaks are about
+87.2 and 87.3 µs at the assumed 27 ticks/µs, excluding exception entry
+and final barriers and unmask. Alternating workloads differ. These peaks
+do not measure instruction cost or prove a worst-case bound.
+
+Advance conditional clearing to integrated testing only under the same
+exclusive IRQ20 and source-mask checks. Keep the original path for
+comparison. This control used C foreground and echo with Rust IRQ handling.
+Full Rust foreground, live logging and reset under load remain open.
+
+Windows ejected the composite parent without a veto. After the operator
+unplugged GW USB, Windows confirmed absence and SWD verified the running
+SRAM image before reset. The stock vector table returned at 0x08004000,
+the core ran with debug disabled and the SRAM option remained 0x01fe.
+An independent stock preflight confirmed the expected interrupt enables
+and no pending interrupts. Both probe sessions closed. No flash writes
+or physical media access occurred.

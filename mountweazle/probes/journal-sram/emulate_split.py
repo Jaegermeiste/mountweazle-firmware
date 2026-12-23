@@ -173,17 +173,34 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile)
     usb_low, peer_irq = 1 << 20, 1 << 19
     nvic = usb_low | peer_irq
 
+    pending_vectors = peer_irq
+
+    def vector_read(_cpu, offset, size, _user):
+        assert offset == 0x200 and size == 4 and not in_handler
+        return pending_vectors
+
     def vector_write(_cpu, offset, size, value, _user):
-        nonlocal nvic
+        nonlocal nvic, pending_vectors
         assert size == 4 and value == usb_low
-        if in_handler:
+        if offset == 0x280:
+            assert not in_handler and nvic == peer_irq and peripheral[cntr] == 0
+            assert pending_vectors & usb_low and not peripheral[istr] & 0xc400
+            # A pulse just before the clear is lost at NVIC but remains
+            # visible in ISTR. Make the handler prove it restores delivery.
+            peripheral[istr] |= peripheral.pop("at_clear", 0)
+            pending_vectors &= ~value
+            peripheral[istr] |= peripheral.pop("after_clear", 0)
+        elif offset == 0x200:
+            assert not in_handler and peripheral[istr] & 0xc400
+            pending_vectors |= value
+        elif in_handler:
             assert offset == 0x180 and nvic & usb_low
             nvic &= ~value
         else:
             assert offset == 0x100 and not nvic & usb_low
             nvic |= value
 
-    cpu.mmio_map(0xe000e000, 4096, None, None, vector_write, None)
+    cpu.mmio_map(0xe000e000, 4096, vector_read, None, vector_write, None)
 
     def read_register(_cpu, offset, size, _user):
         assert size == 4
@@ -900,6 +917,58 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile)
     assert profile.instructions["mw_split_resume"] <= RESUME_LIMIT
     assert all(profile.instructions["irq_service_" + name] > 0
                for name in ("foreground", "setup", "control_completion"))
+
+    # Same latched transfer, with and without level re-pending at return.
+    # Compare the current control to the explicitly selected quiet variant.
+    quiet = "mw_split_resume_quiet"
+    for held in (False, True):
+        for variant in ("mw_split_resume", quiet):
+            peripheral.update({cntr: enabled, istr: 0x8010})
+            token = call("mw_split_irq", usbd)
+            pending_vectors = peer_irq | (usb_low if held else 0)
+            peripheral[istr] = 0
+            assert call(variant, usbd, token, 1) == 1
+            empty = held and variant != quiet
+            assert pending_vectors == peer_irq | (usb_low if empty else 0)
+            if empty:
+                pending_vectors &= ~usb_low
+                assert call("mw_split_irq", usbd) == 0
+            assert nvic == peer_irq | usb_low
+
+    for edge in ("before", "at_clear", "after_clear", "late", "after_enable"):
+        for source in (0x8010, 0x8004, 0x8017, 0x0400, 0x4000, 0xc415):
+            peripheral.update({cntr: enabled, istr: 0x8010})
+            token = call("mw_split_irq", usbd)
+            pending_vectors = peer_irq | usb_low
+            peripheral[istr] = source if edge == "before" else 0
+            if edge not in ("before", "after_enable"):
+                peripheral[edge] = source
+            outcome = call(quiet, usbd, token, 1)
+            if edge == "before" and source & 0x4400:
+                assert outcome == 0 and nvic == peer_irq and peripheral[cntr] == 0
+            else:
+                if edge == "after_enable":
+                    assert outcome == 1 and pending_vectors == peer_irq
+                    peripheral[istr] = source
+                    pending_vectors |= usb_low
+                else:
+                    assert outcome == 2
+                assert pending_vectors == peer_irq | usb_low
+                pending_vectors &= ~usb_low
+                assert call("mw_split_irq", usbd) == enabled
+            assert peripheral[istr] == source and nvic == peer_irq
+            turn(BUS_RESET, 1)
+            configure()
+    for mask, handled in ((enabled | unrelated, 1), (0x8000, 1), (enabled, 0)):
+        peripheral.update({cntr: mask, istr: 0x8005})
+        token = call("mw_split_irq", usbd)
+        pending_vectors = peer_irq | usb_low
+        peripheral[istr] = 0
+        assert call(quiet, usbd, token, handled) == 0
+        assert nvic == peer_irq and pending_vectors == peer_irq | usb_low
+        turn(BUS_RESET, 1)
+        configure()
+    assert profile.instructions[quiet] <= RESUME_LIMIT
 
     # Losing the bus after CTR consumption must never arm a response.
     for fault in (0x400, 0x4000):
