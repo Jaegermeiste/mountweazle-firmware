@@ -1348,3 +1348,145 @@ wrappers. It records neither opcode nor LUN. Keep the cause unresolved.
 Final safe eject and physical disconnect succeeded. SWD confirmed the
 return to the stock vector table, running core and disabled debug.
 Independent stock preflight passed after each fixture.
+
+## Offline replay of the 1.2 MB format and rejected OUT controls
+
+2026-12-23 UTC, development base `f0b32da`, #24 and #29, T-USB-01/02.
+The earlier Windows results remain unresolved. No Windows commands,
+physical drives, SWD or board changes were involved in this replay.
+
+- The private ARM experiment above (SHA-256 starting `ace064c6`) used a
+  separate volatile overlay. Checked the original binary hash, emulated
+  all 160 track formats, then wrote and read LBAs 0, 1, 8 and 15 from
+  each saved image through BOT. Each read matched. The three descriptor
+  positions preserved F9 in the original and 00 in the failed format.
+  For each input and descriptor sector, abort a replacement after 0,
+  64, …, 448 bytes. All 48 interruptions retained the prior sector.
+  The second synthetic drive's boot sector stayed unchanged.
+- Separately, the original overlay source rebuilt on the host reproduced
+  all 2,400 sectors of each snapshot from a fresh format and replay of
+  non-fill sectors. Snapshot SHA-256 values were
+  `beedbc1f89aeecf8e834707ac9565b04e710bae1ff07e3e81b62b391ac19bf3c`
+  before and
+  `1e9fb521f5766e56870426f17f618ecf7d7b01144b0cebd1a4290aef0592eca5`
+  after. This reconstructs final contents only. The original Windows
+  request stream and write order are unknown.
+- The current [RAM command regression](../../../mountweazle/crates/core/tests/commands/floppy.rs)
+  checks independent BPB and FAT markers on both writable profiles
+  (720 KB and 1.44 MB), with SCSI and UFI. The existing refusal of
+  1.2 MB in this writer remains intentional. The private overlay has
+  different capabilities.
+
+### Next live comparisons, private synthetic media only
+
+Two offline builds fit the original 8,192-byte private loader. Each
+passed its ARM simulation and 16 mock loader scenarios. The simulated
+register access bounds match each new image's exact extent. No live
+readback, timing or driver result follows from these checks.
+
+| Fixture | Bytes | SHA-256 |
+|---|---:|---|
+| 1.2 MB marker probe | 7,960 | `43cc198050c218596b31d3305a3d8dd32e6a2ffcb8159b53f639b8a8492f4fd0` |
+| Three read-only LUNs | 6,244 | `3f87a2072ba19c8f55539da7a16d6f796938feb616b595a3026b5987a5ca5a44` |
+
+1. On approval, repeat the previously qualified isolated 1.2 MB trial.
+   Replace the retired capacity trace with first byte, last byte and a
+   saturating count immediately before overlay submission for the three
+   marker positions only. Compare with the raw result, CSW, stored and
+   full counters. Simulation reported F9 then 00 per position
+   (two observations total). A failed submit is not a committed sector.
+   Do not patch the media byte or permit host repair.
+2. For the three-LUN control, retain reset count, LUN, CDB length,
+   opcode and transfer length for the first 16 rejected OUT wrappers.
+   The synthetic WRITE(10) refusals recorded the expected three distinct
+   LUNs and lengths. No file payload was retained. Invalid wrappers can
+   contain meaningless header fields. A future capture cannot establish
+   the cause of the historical rejection without matching evidence.
+
+Both controls use the previous shared interface and private test identity.
+They cannot establish split-interface binding. Keep private images and
+host-specific captures outside Git. Require fresh isolation, stock and
+identity checks, normal eject and verified stock recovery for each trial.
+
+## Windows marker replay on the private shared interface (#24, #29)
+
+The 7,960-byte probe above ran from SRAM with the physical drives
+disconnected. Windows bound both synthetic disks to sfloppy. Check the
+exact composite parent, device interfaces, volume GUIDs, geometry and
+initial FATs before targeting the disposable 1.2 MB volume. Both boot
+sectors matched the prior controls. Windows had already written metadata
+and submitted both A FAT markers twice before the format attempt.
+
+Normal locking failed with zero FORMAT commands. With explicit approval
+to dismount only that verified GUID, full FAT format returned exit 4 after
+160 FORMATs on A and zero on B. The trace samples the assembled sector
+immediately before overlay submission. Counts include initial host writes.
+
+| A byte offset | First | Last | Samples | Raw after format |
+|---|---|---|---:|---|
+| 21 | 00 | 00 | 2 | 00 |
+| 512 | F9 | 00 | 3 | 00 |
+| 4096 | F9 | 00 | 3 | 00 |
+
+Both FAT copies agreed. The boot signature remained 55 AA. All 737,280
+bytes of B matched the same-session baseline. Stored sectors increased
+from 34 to 83 across the attempt, with zero full events and zero OUT
+rejects. Normal eject succeeded on retry.
+
+**1.2 MB formatting remains failed.** The final zeros were present before
+overlay storage. The trace cannot distinguish host generation from a
+change earlier in USB reception or sector assembly. Compare with an
+independent host-side transfer capture before attributing cause. No
+repair or marker substitution was performed.
+
+## Windows restart with rejected OUT tracing (#24, #29)
+
+On 2026-12-23 UTC at development revision `5d7bb5f`, the pinned
+6,244-byte read-only control ran after stock restoration and preflight.
+The V4.1 remained externally powered with drives disconnected and probe
+sessions closed across one normal Windows restart.
+
+| Sample | USB resets | Configurations | READ(10) / read CSWs | OUT rejects |
+|---|---:|---:|---:|---:|
+| Before restart | 2 | 1 | 131 / 131 | 0 |
+| First sample after restart | 7 | 4 | 573 / 573 | 1 |
+| After file verification | 7 | 4 | 590 / 590 | 1 |
+
+A (1.44 MB), B (720 KB) and letterless MOUNTWEAZLE retained identical
+Windows identity observations. Boot geometry and last-sector reads passed
+on both floppies. All 14 diagnostic file hashes and both hidden assets
+matched. Normal eject passed on the first attempt. Both trials ended
+with complete image comparison, reset to stock and a separate passing
+SWD preflight. The first recovery helper initially expected the older
+image and stopped before halt. Re-pinning the image and digest for each
+helper preserved full readback checks.
+
+The only rejection recorded reset count 5, LUN 2 (diagnostics), CDB
+length 12, opcode A1h and a 512-byte OUT request. The event records a
+31-byte wrapper with the direction bit clear and a rejection result.
+The [T10 pass-through proposal, table 1](https://www.t10.org/ftp/t10/document.04/04-262r8.pdf#page=5)
+lists A1h for ATA PASS-THROUGH (12). This is a possible interpretation.
+The trace omits wrapper validity, the remaining CDB, payload and issuer.
+It cannot establish an ATA operation, attribute the earlier rejection,
+or distinguish shutdown from startup. Preserve refusal of unsupported
+requests. Separate malformed wrappers from valid unsupported commands
+in the next trace. No split-interface or physical media claim follows.
+
+## T-USB-02 evidence disposition · 2026-12-23 UTC
+
+**Recommend accepting the shared-interface experiment under amendment 1.**
+The observed device and LUN identities, inbox driver selections, available
+and occupied letters, reconnects, port cycle, S3 and Windows restart cover
+the requested observations on this Windows 11 host. See the [independent
+comparisons](#independent-read-only-captures), [dual formats](#dual-synthetic-full-formats-and-port-cycle)
+and [1.2 MB replay](#windows-marker-replay-on-the-private-shared-interface-24-29).
+Driver tables provide context. The direct observations support the finding.
+A reference drive is optional.
+
+The formatting result is qualified by geometry. Keep the 1.2 MB failure
+visible, with generic access only for the tested 360 KB and ED fallback.
+The experiment establishes neither universal drive letters nor universal
+format support. Track isolated reset under transport recovery, retain the
+diagnostic prerequisite on #29 and repeat binding on the split topology
+before selecting a default. This assessment does not close an issue,
+ratify a new criterion or authorize physical formatting.

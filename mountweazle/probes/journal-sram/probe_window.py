@@ -261,6 +261,17 @@ def measure_services(root, app, make, profile, compare, emulate):
                           accounted, upper, opt, "s", helpers)
             verify_crash(app, symbols(app / "services.elf"), APP_BASE, GROWTH_BYTES,
                          SRAM_BASE, STATIC_BYTES, footprint)
+            # Compare against the same growth image, replacing only the
+            # shared transport reservation. Retain both code paths for sizing.
+            from emulate_split import verify_split
+            print("Additional split foreground link (synthetic only)")
+            (app / "services.ld").write_text(layout)
+            extra[-1] += " -Wl,-u,mw_measure_split,-u,mw_split_init,-u,mw_split_capture,-u,mw_split_turn,-u,mw_split_tick,-u,mw_split_paint,-u,mw_split_setup,-u,mw_split_status,-u,mw_split_attach,-u,mw_split_irq,-u,mw_split_resume,-u,mw_split_resume_quiet,-u,mw_split_service"
+            split_roots = roots + ("device_recovery", "validation", "crash",
+                                   "archive", "telemetry", "split")
+            link_services(app, extra, profile, split_roots, accounted, upper, opt, "s", helpers)
+            verify_split(profile, app, symbols(app / "services.elf"), APP_BASE, GROWTH_BYTES,
+                         SRAM_BASE, STATIC_BYTES)
 
 
 def link_services(app, extra, profile, roots, accounted, upper, opt, level, helpers):
@@ -273,6 +284,8 @@ def link_services(app, extra, profile, roots, accounted, upper, opt, level, help
     if "crash" in roots:
         options.extend(["--cfg", "crash_probe", "--remap-path-prefix", f"{REPO}=."])
         capacity = GROWTH_BYTES
+    if "split" in roots:
+        options.extend(["--cfg", "split_probe"])
     limit = APP_BASE + capacity
     run("rustc", *options, "--edition=2024", "--target", "thumbv7em-none-eabi", "--crate-type=staticlib",
         f"-Copt-level={level}", "-Clto=fat", "-Ccodegen-units=1", "-Cpanic=abort", footprint,
@@ -292,11 +305,44 @@ def link_services(app, extra, profile, roots, accounted, upper, opt, level, help
             growth = symbol_size("mw_size_controller_log") - symbol_size("mw_size_pools")
             assert growth > 0
             accounted += growth + symbol_size("mw_size_frozen_crash")
+            if "split" in roots:
+                shared = symbol_size("mw_size_port") + symbol_size("mw_size_bot")
+                split = symbol_size("mw_size_split")
+                log_bytes = symbol_size("mw_size_controller_log")
+                buffers = symbol_size("mw_size_split_buffers")
+                assert split % 8 == log_bytes % 8 == buffers % 8 == 0
+                accounted += buffers - symbol_size("mw_size_fat")
+                print(f"Frozen sectors and cursors {buffers - symbol_size('mw_size_fat')} B")
+                accounted += split - shared
+                print(f"Split owner, attachment and tickets {split} B vs {shared} B shared")
             print(f"Controller logging adds {growth} B including runtime queue")
         accounted += attempt
         script = app / "services.ld"
-        script.write_text(replace_once(script.read_text(), f". += {prior};",
-                                       f". += {accounted};"))
+        reservation = f". += {accounted};"
+        if "split" in roots:
+            other = accounted - split - log_bytes - buffers
+            assert other >= 0
+            reservation = (f". += {other}; . = ALIGN(8); "
+                           f"mw_split_buffers = .; . += {buffers}; "
+                           f"mw_split_storage = .; . += {split}; "
+                           f"mw_log_storage = .; . += {log_bytes};")
+        script.write_text(replace_once(script.read_text(), f". += {prior};", reservation))
+        if "split" in roots:
+            # Only the integrated Mount link changes. Keep the pinned stock
+            # script and all other comparisons byte-for-byte independent.
+            from stack_profile import GUARD_BYTES, IRQ_BYTES, THREAD_BYTES
+            layout = script.read_text()
+            for role, old, size in (("thread", 1024, THREAD_BYTES), ("irq", 512, IRQ_BYTES)):
+                bottom = f"_{role}_stackbottom = .;"
+                layout = replace_once(layout, f"{bottom}\n    . = . + {old};",
+                                      f". = ALIGN({GUARD_BYTES}); _{role}_guard = .; "
+                                      f". += {GUARD_BYTES}; {bottom} . += {size};")
+            layout += """
+ASSERT(_irq_stacktop == _thread_guard, "noncontiguous split stacks")
+ASSERT(_thread_stacktop == _sbss, "stack painting overlaps BSS")
+"""
+            script.write_text(layout)
+
         print(f"Attempt {attempt} B, requires exclusive reuse of idle FAT workspace")
     # The archives are external to the stock Make dependency graph.
     (app / "services.elf").unlink(missing_ok=True)

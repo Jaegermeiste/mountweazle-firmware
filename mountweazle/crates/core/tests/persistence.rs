@@ -273,3 +273,108 @@ fn wrong_replacement_size_never_touches_scratch() {
     ));
     assert_eq!(short, [0x55; 159]);
 }
+
+/// One flash owner serializes the two commits. After a cold restart,
+/// neither generation is evidence that the other commit completed.
+#[test]
+fn settings_activation_and_journal_rotation_survive_either_commit_order() {
+    use record::{MARKER_BYTES, PAGE_BYTES};
+    type  Page          = [u8; PAGE_BYTES];
+    const MARKER: usize = PAGE_BYTES - MARKER_BYTES;
+
+    fn seal(plan: &Write<'_>) -> Page {
+        let mut page: Page = plan.prepared().try_into().unwrap();
+        plan.verify_before_marker(&page).unwrap();
+        page[MARKER..].fill(0);
+        plan.verify_after_marker(&page).unwrap();
+        page
+    }
+
+    let     original = settings::validate(CFG, &LIMIT).unwrap();
+    let mut updated  = CFG.to_vec();
+    let     index    = updated.iter().rposition(|byte| *byte == b'4').unwrap();
+    updated[index] = b'7';
+    let     changed        = settings::validate(&updated, &LIMIT).unwrap();
+    let mut settings_pages = [[0xff; PAGE_BYTES]; 2];
+    let mut journal_pages  = settings_pages;
+    let mut scratch        = [0; PAGE_BYTES];
+    let mut payload        = [0; PAGE_BYTES];
+    let mut queue          = Queue::<3>::default();
+
+    // Fill both pairs before reusing a previously committed page.
+    for generation in 1..=3 {
+        let candidate    = if generation == 3 { &changed } else { &original };
+        let config       = replacement(
+                               settings_pages.each_ref().map(Page::as_slice),
+                               (generation > 1).then_some(generation - 1),
+                               candidate,
+                               &LIMIT,
+                               &mut scratch,
+                           )
+                           .unwrap();
+        let config_index = config.index;
+        let new_config   = seal(&config);
+        assert!(queue.push(Event {
+            boot_id: 7,
+            sequence: generation,
+            uptime_us: 50,
+            kind: Kind::SettingsValidated,
+        }));
+        let (batch, count) = journal_batch(
+                                 &journal_pages.each_ref().map(Page::as_slice),
+                                 &queue,
+                                 &mut payload,
+                                 &mut scratch,
+                             )
+                             .unwrap();
+        assert_eq!((count, batch.generation), (1, generation));
+        let new_batch = seal(&batch);
+        queue.pop().unwrap();
+
+        if generation < 3 {
+            settings_pages[config_index] = new_config;
+            journal_pages[batch.index]   = new_batch;
+            continue;
+        }
+
+        // Prefix erasure is a simulation. Also split the marker itself
+        // to exercise rejection of either incomplete halfword.
+        for journal_first in [false, true] {
+            for step in 0..=2 * PAGE_BYTES {
+                let mut config_pair  = settings_pages;
+                let mut journal_pair = journal_pages;
+
+                let (target, image) = if journal_first {
+                    journal_pair[batch.index] = new_batch;
+                    (&mut config_pair[config_index], &new_config)
+                } else {
+                    config_pair[config_index] = new_config;
+                    (&mut journal_pair[batch.index], &new_batch)
+                };
+
+                let erased     = step.min(PAGE_BYTES);
+                let programmed = step.saturating_sub(PAGE_BYTES);
+                target[..erased].fill(0xff);
+                target[..programmed].copy_from_slice(&image[..programmed]);
+
+                let complete  = programmed == PAGE_BYTES;
+                let recovered = settings::recover(&config_pair[0], &config_pair[1], &LIMIT)
+                                    .unwrap()
+                                    .unwrap();
+
+                if !journal_first || complete {
+                    assert_eq!((recovered.0, &recovered.1), (3, &changed));
+                } else {
+                    assert_eq!((recovered.0, &recovered.1), (2, &original));
+                }
+
+                let newest = journal_pair
+                                 .iter()
+                                 .filter_map(|page| record::inspect(page, Store::Events).unwrap())
+                                 .map(|record| record.generation)
+                                 .max();
+                assert_eq!(newest, Some(if journal_first || complete { 3 } else { 2 }));
+            }
+        }
+    }
+}

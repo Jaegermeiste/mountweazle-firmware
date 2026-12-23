@@ -840,3 +840,93 @@ or automatic activation. The Rust replay restored generation 2 with
 a 5 ms head-settle candidate and unchanged active settings. See private
 fix891/replay.log (15 dirty, 10 free). Arbitrary editor histories and
 persistent recovery remain open.
+
+## Guarded 16 KiB window · 2026-12-23 UTC
+
+M1 #24/#25, MW-USB-01/03, MW-SEC-01. Development base `2468a88`.
+The owner confirmed the isolated V4.1 bench. GW USB data and physical
+drives stayed disconnected. External power and SWD remained connected.
+No flash or option programming. The private controls stay outside Git.
+
+The 8 KiB path remains available. The larger experiment borrows another
+8 KiB of the stock stream ring only while stock is halted with DMA idle.
+Keep exclusive ownership through reset. No concurrent Flux operation.
+
+* Relink the previous read-only three-LUN control with RAM origin
+  `0x20022000`, length 16 KiB, 512 vector bytes and 8,192 bytes of
+  intentional linker padding before code. Compare all vectors and the
+  remaining 5,732 bytes to the previous 6,244-byte control. Entry
+  `0x200244B1` and MSP `0x20028000` stay fixed. This tests placement
+  across the old boundary. It adds no new executable feature.
+* Use a pinned flat image only. The ELF LOAD segment starts below the
+  window. The logical limit is the mailbox at `0x20026000`, followed by
+  the guard at `0x20027000`. The independent span table occupies
+  `[0x20030000, 0x20031540)`. Verify offline with
+  `python3 mountweazle/probes/usb-pma/check_sram_control.py private.sram spans.bin`.
+  The checker pins both digests. It has no SWD transport.
+* Cortex-M4 emulation passed for all three LUNs, with a 1,256-byte
+  observed stack peak. Nineteen private loader simulations passed,
+  including interruption, corrupt code and corrupt span readback.
+  A separate offline check rejected 520 altered or out-of-range inputs.
+* The stock preflight passed. The loader verified all 14,436 image bytes,
+  span data, vector and guard before execution. With the qualified timer
+  and interrupt isolation sequence, the SRAM heartbeat advanced without
+  host traffic. A second full code comparison passed before reset.
+  Stock vectors, running CPU, disabled debug and independent preflight
+  passed. Private evidence is in the split1077 session under
+  `split-adapter/next/guard` (pre, load, back and stock logs).
+
+Only this padded control ran on target. A full 16 KiB fill passed in
+emulation only. The integrated split link needs a separate startup,
+resource review and hardware qualification.
+
+## Guarded 96 KiB SRAM trial
+
+2026-12-23 UTC, M1 #24/#25, Option A. Private V4.1, AT32F403ACCT7
+mask 2, extended SRAM confirmed, stock 1.6. No general-purpose downloader.
+The smaller control remains available. These are separate, pinned builds.
+
+| Address range, end exclusive | Integrated use |
+|---|---|
+| 20000000–20008000 | Stock low memory, preserve including boot flag |
+| 20008000–2000E000 | Relocated writable sections, BSS ends at 2000D608, sentinel at 2000DFFC |
+| 2000E000–20026000 | 512 B vectors, code, constants and initializers, 98,304 B limit |
+| 20026000–20026800 | Counters and sentinel at 200267FC |
+| 20026800–20028000 | IRQ and thread stacks with separate 64 B paint guards, initial MSP 20028000 |
+| 20028000–20038000 | Preserve upper 64 KiB, no integrated loader writes |
+
+This uses the inactive stock stream ring while stock is halted. It cannot
+coexist with Flux streaming. The full-window control relocates vectors,
+keeps the earlier IRQ control code at 20024200, fills gaps with Thumb UDF
+and uses its own guard at 20027000 and 5,440 B span table at 20030000.
+Only the control needs that table. Its entire 96 KiB was written and
+compared before launch and checked again before reset. Execution,
+heartbeat, zero idle traffic, reset to stock and independent preflight
+passed without a host connection. Padding exercises transfer boundaries,
+not the execution of 96 KiB of instructions.
+
+Run offline from the repository root with private artifacts available.
+
+```sh
+probe=mountweazle/probes/usb-pma
+python3 -B "$probe/test_sram_window.py"
+python3 -B "$probe/sram_window.py" control/private.sram control/spans.bin
+python3 -B "$probe/sram_window.py" full/private.sram
+```
+
+The offline policy mirrors the private SWD adapter. It validates pins,
+vector bounds and payload readback in memory. CI uses artificial bytes.
+The live adapter, private USB identity, captures and images stay local.
+A rebuild needs review and its own pin. Passing the offline check never
+authorizes a halt, core register write, launch or flash operation.
+
+For the isolated trial keep drives and GW USB disconnected, enable
+jumpers open, independent power and three-wire SWD only. Require the
+known stock CPU, memory option, clock, vectors, flash status, DMA and
+interrupt state. Halt before transfer. Compare every planned word before
+redirecting VTOR, quiesce Timer 5 and stock IRQ sources and recheck
+pending state before release. Require healthy core, stack guards,
+heartbeat, expanded PMA and IRQ20 alone before host attachment. Stop on
+mismatch. For normal return require safe eject and confirmed cable removal,
+image and guard verification, then stock reset, debug release and a fresh
+stock check. Never blindly retry an interrupted loader.

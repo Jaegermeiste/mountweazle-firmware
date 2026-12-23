@@ -151,7 +151,9 @@ pub struct Queue<const QUEUE_DEPTH: usize, Item: Copy = Event> {
 impl<const QUEUE_DEPTH: usize, Item: Copy> Default for Queue<QUEUE_DEPTH, Item> {
     fn default() -> Self {
         Self {
-            slots  : [None; QUEUE_DEPTH],
+            // Keep the empty slots constant so Thumb LTO can initialize the
+            // caller-owned logger without building every slot array on stack.
+            slots  : const { [None; QUEUE_DEPTH] },
             head   : 0,
             count  : 0,
             dropped: 0,
@@ -166,6 +168,14 @@ impl<const QUEUE_DEPTH: usize> Queue<QUEUE_DEPTH> {
 }
 
 impl<const QUEUE_DEPTH: usize, Item: Copy> Queue<QUEUE_DEPTH, Item> {
+    /// Only for disposable stream subscriptions. No slots can be read
+    /// beyond count, and each new push overwrites its slot before exposure.
+    pub(crate) fn discard_stream(&mut self) {
+        self.head    = 0;
+        self.count   = 0;
+        self.dropped = 0;
+    }
+
     pub(crate) fn push_item(&mut self, item: Item, kind: Kind) -> bool {
         if     self.count == QUEUE_DEPTH
             || (kind.severity() < Severity::Critical && self.count == QUEUE_DEPTH - 1)

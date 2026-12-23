@@ -148,6 +148,10 @@ fn class_and_bus_cancellation() {
     );
     assert!(bulk.take_out(old, false).is_err());
     assert_eq!(owner.setup(reset(DIAGNOSTICS)), Reply::CancelStorage);
+    owner.supersede_setup();
+    assert_eq!(owner.drain_diagnostics(EXTRA), Some(Drained::Superseded));
+
+    assert_eq!(owner.setup(reset(DIAGNOSTICS)), Reply::CancelStorage);
     assert!(owner.diagnostic_io().is_none());
     assert_eq!(owner.drain_diagnostics(Default::default()), None);
     assert_eq!(owner.setup(maximum(FLOPPY)),                Reply::MaxLun(1));
@@ -376,4 +380,40 @@ fn simultaneous_bulk_commands_keep_distinct_packets_status_and_tags() {
     let status = bulk.queue_in(transport, &[]).unwrap();
     assert_eq!(bulk.transmit(status).unwrap()[4], FLOPPY);
     bulk.sent(transport, status, true).unwrap();
+}
+
+#[test]
+fn split_scsi_advertises_protection_and_rejects_writes_before_data() {
+    use mountweazle_core::scsi::{Medium::*, Operation, REPLY_BYTES, Sense};
+
+    for (interface, lun) in [(FLOPPY, 0), (FLOPPY, 1), (DIAGNOSTICS, 0)] {
+        let mut reply   = [0; REPLY_BYTES];
+        let mut command = |cdb: &[u8], length: u32, direction: u8| {
+            let mut owner = Split::default();
+            assert!(owner.configure(&two()));
+            let mut packet = wrapper(lun);
+            packet[8..12].copy_from_slice(&length.to_le_bytes());
+            packet[12] = direction;
+            packet[14] = cdb.len() as u8;
+            packet[15..15 + cdb.len()].copy_from_slice(cdb);
+            let (_, result) = owner
+                                  .prepare(
+                                      interface,
+                                      &packet,
+                                      [Synthetic1440, Synthetic720],
+                                      [Sense::default(); 3],
+                                      &mut reply,
+                                  )
+                                  .unwrap();
+            (result, reply)
+        };
+        let (result, bytes) = command(&[0x1a, 8, 63, 0, 32, 0], 32, 128);
+        assert!(matches!(result, Ok(Operation::Reply(4))));
+        assert_eq!(&bytes[..4], &[3, 0, 128, 0]);
+        let (result, bytes) = command(&[0x5a, 0, 63, 0, 0, 0, 0, 0, 4, 0], 4, 128);
+        assert!(matches!(result, Ok(Operation::Reply(4))));
+        assert_eq!(&bytes[..4], &[0, 6, 0, 128]);
+        let (result, _) = command(&[0x2a, 0, 0, 0, 0, 0, 0, 0, 1, 0], 512, 0);
+        assert!(matches!(result, Err(Sense::PROTECTED)));
+    }
 }

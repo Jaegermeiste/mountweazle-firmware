@@ -463,3 +463,6 @@ fn cdc_foreground_shares_packet_memory_with_pending_bot() {
 }
 
 mod interrupts;
+
+mod split_banks;
+mod split_recovery;

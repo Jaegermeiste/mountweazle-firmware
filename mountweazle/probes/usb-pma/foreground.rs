@@ -3,7 +3,7 @@
 //! must be serialized against IRQ/reset, after CTR consumption. A bank error
 //! requires a drain/reset. Do not apply a partial plan or retry a retired ACK.
 use mountweazle_core::{
-    composite::Composite,
+    foreground::ConsoleOwner,
     foreground::{self, Error, Rx, Stopped, Turn, Tx},
     native_usb::{BULK_PACKET, CDC_IN, CDC_OUT},
     telemetry::ControllerLog,
@@ -65,13 +65,13 @@ pub fn service<
     const DEPTH   : usize,
     const PAGE    : usize,
 >(
-    owner    : &mut Composite,
+    owner    : &mut impl ConsoleOwner,
     log      : &mut ControllerLog<CRITICAL, ROUTINE, DEPTH, PAGE>,
     uptime_us: u64,
     words    : &mut Pma,
     snapshot : Snapshot,
 ) -> Result<Plans, Error> {
-    owner.diagnostics().ok_or(Error::Offline)?;
+    owner.console().ok_or(Error::Offline)?;
     let     rx_plan = plan(words, &snapshot.rx, CDC_OUT)?;
     let     tx_plan = plan(words, &snapshot.tx, CDC_IN)?;
     let mut packet  = [0; BULK_PACKET as usize];

@@ -1,6 +1,6 @@
 # Status and evidence ledger
 
-Updated 2026-12-22. Requirements Baseline 1.0 was approved 2026-12-10. The owner accepted the M0 software feasibility gate. M1 host-side transport work has started. The GitHub M0 milestone is closed with all eight items complete. Thirteen open destination issues retain the outstanding qualification work. [Closeout and verification checklists](https://github.com/Jaegermeiste/mountweazle-firmware/issues/2#issuecomment-7712565279) User-reported stock flux reads on GW A/B remain preliminary.
+Updated 2026-12-23. Requirements Baseline 1.0 was approved 2026-12-10. The owner accepted the M0 software feasibility gate. M1 host-side transport work has started. The GitHub M0 milestone is closed with all eight items complete. Thirteen open destination issues retain the outstanding qualification work. [Closeout and verification checklists](https://github.com/Jaegermeiste/mountweazle-firmware/issues/2#issuecomment-7712565279) User-reported stock flux reads on GW A/B remain preliminary.
 
 ## M0 — Baseline and feasibility
 
@@ -11,6 +11,128 @@ The [formal M0 assessment](engineering/M0_EXECUTION.md) records the individual g
 The installed MCU marking establishes 256 KiB nominal flash. The owner approved the 2 KiB update guard and verified-backup recovery policy with an explicitly confirmed factory reset fallback. The [layout and host checks](engineering/FLASH_UPDATE_ENVELOPE.md#approved-layout-and-host-acceptance) document the tested erase boundaries and settings recovery cases. The hosted M0 workflow passed the recovery, persistence and mixed-link checks at development head `fdd3604`. [Owner acceptance](https://github.com/Jaegermeiste/mountweazle-firmware/issues/10#issuecomment-7710516860) · [Hosted check](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/49367443253) Runtime stack, timing, Windows identity and physical recovery remain unqualified. The saved stock capture identifies the development MCU, SRAM and USB personality under firmware 1.6.
 
 ## M1 — Transport and early observability
+
+2026-12-23 UTC · #24/#25/#29 · [Integrated SRAM execution](engineering/M1_SPLIT_USB.md#integrated-sram-execution).
+The 96 KiB control passed. The 85,328 B Rust image booted and both
+Windows floppy geometries read correctly. Repeated reset indications
+blocked integrated acceptance and concurrent traffic. Keep the timing,
+reset and identity tasks open and group the next read-only checks.
+
+2026-12-23 UTC · #24/#25/#27 · [Split stack budgets and memory telemetry](engineering/M1_SPLIT_USB.md#stack-and-memory-monitor).
+Four ARM profiles passed locally. Thread peak 2,212 B at startup and
+824 B in foreground. Real IRQ nesting, MPU and timing remain unqualified.
+This advances the existing timing and observability work, with no change
+to the grouped bench estimate or accepted hardware scope.
+
+2026-12-23 UTC · #24/#25/#27 · [Logger initialization and storage control recovery](engineering/M1_SPLIT_USB.md#logger-initialization-and-storage-control-recovery).
+Local ARM profiles reduced startup peak to 1,776 B. Control routing
+passed with modeled SETUP and status events. Live drain remains open.
+
+2026-12-23 UTC · #24/#25 · [Configured EP0 and deferred IRQ service](engineering/M1_SPLIT_USB.md#configured-ep0-and-deferred-irq-service).
+Configured control transactions, active endpoint shutdown and interrupt
+handoff passed in emulation. Target interrupt timing and integrated
+enumeration remain open. The grouped bench estimate is unchanged.
+
+2026-12-23 UTC · #24/#25 · [Enumeration replay and separate IRQ control](engineering/M1_SPLIT_USB.md#enumeration-replay-and-separate-irq-control).
+The integrated emulator covers configuration, address cancellation and
+notification ownership. The smaller physical control exposed IRQ20
+starvation. The NVIC gate passed the offline matrix and the read-only Windows
+control with concurrent CDC and two disks. Empty IRQ entries tracked
+traffic and still need investigation. Stock operation was verified by
+SWD after safe eject and reset.
+Full foreground timing, hardware configuration and reset remain open.
+
+2026-12-23 UTC · #25/#24 · [IRQ20 pending-state comparison](engineering/M1_SPLIT_USB.md#irq20-pending-state-comparison).
+The emulator reproduced empty IRQs after a held source. Conditional
+clearing preserved late transfers and faults in all 30 schedules.
+The alternating SRAM control recorded 13,337 empty entries on the original
+path and zero with conditional clearing across 13,696 handled events.
+Full Rust timing remains open. No gates closed.
+
+2026-12-23 UTC · #25/#24 · [Rust foreground IRQ20 handoff](engineering/M1_SPLIT_USB.md#rust-foreground-irq20-handoff).
+Completed the isolated pending-bit comparison, Rust handoff and concurrent
+ARM replay. Those are three steps within the first #25 subtask. The
+remaining acceptance check requires bounded startup and measured timing
+on the integrated image. Repeating the smaller control cannot close it.
+
+### M1 remaining work and operator time · 2026-12-23 UTC
+
+Eight open packages plus parent #3. About 77% complete by estimated effort.
+There are 24 remaining subtasks. Each numbered issue below is one package. Bullets separate subtasks.
+These estimates do not change requirements, gates or issue status.
+
+| Issue | Estimate | Left | Remaining work | Cabling | Required UAC |
+|---|---:|---:|---|---:|---:|
+| #24 | 92% | 2 | Physical EP0, reset and drain integration • integrated BOT acceptance | 1 | 0 |
+| #25 | 83% | 4 | Bounded startup and physical Rust timing • fallback path • live console under dual storage traffic • reset and resume | 2 | 0 |
+| #26 | 85% | 3 | Connect protected staging • GUI saves and remount • corruption and regeneration trial | 2 | 0 |
+| #27 | 70% | 4 | Size rings under load • durable driver • archive critical records • interrupted journal recovery | 0 | 0 |
+| #28 | 70% | 4 | Publish snapshots • activation and rollback • migration and backup • power-loss recovery | 0 | 0 |
+| #29 | 90% | 2 | Integrated identity and reconnect • integrated sleep and restart | 2 | 0 |
+| #52 | 55% | 3 | Settings walkthrough • errors and restore • verify guide against supported build | 0 | 0 |
+| #11 | 65% | 2 | Reconcile evidence and outstanding limitations • owner exit review | 0 | 0 |
+| Total | ~77% | 24 | | 7 | 0 |
+
+Cabling counts subtasks needing a connection, including shared setups.
+Plan to combine #24, #25 and #29 on one read-only image and both #26
+trials on disposable staging where feasible. Allow roughly 2–4 sessions
+with one connect and disconnect per session, plus reconnects. Budget
+0–2 optional elevated port cycles if selected. Unexpected eject vetoes may
+need separate approval. Sleep and restart overlap #29. Two further
+subtasks (#27 and #28) may require operator power cycling with USB already
+disconnected. Any flash work requires separate approval. No live action
+is needed for the offline adapter.
+
+Group compatible trials by default. Prepare all images and checks offline
+before asking for the first connection. On the read-only attachment,
+collect identity, BOT and concurrent console evidence together, then
+reuse the reconnect for reset and identity checks. Capture sleep and
+restart results last. Keep writable staging separate, save the GUI
+evidence before fault injection and start corruption tests from a clean
+fixture. Combine independent power-loss cases only after each has a
+verified recovery checkpoint. Preserve safe eject and stock reset between
+images even when that costs another cable change.
+
+Refresh this estimate after each package or live trial and at M1 handoff.
+Report changes, outstanding tasks and subtasks, cable and elevation counts,
+power events and decisions separately. Count shared prompts once and keep
+compact bench results distinct from integrated acceptance.
+
+2026-12-23 UTC · #24/#25/#29 · [Split reconnect, concurrent traffic and UFI](engineering/M1_SPLIT_USB.md#split-reconnect-concurrent-traffic-and-ufi--2026-12-23-utc). Windows preserved both SCSI floppy identities and disposable files across reconnect. Concurrent CDC passed. UFI failed driver installation with Code 28 while diagnostics and CDC remained available. Targeted class resets were emulated. Stock restored.
+
+2026-12-23 UTC · #24/#25/#29 · [Live split storage and CDC](engineering/M1_SPLIT_USB.md#live-split-storage-and-cdc--2026-12-23-utc) passed one read-only Windows attachment. Two floppy devices, separate letterless diagnostics and CDC echo worked together. Stock operation was verified after reset. Reconnect and UFI remain open.
+
+2026-12-23 UTC · #24/#25/#27/#28/#29 · [Split register and recovery rehearsal](engineering/M1_SPLIT_USB.md#split-register-and-recovery-rehearsal--2026-12-23-utc) passed in emulation. Delayed settings completions could not advance the journal. The separate read-only Windows image awaits bench qualification.
+
+2026-12-23 UTC · #24/#25/#27/#28/#29 · [Split ARM completion tests](engineering/M1_SPLIT_USB.md#captured-endpoint-completions-and-multi-sector-reads--2026-12-23-utc)
+covered concurrent sector boundaries, CDC backpressure and per-role
+sense in emulation. Settings and journal recovery passed 8,194 simulated
+cut points. The [larger private SRAM control](engineering/STOCK_BENCH.md#guarded-16-kib-window--2026-12-23-utc)
+ran isolated and returned to verified stock. Recommend accepting the
+[shared identity evidence](engineering/M1_DIRECT_IDENTITY.md#t-usb-02-evidence-disposition--2026-12-23-utc)
+separately from split binding. No default or issue state changed.
+
+2026-12-23 UTC · #24–29 — [Split foreground ARM experiment](engineering/M1_SPLIT_USB.md#retained-arm-foreground-loop-2026-12-23-utc)
+passed dual synthetic sector reads, independent completion and recovery
+in emulation. Host tests cover torn USB settings, journal overload and
+independent FAT media bytes. [Offline Windows replay](engineering/M1_DIRECT_IDENTITY.md#offline-replay-of-the-12-mb-format-and-rejected-out-controls)
+preserved both observed marker values. The [live SRAM replay](engineering/M1_DIRECT_IDENTITY.md#windows-marker-replay-on-the-private-shared-interface-24-29)
+found zeros before overlay storage on the failed 1.2 MB format. Across
+a Windows restart all three identities matched and the diagnostic LUN
+rejected one A1h OUT request. Both causes remain open. These trials used
+the shared interface and synthetic disks only.
+
+#52 · Reviewed [current capabilities](https://github.com/Jaegermeiste/mountweazle-firmware/wiki/What-you-can-do-today)
+and [hardware setup](https://github.com/Jaegermeiste/mountweazle-firmware/wiki/Hardware-setup)
+at wiki revision `bad6d1c` against development `f0b32da` and the local
+experiments. Public instructions remain unchanged. Before acceptance,
+walk through the released configuration, CDC recovery and drive visibility
+with the selected driver and recovery procedure.
+
+2026-12-22 · #24, #25, #29 — [Split packet bank tests](engineering/M1_SPLIT_USB.md#split-packet-banks-2026-12-22)
+passed locally for interleaved floppy, diagnostics and CDC traffic and
+isolated diagnostic reset. Retained split execution, timing and Windows
+binding remain open. No new hardware evidence.
 
 2026-12-22 · #24 · MW-ENG-07, MW-TST-01. The local formatter audit
 reproduced the missed ASC columns at `3ee84fb`. Across 100 project source

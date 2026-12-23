@@ -77,10 +77,957 @@ ARM link and emulator suite passed with 168 bytes free in the tightest
 48 KiB debug comparison. That suite exercises the settings change but
 does not retain the entire split device. Integrated flash and stack remain open.
 
-Next wire the adapter to both banks, validate endpoint halt isolation and
-fairness under simultaneous traffic, measure the retained image and emulate
-before any SRAM trial. Compare SCSI and UFI driver selection, reconnect,
-sleep, restart, diagnostics access and recovery on the same host. Capture
-the selected INF and CDB lengths. Stop on missing binding. No forced driver
-installation. Keep the previous identity results separate and the 1.2 MB
-format failure open.
+## Split packet banks, 2026-12-22
+
+Local probe for #24, #25 and #29 against development base `32ba68b`.
+MW-USB-01/02/03, MW-SCSI-01, MW-SEC-01, T-USB-01/02 and the ADRs above.
+Reviewed the cached AT32F403A RM 2.06 ch. 24, USB 2.0 §9.4.1 and
+Bulk-Only Transport 1.0 §§3, 5.3.4 and 6. Keep the shared path as a control.
+
+The [C planner](../../../mountweazle/probes/usb-pma/bulk_copy.c) checks
+all nine active buffer addresses before each split storage operation.
+The last bank occupies logical bytes 528–591. Reject the 512-byte layout,
+short extents, aliases and invalid counts on arm. The
+[Rust bridge](../../../mountweazle/probes/usb-pma/split_banks.rs) uses
+296 spaced words to model 592 logical bytes. This is a host representation,
+not an extra SRAM allocation on the target. Live integration must verify
+expanded capacity, table base, configuration and stopped bank ownership,
+serialize reset against each turn and drain if any plan fails. CDC still
+uses the original bank checks. A successful copy cannot retire a ticket.
+
+- `mountweazle/quality/host.sh check` and `sanitize` passed. GCC and
+  Clang exercised lengths 0–64, both bank pairs, descriptor corruption
+  and all 65,536 register values × four endpoints × three actions.
+- `python3 mountweazle/probes/journal-sram/probe_window.py --emulate`
+  passed. Its **host** recovery suite passed 12 tests. The
+  [split tests](../../../mountweazle/probes/usb-pma/split_recovery.rs)
+  interleave both INQUIRY responses, distinct status tags and CDC STATUS
+  for 32 rounds each with SCSI and UFI floppy commands. A diagnostic
+  reset allows the floppy completion during drain and rejects the late
+  ticket. A notification bank alias prevents staging without mutation.
+  Fixed turns demonstrate progress only under this simulated schedule.
+  They do not validate interrupt fairness or the full UFI command set.
+- `mountweazle/quality/rust.sh` check, coverage and nightly branches passed.
+  The existing retained ARM service builds still measure 64,660/66,268
+  flash bytes and 21,856/21,984 static SRAM bytes (production/debug).
+  Those emulations omit the split path.
+- Cortex-M4 Thumb GCC `-Os -ffunction-sections -fdata-sections -fstack-usage`
+  on `bulk_copy.c` measured 494 → 856 text bytes, zero data/BSS and
+  16/24/16-byte individual stage/read/plan frames. A local no_std Thumb
+  link check retaining both Rust channel specializations and the three C
+  entries passed. Neither measurement gives total integrated flash or
+  stack cost.
+
+## Retained ARM foreground loop, 2026-12-23 UTC
+
+Local M1 experiment on development base `f0b32da` against the same
+`e6396e9` stock source archive. #24–29, MW-USB-01/02/03, MW-SCSI-01,
+MW-DIAG-01/04, MW-LOG-01/02, MW-CFG-01/02 and MW-SEC-01. Same ADRs,
+USB references and safety limits as above. The official USB identity
+remains unassigned. No change to Mount or Flux defaults.
+
+The [foreground loop](../../../mountweazle/probes/usb-pma/split_loop.rs)
+gives each ready storage pipe one packet and the console one turn.
+A completed IN requires its original ticket. A caller must serialize
+observations, drain on error and discard all returned work superseded by
+reset. The full table check also covers a CDC-only turn. The
+[fixture](../../../mountweazle/probes/usb-pma/split_fixture.rs) supplies
+stopped observations, simulated ACKs and clear-halt readback. Its harness
+uses no hardware vectors, flash programming, drive selection or media.
+Only the frozen synthetic floppy boot sector at LBA 0 and the diagnostic
+FAT boot sector at LBA 2048 are provided as block data. Reject unsupported
+operations and drain. This is an incomplete command backend.
+
+Run `python3 -Bu mountweazle/probes/journal-sram/probe_window.py --emulate`
+with the pinned emulator environment. Production and debug passed.
+The [independent emulator checks](../../../mountweazle/probes/journal-sram/emulate_split.py)
+cover both SCSI and UFI floppy CDBs, SCSI diagnostics, INQUIRY, both
+512-byte reads with staggered ACKs, exact boot bytes, tagged status,
+OUT rearm, CDC backpressure, diagnostic class reset, clear IN then OUT,
+post-reset traffic, stale completions and a corrupt notification bank.
+Reset superseded simultaneous completions at each of eight data packet
+boundaries and at status. These are deterministic schedules. IRQ races,
+electrical timing, host binding, throughput and suspend remain unmeasured.
+
+| Retained comparison | Flash / 131,072 B | Static SRAM / 32,768 B | Flash free | Static free |
+|---|---:|---:|---:|---:|
+| Shared production | 64,660 | 21,856 | 66,412 | 10,912 |
+| Split production | 73,408 | 26,416 | 57,664 | 6,352 |
+| Shared debug | 66,268 | 21,984 | 64,804 | 10,784 |
+| Split debug | 75,016 | 26,544 | 56,056 | 6,224 |
+
+The additional link retains shared code for comparison. The 8,748-byte
+code increase includes the emulator entry points. State replaces 296
+bytes with 752, adds 1,032 for two sectors and cursors, and reserves a
+separate 3,072-byte startup stack. The link reuses the FAT workspace.
+No new heap, DMA channel, timer, endpoint beyond EP7, flash partition or
+change to the 128 KiB stream and 64 KiB upper arena. The linker still
+accounts for 8,192 bytes of upper storage. PMA remains 592 logical bytes.
+
+The initial combined constructor peaked at 3,064 bytes. Separating startup
+phases and adding frozen sectors measured 2,108 of 3,072 bytes on both
+builds. Polling on the linked thread stack peaked at 756 of 1,024 bytes.
+The 268-byte margin excludes callers and preemption. Only the emulator
+sets the separate startup SP. A real entry sequence and its guard must be
+qualified before deployment. The initial 500,000-instruction limit stopped
+in CRC calculation. The harness now bounds startup at two million and
+each poll at 100,000 instructions and requires a normal return. Neither
+image is for the stock updater or the 8 KiB SRAM loader.
+
+### Related acceptance checks
+
+- [Settings](../../../mountweazle/crates/core/tests/settings.rs) tested 257
+  byte cuts from SCSI with diagnostics to UFI with diagnostics disabled.
+  Each attachment used one generation. An acknowledged RECOVER command,
+  bus reset and drain restored diagnostic visibility independently.
+  An unrequested recovery configuration was refused.
+- [Journal](../../../mountweazle/crates/core/tests/journal_pools.rs) held
+  writes closed across 32 simulated minute boundaries. Routine history
+  overflowed. A critical USB fault remained queued and committed first
+  when the simulated window opened. No target wear or timing inference.
+- [Formatting replay and bench controls](M1_DIRECT_IDENTITY.md#offline-replay-of-the-12-mb-format-and-rejected-out-controls)
+  narrow the two outstanding shared-interface Windows observations.
+- Host check and sanitizer jobs, Rust check, coverage and branch gates,
+  formatter tests and ShellCheck passed locally. The Rust check now
+  lints the explicit Thumb split configuration. Six existing sizing roots
+  expect the argument-count lint to preserve their independent inputs.
+  There are no new exceptions on the split code.
+
+### Open gates
+
+Use a separately reviewed private trial for USB binding. Connect real
+endpoint completion events, implement full command responses, establish
+startup stack ownership and qualify timing before any integrated trial.
+Compare SCSI and UFI INF selection, CDB lengths, reconnect, sleep and
+restart. Keep the shared Windows results distinct. Stop on missing
+binding and do not force a driver. Integrated diagnostic edits, durable
+acknowledgement, journal and settings power interruption still require
+target evidence. Keep #3 and #11 open through evidence review.
+
+## Captured endpoint completions and multi-sector reads · 2026-12-23 UTC
+
+Base `2468a88`, #24/#25, MW-USB-01/03, MW-SCSI-01 and MW-SEC-01.
+The [Thumb fixture](../../../mountweazle/probes/usb-pma/split_fixture.rs)
+accepts frozen endpoint register pairs before and after CTR acknowledgement.
+The producer must serialize capture through rearm, bind the armed ticket
+to its original transaction and discard plans on reset or error. A missing
+capture leaves its channel alone. CDC receive and transmit can wait
+independently. An idle console bank has a stopped snapshot without a
+pending CTR. A ready storage transfer requires the correct direction,
+address, NAK and unchanged toggle across the clear.
+
+The [dispatcher](../../../mountweazle/probes/usb-pma/split_loop.rs) now
+generates successive sectors for A, B and the diagnostic layout on demand.
+Each channel uses one sector buffer. Small replies reuse that space.
+Sense is separate per role. Failed no-data commands produce failed CSWs.
+A nonempty REQUEST SENSE retires the saved condition only on status ACK.
+A reset before that ACK leaves the condition available to retry.
+
+Run the pinned emulator environment's Python with
+`-B mountweazle/probes/journal-sram/probe_window.py --emulate` and
+the project build environment on PATH. The [register schedules](../../../mountweazle/probes/journal-sram/emulate_split.py)
+exercise both floppy subclasses and both ARM profiles. They cross the
+720 KB boot/FAT and diagnostic MBR/GPT boundaries concurrently, interrupt
+the reads around a sector boundary, park CDC tickets, reject invalid
+CTR pairs and check failed command, sense isolation and interrupted
+status. The existing alias and reset tests still run.
+
+| Retained split link | Flash bytes | Static SRAM bytes | Flash free | Static free |
+|---|---:|---:|---:|---:|
+| Production | 74,724 | 26,528 | 56,348 | 6,240 |
+| Debug | 76,332 | 26,656 | 54,740 | 6,112 |
+
+Compared with the previous split probe both profiles added 1,316 bytes
+of flash and 112 static bytes. Startup reached 2,212 of 3,072 bytes.
+Reusing reply storage reduced observed foreground stack from 932 to 860
+of 1,024 bytes. Forcing a separate storage call had reached 940 bytes.
+The 164 remaining bytes are not an interrupt margin measurement.
+
+**Boundary.** This is an emulator ABI. The register producer is synthetic.
+No live interrupt vector or register writer was installed. It still needs
+a serialized peripheral adapter, independent halt/clear handling for
+data-phase errors, timing and Windows qualification. The padded
+[loader trial](STOCK_BENCH.md#guarded-16-kib-window--2026-12-23-utc)
+used a different, shared-interface control. Neither link fits that window.
+
+### Settings and journal recovery (#27 and #28)
+
+MW-LOG-02, MW-CFG-01/02, ADR-012/015. The [persistence test](../../../mountweazle/crates/core/tests/persistence.rs)
+fills two settings slots and two journal pages before reusing generation
+one's space. It commits one store fully and interrupts the other at each
+byte prefix of erase and programming, including between marker bytes.
+Both possible orders passed, 4,097 states per order. Recovery selected
+generation two until the final marker and generation three afterwards.
+The fully committed store stayed at generation three. Settings validation
+also compared the recovered profile contents. Journal evidence covers
+generation selection. This is a serialized prefix model, with no claim
+about physical flash fault patterns, wear, timing or cold boot activation.
+
+## Split register and recovery rehearsal · 2026-12-23 UTC
+
+M1 #24, #25 and #29, MW-USB-01/02/03, ADR-002/004. Run
+`python3 mountweazle/probes/journal-sram/probe_window.py --emulate`
+in the ARM emulator environment. The private probe now reads USBD ISTR
+and the selected 32-bit endpoint register through a volatile base.
+It accepts only a matching, single-direction bulk completion at NAK.
+It clears just the selected CTR, preserving toggle state, and compares
+readback. A zero result invalidates the batch. The owner must still
+serialize the turn, check reset before rearm and drain on ambiguity.
+
+The Thumb tests model register side effects for CDC and both storage
+pairs. They reject setup, wrong direction or address, both CTRs, an
+active bank, reset and packet memory overrun. They exercise a rejected
+512-byte OUT, a 36-byte reply to a 64-byte request, the wrong clear,
+phase error followed by dual HALT, malformed wrappers and independent
+class resets. Each status check compares tag, residue and result.
+Clear readback and EP0 status completion are simulated. A production
+interrupt vector, physical ACK timing and reset races remain open.
+
+| Retained probe | Flash bytes of 131,072 | Static SRAM bytes of 32,768 |
+| --- | ---: | ---: |
+| Production | 77,420 | 26,528 |
+| Debug | 79,028 | 26,656 |
+
+For both builds the capture call peaked at 20 bytes, initialization at
+2,212 of 3,072 and polling at 884 of 1,024, up from 860. Separate call
+peaks do not prove an interrupt nesting margin. These links exceed the
+16 KiB SRAM execution window.
+
+### Private Windows control prepared offline
+
+The separate read-only SCSI/BOT control uses the shared test PID only
+in a private build. It links the same capture helper and polls CTR.
+It uses a compact command adapter and CDC echo. It cannot qualify the
+full Rust loop, class recovery timing or UFI. The 6,628-byte SRAM image
+fits the original 8,192-byte window. Its emulator exercised concurrent
+reads, either interface resetting mid-read while its peer finishes,
+CDC, both maximum LUN responses, role identities and rejected OUT traffic.
+Windows verification code passed a syntax check only.
+
+Before any target run, verify bench isolation, pin and review the new
+image and sparse backing independently of earlier loader approvals.
+On Windows require one composite parent, CDC on MI_00, 1.44 MB and
+720 KB on MI_02 (LUNs 0 and 1), and a separate letterless GPT diagnostic
+disk on MI_03 (LUN 0). Check each driver, volume identity and file hashes.
+Stop on any unexpected identity. Record actual letters and safe eject
+before a physical disconnect and stock reset. No Windows or board result
+is claimed for this image.
+
+### Delayed activation and journal callbacks
+
+M1 #27 and #28, MW-LOG-02, MW-CFG-01/02, ADR-012/015.
+The committed-directory test in `tests/diagnostic_fat.rs` now carries
+the validated settings and two staged profiles through a cancelled
+marker write. The same controller then commits a queued validation
+event. A late settings ticket cannot advance either journal phase,
+even with the correct journal bytes. After drain, scanning the slots
+selects generation 17 without a durable marker or 18 with it. Stale
+replacement after generation 18 is rejected. This exercises simulated
+storage and recovery, leaving physical persistence and running-device
+activation to separate trials.
+
+## Live split storage and CDC · 2026-12-23 UTC
+
+M1 #24, #25 and #29 · MW-USB-01/02/03, T-USB-02, ADR-002/004.
+The private control described above passed one live Windows 11 build
+26300 attachment on an externally powered V4.1 with drives disconnected.
+The board ran the 6,628-byte read-only synthetic image at 0x20024000
+with 5,440 bytes of sparse backing at 0x20030000. The rebuild at
+`959b6a8` matched the rehearsal image (SHA-256
+`5887d0da49dc2f2b041364736b5bf0c19b76990051d97efb491afdbc2c40e908`).
+The debugger verified upload readback before execution. No flash writes.
+
+| Function under usbccgp | Windows observation |
+| --- | --- |
+| MI_00 | usbser, COM5. Exact echoes of 1, 63, 64, 65, 128 and 129 bytes |
+| MI_02, floppy A | USBSTOR → GenSFloppy / sfloppy, A:, 80 × 2 × 18 × 512 |
+| MI_02, floppy B | USBSTOR → GenSFloppy / sfloppy, B:, 80 × 2 × 9 × 512 |
+| MI_03, diagnostics | USBSTOR → GenDisk / disk, fixed read-only 4 MiB GPT, letterless MOUNTWEAZLE |
+
+Each floppy's current and supported geometries agreed. Both boot
+sectors reported the expected totals and 55 AA signature. Each last
+sector returned 512 zero bytes. The FAT diagnostic partition reported
+the no-default-letter bit. All 14 expected file digests matched.
+MWCTRL05.ICO and AUTORUN.INF separately matched their hashes and
+read-only, hidden and system attributes.
+
+The controller counted two bus resets, 79 setup requests, one
+configuration, 401 status wrappers, 130 READ(10) requests covering
+1,487 blocks, 130 corresponding status completions and zero rejected
+OUT commands. Normal composite eject succeeded without veto. Windows
+held only the parent for eject. After cable removal, SWD matched the
+running image, reset to the stock vector table and disabled debugging.
+Independent preflight rechecked the running stock core, clocks and
+interrupt enables. No host reset was observed.
+
+This establishes split binding and basic read and echo interoperability
+for this private SCSI/BOT control. It does not establish repeatability
+across enumeration, live overlap under sustained traffic, UFI, writable
+media, interrupt timing or the full retained Rust foreground path.
+Next repeat the same image across a safe reconnect and compare all
+three identity chains and file checks before changing subclass.
+
+## Split reconnect, concurrent traffic and UFI · 2026-12-23 UTC
+
+M1 #24, #25 and #29 · MW-USB-01/02/03, T-USB-02, ADR-002/004.
+Windows 11 build 26300, externally powered V4.1, physical drives
+disconnected. All images used the shared private test ID, BOT and
+synthetic sectors. Each load followed stock preflight and full SRAM
+readback. The controls poll endpoint flags with interrupts masked.
+
+### SCSI control
+
+The same 6,628-byte split control ran through safe eject and one
+physical data cable reconnect without loss of external power.
+Windows returned the same composite parent, child identities, driver
+chains, A: (1.44 MB), B: (720 KB), COM5 and letterless diagnostic
+volume. The 14 diagnostic file hashes and two hidden assets matched
+on both attachments.
+
+On each attachment, three host threads started together. Each floppy
+reader checked the boot sector and compared two reads of the first
+192 KiB in 16 KiB chunks. COM5 echoed 512 messages cycling through
+63, 64, 65 and 128 bytes. All echoes matched before either reader
+finished, on both runs. Device counters across the two runs recorded
+356 completed reads out of 356 requests, 6,046 blocks and zero rejected
+OUT commands. These are overlapping host operations, with no measured
+latency guarantee or claim of simultaneous USB packets.
+
+### UFI on the floppy interface only
+
+The 6,828-byte read-only probe advertised MI_02 as 08/04/50 and retained
+08/06/50 on MI_03. It accepts padded 12-byte floppy requests and the
+shorter control forms. Windows reported those compatible IDs but
+failed to install MI_02 (Code 28). No floppy appeared. All command
+width counters for that interface stayed zero. This is a binding
+failure before command processing. UFI command behavior remains untested
+on this host. The installed usbstor.inf listed the generic 08/06/50
+match and no equivalent 08/04/50 match.
+
+MI_03 still passed all 14 file checks. COM5 echoed 1, 63, 64, 65,
+128 and 129 bytes. All 77 reads completed. The composite parent safely
+ejected without a veto. Returning through stock and advertising SCSI
+again restored both floppies on the same port without a driver change.
+Keep SCSI/BOT as the Windows default pending contrary binding evidence.
+This result covers this Windows installation and private identity only.
+
+### Writable split SCSI control
+
+The 7,192-byte private control provided 24 changed-sector slots per
+synthetic floppy in SRAM and kept diagnostics read-only. Windows
+reported 08/06/50 for each storage interface. Before creating each
+new file, the host checked the private composite parent and child
+drivers, boot signature, expected size and current drive letter against
+the corresponding Windows device object. Exclusive creation, flush and
+immediate comparison passed for MWA1192.TXT and MWB1192.TXT (1,196
+distinctly patterned bytes each). Both matched again after normal safe
+eject and physical USB reconnect under continuous external power.
+
+Both identity chains, diagnostic identity, all 14 file digests and
+hidden assets matched after reconnect. The device counted 45 and 44
+sector commits respectively, including repeated writes, with zero
+overlay exhaustion events. The remount sample showed 236 completed
+reads for 236 requests. Both writable eject sequences required one
+normal retry. Windows logged a SearchIndexer veto on the first sequence.
+No service changes or forced dismount were needed. Final SRAM readback,
+stock reset and independent stock preflight passed. The GW data cable
+was removed, with external power retained and physical drives isolated.
+
+In emulation, class reset after zero through seven packets of an
+eight-packet sector retained the prior contents. Resetting diagnostics
+mid-write allowed the floppy write to finish. Resetting the floppy
+interface during a diagnostic read discarded the partial sector while
+the diagnostic read completed. Full overlays preserved earlier data.
+These targeted reset cases remain emulator evidence. Physical reconnect
+exercised controller-wide recovery. Neither proves power-loss durability,
+real media writes or targeted class-reset recovery on Windows.
+
+Private image SHA-256 values for local reproduction checks
+
+- UFI · `ad7bd784f35ff0904b4600cb08b92b87907440ca20fa428b052fdc9d7a847880`
+- Writable SCSI · `3f1090626e2f96495f987cc54a935b2b2fcc223e194d7a978261cba30abbbeea`
+
+## Rust foreground register adapter
+
+2026-12-23 UTC · #24 and #25 · local follow-up to cc589de.
+
+The retained ARM probe now exposes mw_split_turn. Each call consumes at
+most one pending transfer using the C capture helper, runs the shared
+Rust floppy, diagnostic and CDC dispatcher, and publishes checked endpoint
+writes with restored RX capacity. The caller owns initial configuration,
+control and notification events (return 2), and physical stop and drain
+after failure (return 0). Success returns 1. The test-only frame entry
+models recovery separately. Never mix the two entry points on hardware.
+
+Run probe_window.py --emulate from mountweazle/probes/journal-sram using
+the repository root as working directory. Production and debug Thumb
+emulation passed repeated interleaved sector reads, status replies, halt
+isolation, peer ownership rejection and reset or overrun between writes.
+A rejected live peer preserved sentinel bytes. The emulator supplies
+register transitions and synthetic time. These checks provide no physical
+IRQ latency, power management or durable storage evidence.
+
+| Retained probe | Flash bytes / 131072 | Static SRAM bytes / 32768 |
+|---|---:|---:|
+| Production | 78,080 | 26,568 |
+| Debug | 79,688 | 26,696 |
+
+Both add 660 bytes flash and 40 bytes static SRAM over the prior split
+probe. Retaining the dispatch frame and separating publication reduced
+observed foreground peak from 980 to 924 of 1,024 bytes. Startup used
+2,212 of 3,072 bytes. The remaining 100 thread bytes are a measured
+margin on these paths only. Before live qualification, integrate EP0,
+verified drain, IRQ ownership and real timing, remeasure stack and qualify
+a suitable image loading path. This full probe exceeds the 16 KiB loader.
+Keep SCSI as the Windows baseline given the UFI Code 28 result.
+
+## Stack and memory monitor
+
+2026-12-23 UTC · #24, #25, #27 · local comparison against 7586dcc.
+MW-USB-01/02/03, MW-SEC-01, MW-TST-01. See the
+[reproduction procedure](QUALITY_RELEASE.md#mount-stack-gates).
+
+The split Mount link alone replaces the 1,024-byte thread and 3,072-byte
+startup reservations with one 4,096-byte thread region. Startup must
+return before polling. The separate IRQ stack grows from 512 to 1,024
+bytes. Each has an aligned 64-byte guard below it. Stock, Flux and
+bootloader linker inputs are unchanged. A stackless reset-only leaf checks
+interrupt masking and initial SP before painting. The harness calls it
+before constructors. Never call it from an active application.
+
+| Retained split image | Flash / 131072 B | Static SRAM / 32768 B | Static free |
+|---|---:|---:|---:|
+| Production | 78,824 | 27,264 | 5,504 |
+| Debug | 80,432 | 27,392 | 5,376 |
+
+Both cost 744 B flash and 696 B static SRAM over 7586dcc. Stack and guard
+reservations account for 640 B of that SRAM change. The 128 KiB stream
+reservation and 64 KiB upper arena remain separate.
+
+In each production/debug and SCSI/UFI run, instruction-level SP sampling
+measured startup at 2,212 B, foreground at 824 B (previously 924),
+monitor at 40 B and the injected guard failure path at 120 B. The emulator
+starts each entry with an empty thread stack. These are observed peaks,
+not whole-device bounds. Names attribute SP changes to nearby compiled
+symbols, including inlined code. The foreground peak moved to formatting.
+The startup chain includes 688 B at entry, 1,472 B in start_log and 52 B
+of copy helpers. The logger already has a borrowed destination. Assembly
+shows intermediate queue copies, including 192 and 384 byte transfers.
+Preserve final ownership and measure direct construction before changing
+the ABI. Avoid moving this cost to a general heap.
+
+A local arm-none-eabi-objdump -d -C --no-show-raw-insn traversal of
+direct BL/BLX targets and unconditional tail branches found no recursive
+call cycle in either split ELF. Indirect register transfers including Rust
+formatting and diagnostic layout callbacks limit the result. It cannot
+exclude recursion on every path.
+
+### Runtime ownership and limits
+
+- The foreground checks the painted guards even with NDEBUG. Damage
+  triggers a bounded first-fault assertion record in retained SRAM and
+  stops the probe. Corrupting each guard independently recovered the
+  expected report. This does not establish recoverability with an exhausted
+  SP. Software checking can miss a write jumping past the guard.
+- Supply monotonic seconds to mw_split_tick once per second. Each tick
+  examines up to 32 words per stack in addition to guard checks. It keeps
+  maximum touched depth across sweeps including startup. Untouched frames,
+  matching data and delayed samples can underreport depth. The arena
+  metric records the highest successful storage reservation, including
+  padding. It does not measure heap activity or active payload bytes.
+- Every 60 elapsed seconds, explicit FOLLOW DEBUG or FOLLOW TRACE may
+  receive one coalesced line when the normal stream drains. No flash,
+  journal sequence or background USB traffic is required. Tests verified
+  suppression outside these levels, a simulated 144 B IRQ touch and
+  an 8,192 B arena reservation. Actual IRQ peak remains unknown.
+- STOP, replacement subscriptions and port closure revoke only disposable
+  subscriber state. Resetting head, count and loss counters suffices
+  because peek bounds by count and push replaces each slot before publication.
+  This is logical discard, not data sanitization. Journal history is independent.
+
+### MPU assessment
+
+Verified the [pinned sources](reference-manifest.json) with reference_cache.py
+for ds.pdf, rm.pdf, arm.pdf and bsp.zip. Artery DS 2.04 p. 12 and firmware
+library 2.2.3 at32f403a_407.h define MPU support for the AT32F403A.
+Arm DUI 0553B sections 2.1 and 4.5 describe stack pointers and MPU configuration.
+CMSIS cmsis_gcc.h exposes __get_PSP and __get_MSP for instantaneous SP.
+The allocator owns arena accounting. The CPU cannot infer its reservations.
+
+Do not enable the MPU implicitly. Before enabling, verify MPU_TYPE.DREGION
+on the installed part, reconcile existing regions and privilege settings,
+and test two no-access, execute-never guards with a working fault stack.
+No-access guards conflict with software reads of those words. Replace
+those reads when enabling protection. Verify MemManage handling, stacking
+faults, reset recovery, DMA exclusions and Flux handoff separately. A
+64-byte guard can be skipped by a large frame. Keep the profiling gates.
+The reset, clock and IRQ owners still need integrated board qualification.
+
+## Logger initialization and storage control recovery
+
+2026-12-23 UTC · #24, #25 and #27 · MW-USB-01/02/03, MW-SEC-01,
+MW-TST-01. Local follow-up to 6e70a57. The
+[hosted baseline](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/51238050398)
+recorded the same 2,212 B startup and 824 B foreground peaks as the local
+baseline in all four profiles.
+
+### Constructing the permanent logger
+
+The existing destination is a borrowed MaybeUninit in the linker reservation.
+Blocking inlining of Queue::default made Thumb LTO materialize larger
+temporaries and the emulator caught SP outside the reservation. Rejected.
+Instead evaluate the empty slot array as a constant. This preserves the
+typed constructor and the one-owner lifetime. No heap, new unsafe code
+for initialization or assumption about valid zero bit patterns is needed.
+On this toolchain the start_log prologue dropped from 1,472 to 376 bytes
+including saved registers. Some temporary storage remains. This is a
+measured optimization, not a Rust guarantee of copy elimination.
+
+| Split link | Production flash / static B | Debug flash / static B | Startup peak B |
+|---|---:|---:|---:|
+| Published baseline | 78,824 / 27,264 | 80,432 / 27,392 | 2,212 |
+| Constant queue slots only | 78,696 / 27,264 | 80,304 / 27,392 | 1,776 |
+| Plus storage control adapter | 80,464 / 27,280 | 82,072 / 27,408 | 1,776 |
+
+Settings validation now sets the observed startup peak. The final emulator
+fills the entire logger reservation with nonzero bytes before initialization
+and checks the neighboring PMA sentinel. The final production link leaves
+50,608 B of the growth flash budget and 5,488 B of lower static SRAM.
+
+### Split storage control boundary
+
+The retained Thumb entries mw_split_setup and mw_split_status consume a
+frozen eight-byte SETUP and matching status completion from a serialized
+EP0 owner. GET_MAX_LUN returns 1 for the floppy pair and 0 for diagnostics.
+BOT reset drains only the selected synchronous backend. A clear requires
+the expected pipe, a validated bank, DATA0 NAK readback and the original
+status ID. Every newer SETUP cancels pending observations. Duplicate or
+superseded status IDs cannot advance recovery. A normal single-pipe halt
+resumes the pending CSW. Dual-halt recovery waits for both clears before
+arming the command bank.
+
+Ran probe_window.py --emulate as in the stack gates. Production and debug
+SCSI/UFI passed wrong-order clears, failed and short data phases, stale
+callbacks, preserved peer data, changed toggle readback, reset and overrun
+during clear, and rejection of a still-active endpoint. Setup peaked at
+184 B, status at 288 B and foreground at 824 B. Local Rust check, Clippy,
+format checks and coverage passed (4,763 of 4,784 lines).
+
+The test harness supplies SETUP and ACK events. Physical EP0 transactions,
+IRQ serialization and stopping live banks still need integration. The
+adapter stops if the reset owner has not already quiesced both addressed
+banks. Do not apply the synchronous storage idle assumption to an
+asynchronous backend. Keep the pending reset and timing gates open.
+
+## Configured EP0 and deferred IRQ service
+
+M1 #24 and #25, MW-USB-01/02/03, MW-SEC-01, ADR-002/004.
+The baseline for this comparison is [ff74bd9](https://github.com/Jaegermeiste/mountweazle-firmware/commit/ff74bd96d852354a035a06e11ffc4cc045118b4e).
+That revision passed all five hosted workflows and all four CodeQL languages.
+The following measurements apply to the local successor.
+
+The foreground now owns the configured control pipe. It reads SETUP from
+the validated split PMA table and retains the phase through the status
+transaction. A newer SETUP wins over a coincident old TX completion. Only
+a matching status IN releases a clear ticket. The tests cover both LUN
+limits, malformed requests, CDC line coding, supersession and ordered
+clears. The older direct callback tests remain independent controls.
+
+A class reset freezes just the addressed storage pair before discarding
+its pending operations. With the modeled AT32 toggle semantics a VALID
+bank becomes disabled, or a concurrent completion leaves it stalled with
+CTR set. The adapter checks the result, retires the stale completion and
+checks NAK or an existing halt before issuing status. Each protocol and
+build exercises both storage interfaces, IN and OUT, with and without
+a racing completion. The other interface keeps its response and CDC
+registers stay unchanged. Bad table, stuck bank, RESET or PMA overrun
+suppresses the reply and latches a stop. Only the synchronous synthetic
+backend is known idle at these boundaries.
+
+### Emulated instruction budgets
+
+Run the same probe_window.py --emulate command and MW_STACK_REPORT setting
+as the stack gates. The retained handler reads CNTR and ISTR and masks the
+owned sources without clearing events. The serialized foreground consumes
+one turn and restores the saved mask on success. Tests cover masked
+re-entry, unrelated enables, simultaneous faults and events arriving
+during restore. The harness models the handoff and supplies the token.
+The vector and critical section are still platform responsibilities.
+
+| Path | Maximum observed Thumb instructions | Regression ceiling |
+|---|---:|---:|
+| IRQ body | 13 | 64 |
+| Foreground resume | 25 | 64 |
+| IRQ through SETUP service and resume | 1,626 | 2,500 |
+| IRQ through control completion and resume | 1,022 | 2,500 |
+| IRQ through bulk or CDC service and resume | 5,249 | 8,192 |
+
+Service totals sum the three executed functions for each event. The
+ceilings allow compiler variation. They exclude scheduling delays and
+are neither cycle counts nor USB deadlines. The handler alone used 8 B
+of stack against a 64 B body gate. Keep irq_peak unknown until measuring
+exception entry and nesting. Startup remained 1,776 B and foreground
+rose from 824 to 832 B within the 4,096 B thread stack. The retained
+production and debug links used 81,720 and 83,328 B of 131,072 B flash
+and 27,288 and 27,416 B of 32,768 B lower SRAM respectively. Both added
+1,256 B flash and 8 B lower SRAM.
+
+### Remaining timing qualification
+
+Bind the vector, serialized mask handoff, notification endpoint and
+preconfiguration request routing in a guarded test build first. Verify
+the actual EPR status transitions and handling of SETUP during control
+data transfer. Exercise bus reset, reconfiguration and recovery before
+treating a stopped fixture as restartable. Keep asynchronous cancellation
+separate until the backend acknowledges drain.
+
+With separate bench approval, measure handler entry to exit, masked
+duration and event to foreground response separately with a calibrated
+counter and an independent bus trace where available. Record clock,
+compiler, instrumentation cost, maximum and distribution under concurrent
+dual storage reads, CDC, repeated clears and reset. Check for missed
+events, unexpected stalls, guard damage, stack peaks including nesting
+and peer corruption. Compare against protocol deadlines before acceptance.
+No vector, physical timing, live USB or flash qualification is claimed here.
+
+## Enumeration replay and separate IRQ control
+
+M1 #24/#25, MW-USB-01/02/03, MW-SEC-01, ADR-002/004.
+[6be3597](https://github.com/Jaegermeiste/mountweazle-firmware/commit/6be35979c48a5d19c3911cd5edab265023200437)
+passed five hosted workflows. CodeQL returned no findings, warnings or errors
+for Rust, C/C++, Python or Actions. The following work is local.
+
+### Retained Rust link
+
+The optional mw_split_attach replay starts with a drained fixture, reset
+registers and a frozen attachment. It gates class traffic until configuration,
+applies the address only on status completion, and serves the actual split
+configuration in up to two packets. A newer SETUP cancels a pending address.
+The notification endpoint owns a ticket until the initial ten-byte SERIAL_STATE
+completes. The emulator uses an unassigned device descriptor without strings.
+The physical platform still owns bus reset, initial bank placement and identity.
+
+Run probe_window.py --emulate with MW_STACK_REPORT enabled. Production and
+debug passed SCSI and UFI including 9, 64, 65 and 255 byte configuration
+requests. Startup used 1,776 B, foreground 904 B and the handler body 8 B.
+Production used 82,896 B flash and 27,296 B lower SRAM. Debug used 84,504 B
+and 27,424 B respectively. Both increase by 1,176 B flash and 8 B lower
+SRAM. Neither link fits the qualified 16 KiB SRAM code window.
+
+### Isolated timing control
+
+The owner approved a separate control using the earlier read-only split
+fixture, shared Rust split_irq.rs, C foreground, private 1209:0001 and
+synthetic A, B and diagnostics. No physical drive connection or flash.
+The private flat image is 7,132 B at 0x20024000, SHA-256
+`48ff37cb3f7fd5b9a6809cb6fea3ef5999aec540b1f39fe985008de7bced190e`.
+The span table and guarded stack retain their previous locations.
+The private harness is under .session/split1077/split-adapter/phase1176/integrate1212/timing.
+The older polling loader keeps interrupts masked and is incompatible.
+
+Verified pinned rm.pdf (Artery AT32F403A/407/407A Rev 2.06, interrupt
+table, CRM_INTMAP §4.3.15 and system timer), arm.pdf (§4.4 SysTick)
+and bot.pdf. Check USBINTMAP zero, Timer 5 isolated, no active exceptions,
+CAN and DMA idle, untied stock interrupt enables cleared, matching RAM
+readback and Thumb IRQ20 vector at offset 0x90. Enable only USBFS_L.
+The handler masks the three owned sources. Foreground serializes restore
+with PRIMASK and checks pending work. Use the existing downcounter at
+HCLK/8 with reload 0xffffff. Record maxima modulo 24 bits for handler
+sampling, foreground pickup and through source restore. The samples
+exclude exception entry, scheduling before the first sample and final
+unmask. Intervals exceeding one wrap are ambiguous.
+
+The initial private build failed the emulated READ CAPACITY replay.
+Instruction tracing showed a skipped compare after an IT sequence.
+Rebuilt the C control with -fno-if-conversion -fno-if-conversion2 and
+repeated all checks. The cause remains unconfirmed. The final pinned
+image passed 959 simulated IRQ deliveries, all three write rejections,
+overlapping reads, CDC and reset isolation. Observed stack use was
+2,008 B including a modeled 32-byte exception frame. Sixteen loader
+simulation cases passed. These checks do not measure target time.
+
+### Interrupt starvation and containment
+
+The first physical control failed before the first SETUP. Windows reported
+a failed descriptor on the expected hub port. The foreground heartbeat
+stayed at 191,220,187 after one reset. CNTR was zero, ISTR 0x8f10, IRQ20
+active and the saved mask still 0xc400. The spurious count rose from
+81,626,015 to 105,568,648. This establishes starvation despite the mask
+readback. The precise internal source remains uncertain. There were no
+mounted volumes. After unplug, a guarded halt and reset with the matching
+image, stalled heartbeat and active IRQ20 restored stock. Checked the
+stock vector table, original NVIC enables, running core and debug off.
+
+The corrected private image is 7,172 B, SHA-256
+`de791c175ee8a5d5a67f3a1faf5878c5a000a686ce195a7f933c59dcf83cb004`
+in the sibling timing2 directory. Use this revision for recovery of that
+exact image only. On the default map with CAN off, mask IRQ20 at NVIC ICER
+before returning to foreground. Use barriers and restore through ISER
+after successful service, with interrupts serialized. Leave peer IRQs
+alone. See the pinned Arm reference §4.2. The revised emulator holds
+the source asserted after masking and verifies independent peer enables.
+The configuration ACK also arms data channels immediately so a notification
+completion can arrive before the next idle poll.
+
+Repeated the 16 loader cases and 959 control interrupts. The full Rust
+emulator passed all four profiles. Maxima in executed instructions were
+18 for the IRQ body, 29 for resume, 1,657 through SETUP, 1,921 through
+control completion and 5,278 through bulk or CDC. The separate vector
+wrapper and exception entry are outside those instruction counts.
+
+### Windows timing results for the corrected control
+
+On the isolated V4.1, Windows build 26300 bound both synthetic floppy
+LUNs to sfloppy and the letterless MOUNTWEAZLE diagnostic volume to
+the disk driver. COM5 used usbser. The 14 file hashes and both hidden
+assets matched. Two reads of the first 192 KiB of each floppy matched
+byte for byte. All 512 CDC echoes (63, 64, 65 and 128 bytes) finished
+before either disk worker finished. Windows ejected the composite
+parent on the first request with no veto.
+
+| From the first handler counter read to | Peak ticks | Approximate µs |
+|---|---:|---:|
+| Handler sample before publishing token | 15 | 0.56 |
+| Foreground pickup | 31 | 1.15 |
+| Through restore, worst case (floppy OUT) | 2,333 | 86.41 |
+| Through restore, EP0 | 420 | 15.56 |
+| Through restore, CDC OUT | 680 | 25.19 |
+| Through restore, diagnostic OUT | 1,469 | 54.41 |
+
+Conversions assume the previously observed 216 MHz core and verified
+HCLK/8 selection (27 ticks/µs). These are cumulative maxima within
+one run. The worst sample was already present after enumeration.
+There was no independent bus trace or calibration. The smaller control
+uses a C foreground and CDC echo, so these measurements cannot qualify
+Rust foreground latency or live logging.
+
+Before ejection the controller recorded 178 completed reads of 3,023
+blocks and zero rejected OUT requests. Handled interrupts grew from
+9,874 to 27,480. Entries with no owned source grew from 9,555 to
+26,548. Both counts then held steady while the heartbeat advanced.
+This differs from the continuous starvation on the first image.
+Re-pending while the original signal is still asserted is plausible.
+Measure pending state before and after restore in a separate control.
+Preserve new arrivals and verify back-to-back traffic and reset races
+before considering a pending-bit clear. No timing gate closes here.
+
+After safe eject and confirmed USB data disconnect, SWD readback matched
+the entire 7,172-byte control. Reset returned execution to stock at VTOR
+0x08004000 with debug disabled, SRAM option 0x01fe and interrupt enables
+0x80000, 0x40100, 0. A fresh read-only SWD session confirmed the stock
+clock and timer state, then disconnected. See timing2/stock-return.log
+and timing2/stock-confirm.log in the private harness. No flash writes
+or physical media operations occurred. Stock USB was left disconnected.
+
+## IRQ20 pending-state comparison
+
+M1 #25 and #24, MW-USB-01/02/03, MW-SEC-01, ADR-002/004. Baseline
+[351a343](https://github.com/Jaegermeiste/mountweazle-firmware/commit/351a34339fd9a9746f7db5c3dc2ba486b67fe0d1).
+All five hosted workflows passed. [CodeQL](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/51254761004) reported zero results, warnings or errors for all four languages.
+Reverified the pinned Arm Cortex-M4 guide (NVIC §§4.2.9–10) and Artery
+RM 2.06 (USBFS_L, CRM_INTMAP §4.3.15).
+
+In the earlier trial the extra entries tracked transfers. Between the two
+samples, 17,606 useful entries accompanied 16,993 entries with no enabled
+source. One explanation is that the USB signal remains asserted on
+exception return. IRQ20 can become pending even while disabled. When
+foreground finishes the transfer, the USB source can be gone but the
+NVIC pending bit can still trigger one more entry. A second transfer
+arriving before restore could instead make that entry useful.
+
+### Conditional pending clear
+
+Keep the original resume entry for comparison. The optional
+mw_split_resume_quiet entry requires exclusive privileged ownership,
+default IRQ mapping, CAN off, only CTR, RESET and PMA overrun enabled,
+and PRIMASK held through restore and barriers. Require a successful turn
+and a healthy peripheral. Only when IRQ20 is pending and none of those
+USB flags is set, write just bit 20 to ICPR0. Order the write with DSB.
+Restore CNTR and IRQ20, then resample ISTR. Explicitly set the IRQ20
+pending bit for outstanding work, including any new flag that raced
+the clear. This routine never clears a peripheral event. Its argument
+and register checks do not establish board wiring or vector exclusivity.
+
+### Reproduction and limits
+
+Run probe_window.py --emulate with MW_STACK_REPORT. The NVIC model
+separates enable and pending masks and retains the independent IRQ19
+bit. Test held and released sources on both paths. Inject six source
+combinations before inspection, at clear, just after clear, during CNTR
+restore and after enabling. Verify delivery or a latched stop for each,
+including a pulse lost at the NVIC while ISTR retains it. Reject a partial
+mask, unrelated enabled source or failed turn. Production and debug,
+SCSI and UFI passed all 30 arrival schedules. Maxima were 56 Thumb
+instructions for the optional resume and 37 for the original path in
+this link, within the 64 instruction budget. Both used 16 B stack.
+Peak thread use stayed at 1,776 B startup and 904 B foreground.
+Retaining both paths added 96 B flash and no static SRAM. Production
+used 82,992 B flash and 27,296 B lower SRAM, debug 84,600 B and 27,424 B.
+
+The separate disposable 7,476 B timing control alternates paths every
+128 handled events. Private artifacts under the prior harness's sibling
+repend directory remain outside Git. Flat image SHA-256
+`0cebc4875fe77bb011aa90435d801c58d848958a6dfa5501f2b11e443aa770d9`.
+With re-pending deliberately injected after every transfer, the modeled
+control preserved 512 stale requests in 512 turns. The alternative left
+zero in 447. All three synthetic LUNs, CDC overlap, reset isolation and
+write rejection passed. Stack reached 2,016 B including the modeled
+exception frame. Sixteen loader simulations passed. This constructed
+schedule establishes mechanism only. Compare actual early pending, stale
+pending, remaining pending and empty-entry counts before deployment.
+
+### Windows IRQ20 comparison · 2026-12-23 UTC
+
+On the isolated V4.1, SRAM readback matched the image above. Before USB
+attachment neither path recorded an interrupt. Windows build 26300 bound
+both synthetic floppies through sfloppy, the letterless diagnostic disk
+through disk and COM5 through usbser. All 14 diagnostic hashes and the
+two hidden asset checks passed. Two reads of the first 192 KiB of each
+floppy matched. All 512 echoes (63, 64, 65 and 128 B) completed before
+either read job finished. The device counted 768 echo packets, 178
+READ(10) completions for 3,023 blocks and zero OUT rejects.
+
+Cumulative samples after traffic were unchanged four seconds later.
+Empty entries are additional exceptions attributed to the most recent
+128-event path, excluded from the handled count.
+
+| Observation | Original | Conditional clear |
+|---|---:|---:|
+| Handled events | 13,780 | 13,696 |
+| Pending at foreground pickup | 13,778 | 13,696 |
+| Pending with no visible source before restore | 13,357 | 13,283 |
+| Source visible before restore | 421 | 413 |
+| Source visible on restore recheck | 436 | 439 |
+| Pending after restore | 13,778 | 439 |
+| Empty entries | 13,337 | 0 |
+| Peak sampled interval in ticks | 2,354 | 2,357 |
+
+During the traffic interval alone, empty entries per handled event were
+6,941/7,252 and 0/7,186 respectively. This supports re-pending while
+the source is held. A pending exception can acquire real work before
+entry. The counts cannot identify individual races or distinguish each
+explicit re-pend from hardware delivery. The sampled peaks are about
+87.2 and 87.3 µs at the assumed 27 ticks/µs, excluding exception entry
+and final barriers and unmask. Alternating workloads differ. These peaks
+do not measure instruction cost or prove a worst-case bound.
+
+Advance conditional clearing to integrated testing only under the same
+exclusive IRQ20 and source-mask checks. Keep the original path for
+comparison. This control used C foreground and echo with Rust IRQ handling.
+Full Rust foreground, live logging and reset under load remain open.
+
+Windows ejected the composite parent without a veto. After the operator
+unplugged GW USB, Windows confirmed absence and SWD verified the running
+SRAM image before reset. The stock vector table returned at 0x08004000,
+the core ran with debug disabled and the SRAM option remained 0x01fe.
+An independent stock preflight confirmed the expected interrupt enables
+and no pending interrupts. Both probe sessions closed. No flash writes
+or physical media access occurred.
+
+## Rust foreground IRQ20 handoff
+
+M1 #24/#25, T-USB-03, MW-USB-01/02/03 and MW-SEC-01. The
+[comparison baseline](https://github.com/Jaegermeiste/mountweazle-firmware/commit/2bba03e924b757bfbd481f569b85bf47f3472078)
+passed all five hosted workflows. [CodeQL](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/51259351152)
+reported zero results, warnings or errors for Rust, C/C++, Python and
+Actions. The work below was verified locally on that base.
+
+The retained Thumb probe now calls mw_split_service with the mask from
+mw_split_irq. The caller owns the single outstanding token and must keep
+IRQ20 exclusive with CAN off and default mapping. Reject partial tokens
+and an unexpected CNTR before dispatch. Service a single event with the
+incoming interrupt mask, then save PRIMASK, disable interrupts for the
+conditional restore above, synchronize and restore the caller's mask.
+A failed restore latches stop for drain. Return 2 leaves work pending
+for delivery through the vector. Do not replay the original command.
+The original resume remains available to the comparison control.
+
+Run probe_window.py --emulate with MW_STACK_REPORT as above. Production
+and debug each passed SCSI and UFI. Per run, read both boot sectors
+with serialized completions, then repeat in both collision orders.
+Inject the peer's actual TX completion at each pending clear, including
+the status wrapper. Verify the second interrupt is pending before taking
+another turn, then check for an empty pending set except for the preserved
+peer IRQ19. Compare all 512 bytes per channel to the serialized control,
+check labels and tagged success wrappers, and hold a CDC STATUS response
+across each data pair. All 72 injected collisions and 96 console exchanges
+passed across four runs. Zero and partial masks and an unexpected source
+stopped dispatch with the pending transfer untouched. The 30 isolated
+arrival schedules and EP0 fault and recovery tests still pass.
+
+| Retained probe | Production | Debug |
+|---|---:|---:|
+| Flash bytes (+96 each) | 83,088 | 84,696 |
+| Lower SRAM bytes (unchanged) | 27,296 | 27,424 |
+| Thread peak at startup / foreground (B) | 1,776 / 904 | 1,776 / 904 |
+| New service SCSI / UFI (B including stack argument) | 836 / 884 | 836 / 884 |
+
+Maxima including the modeled handler body were 5,325 Thumb instructions
+for foreground, 1,704 for setup and 1,968 for control completion. The
+handler body used 8 B before hardware stacking. The emulator schedules
+entries and models NVIC and USB registers. Physical interrupt latency,
+vector installation, startup and live Rust console coexistence remain
+unverified. The link exceeds the 16 KiB loader. The earlier timing
+control ran a different foreground and cannot close these checks.
+
+## Integrated SRAM execution
+
+2026-12-23 UTC · #24/#25/#29. See the [guarded transfer procedure](STOCK_BENCH.md#guarded-96-kib-sram-trial).
+The private production-derived SRAM image occupies 85,328 of 98,304 B,
+including a temporary startup and IRQ harness, vectors and initializers.
+The link retained every exported `mw_` name from the production probe.
+That checks symbol retention, not execution coverage. The harness uses
+the Rust split foreground, EP0, interrupt handling, sector generation and
+console with private test descriptors. Upper storage initialization is
+retained but not run. No persistent service or physical mechanism is active.
+
+The first linked replay exposed a valid diagnostic WRITE(10) reaching a
+dispatcher with no data sink. Split SCSI now advertises protection for
+current all-pages MODE SENSE(6/10) and rejects valid, nonempty writes
+before arming OUT. The writable nonsplit planner remains available.
+The corrected replay checks enumeration, capacities, interleaved CDC
+STATUS and storage reads, generated FAT, OUT halt, clear-feature, failed
+CSW with 512 B residue, bus reset and intact image and guards on all three
+write rejection paths. The diagnostic fixture uses 26 FAT sectors and
+13 files, smaller than the separate staging and icon experiment.
+
+Production/debug growth links use 83,352/84,960 B with 27,296/27,424 B
+static SRAM respectively. The modeled split initialization and foreground
+peaks are 1,776 and 904 B against 4,096 B. A linked flash budget is not a
+stock upgrade or permission to program the board.
+
+The integrated board passed preflight, complete image readback, startup,
+sentinels, both stack guards and an advancing idle heartbeat without USB
+events. Windows showed A: and B: after a subjectively slower attachment.
+Both sfloppy children and the diagnostic disk were present. Floppy reads
+returned 80 × 2 × 18 and 80 × 2 × 9, 512-byte sectors, expected boot
+signatures and zero final sectors. The identity capture was incomplete.
+
+**Failed stability check.** With one cable attachment, the harness counted
+116 then 524 RESET indications, reaching 794 by the sample after normal
+eject (result 0, veto 0). These are firmware observations of ISTR bit 10,
+not proof of 794 host resets. The latter sample showed 21,851 nonempty
+entries, 153 empty entries, 581 re-pends and zero harness faults. Maximum
+top, dispatch delay and overall service were 14, 42 and 404,086 timer
+ticks. The last figure includes reset handling. The counters cannot
+attribute it to a particular command. No throughput or timing acceptance.
+Stopped before volume hashes or simultaneous CDC and storage stress.
+Offline replay of short MODE SENSE, unsupported VPD and format-capacity
+queries completed with halt recovery and REQUEST SENSE on all roles.
+Next capture reset timing, preceding SETUP and CBW and per-path maxima
+with bounded counters before repeating live traffic. Distinguish multiple
+indications during a reset from separate host recovery requests.
+
+The RESET count stayed at 794 from the post-eject sample through cable
+removal and the pre-reset check while the heartbeat advanced. The prior
+smaller control recorded two indications. The integrated image and guards
+matched before reset. Stock vectors, running core, disabled debug and an
+independent stock preflight passed after reset. No flash or media access.
+
+An offline instrumentation build separates reset and CTR maxima and keeps
+the last 64 reset observations in the mailbox, ending at 20026780 exclusive.
+Each records the sequence, timer, heartbeat, SETUP request type and code,
+floppy and diagnostic CBW header summaries, address and ISTR. No payloads.
+A 75-reset emulator replay retained the last 64 sequence numbers with
+guards intact. This build has not run on hardware. The cause of repeated
+RESET indications remains unknown.
