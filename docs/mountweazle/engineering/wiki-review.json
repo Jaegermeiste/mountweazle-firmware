@@ -1,13 +1,13 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-23 · #52 reviewed startup, Windows identity and safe eject. Private timing checks and BOT tests leave supported behavior unchanged. Drafted an optional Explorer sidebar note for review.",
+  "review": "2026-12-23 · #52 published the Explorer sidebar guide and matching illustration. Reviewed Windows drive visibility, stock behavior, safe eject and timing evidence. No setup or firmware change.",
   "reviewed": {
-    "artwork": "ba65debb6563b1729561687eca07a760c683b0448633869a42aba119d4fc38fc",
+    "artwork": "17cf0cf0eba73b9f34d992edc5ac4c021b4acb85732f5bca3207e18263dc6e5a",
     "engineering": "69d17f2a0ee7241571158140627324b3da40b1a95a63addf9890346e4cb955da",
     "firmware": "539c0adbdd41d0e32d8db206a635efae29c9b067d74747cd32fe8d6b2e2a8bda",
     "project and support": "8e24b53c2d5697062bad4a3f904adc2f568e03baed5efad50798df6e45d7c149",
-    "tools and delivery": "21ac2fdd19ef21259a0e614b6ae86d18c607072b79363000d154326f75bf309b",
-    "wiki": "1d94ff80f573209a7dc80a566b833a0019619aea"
+    "tools and delivery": "623e2b77b18f4d3604d8b79be3fd83c511afb54a4aa2559dcbb8cccbb4a7c72f",
+    "wiki": "030bff156a8a255c4d64727f5d5a20ed085d6146"
   },
   "media": {
     "images/Barlow-OFL.txt": "mountweazle/brand/Barlow-OFL.txt",
@@ -20,6 +20,7 @@
     "images/hardware-v41-jumper-guide.svg": "mountweazle/wiki/media/hardware-v41-jumper-guide.svg",
     "images/hardware-connections.svg": "mountweazle/wiki/media/hardware-connections.svg",
     "images/safe-eject.svg": "mountweazle/wiki/media/safe-eject.svg",
-    "images/search-indexer.svg": "mountweazle/wiki/media/search-indexer.svg"
+    "images/search-indexer.svg": "mountweazle/wiki/media/search-indexer.svg",
+    "images/explorer-floppy-drives.svg": "mountweazle/wiki/media/explorer-floppy-drives.svg"
   }
 }

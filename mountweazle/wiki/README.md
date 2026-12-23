@@ -7,6 +7,7 @@ serves copies under `images/` so pages work independently of branch changes.
 
 | Asset | Origin and use |
 |---|---|
+| [Finding floppy drives in Explorer](media/explorer-floppy-drives.svg) | Original MountWeazle illustration showing Quick access, the navigation tree and the main pane. |
 | [Search indexer](media/search-indexer.svg) | Original MountWeazle illustration for Background search and safe eject and the desktop search guide. Project artwork, no third-party assets. |
 | [Safe eject](media/safe-eject.svg) | Original MountWeazle decision diagram for both search guides. Illustrative messages, no screenshots or third-party assets. |
 | [Connection overview](media/hardware-connections.svg) and [V4.1 board guide](media/hardware-v41-jumper-guide.svg) | Original MountWeazle diagrams for Hardware setup. Checked against the [V4.1 guide](https://github.com/keirf/greaseweazle/wiki/V4.1-Setup) and the lower board in the GW_V41_231112 assembly reference. No upstream image bundled. |
