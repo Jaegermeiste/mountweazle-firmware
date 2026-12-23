@@ -1355,3 +1355,71 @@ buffers at 30,944 bytes. Peak initialization and writable poll stack
 remain 1,776 and 788 bytes out of 4,096. No new allocation, endpoint,
 IRQ or flash operation. These recovery paths were exercised in
 emulation only. The earlier Windows trial covered ordinary writes.
+
+### Writable storage under CDC backpressure
+
+2026-12-23 UTC · #24/#25 · MW-USB-01/03, MW-SEC-01 · T-USB-01/03 ·
+ADR-002/004 · development baseline `a071fd5`.
+
+Run the ARM emulation command under [status acknowledgement](#status-acknowledgement-and-disposable-writes).
+The writable exercise in [emulate_split.py](../../../mountweazle/probes/journal-sram/emulate_split.py)
+supplies STOP, HELP and STOP in one CDC OUT packet. The host model
+withholds the first CDC IN completion through a floppy WRITE(10) and
+a simultaneous diagnostic boot-sector read, including both status
+acknowledgements. Each foreground turn checks that the parked reply
+stays unchanged and the parser cannot accept a new OUT over the
+retained commands. Both status wrappers must have their own tag,
+success and zero residue. Releasing IN must deliver the three replies
+in order and rearm reception. Repeat on drive B at the same LBA with
+a different pattern, then verify both drives independently.
+
+The reset variants interrupt A before each of the eight 64-byte
+packets while all three channels are active. Each checks the first
+fresh HELP response and both previous sectors. Production and debug
+passed. The test adds no firmware code. Observed writable poll and
+initialization peaks stayed at 788 and 1,776 bytes of 4,096 respectively.
+The private 87,896-byte SRAM image also passed register emulation
+with delayed CDC IN, both writable drives, matching diagnostic boot
+sectors, write protection on diagnostics and intact guards.
+
+A Windows application delaying reads can leave capacity in the host
+driver. Only the controlled emulator establishes the exact interval
+without a USB acknowledgement. This exercise covers Mount mode on
+synthetic storage. Flux protocol compatibility needs independent evidence.
+
+#### Windows slow-reader trial
+
+On the externally powered V4.1 with physical drives disconnected,
+Windows 11 saw A: (1.44 MB), B: (720 KB), a serial port and read-only
+letterless MOUNTWEAZLE under the private test identity. Check the
+composite parent, interface ancestry, driver, capacities, boot sectors
+and device-to-letter mappings before creating files. The four workers
+started at a barrier. Each storage worker waited for the first CDC
+batch before proceeding.
+
+* The serial worker sent 64 batches of eight STATUS lines. It delayed
+  reading for 500 ms on the first batch and 15 ms on each later batch.
+  All 512 replies matched. Device counters advanced by 64 CDC OUT
+  and 512 CDC IN completions.
+* Each floppy worker exclusively created a new 1,196-byte test file,
+  changed its sequence number 24 times, flushed each version and read
+  it back. All 48 comparisons passed. During the measured pauses the
+  host completed 23 checks on A: and 24 on B:.
+* All 128 unbuffered STATUS.TXT reads matched the expected digest and
+  completed during the pauses. All 13 diagnostic hashes matched before
+  and after the workload and again after reconnect.
+
+The reset counter held at two during the workload. With external
+power maintained, a physical USB reconnect returned A: and B: with
+both final sequence numbers and file contents intact. The counter
+reached four, consistent with two attachment pairs roughly 106 ms
+apart within each pair. SRAM guards and heartbeat passed. Both normal
+parent ejects returned 23 then zero on retry, without elevation,
+forced dismount or Windows service changes. The first refusals were
+not attributed to a specific process. This test measured a slow
+application reader. USB driver queue depth was unmeasured.
+
+After final data cable removal, the reset counter was still four.
+Full SRAM image comparison passed before reset. Stock vectors, running
+core, debug disable and a separate stock preflight passed. No firmware
+was flashed and no physical drives were attached.

@@ -359,7 +359,7 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile,
         def secondary_halt():
             return registers.unpack(cpu.mem_read(frame, registers.size))[-4]
 
-        exercise_writes(turn, inject, packet, secondary_halt)
+        exercise_writes(turn, inject, packet, secondary_halt, console)
         assert cpu.mem_read(end, 5) == b"GUARD"
         return
 
@@ -1287,7 +1287,7 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile,
         cpu.mem_write(guard, WORD.pack(0xa55ac33c))
 
 
-def exercise_writes(turn, inject, packet, secondary_halt):
+def exercise_writes(turn, inject, packet, secondary_halt, console):
     """Drive the writable Thumb fixture through the same PMA and IRQ model."""
     block = 512
     out_halt = 0xb085
@@ -1332,9 +1332,64 @@ def exercise_writes(turn, inject, packet, secondary_halt):
         else:
             status()
 
+    def pressure(lun, data, *, reset_after=None):
+        # Stage three commands in one OUT. Withhold only the IN ACK.
+        # The retained suffix must prevent RX rearming during both CSWs.
+        turn(BUS_RESET, 1)
+        turn(0, 0)
+        assert console == [True, False]
+        inject(208, 11, b"STOP\nHELP\nSTOP\n")
+        turn(0, 0)
+        stopped = b"OK stopped\r\n"
+        help_reply = b"STATUS STATS FOLLOW [level] STOP RECOVER HELP\r\n"
+
+        def held(flags, expected):
+            turn(flags, expected, hold=1)
+            assert console == [False, True]
+            assert packet(272, 13) == stopped
+
+        command(lun, 10)
+        boot = struct.pack(">BBIBHB", 0x28, 0, 2048, 0, 1, 0)
+        inject(528, 31, struct.pack("<4sIIBBB16s", b"USBC", DIAGNOSTIC, block,
+                                    128, 0, len(boot), boot))
+        held(BOTH, FIRST_OUT | SECOND_IN)
+        diagnostic = bytearray()
+        for offset in range(0, block, 64):
+            if offset == reset_after:
+                # All three channels have work outstanding. A bus reset
+                # discards the queued replies and the partial sector.
+                turn(BUS_RESET | BOTH, 1)
+                turn(0, 0)
+                assert console == [True, False]
+                inject(208, 11, b"HELP\n")
+                turn(0, 0)
+                assert packet(272, 13) == help_reply
+                turn(0, 0, hold=0)
+                assert console == [True, False]
+                return
+            diagnostic.extend(packet(464, 25))
+            inject(400, 23, data[offset:offset+64])
+            held(BOTH, (FIRST_IN if offset + 64 == block else FIRST_OUT) | SECOND_IN)
+        assert len(diagnostic) == block and diagnostic[43:54] == b"MOUNTWEAZLE"
+        assert diagnostic[-2:] == b"\x55\xaa"
+        for offset, count, tag in ((336, 17, FLOPPY), (464, 25, DIAGNOSTIC)):
+            assert packet(offset, count) == struct.pack("<4sIIB", b"USBS", tag, 0, 0)
+        held(BOTH, FIRST_OUT | SECOND_OUT)
+        turn(0, 0)
+        assert packet(272, 13) == help_reply
+        turn(0, 0)
+        assert packet(272, 13) == stopped
+        turn(0, 0, hold=0)
+        assert console == [True, False]
+        turn(BUS_RESET, 1)
+        assert read(lun, 10) == data
+
     first, second = bytes(range(256)) * 2, b"B" * block
-    write(0, 10, first)
-    write(1, 10, second)
+    pressure(0, first)
+    pressure(1, second)
+    for cut in range(0, block, 64):
+        pressure(0, second, reset_after=cut)
+        assert read(0, 10) == first and read(1, 10) == second
     # BOT 1.0 cases 13, 8 and 3. A valid write CDB still intends
     # one sector even if the wrapper disagrees. No OUT may be armed.
     for size, wrong_direction in ((64, False), (block, True), (0, False)):

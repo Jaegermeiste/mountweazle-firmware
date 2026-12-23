@@ -12,6 +12,14 @@ The installed MCU marking establishes 256 KiB nominal flash. The owner approved 
 
 ## M1 — Transport and early observability
 
+2026-12-23 UTC · #24/#25 · [Writable storage under CDC backpressure](engineering/M1_SPLIT_USB.md#writable-storage-under-cdc-backpressure).
+The ARM model held the console reply through concurrent floppy writes
+and diagnostic reads. Both builds passed ordered reply recovery and
+eight reset cuts without publishing partial sectors.
+Windows completed 48 synthetic write checks, 128 diagnostic reads and
+512 CDC replies. Both final files survived a powered reconnect. The
+host trial delayed application reads. The emulator held USB acknowledgements.
+
 2026-12-23 UTC · #24 · [Writable BOT recovery](engineering/M1_SPLIT_USB.md#writable-bot-phase-recovery).
 The private SRAM planner now preserves device intent for short, reversed
 and missing transfers. ARM tests check CSW status, dual halt, reset
