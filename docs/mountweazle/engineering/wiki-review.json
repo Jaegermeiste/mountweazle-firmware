@@ -1,13 +1,13 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-23 · #52 reviewed the owner’s Hardware setup clarifications on shared ATX power, motherboard headers and the board USB-C plug. #25 adds offline recovery and protocol checks with no change to public setup or stock firmware.",
+  "review": "2026-12-23 · #52 published the Hardware setup illustrations for internal USB headers, drive power plugs and twisted PC floppy cables. Reviewed cable selection, pin 1 and the distinction between drive positions and Windows letters.",
   "reviewed": {
-    "artwork": "17cf0cf0eba73b9f34d992edc5ac4c021b4acb85732f5bca3207e18263dc6e5a",
+    "artwork": "bda08df1d435747f2b2635a0729b49d41055b45b0c28782e94e590afa62bd848",
     "engineering": "b1fb794149cff7d146ff2155e54b073b55c178d7c2c46922177a438425dcd291",
     "firmware": "99b0e212e6be2112a631854d0789a69b06c384bb093c578b564e52ddf21a88fe",
     "project and support": "8e24b53c2d5697062bad4a3f904adc2f568e03baed5efad50798df6e45d7c149",
-    "tools and delivery": "5b594c2032b150033712ba5783affdedd8a70da39e0c388b7d0ea9a13d3f491d",
-    "wiki": "ede0e896c0c2d08370d96c3ca26738810fce33e6"
+    "tools and delivery": "200e44deb48f735cd937caaeaf6b5b72e998f15d419849d4265168e9de9b3ff2",
+    "wiki": "ded6bc0a3078acd653a69e6ec1d8bc2c94809805"
   },
   "media": {
     "images/Barlow-OFL.txt": "mountweazle/brand/Barlow-OFL.txt",
@@ -21,6 +21,9 @@
     "images/hardware-connections.svg": "mountweazle/wiki/media/hardware-connections.svg",
     "images/safe-eject.svg": "mountweazle/wiki/media/safe-eject.svg",
     "images/search-indexer.svg": "mountweazle/wiki/media/search-indexer.svg",
-    "images/explorer-floppy-drives.svg": "mountweazle/wiki/media/explorer-floppy-drives.svg"
+    "images/explorer-floppy-drives.svg": "mountweazle/wiki/media/explorer-floppy-drives.svg",
+    "images/hardware-usb.svg": "mountweazle/wiki/media/hardware-usb.svg",
+    "images/hardware-ribbon.svg": "mountweazle/wiki/media/hardware-ribbon.svg",
+    "images/hardware-power.svg": "mountweazle/wiki/media/hardware-power.svg"
   }
 }

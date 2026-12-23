@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="960" height="445" viewBox="0 0 960 445" role="img" aria-labelledby="title desc">
+<title id="title">Which power plug fits?</title>
+<desc id="desc">Look at the cable ends. The small floppy plug has four square holes, the larger peripheral plug has four round holes and two beveled corners, and SATA power has a long L-shaped slot.</desc>
+<defs>
+</defs>
+<g font-family="Segoe UI, DejaVu Sans, sans-serif">
+<rect x="0" y="0" width="960" height="445" rx="18" fill="#f7f5ef"/>
+<text x="480" y="43" font-size="29" fill="#23383d" text-anchor="middle" font-weight="bold">Which power plug fits?</text>
+<rect x="30" y="70" width="288" height="256" rx="15" fill="#e2f4ef" stroke="#08766e" stroke-width="2.5"/>
+<rect x="336" y="70" width="288" height="256" rx="15" fill="#fffefa" stroke="#d4dcd8" stroke-width="1.5"/>
+<rect x="642" y="70" width="288" height="256" rx="15" fill="#fffefa" stroke="#d4dcd8" stroke-width="1.5"/>
+<text x="174" y="108" font-size="23" fill="#08766e" text-anchor="middle" font-weight="bold">Mini Molex</text>
+<text x="174" y="137" font-size="18" fill="#445d62" text-anchor="middle">Floppy • SP4</text>
+<text x="480" y="108" font-size="23" fill="#23383d" text-anchor="middle" font-weight="bold">Molex</text>
+<text x="480" y="137" font-size="18" fill="#445d62" text-anchor="middle">Peripheral • LP4</text>
+<text x="786" y="108" font-size="23" fill="#23383d" text-anchor="middle" font-weight="bold">SATA power</text>
+<text x="786" y="137" font-size="18" fill="#445d62" text-anchor="middle">For comparison</text>
+<g transform="translate(174 202)">
+<rect x="-68" y="-19" width="136" height="55" rx="5" fill="#c6b991" stroke="#8a795c" stroke-width="2"/>
+<path d="M-68 29V-24H-33V-32H33V-24H68V29Z" fill="#f7edcf" stroke="#8a795c" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="-26" y="-26" width="52" height="6" rx="1" fill="#c6b991"/>
+<rect x="-55" y="-10" width="20" height="24" rx="2" fill="#8a795c"/>
+<rect x="-53" y="-8" width="16" height="19" rx="1" fill="#23383d"/>
+<rect x="-50" y="6" width="10" height="4" rx="0" fill="#b6c5c9"/>
+<rect x="-25" y="-10" width="20" height="24" rx="2" fill="#8a795c"/>
+<rect x="-23" y="-8" width="16" height="19" rx="1" fill="#23383d"/>
+<rect x="-20" y="6" width="10" height="4" rx="0" fill="#b6c5c9"/>
+<rect x="5" y="-10" width="20" height="24" rx="2" fill="#8a795c"/>
+<rect x="7" y="-8" width="16" height="19" rx="1" fill="#23383d"/>
+<rect x="10" y="6" width="10" height="4" rx="0" fill="#b6c5c9"/>
+<rect x="35" y="-10" width="20" height="24" rx="2" fill="#8a795c"/>
+<rect x="37" y="-8" width="16" height="19" rx="1" fill="#23383d"/>
+<rect x="40" y="6" width="10" height="4" rx="0" fill="#b6c5c9"/>
+</g>
+<g transform="translate(480 201)">
+<path d="M-111 43V-14L-86 -39H86L111 -14V43Z" fill="#c6b991" stroke="#8a795c" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M-111 35V-21L-86 -46H86L111 -21V35Z" fill="#f7edcf" stroke="#8a795c" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="-78" cy="-3" r="20" fill="#8a795c"/>
+<circle cx="-78" cy="-3" r="18" fill="#b6c5c9"/>
+<circle cx="-78" cy="-3" r="14" fill="#172930"/>
+<path d="M-90 -14l3 3" fill="none" stroke="#fffefa" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="-26" cy="-3" r="20" fill="#8a795c"/>
+<circle cx="-26" cy="-3" r="18" fill="#b6c5c9"/>
+<circle cx="-26" cy="-3" r="14" fill="#172930"/>
+<path d="M-38 -14l3 3" fill="none" stroke="#fffefa" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="26" cy="-3" r="20" fill="#8a795c"/>
+<circle cx="26" cy="-3" r="18" fill="#b6c5c9"/>
+<circle cx="26" cy="-3" r="14" fill="#172930"/>
+<path d="M14 -14l3 3" fill="none" stroke="#fffefa" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="78" cy="-3" r="20" fill="#8a795c"/>
+<circle cx="78" cy="-3" r="18" fill="#b6c5c9"/>
+<circle cx="78" cy="-3" r="14" fill="#172930"/>
+<path d="M66 -14l3 3" fill="none" stroke="#fffefa" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+</g>
+<g transform="translate(786 201)">
+<rect x="-123" y="-27" width="246" height="65" rx="6" fill="#172930"/>
+<rect x="-123" y="-34" width="246" height="65" rx="6" fill="#40555e"/>
+<path d="M-110 -23H110V7H-89V20H-110Z" fill="#08191f" stroke="#94a7aa" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="-92" y="-22" width="7" height="13" rx="1" fill="#f6c560"/>
+<rect x="-79" y="-22" width="7" height="13" rx="1" fill="#f6c560"/>
+<rect x="-66" y="-22" width="7" height="13" rx="1" fill="#f6c560"/>
+<rect x="-53" y="-22" width="7" height="13" rx="1" fill="#f6c560"/>
+<rect x="-40" y="-22" width="7" height="13" rx="1" fill="#f6c560"/>
+<rect x="-27" y="-22" width="7" height="13" rx="1" fill="#f6c560"/>
+<rect x="-14" y="-22" width="7" height="13" rx="1" fill="#f6c560"/>
+<rect x="-1" y="-22" width="7" height="13" rx="1" fill="#f6c560"/>
+<rect x="12" y="-22" width="7" height="13" rx="1" fill="#f6c560"/>
+<rect x="25" y="-22" width="7" height="13" rx="1" fill="#f6c560"/>
+<rect x="38" y="-22" width="7" height="13" rx="1" fill="#f6c560"/>
+<rect x="51" y="-22" width="7" height="13" rx="1" fill="#f6c560"/>
+<rect x="64" y="-22" width="7" height="13" rx="1" fill="#f6c560"/>
+<rect x="77" y="-22" width="7" height="13" rx="1" fill="#f6c560"/>
+<rect x="90" y="-22" width="7" height="13" rx="1" fill="#f6c560"/>
+</g>
+<text x="174" y="278" font-size="19" fill="#445d62" text-anchor="middle">4 small square holes</text>
+<text x="174" y="304" font-size="19" fill="#445d62" text-anchor="middle">V4.1 and most 3½″ drives</text>
+<text x="480" y="278" font-size="19" fill="#445d62" text-anchor="middle">4 large round holes</text>
+<text x="480" y="304" font-size="19" fill="#445d62" text-anchor="middle">Common on 5¼″ drives</text>
+<text x="786" y="278" font-size="19" fill="#445d62" text-anchor="middle">15 contacts • L-shaped</text>
+<text x="786" y="304" font-size="19" fill="#445d62" text-anchor="middle">Doesn’t fit either socket</text>
+<text x="480" y="369" font-size="21" fill="#23383d" text-anchor="middle" font-weight="bold">Look at the end of the cable that plugs into the drive.</text>
+<text x="480" y="407" font-size="20" fill="#445d62" text-anchor="middle">Match the shape and check the drive’s power label before connecting.</text>
+</g>
+</svg>
