@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "adapter.h"
+#include "split_timing.h"
 #include "../../quality/check.h"
 
 // Apply endpoint-register toggle and clear-on-zero semantics between samples.
@@ -71,6 +72,22 @@ static void pma_register_path(void)
     MW_CHECK((endpoint_after(0xa800, endpoint) & 0x3030) == 0x1010);
 }
 
+static void split_timing(void)
+{
+    MW_CHECK( mw_startup_ready(MW_STARTUP_TICKS, 0, true));
+    MW_CHECK(!mw_startup_ready(MW_STARTUP_TICKS + 1, 0, true));
+    MW_CHECK(!mw_startup_ready(42, 42, false));
+    MW_CHECK(!mw_startup_ready(42, 41, true));
+    MW_CHECK(!mw_startup_ready(0, MW_TIMER_MASK, false));
+    MW_CHECK( mw_startup_ready(1, MW_TIMER_MASK, true));
+    MW_CHECK( mw_elapsed(1, MW_TIMER_MASK) == 2);
+    MW_CHECK(!mw_startup_ready(UINT32_MAX, MW_TIMER_MASK, true));
+    MW_CHECK(!mw_startup_ready(0, UINT32_MAX, false));
+    MW_CHECK( mw_tick_bucket(0) == 0 && mw_tick_bucket(1) == 0);
+    MW_CHECK( mw_tick_bucket(2) == 1 && mw_tick_bucket(3) == 1);
+    MW_CHECK( mw_tick_bucket(UINT32_MAX) == MW_TIME_BUCKETS - 1);
+}
+
 int main(void)
 {
     struct journal_clock clock   = {.last_tick = 1, .remaining_ticks = 4};
@@ -113,6 +130,7 @@ int main(void)
     for (unsigned i = 0; i < MW_SERIAL_CHARS; i++) {
         MW_CHECK(reply.packet[2 + i * 2] == serial[i] && !reply.packet[3 + i * 2]);
     }
+    split_timing();
     pma_register_path();
     return 0;
 }

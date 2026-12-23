@@ -1526,3 +1526,124 @@ A fresh observation confirmed the running SRAM fixture and advancing
 heartbeat. The complete 87,252-byte image then matched before reset.
 Stock preflight passed with the core running and debugging disabled.
 All 262,144 flash bytes matched both independent stock 1.6 backups.
+
+### M1 BOT acceptance review and integrated timing method
+
+2026-12-23 UTC · #24 and #25 · review base `21507df`. The target
+is the Greaseweazle V4.1 AT32F403A with private read-only SRAM media.
+Verified cached digests with `reference_cache.py arm.pdf rm.pdf bot.pdf usb2.zip`.
+References are BOT 1.0 §§5–6, USB 2.0 §§9.2.6.2–9.2.6.5, Arm DUI
+0553B §4.4 and Artery RM 2.06 §4.3.15 and system timer description.
+
+| Criterion | Evidence and scope |
+|---|---|
+| T-USB-01 | Rust wrapper tests cover signature, size, flags, LUN and CDB lengths. The independent thirteen-case table checks direction, data, halt, residue and CSW. Thumb replay exercises both storage interfaces, GET MAX LUN, reset and ordered endpoint clears while other transfers are pending. The preceding Windows trial covers bus recovery. Accept the M1 protocol test scope. A particular host need not issue both recovery sequences. |
+| T-SCSI-01 | [Command matrix](M1_COMMANDS.md), golden CDBs and negative vectors cover the planners. [Dual capacity trace](M1_DIRECT_IDENTITY.md#dual-capacity-trace-and-corrected-replay) records Windows formatting and capacity behavior on the earlier synthetic control. Keep control and integrated coverage separate. |
+| T-SEC-01 | Reproducible mutation campaign in `phase_order.rs` uses seed 0x24501398, all 256 opcodes, 16 lengths and eight variants each. Each of 24,576 invalid wrappers halts before planning. Each of 8,192 valid wrappers reaches both read-only planners. Check reply bounds, read extents, absence of write plans and reset recovery. No physical drive backend is reachable. This covers the M1 BOT boundary only. |
+
+Run `cargo test --locked --manifest-path mountweazle/crates/core/Cargo.toml`,
+`bash mountweazle/quality/host.sh check` and the ARM emulator
+`probe_window.py --emulate` with the documented environments. Four
+production/debug SCSI/UFI recovery replays passed. Keep asynchronous
+backend cancellation, physical writes and release qualification separate.
+
+The private timing build removes the one-shot phase error. Its 87,376
+bytes leave 10,928 bytes in the qualified 96 KiB window. SHA-256
+`03a84009c0f7f1228a5ff8b9075b8139a9a3d4a463ed058d9fb3acf808647b6d`.
+The 24-bit SysTick downcounter runs at the assumed HCLK/8 (27 MHz).
+Sample before stack painting, after memory and peripheral preparation,
+and after Rust initialization and attachment. Keep DADDR disabled until
+the clock and elapsed-time checks pass. The 50 ms regression budget is
+local to this probe. It is independent of USB request deadlines. The
+post-return check cannot interrupt a hung constructor. The emulator
+instruction cap and external idle check remain necessary. Multiple
+counter wraps are ambiguous.
+
+The exact-image replay rejected zero elapsed time and 1,350,001 ticks
+before enabling the device. It accepted 1,350,000 ticks and a single
+wrap. It also exercised 75 resets, storage overlap, CDC and write
+refusals. The first instrumentation build misread the direction byte as
+the LUN. A three-way INQUIRY check caught this before upload. Decode
+the high byte of PMA word six and keep separate opcode bitmaps per LUN.
+A set bit records receipt only. No payload or LBA is logged.
+
+The mailbox keeps 16 logarithmic bins per timing series. Bucket zero
+covers 0–1 ticks, buckets 1–14 cover [2^n, 2^(n+1)) and the final bucket
+includes all larger samples. Capture IRQ body through publication,
+foreground pickup, reset, EP0, other transfers and idle poll under
+PRIMASK separately. The service samples start in the handler and end
+after the Rust call returns. They include instrumentation and can include
+preemption. They exclude wire-to-IRQ delay. Idle poll samples exclude
+the final bookkeeping and unmask. These are internal latency samples.
+A bus trace would be needed to measure complete host request timing.
+
+### Integrated timing and host command observations
+
+Windows 11 build 26300, one powered V4.1 attachment, external supply,
+drive ribbon disconnected, no raw media or firmware writes. Private
+artifacts under `.session/split1077/split-adapter/phase1176/integrate1212/optionA/timing1398`.
+The private startup and IRQ wrappers use the shared
+[time checks](../../../mountweazle/probes/journal-sram/split_timing.h).
+The Rust service and command paths are unchanged from the review base.
+The measurement code is absent from the shipping build.
+
+Startup took 428,617 ticks (15.875 ms) through the attach check, with
+24,376 ticks (0.903 ms) before cold Rust initialization. Two adjacent
+counter reads differed by zero ticks at startup. This sets no bound on
+instrumentation overhead. Full upload readback, guards, an advancing
+heartbeat and zero idle USB activity preceded the cable connection.
+
+| Interval through safe removal | Samples | 99th percentile upper bound (µs) | Maximum ticks | Maximum (µs) |
+|---|---:|---:|---:|---:|
+| Handler body to token publication | 83,685 | 0.593 | 15 | 0.556 |
+| Handler sample to foreground pickup | 83,685 | 4.741 | 146 | 5.407 |
+| Bus reset | 2 | — | 772 | 28.593 |
+| EP0 | 1,116 | 37.926 | 2,552 | 94.519 |
+| Other endpoints | 82,567 | 75.852 | 4,622 | 171.185 |
+| Masked foreground poll | 82,529 | 37.926 | 1,812 | 67.111 |
+
+The two resets occurred during enumeration. No further reset occurred
+through concurrent traffic or ejection. Per-endpoint maxima in descriptor
+order EP0–7 were 2552, 309, 1070, 944, 1305, 2302, 3994 and 4622 ticks.
+The longest interval was diagnostic OUT. The final count was 1,317
+re-pends and 85 empty entries, including 76 empty entries before the
+host workload. No fixture fault or guard failure occurred. Treat empty
+entries as residual overhead. Endpoint samples record the selected
+endpoint at dispatch and cannot count completed host transfers.
+
+The reset sample is below USB 2.0 §9.2.6.2's 10 ms recovery interval.
+EP0 service intervals are short compared with the 50 ms SetAddress
+status limit in §9.2.6.3. Neither comparison proves an entire control
+transfer deadline. There was no independent bus analyzer, clock
+calibration or nesting measurement. Use these observations for the
+integrated M1 timing baseline only. Keep cold boot, power compliance,
+worst-case response and physical drive scheduling separate.
+
+* The host verified two complete matching reads each of A: (1.44 MB)
+  and B: (720 KB). Both disk hashes and the composite identity matched
+  the previous restart control. All 13 letterless diagnostic files
+  matched. All 512 COM5 STATUS replies arrived before either disk
+  worker finished. Normal safe eject succeeded on the first request.
+* Both floppy LUNs received opcodes 00, 03, 12, 1A, 23, 25 and 28 hex.
+  Diagnostics received 03, 12, 1A, 23, 25, 28 and 85 hex. Receipt of
+  85h does not establish support for it. See the [command matrix](command-compliance.csv).
+  Write and format evidence comes from separate disposable RAM tests.
+  Windows did not exercise every optional command in this run.
+* Windows Shell reported System.IsPinnedToNameSpaceTree false for
+  both floppy drives and true for C: and G:. Explorer listed the two
+  floppies under This PC in the main pane. Sidebar presence is a poor
+  test of enumeration or readability. No shell settings were changed.
+
+MW-SEC-01 review covered usb-packet-capacity and usb-lifetime. Replayed
+bounded parsing, rejection before data transfer, reset invalidation and
+ordered rearming. The probe stores only timing and command metadata.
+No flash, physical media, host policy or service changes were needed.
+
+After safe eject and confirmed disconnection the complete SRAM image
+matched. The guarded reset restored the stock vector table, running core
+and disabled debug state. Preflight passed and the read-only comparison
+of all 262,144 flash bytes matched both independent stock 1.6 backups.
+Local checks passed 239 Rust tests, Clippy with warnings denied, the
+readability pass, GCC and Clang checks, sanitizers and 100,000 PMA
+fuzzer runs. LLVM coverage reached all 18 branches in the timing helper.
+The host tests and private timing code add no release image bytes.

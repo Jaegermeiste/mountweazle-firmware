@@ -125,25 +125,33 @@ ARM replay. Those are three steps within the first #25 subtask. The
 remaining acceptance check requires bounded startup and measured timing
 on the integrated image. Repeating the smaller control cannot close it.
 
+2026-12-23 UTC · #24/#25 · [Protocol review](engineering/M1_SPLIT_USB.md#m1-bot-acceptance-review-and-integrated-timing-method)
+and [integrated timing](engineering/M1_SPLIT_USB.md#integrated-timing-and-host-command-observations).
+The M1 BOT evidence is ready for gate review. The guarded private image
+enabled USB after 15.875 ms of startup work. Two bus resets occurred
+during enumeration and none during concurrent reads, CDC or safe eject.
+The first #25 subtask now has a measured SRAM baseline. This does not
+qualify production startup or certify worst-case timing.
+
 ### M1 remaining work and operator time · 2026-12-23 UTC
 
-Eight open packages plus parent #3. About 85% complete by estimated effort.
-There are 16 remaining subtasks. Each numbered issue below is one package. Bullets separate subtasks.
+Eight open packages plus parent #3. About 87% complete by estimated effort.
+There are 14 remaining subtasks. Each numbered issue below is one package. Bullets separate subtasks.
 These estimates do not change requirements, gates or issue status.
 
 | Issue | Estimate | Left | Remaining work | Cabling | Required UAC |
 |---|---:|---:|---|---:|---:|
-| #24 | 98% | 1 | Review live bus recovery and emulated class reset for BOT acceptance | 1 | 0 |
-| #25 | 93% | 2 | Bounded startup and physical Rust timing • fallback path | 1 | 0 |
+| #24 | 100% of SRAM scope | 0 | BOT evidence ready for gate review under #11 | 0 | 0 |
+| #25 | 96% | 1 | Fallback path and Flux protocol isolation | 0 | 0 |
 | #26 | 100% of SRAM scope | 0 | Evidence ready for gate review under #11 | 0 | 0 |
 | #27 | 70% | 4 | Size rings under load • durable driver • archive critical records • interrupted journal recovery | 0 | 0 |
 | #28 | 70% | 4 | Publish snapshots • activation and rollback • migration and backup • power-loss recovery | 0 | 0 |
 | #29 | 100% of SRAM scope | 0 | Powered sleep and restart evidence ready for review under #11 | 0 | 0 |
 | #52 | 55% | 3 | Settings walkthrough • errors and restore • verify guide against supported build | 0 | 0 |
 | #11 | 65% | 2 | Reconcile evidence and outstanding limitations • owner exit review | 0 | 0 |
-| Total | ~85% | 16 | | 2 | 0 |
+| Total | ~87% | 14 | | 0 | 0 |
 
-The table at `6be3597` estimated 77% with 24 subtasks left. Eight have
+The table at `6be3597` estimated 77% with 24 subtasks left. Ten have
 since passed on the private SRAM path. [Integrated USB evidence](engineering/M1_SPLIT_USB.md)
 covers #24 EP0 and reset handling, #25 concurrent console and storage,
 and #29 Windows identity on powered reconnect. [Windows staging evidence](engineering/M1_DIAGNOSTIC_INTEGRATION.md#guarded-arm-staging-on-windows)
@@ -153,18 +161,19 @@ verified generated links across reset. The grouped
 [BOT recovery and Windows identity trial](engineering/M1_SPLIT_USB.md#bot-case-2-through-ep0-with-both-storage-interfaces-active)
 covered #25 functional reset and resume and #29 powered sleep and restart.
 Windows recovered through bus resets. The targeted BOT class reset and
-ordered endpoint clears passed in emulation. #24 remains under review. No issue closure is implied.
+ordered endpoint clears passed in emulation. The subsequent #24 review and #25 timing trial are recorded above.
+No issue closure is implied.
 
 For continuity, distribute the remaining 23 percentage points at that
-baseline evenly across its 24 subtasks. With 16 left, 100 − 23 × 16 / 24
-rounds to 85%. This is a planning approximation. Durability work may
+baseline evenly across its 24 subtasks. With 14 left, 100 − 23 × 14 / 24
+rounds to 87%. This is a planning approximation. Durability work may
 take longer per task. Issue estimates are independent judgments. Record
 scope changes separately before revising this baseline.
 
-The two cabling estimates cover #25 timing and a conditional #24
-follow-up if acceptance review identifies a gap. Group these on one
-attachment if compatible. No elevation is planned. Eject vetoes may
-need separate approval. Two further subtasks (#27 and #28) may require
+No further cable changes or elevation are scheduled for the current
+SRAM plan. Start #25 fallback verification offline. If a live Flux
+comparison is needed, budget one additional connection and safe eject.
+Two further subtasks (#27 and #28) may require
 operator power cycling with USB already disconnected. Any flash work
 requires separate approval.
 
