@@ -127,51 +127,49 @@ on the integrated image. Repeating the smaller control cannot close it.
 
 ### M1 remaining work and operator time · 2026-12-23 UTC
 
-Eight open packages plus parent #3. About 83% complete by estimated effort.
-There are 18 remaining subtasks. Each numbered issue below is one package. Bullets separate subtasks.
+Eight open packages plus parent #3. About 85% complete by estimated effort.
+There are 16 remaining subtasks. Each numbered issue below is one package. Bullets separate subtasks.
 These estimates do not change requirements, gates or issue status.
 
 | Issue | Estimate | Left | Remaining work | Cabling | Required UAC |
 |---|---:|---:|---|---:|---:|
-| #24 | 96% | 1 | Integrated BOT acceptance including live recovery | 1 | 0 |
-| #25 | 89% | 3 | Bounded startup and physical Rust timing • fallback path • reset and resume | 2 | 0 |
+| #24 | 98% | 1 | Review live bus recovery and emulated class reset for BOT acceptance | 1 | 0 |
+| #25 | 93% | 2 | Bounded startup and physical Rust timing • fallback path | 1 | 0 |
 | #26 | 100% of SRAM scope | 0 | Evidence ready for gate review under #11 | 0 | 0 |
 | #27 | 70% | 4 | Size rings under load • durable driver • archive critical records • interrupted journal recovery | 0 | 0 |
 | #28 | 70% | 4 | Publish snapshots • activation and rollback • migration and backup • power-loss recovery | 0 | 0 |
-| #29 | 95% | 1 | Integrated sleep and restart | 1 | 0 |
+| #29 | 100% of SRAM scope | 0 | Powered sleep and restart evidence ready for review under #11 | 0 | 0 |
 | #52 | 55% | 3 | Settings walkthrough • errors and restore • verify guide against supported build | 0 | 0 |
 | #11 | 65% | 2 | Reconcile evidence and outstanding limitations • owner exit review | 0 | 0 |
-| Total | ~83% | 18 | | 4 | 0 |
+| Total | ~85% | 16 | | 2 | 0 |
 
-The table at `6be3597` estimated 77% with 24 subtasks left. Six have
+The table at `6be3597` estimated 77% with 24 subtasks left. Eight have
 since passed on the private SRAM path. [Integrated USB evidence](engineering/M1_SPLIT_USB.md)
 covers #24 EP0 and reset handling, #25 concurrent console and storage,
 and #29 Windows identity on powered reconnect. [Windows staging evidence](engineering/M1_DIAGNOSTIC_INTEGRATION.md#guarded-arm-staging-on-windows)
 covers #26 protected staging and the GUI save and remount. The final #26
 [RAM repair trial](engineering/M1_DIAGNOSTIC_INTEGRATION.md#integrated-fat-repair-on-usb-reset)
-verified generated links across reset. Sleep, restart
-and final BOT recovery remain separate. No issue closure is implied.
+verified generated links across reset. The grouped
+[BOT recovery and Windows identity trial](engineering/M1_SPLIT_USB.md#bot-case-2-through-ep0-with-both-storage-interfaces-active)
+covered #25 functional reset and resume and #29 powered sleep and restart.
+Windows recovered through bus resets. The targeted BOT class reset and
+ordered endpoint clears passed in emulation. #24 remains under review. No issue closure is implied.
 
 For continuity, distribute the remaining 23 percentage points at that
-baseline evenly across its 24 subtasks. With 18 left, 100 − 23 × 18 / 24
-rounds to 83%. This is a planning approximation. Durability work may
+baseline evenly across its 24 subtasks. With 16 left, 100 − 23 × 16 / 24
+rounds to 85%. This is a planning approximation. Durability work may
 take longer per task. Issue estimates are independent judgments. Record
 scope changes separately before revising this baseline.
 
-Cabling counts subtasks needing a connection, including shared setups.
-Plan to combine #24, #25 and #29 on one read-only image. Allow roughly 1–3 sessions
-with one connect and disconnect per session, plus reconnects. Budget
-0–2 optional elevated port cycles if selected. Unexpected eject vetoes may
-need separate approval. Sleep and restart overlap #29. Two further
-subtasks (#27 and #28) may require operator power cycling with USB already
-disconnected. Any flash work requires separate approval. No live action
-is needed for the offline adapter.
+The two cabling estimates cover #25 timing and a conditional #24
+follow-up if acceptance review identifies a gap. Group these on one
+attachment if compatible. No elevation is planned. Eject vetoes may
+need separate approval. Two further subtasks (#27 and #28) may require
+operator power cycling with USB already disconnected. Any flash work
+requires separate approval.
 
-Group compatible trials by default. Prepare all images and checks offline
-before asking for the first connection. On the read-only attachment,
-collect identity, BOT and concurrent console evidence together, then
-reuse the reconnect for reset and identity checks. Capture sleep and
-restart results last. Preserve the GUI and recovery evidence. Combine independent power-loss cases only after each has a
+Prepare all images and checks offline before requesting a connection.
+Combine independent power-loss cases only after each has a
 verified recovery checkpoint. Preserve safe eject and stock reset between
 images even when that costs another cable change.
 

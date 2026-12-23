@@ -1466,3 +1466,63 @@ eject. On refusal, leave USB connected, capture the event, wait about
 stop and report the veto. Verify successful removal before unplugging.
 All four recent retries succeeded with Windows Search running. No
 service change, forced dismount or firmware workaround is indicated.
+
+### BOT case 2 through EP0 with both storage interfaces active
+
+M1 #24/#25/#29, MW-USB-01/03, MW-SCSI-01, MW-SEC-01. Development base
+`22a58fa`. The pinned USB-IF MSC BOT 1.0 digest matched the reference
+manifest. See §§5–6, table 6.1 and Reset Recovery in §5.3.4.
+
+The new Thumb regression presents a no-data CBW for INQUIRY on each
+interface in turn. It checks the tag, zero residue and phase-error CSW,
+both halts, the addressed class reset, IN and OUT clears and the status
+ACKs through EP0. An independent CDC reply and sibling boot-sector read
+must survive unchanged. Both interfaces then complete TEST UNIT READY.
+Both SCSI and UFI emulator profiles passed in production and debug.
+Peak IRQ plus service was 5,453 model instructions in these read-only
+profiles. No firmware or memory layout change is required by this test.
+
+A separate 87,252-byte private V4.1 image leaves 11,052 bytes of the
+96 KiB window free. For one successful no-data drive A readiness command
+only, the device planner supplied a one-byte IN intent. The normal BOT
+implementation produced the phase error. The test hook is absent from
+repository builds. It has no host configuration command or write path.
+The local replay verified recovery, repeated readiness, read-only storage
+and guard checks across 75 bus resets. See the [loader incident and
+verification procedure](STOCK_BENCH.md#launch-address-verification-after-relinking).
+
+After the corrected release Windows 11 build 26300 enumerated the
+read-only split controller using the private test PID. Two reset
+indications preceded the injected readiness phase disagreement. The
+trace saw exactly one phase-error CSW completion, clear-feature requests,
+zero Bulk-Only Mass Storage Reset requests and two more bus reset
+indications. Both LUNs then served commands. This establishes recovery
+via a bus reset on this host. It does not establish that Windows followed
+the targeted §5.3.4 sequence. Targeted ordered clears with both sibling
+interfaces active remain emulator evidence.
+
+Before and after Windows sleep, the composite, both USBSTOR interfaces,
+floppy children, diagnostic volume and COM5 retained their identities.
+The storage device names obtained from the interfaces mapped A: to
+1.44 MB and B: to 720 KB. The fixed diagnostic partition stayed letterless
+and all 13 reference files matched. Each pass compared two complete
+reads per floppy and 512 concurrent CDC STATUS replies. Windows recorded
+Kernel-Power events 42 and 107 six seconds apart. The board remained
+externally powered, its heartbeat advanced and the reset count stayed
+at four. This is a functional resume check only. It does not qualify
+suspend current, independent USB power loss or remote wake.
+
+The Windows boot time advanced on restart with external GW power
+maintained. The same identities, A: and B: mapping, letterless volume,
+COM5 and all 13 diagnostic files matched again. Both complete reads of
+each floppy matched the earlier disk hashes. Across the three passes,
+1,536 concurrent CDC STATUS replies passed. The reset count rose from
+four to seven during restart and stayed at seven during verification.
+The phase error occurred only once across the entire attachment.
+Windows accepted the first safe eject request.
+
+After disconnection the first recovery process ended without a result.
+A fresh observation confirmed the running SRAM fixture and advancing
+heartbeat. The complete 87,252-byte image then matched before reset.
+Stock preflight passed with the core running and debugging disabled.
+All 262,144 flash bytes matched both independent stock 1.6 backups.

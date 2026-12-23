@@ -1044,6 +1044,51 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile,
         check_status(residue, status_code)
         complete(6)
 
+    # BOT case 2 (Hn < Di). The no-data wrapper conflicts with INQUIRY.
+    # Recover through actual EP0 completions while the other interface
+    # holds a full boot sector and CDC has an unacknowledged reply.
+    for interface, tx, rx, peer in ((2, 4, 5, 6), (3, 6, 7, 4)):
+        read_boot()
+        complete(peer + 1)
+        inject(208, 11, b"STOP\n")
+        complete(2)
+        step()
+        assert packet(272, 13) == b"OK stopped\r\n"
+        request_tag = FLOPPY if tx == 4 else DIAGNOSTIC
+        width = 12 if ufi and tx == 4 else 6
+        inquiry = bytes([0x12, 0, 0, 0, 36, 0])
+        inject(rx * 64 + 80, rx * 4 + 3,
+               struct.pack("<4sIIBBB16s", b"USBC", request_tag, 0, 0, 0, width, inquiry))
+        complete(rx)
+        assert packet(tx * 64 + 80, tx * 4 + 1) == struct.pack("<4sIIB", b"USBS", request_tag, 0, 2)
+        complete(tx)
+        assert peripheral[ep(tx)] & 0x30 == 0x10
+        assert peripheral[ep(rx)] & 0x3000 == 0x1000
+        assert command(0x21, 0xff, interface) == send
+        ack()
+        for address in (tx | 0x80, rx):
+            assert command(2, 1, address) == send
+            ack()
+        assert peripheral[ep(rx)] & 0x3000 == 0x3000
+        assert packet(272, 13) == b"OK stopped\r\n"
+        complete(3)
+        peer_index = (peer - 4) // 2
+        offset, count, peer_tag = channels[peer_index]
+        recovered = bytearray()
+        for _ in range(packets):
+            recovered.extend(packet(offset, count))
+            complete(peer)
+        assert recovered == reference[peer_index]
+        assert packet(offset, count) == struct.pack("<4sIIB", b"USBS", peer_tag, 0, 0)
+        complete(peer)
+        request(0, 0, bytes(6))
+        for endpoint in (5, 7):
+            complete(endpoint)
+        for endpoint, (offset, count, tag) in zip((4, 6), channels):
+            assert packet(offset, count) == struct.pack("<4sIIB", b"USBS", tag, 0, 0)
+            complete(endpoint)
+    print("BOT case 2: both EP0 recovery sequences retained sibling reads and CDC")
+
     for interface, tx, rx, peer in ((2, 4, 5, 6), (3, 6, 7, 4)):
         for active_in in (False, True):
             for race in (False, True):

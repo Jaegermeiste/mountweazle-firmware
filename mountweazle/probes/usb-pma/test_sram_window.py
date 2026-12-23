@@ -12,6 +12,19 @@ def sample(size=window.WINDOW, handler=window.BASE + window.VECTORS.size + 1):
 
 
 class WindowTests(unittest.TestCase):
+    def test_launch_tracks_relocated_reset_handler(self):
+        memory = {}
+        for vector in (0x2000EA99, 0x2000EA55):
+            image = sample(handler=vector)
+            with patch.object(window, "INTEGRATED", sha256(image).hexdigest()):
+                entry = window.transfer(image, None, memory.__setitem__, memory.__getitem__)
+                self.assertEqual(entry, vector - 1)
+                self.assertEqual(window.launch_pc(vector, entry), entry)
+        with self.assertRaises(ValueError):
+            window.launch_pc(0x2000EA55, 0x2000EA98)
+        with self.assertRaises(ValueError):
+            window.launch_pc(0x2000EA54)
+
     def test_unapproved_payload_never_writes(self):
         for image in (b"", sample(), sample()[:-1], sample() + bytes(4)):
             memory = {}

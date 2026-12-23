@@ -52,14 +52,26 @@ def payload(image, spans=None):
     return words
 
 
+def launch_pc(reset_vector, observed_pc=None):
+    """Convert a validated Thumb reset vector and reject stale PC readback."""
+    if not reset_vector & 1:
+        raise ValueError("reset vector lacks Thumb bit")
+    entry = reset_vector & ~1
+    if observed_pc is not None and observed_pc != entry:
+        raise ValueError("PC does not match the reset vector")
+    return entry
+
+
 def transfer(image, spans, write_word, read_word):
     """Run only against an isolated, halted adapter. Any error forbids launch."""
     plan = payload(image, spans)
+    vector = plan[BASE + WORD_BYTES]
     for address, word in plan.items():
         write_word(address, word)
     for address, word in plan.items():
         if read_word(address) != word:
             raise ValueError(f"readback mismatch at {address:#x}")
+    return launch_pc(vector)
 
 
 if __name__ == "__main__":

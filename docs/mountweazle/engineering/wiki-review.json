@@ -1,12 +1,12 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-23 · #52 reviewed recovery, safe eject and editing. Generated FAT repair runs in the private writable diagnostic probe. No user action or supported configuration changed. Keep declining host repairs.",
+  "review": "2026-12-23 · #52 reviewed safe eject, startup and troubleshooting. Private SRAM loader safeguards and read-only BOT recovery measurements do not change supported user behavior.",
   "reviewed": {
     "artwork": "ba65debb6563b1729561687eca07a760c683b0448633869a42aba119d4fc38fc",
-    "engineering": "fc596ac76184c6c97bf8b8ba528a3ff29600f95b73d26a43dddb5394c45a0a47",
+    "engineering": "53a2550b2ab507eb1acd1b22ad28cf3e9e8468b0a1ccef9ce6f0a4b677b21c66",
     "firmware": "539c0adbdd41d0e32d8db206a635efae29c9b067d74747cd32fe8d6b2e2a8bda",
     "project and support": "8e24b53c2d5697062bad4a3f904adc2f568e03baed5efad50798df6e45d7c149",
-    "tools and delivery": "bde0fad1c3b2b5ce64b397674f60464409b4b446680124ba81eb3692a55b4818",
+    "tools and delivery": "ae2dab0a704bd40a3aeca385504c4c6ebd3ecfcde1a3b88cde9bd316a169c7ea",
     "wiki": "1d94ff80f573209a7dc80a566b833a0019619aea"
   },
   "media": {
