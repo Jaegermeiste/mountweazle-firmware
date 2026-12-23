@@ -849,3 +849,54 @@ fn repeated_critical_readback_failure_preserves_retained_report() {
     );
     assert_eq!(slot.recover(&mut copy).unwrap().unwrap().text(), CRASH_TEXT);
 }
+
+/// Synthetic USB fault storm. While no write window exists, traffic
+/// may fill the routine queue but must not consume the critical reserve.
+#[test]
+fn closed_window_preserves_controller_fault_through_routine_overload() {
+    use mountweazle_core::telemetry::ControllerLog;
+    const BURSTS   : u64 =         32;
+    const MINUTE_US: u64 = 60_000_000;
+    let mut log     = ControllerLog::new(41, pools());
+    let mut nor     = Nor::default();
+    let mut scratch = [0; PAGE_BYTES];
+
+    for burst in 0..BURSTS {
+        assert!(log.sample(burst * MINUTE_US));
+        log.emit(Kind::BotReset);
+        assert_eq!(
+            log.poll(burst, false, &mut nor, &mut scratch).unwrap(),
+            None
+        );
+    }
+
+    log.emit(Kind::UsbControllerFault);
+    assert!(log.pools.service(Pool::Routine).dropped() > 0);
+    assert!(nor.starts.is_empty());
+    let pending = log.pools.service(Pool::Critical).volatile_event(0).unwrap();
+    assert_eq!(pending.kind,      Kind::UsbControllerFault);
+    assert_eq!(pending.uptime_us, (BURSTS - 1) * MINUTE_US);
+    let mut drained = false;
+
+    for tick in BURSTS..BURSTS + 64 {
+        let Some((pool, _)) = log.poll(tick, true, &mut nor, &mut scratch).unwrap() else {
+            drained = true;
+            break;
+        };
+
+        if tick == BURSTS {
+            assert_eq!(pool, Pool::Critical);
+        }
+    }
+
+    assert!(drained);
+    assert_eq!(
+        log.pools
+            .service(Pool::Critical)
+            .workload()
+            .committed_events,
+        1
+    );
+    assert!(log.pools.service(Pool::Routine).workload().committed_events > 0);
+    assert!(log.pools.quarantined().is_none());
+}

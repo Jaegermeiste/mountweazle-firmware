@@ -14,6 +14,16 @@ use mountweazle_core::{
     const ARM          : u32 = 3;
 pub type  Image              = [u32; SPLIT_PMA_BYTES / 2];
 
+/// Even a CDC-only turn must reject an aliased storage descriptor.
+#[cfg(split_probe)]
+pub fn valid(words: &Image) -> bool {
+    unsafe extern "C" {
+        fn mw_split_layout(words: *const u32, bytes: u32) -> bool;
+    }
+    // SAFETY: synchronous reads from a complete stopped table.
+    unsafe { mw_split_layout(words.as_ptr(), LOGICAL_BYTES) }
+}
+
 unsafe extern "C" {
     fn mw_split_plan(words: *const u32, bytes: u32, register: u16, address: u8, action: u32)
     -> u16;

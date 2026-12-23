@@ -576,3 +576,58 @@ fn writable_geometry_stops_at_the_last_side_and_preserves_its_neighbor() {
         }
     }
 }
+
+/// #29. Reproduce the media byte discrepancy on both supported RAM
+/// profiles. Never infer one FAT copy from another or "repair" a host byte.
+#[test]
+fn formatted_media_preserves_independent_host_descriptor_bytes() {
+    const BPB_MEDIA: usize = 21;
+    const FAT_START: u8    =  1;
+
+    for profile in ["UFI", "SCSI"] {
+        for (medium, blocks, fat_sectors) in [
+            (Medium::Synthetic720,  1440u32, 3),
+            (Medium::Synthetic1440,    2880, 9),
+        ] {
+            let     locations  = [(0, BPB_MEDIA), (FAT_START, 0), (FAT_START + fat_sectors, 0)];
+            let mut slots      = [Sector::EMPTY; 3];
+            let mut disk       = attach(profile, "Floppy")
+                                     .ram_floppy(0, medium, false, &mut slots)
+                                     .unwrap();
+            let mut parameters = TRACK;
+            parameters[1] = 0xa0;
+            parameters[4..8].copy_from_slice(&blocks.to_be_bytes());
+            assert_eq!(
+                run(&mut disk, &FORMAT, &mut parameters),
+                Ok(parameters.len())
+            );
+            let mut read  = padded(&READ);
+            let mut write = padded(&WRITE);
+
+            let width = if profile == "UFI" {
+                read.len()
+            } else {
+                READ.len()
+            };
+
+            for markers in [[0xf9; 3], [0; 3], [0xf9, 0, 0xf9], [0, 0xf9, 0]] {
+                let mut expected = [[0; BLOCK]; 3];
+
+                for (index, (sector, offset)) in locations.into_iter().enumerate() {
+                    write[5] = sector;
+                    expected[index].fill(sector + 1);
+                    expected[index][offset] = markers[index];
+                    let mut input = expected[index];
+                    assert_eq!(run(&mut disk, &write[..width], &mut input), Ok(BLOCK));
+                }
+
+                for (index, (sector, _)) in locations.into_iter().enumerate() {
+                    read[5] = sector;
+                    let mut output = [0; BLOCK];
+                    assert_eq!(run(&mut disk, &read[..width], &mut output), Ok(BLOCK));
+                    assert_eq!(output,                                      expected[index]);
+                }
+            }
+        }
+    }
+}

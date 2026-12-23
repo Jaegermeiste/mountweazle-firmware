@@ -1348,3 +1348,62 @@ wrappers. It records neither opcode nor LUN. Keep the cause unresolved.
 Final safe eject and physical disconnect succeeded. SWD confirmed the
 return to the stock vector table, running core and disabled debug.
 Independent stock preflight passed after each fixture.
+
+## Offline replay of the 1.2 MB format and rejected OUT controls
+
+2026-12-23 UTC, development base `f0b32da`, #24 and #29, T-USB-01/02.
+The earlier Windows results remain unresolved. No Windows commands,
+physical drives, SWD or board changes were involved in this replay.
+
+- The private ARM experiment above (SHA-256 starting `ace064c6`) used a
+  separate volatile overlay. Checked the original binary hash, emulated
+  all 160 track formats, then wrote and read LBAs 0, 1, 8 and 15 from
+  each saved image through BOT. Each read matched. The three descriptor
+  positions preserved F9 in the original and 00 in the failed format.
+  For each input and descriptor sector, abort a replacement after 0,
+  64, …, 448 bytes. All 48 interruptions retained the prior sector.
+  The second synthetic drive's boot sector stayed unchanged.
+- Separately, the original overlay source rebuilt on the host reproduced
+  all 2,400 sectors of each snapshot from a fresh format and replay of
+  non-fill sectors. Snapshot SHA-256 values were
+  `beedbc1f89aeecf8e834707ac9565b04e710bae1ff07e3e81b62b391ac19bf3c`
+  before and
+  `1e9fb521f5766e56870426f17f618ecf7d7b01144b0cebd1a4290aef0592eca5`
+  after. This reconstructs final contents only. The original Windows
+  request stream and write order are unknown.
+- The current [RAM command regression](../../../mountweazle/crates/core/tests/commands/floppy.rs)
+  checks independent BPB and FAT markers on both writable profiles
+  (720 KB and 1.44 MB), with SCSI and UFI. The existing refusal of
+  1.2 MB in this writer remains intentional. The private overlay has
+  different capabilities.
+
+### Next live comparisons, private synthetic media only
+
+Two offline builds fit the original 8,192-byte private loader. Each
+passed its ARM simulation and 16 mock loader scenarios. The simulated
+register access bounds match each new image's exact extent. No live
+readback, timing or driver result follows from these checks.
+
+| Fixture | Bytes | SHA-256 |
+|---|---:|---|
+| 1.2 MB marker probe | 7,960 | `43cc198050c218596b31d3305a3d8dd32e6a2ffcb8159b53f639b8a8492f4fd0` |
+| Three read-only LUNs | 6,244 | `3f87a2072ba19c8f55539da7a16d6f796938feb616b595a3026b5987a5ca5a44` |
+
+1. On approval, repeat the previously qualified isolated 1.2 MB trial.
+   Replace the retired capacity trace with first byte, last byte and a
+   saturating count immediately before overlay submission for the three
+   marker positions only. Compare with the raw result, CSW, stored and
+   full counters. Simulation reported F9 then 00 per position
+   (two observations total). A failed submit is not a committed sector.
+   Do not patch the media byte or permit host repair.
+2. For the three-LUN control, retain reset count, LUN, CDB length,
+   opcode and transfer length for the first 16 rejected OUT wrappers.
+   The synthetic WRITE(10) refusals recorded the expected three distinct
+   LUNs and lengths. No file payload was retained. Invalid wrappers can
+   contain meaningless header fields. A future capture cannot establish
+   the cause of the historical rejection without matching evidence.
+
+Both controls use the previous shared interface and private test identity.
+They cannot establish split-interface binding. Keep private images and
+host-specific captures outside Git. Require fresh isolation, stock and
+identity checks, normal eject and verified stock recovery for each trial.

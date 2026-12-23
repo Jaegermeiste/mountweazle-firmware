@@ -118,13 +118,88 @@ uses the original bank checks. A successful copy cannot retire a ticket.
   entries passed. Neither measurement gives total integrated flash or
   stack cost.
 
-## Next qualification
+## Retained ARM foreground loop, 2026-12-23 UTC
 
-Retain both channels in one Thumb fixture. Drive the register plans and
-ACKs from a bounded foreground loop, inject interrupts and reset under
-CDC load, measure flash and stack, then emulate before an SRAM trial.
-Compare SCSI and UFI driver selection, reconnect,
-sleep, restart, diagnostics access and recovery on the same host. Capture
-the selected INF and CDB lengths. Stop on missing binding. No forced driver
-installation. Keep the previous identity results separate and the 1.2 MB
-format failure open.
+Local M1 experiment on development base `f0b32da` against the same
+`e6396e9` stock source archive. #24–29, MW-USB-01/02/03, MW-SCSI-01,
+MW-DIAG-01/04, MW-LOG-01/02, MW-CFG-01/02 and MW-SEC-01. Same ADRs,
+USB references and safety limits as above. The official USB identity
+remains unassigned. No change to Mount or Flux defaults.
+
+The [foreground loop](../../../mountweazle/probes/usb-pma/split_loop.rs)
+gives each ready storage pipe one packet and the console one turn.
+A completed IN requires its original ticket. A caller must serialize
+observations, drain on error and discard all returned work superseded by
+reset. The full table check also covers a CDC-only turn. The
+[fixture](../../../mountweazle/probes/usb-pma/split_fixture.rs) supplies
+stopped observations, simulated ACKs and clear-halt readback. Its harness
+uses no hardware vectors, flash programming, drive selection or media.
+Only the frozen synthetic floppy boot sector at LBA 0 and the diagnostic
+FAT boot sector at LBA 2048 are provided as block data. Reject unsupported
+operations and drain. This is an incomplete command backend.
+
+Run `python3 -Bu mountweazle/probes/journal-sram/probe_window.py --emulate`
+with the pinned emulator environment. Production and debug passed.
+The [independent emulator checks](../../../mountweazle/probes/journal-sram/emulate_split.py)
+cover both SCSI and UFI floppy CDBs, SCSI diagnostics, INQUIRY, both
+512-byte reads with staggered ACKs, exact boot bytes, tagged status,
+OUT rearm, CDC backpressure, diagnostic class reset, clear IN then OUT,
+post-reset traffic, stale completions and a corrupt notification bank.
+Reset superseded simultaneous completions at each of eight data packet
+boundaries and at status. These are deterministic schedules. IRQ races,
+electrical timing, host binding, throughput and suspend remain unmeasured.
+
+| Retained comparison | Flash / 131,072 B | Static SRAM / 32,768 B | Flash free | Static free |
+|---|---:|---:|---:|---:|
+| Shared production | 64,660 | 21,856 | 66,412 | 10,912 |
+| Split production | 73,408 | 26,416 | 57,664 | 6,352 |
+| Shared debug | 66,268 | 21,984 | 64,804 | 10,784 |
+| Split debug | 75,016 | 26,544 | 56,056 | 6,224 |
+
+The additional link retains shared code for comparison. The 8,748-byte
+code increase includes the emulator entry points. State replaces 296
+bytes with 752, adds 1,032 for two sectors and cursors, and reserves a
+separate 3,072-byte startup stack. The link reuses the FAT workspace.
+No new heap, DMA channel, timer, endpoint beyond EP7, flash partition or
+change to the 128 KiB stream and 64 KiB upper arena. The linker still
+accounts for 8,192 bytes of upper storage. PMA remains 592 logical bytes.
+
+The initial combined constructor peaked at 3,064 bytes. Separating startup
+phases and adding frozen sectors measured 2,108 of 3,072 bytes on both
+builds. Polling on the linked thread stack peaked at 756 of 1,024 bytes.
+The 268-byte margin excludes callers and preemption. Only the emulator
+sets the separate startup SP. A real entry sequence and its guard must be
+qualified before deployment. The initial 500,000-instruction limit stopped
+in CRC calculation. The harness now bounds startup at two million and
+each poll at 100,000 instructions and requires a normal return. Neither
+image is for the stock updater or the 8 KiB SRAM loader.
+
+### Related acceptance checks
+
+- [Settings](../../../mountweazle/crates/core/tests/settings.rs) tested 257
+  byte cuts from SCSI with diagnostics to UFI with diagnostics disabled.
+  Each attachment used one generation. An acknowledged RECOVER command,
+  bus reset and drain restored diagnostic visibility independently.
+  An unrequested recovery configuration was refused.
+- [Journal](../../../mountweazle/crates/core/tests/journal_pools.rs) held
+  writes closed across 32 simulated minute boundaries. Routine history
+  overflowed. A critical USB fault remained queued and committed first
+  when the simulated window opened. No target wear or timing inference.
+- [Formatting replay and bench controls](M1_DIRECT_IDENTITY.md#offline-replay-of-the-12-mb-format-and-rejected-out-controls)
+  narrow the two outstanding shared-interface Windows observations.
+- Host check and sanitizer jobs, Rust check, coverage and branch gates,
+  formatter tests and ShellCheck passed locally. The Rust check now
+  lints the explicit Thumb split configuration. Six existing sizing roots
+  expect the argument-count lint to preserve their independent inputs.
+  There are no new exceptions on the split code.
+
+### Open gates
+
+Use a separately reviewed private trial for USB binding. Connect real
+endpoint completion events, implement full command responses, establish
+startup stack ownership and qualify timing before any integrated trial.
+Compare SCSI and UFI INF selection, CDB lengths, reconnect, sleep and
+restart. Keep the shared Windows results distinct. Stop on missing
+binding and do not force a driver. Integrated diagnostic edits, durable
+acknowledgement, journal and settings power interruption still require
+target evidence. Keep #3 and #11 open through evidence review.

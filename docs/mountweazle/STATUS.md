@@ -1,6 +1,6 @@
 # Status and evidence ledger
 
-Updated 2026-12-22. Requirements Baseline 1.0 was approved 2026-12-10. The owner accepted the M0 software feasibility gate. M1 host-side transport work has started. The GitHub M0 milestone is closed with all eight items complete. Thirteen open destination issues retain the outstanding qualification work. [Closeout and verification checklists](https://github.com/Jaegermeiste/mountweazle-firmware/issues/2#issuecomment-7712565279) User-reported stock flux reads on GW A/B remain preliminary.
+Updated 2026-12-23. Requirements Baseline 1.0 was approved 2026-12-10. The owner accepted the M0 software feasibility gate. M1 host-side transport work has started. The GitHub M0 milestone is closed with all eight items complete. Thirteen open destination issues retain the outstanding qualification work. [Closeout and verification checklists](https://github.com/Jaegermeiste/mountweazle-firmware/issues/2#issuecomment-7712565279) User-reported stock flux reads on GW A/B remain preliminary.
 
 ## M0 — Baseline and feasibility
 
@@ -11,6 +11,20 @@ The [formal M0 assessment](engineering/M0_EXECUTION.md) records the individual g
 The installed MCU marking establishes 256 KiB nominal flash. The owner approved the 2 KiB update guard and verified-backup recovery policy with an explicitly confirmed factory reset fallback. The [layout and host checks](engineering/FLASH_UPDATE_ENVELOPE.md#approved-layout-and-host-acceptance) document the tested erase boundaries and settings recovery cases. The hosted M0 workflow passed the recovery, persistence and mixed-link checks at development head `fdd3604`. [Owner acceptance](https://github.com/Jaegermeiste/mountweazle-firmware/issues/10#issuecomment-7710516860) · [Hosted check](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/49367443253) Runtime stack, timing, Windows identity and physical recovery remain unqualified. The saved stock capture identifies the development MCU, SRAM and USB personality under firmware 1.6.
 
 ## M1 — Transport and early observability
+
+2026-12-23 UTC · #24–29 — [Split foreground ARM experiment](engineering/M1_SPLIT_USB.md#retained-arm-foreground-loop-2026-12-23-utc)
+passed dual synthetic sector reads, independent completion and recovery
+in emulation. Host tests cover torn USB settings, journal overload and
+independent FAT media bytes. [Offline Windows replay](engineering/M1_DIRECT_IDENTITY.md#offline-replay-of-the-12-mb-format-and-rejected-out-controls)
+preserved both observed marker values. Neither the 1.2 MB format failure
+nor the historical OUT rejection is resolved. No new physical evidence.
+
+#52 · Reviewed [current capabilities](https://github.com/Jaegermeiste/mountweazle-firmware/wiki/What-you-can-do-today)
+and [hardware setup](https://github.com/Jaegermeiste/mountweazle-firmware/wiki/Hardware-setup)
+at wiki revision `bad6d1c` against development `f0b32da` and the local
+experiments. Public instructions remain unchanged. Before acceptance,
+walk through the released configuration, CDC recovery and drive visibility
+with the selected driver and recovery procedure.
 
 2026-12-22 · #24, #25, #29 — [Split packet bank tests](engineering/M1_SPLIT_USB.md#split-packet-banks-2026-12-22)
 passed locally for interleaved floppy, diagnostics and CDC traffic and

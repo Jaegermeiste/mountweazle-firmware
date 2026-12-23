@@ -58,6 +58,10 @@ impl JournalFlash for Backend<'_> {
     }
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Keep independent sizing inputs live without adding a wrapper to the measured ABI"
+)]
 #[unsafe(no_mangle)]
 fn mw_measure_journal(
     pools  : &mut Pools,
@@ -205,6 +209,10 @@ size_symbol!(
 );
 size_symbol!(mw_size_bot, Transport);
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Keep independent sizing inputs live without adding a wrapper to the measured ABI"
+)]
 #[unsafe(no_mangle)]
 fn mw_measure_layout(
     volume  : &Volume<'_>,
@@ -241,6 +249,10 @@ fn mw_measure_layout(
     let _ = core::hint::black_box(medium.synthetic_sector(address, sector));
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Keep independent sizing inputs live without adding a wrapper to the measured ABI"
+)]
 #[unsafe(no_mangle)]
 fn mw_measure_submission(
     volume    : &Volume<'_>,
@@ -306,6 +318,10 @@ unsafe extern "C" fn mw_upper_init(base: *mut u8, end: u32, ring: u32) -> u32 {
     u32::from(mw_measure_arena(layout, window).is_some())
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Keep independent sizing inputs live without adding a wrapper to the measured ABI"
+)]
 #[unsafe(no_mangle)]
 fn mw_measure_completion(
     tx       : &mut Commit<'_>,
@@ -403,6 +419,10 @@ size_symbol!(
 /// Separate integration sizing root. Reuse the two data pages of the idle
 /// bank scratch while the live filesystem and persistence queues are drained.
 #[cfg(device_recovery)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Keep independent sizing inputs live without adding a wrapper to the measured ABI"
+)]
 #[unsafe(no_mangle)]
 fn mw_measure_validation(
     banks     : [&Bank; 2],
@@ -534,6 +554,10 @@ mod foreground;
 
 /// Isolated growth link. Exercise all observation boundaries with runtime inputs.
 #[cfg(crash_probe)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Keep independent sizing inputs live without adding a wrapper to the measured ABI"
+)]
 #[unsafe(no_mangle)]
 fn mw_measure_telemetry(
     words          : &mut foreground::Pma,
@@ -576,3 +600,17 @@ fn mw_measure_telemetry(
     black_box(log.runtime.pop());
     black_box(log.suppressed());
 }
+
+#[cfg(split_probe)]
+#[path = "../usb-pma/split_banks.rs"]
+mod split_banks;
+#[cfg(split_probe)]
+#[path = "../usb-pma/split_fixture.rs"]
+mod split_fixture;
+#[cfg(split_probe)]
+#[path = "../usb-pma/split_loop.rs"]
+mod split_loop;
+#[cfg(split_probe)]
+size_symbol!(mw_size_split, split_fixture::Fixture);
+#[cfg(split_probe)]
+size_symbol!(mw_size_split_buffers, split_fixture::Buffers);

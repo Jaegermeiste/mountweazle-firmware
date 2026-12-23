@@ -53,6 +53,10 @@ PY
         "${MW_FORMAT_PYTHON:-python3}" -B ../../quality/readability.py
         # Type-check the standalone analysis targets without linking the C planner.
         cargo check --manifest-path ../../Cargo.toml --frozen --all-targets --features register-planner
+        # Exercise the same isolated Thumb roots as the split service link.
+        RUSTFLAGS="$RUSTFLAGS --cfg device_recovery --cfg crash_probe --cfg split_probe -Cpanic=abort" \
+            cargo clippy --manifest-path ../../Cargo.toml --frozen --target thumbv7em-none-eabi \
+                --example footprint -- -D warnings
         cargo clippy --frozen --all-targets -- -D warnings
         cargo test --frozen
         cargo test --frozen --release

@@ -177,7 +177,7 @@ enum {
     SPLIT_END     = DIAG_OUT_BANK + PACKET_BYTES
 };
 
-static bool split_layout(const volatile uint32_t *pma, unsigned logical_bytes)
+bool mw_split_layout(const volatile uint32_t *pma, unsigned logical_bytes)
 {
     return pma && logical_bytes >= SPLIT_END
         && (uint16_t)pma[0] == TABLE_BYTES
@@ -194,7 +194,7 @@ static bool split_layout(const volatile uint32_t *pma, unsigned logical_bytes)
 bool mw_split_stage_in(volatile uint32_t *pma, unsigned logical_bytes, uint8_t endpoint,
                        const uint8_t *data, unsigned length)
 {
-    if (!split_layout(pma, logical_bytes))
+    if (!mw_split_layout(pma, logical_bytes))
         return false;
     if (endpoint == BOT_IN)
         return mw_bulk_stage_in(pma, data, length);
@@ -204,7 +204,7 @@ bool mw_split_stage_in(volatile uint32_t *pma, unsigned logical_bytes, uint8_t e
 bool mw_split_read_out(const volatile uint32_t *pma, unsigned logical_bytes, uint8_t endpoint,
                        uint8_t *data, unsigned capacity, unsigned *length)
 {
-    if (!split_layout(pma, logical_bytes))
+    if (!mw_split_layout(pma, logical_bytes))
         return false;
     if (endpoint == BOT_OUT)
         return mw_bulk_read_out(pma, data, capacity, length);
@@ -215,7 +215,7 @@ bool mw_split_read_out(const volatile uint32_t *pma, unsigned logical_bytes, uin
 uint16_t mw_split_plan(const volatile uint32_t *pma, unsigned logical_bytes,
                        uint16_t snapshot, uint8_t endpoint, unsigned action)
 {
-    if (!split_layout(pma, logical_bytes) || action < MW_HALT || action > MW_ARM)
+    if (!mw_split_layout(pma, logical_bytes) || action < MW_HALT || action > MW_ARM)
         return 0;
     // A stale or damaged count must not extend a transfer into a neighbour.
     if (action == MW_ARM) {

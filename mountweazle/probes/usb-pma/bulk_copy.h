@@ -26,6 +26,7 @@ bool mw_cdc_read_out(const volatile uint32_t *pma, uint8_t *data,
 // Split fixture only. Pass verified logical PMA capacity, never CPU aperture
 // size. Require an active split attachment, serialized ownership and a live
 // ticket. On rejection discard all pending plans and drain before reuse.
+bool mw_split_layout(const volatile uint32_t *pma, unsigned logical_bytes);
 bool mw_split_stage_in(volatile uint32_t *pma, unsigned logical_bytes, uint8_t endpoint,
                        const uint8_t *data, unsigned length);
 bool mw_split_read_out(const volatile uint32_t *pma, unsigned logical_bytes, uint8_t endpoint,

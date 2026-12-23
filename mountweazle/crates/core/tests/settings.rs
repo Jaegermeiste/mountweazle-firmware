@@ -811,3 +811,108 @@ fn reject_incompatible_policy_before_persistence() {
         assert!(validate(format!("{ONE}[usb]\n{field}\n").as_bytes(), &LIMITS).is_err());
     }
 }
+
+/// A torn commit must never combine a new command set with the old
+/// diagnostic policy. A recovery attachment cannot rewrite either slot.
+#[test]
+fn split_attachment_uses_one_generation_at_every_interruption() {
+    use mountweazle_core::{
+        composite::{Drained, Idle, Reply},
+        flash_service::State,
+        foreground::ConsoleOwner,
+        split_usb::DiagnosticIdle,
+        split_usb::{Attachment, DIAGNOSTICS, FLOPPY, SPLIT_PMA_BYTES, Split},
+    };
+    let old     = sealed(ONE, 1);
+    let next    = sealed(
+                      &format!("{ONE}[usb]\nfloppy_subclass=UFI\n[diagnostics]\nenabled=false\n"),
+                      2,
+                  );
+    let maximum = |interface| [0xa1, 0xfe, 0, 0, interface, 0, 1, 0];
+
+    for cut in 0..=SIZE {
+        let mut partial = [0xff; SIZE];
+        partial[..cut].copy_from_slice(&next[..cut]);
+        let (generation, settings) = settings::recover(&old, &partial, &LIMITS).unwrap().unwrap();
+        let committed              = cut == SIZE;
+        assert_eq!(generation, if committed { 2 } else { 1 });
+        let mut owner = Split::default();
+
+        for recovery in [false, true] {
+            if recovery {
+                let port  = owner.console().unwrap();
+                let input = port.arm_out().unwrap();
+                assert_eq!(port.received(input, b"RECOVER\n", State::Idle), Some(8));
+                let (ticket, _) = port.send().unwrap();
+                assert!(port.sent(ticket));
+                owner.bus_reset();
+                let idle = Idle {
+                    ep0       : true,
+                    bulk_in   : true,
+                    bulk_out  : true,
+                    storage   : true,
+                    cdc_in    : true,
+                    cdc_out   : true,
+                    cdc_notify: true,
+                };
+                let extra = DiagnosticIdle {
+                    input  : true,
+                    output : true,
+                    storage: true,
+                };
+                assert_eq!(
+                    owner.drain_primary(idle, extra),
+                    Some(Drained::Unconfigured)
+                );
+                assert!(owner.recovery_due());
+            }
+
+            let plan    =  Attachment::plan(
+                               &settings,
+                               [None; 2],
+                               [1; 16],
+                               [2; 16],
+                               recovery,
+                               SPLIT_PMA_BYTES,
+                           )
+                           .unwrap();
+            let enabled = !committed || recovery;
+            assert_eq!(plan.layout().is_some(), enabled);
+            let mut remaining = plan.descriptor();
+            let mut storage   = Vec::new();
+
+            while !remaining.is_empty() {
+                let (item, rest) = remaining.split_at(usize::from(remaining[0]));
+
+                if item[1] == 4 && item[5] == 8 {
+                    storage.push((item[2], item[6]));
+                }
+
+                remaining = rest;
+            }
+
+            let mut expected = vec![(FLOPPY, if committed { 4 } else { 6 })];
+
+            if enabled {
+                expected.push((DIAGNOSTICS, 6));
+            }
+
+            assert_eq!(storage, expected);
+
+            if recovery {
+                assert!(!Split::default().configure(&plan));
+            }
+
+            assert!(owner.configure(&plan));
+            assert_eq!(owner.setup(maximum(FLOPPY)), Reply::MaxLun(0));
+            assert_eq!(
+                owner.setup(maximum(DIAGNOSTICS)),
+                if enabled {
+                    Reply::MaxLun(0)
+                } else {
+                    Reply::Stall
+                }
+            );
+        }
+    }
+}
