@@ -12,6 +12,14 @@ The installed MCU marking establishes 256 KiB nominal flash. The owner approved 
 
 ## M1 — Transport and early observability
 
+2026-12-23 UTC · #24/#25/#29 · [Status acknowledgement and disposable writes](engineering/M1_SPLIT_USB.md#status-acknowledgement-and-disposable-writes).
+The ARM emulator checks pending errors across interrupted status,
+late completions and independent synthetic floppy writes. The writable
+variant is confined to private SRAM tests. On Windows, both 1,196-byte
+files survived a powered reconnect and all 13 diagnostic hashes matched.
+The board returned to stock. Production behavior, physical
+media and persistence through power loss remain unqualified.
+
 2026-12-23 UTC · #24/#25/#29 · [Instrumented reset investigation](engineering/M1_SPLIT_USB.md#instrumented-windows-reset-investigation).
 Windows sent padded REQUEST SENSE on both transparent interfaces.
 Narrow compatibility changes reduced observed reset counts from 218

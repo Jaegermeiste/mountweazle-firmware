@@ -171,6 +171,8 @@ struct Ports {
 // the log, fixture and stacks. Freeze content before the first USB turn.
 #[repr(C)]
 pub(super) struct Buffers {
+    #[cfg(split_ram)]
+    scratch: [super::split_loop::scratch::Overlay; 2],
     sectors: [super::split_loop::Sector; 2],
     memory : MaybeUninit<super::Workspace>,
 }
@@ -184,10 +186,12 @@ pub(super) struct Fixture {
 }
 
 struct Runtime {
-    link      : registers::ep0::Link,
-    notify    : Option<Ticket<{ mountweazle_core::native_usb::CDC_NOTIFY }>>,
-    ep0       : registers::ep0::Phase,
-    control   : control::Control,
+    link   : registers::ep0::Link,
+    notify : Option<Ticket<{ mountweazle_core::native_usb::CDC_NOTIFY }>>,
+    ep0    : registers::ep0::Phase,
+    control: control::Control,
+    #[cfg(split_ram)]
+    scratch   : &'static mut [super::split_loop::scratch::Overlay; 2],
     sectors   : &'static mut [super::split_loop::Sector; 2],
     volume    : super::Volume<'static>,
     senses    : [Sense; 3],
@@ -209,6 +213,11 @@ extern "C" fn mw_split_init(
 ) -> u32 {
     memory::guards();
 
+    #[cfg(split_ram)]
+    if ufi != 0 {
+        return 0;
+    }
+
     if !start_log(log) {
         return 0;
     }
@@ -221,7 +230,14 @@ extern "C" fn mw_split_init(
     let Ok(volume) = super::Volume::new(b"synthetic", b"", memory) else {
         return 0;
     };
-    start_ports(state, attachment, &mut buffers.sectors, volume)
+    start_ports(
+        state,
+        attachment,
+        #[cfg(split_ram)]
+        &mut buffers.scratch,
+        &mut buffers.sectors,
+        volume,
+    )
 }
 
 // Keep startup phases out of one oversized stack frame under Thumb LTO.
@@ -260,8 +276,9 @@ fn attachment_for(ufi: u32) -> Option<Attachment> {
 fn start_ports(
     state     : &mut MaybeUninit<Fixture>,
     attachment: Attachment,
-    sectors   : &'static mut [super::split_loop::Sector; 2],
-    volume    : super::Volume<'static>,
+    #[cfg(split_ram)] scratch: &'static mut [super::split_loop::scratch::Overlay; 2],
+    sectors: &'static mut [super::split_loop::Sector; 2],
+    volume : super::Volume<'static>,
 ) -> u32 {
     let mut owner = Split::default();
 
@@ -277,6 +294,8 @@ fn start_ports(
             notify : None,
             ep0    : registers::ep0::Phase::default(),
             control: control::Control::default(),
+            #[cfg(split_ram)]
+            scratch,
             sectors,
             volume,
             senses: [Sense::default(); 3],
@@ -425,6 +444,8 @@ fn dispatch(
         batch,
         state.sectors,
         &mut super::split_loop::Source {
+            #[cfg(split_ram)]
+            scratch: state.scratch,
             senses    : &mut state.senses,
             attachment: &state.attachment,
             volume    : &state.volume,

@@ -517,3 +517,40 @@ fn padded_request_sense_is_limited_to_exact_transparent_requests() {
         }
     }
 }
+
+#[test]
+fn pending_sense_belongs_to_the_attached_drive() {
+    use mountweazle_core::scsi::{Medium::*, Operation, REPLY_BYTES, Sense};
+
+    assert!(!Operation::Sense(0).retires_sense(3));
+    assert!(Operation::Sense(18).retires_sense(3));
+    assert!(!Operation::Reply(36).retires_sense(0x12));
+    assert!(Operation::Ready.retires_sense(0));
+
+    for opcode in [0, 3, 0x12] {
+        let mut split  = Split::default();
+        let     config = format!("{SECOND}[usb]\nfloppy_subclass=UFI\n");
+        assert!(split.configure(&plan(&config, 768, false).unwrap()));
+        let mut packet = wrapper(0);
+        packet[14] = 12;
+        packet[15] = opcode;
+        packet[19] = if opcode == 0 { 0 } else { 18 };
+        let mut reply          = [0; REPLY_BYTES];
+        let     (role, result) = split
+                                     .prepare(
+                                         FLOPPY,
+                                         &packet,
+                                         [Synthetic1440, Synthetic720],
+                                         [Sense::default(), Sense::BAD_ADDRESS, Sense::default()],
+                                         &mut reply,
+                                     )
+                                     .unwrap();
+        assert_eq!(role, Role::DriveB);
+
+        match opcode {
+            0 => assert!(matches!(result, Err(Sense::BAD_ADDRESS))),
+            3 => assert_eq!(reply[..18], Sense::BAD_ADDRESS.fixed()),
+            _ => assert!(matches!(result, Ok(Operation::Reply(18)))),
+        }
+    }
+}

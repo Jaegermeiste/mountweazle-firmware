@@ -245,7 +245,7 @@ impl Split {
                 .prepare(&command, sense[index], media[index], reply),
 
             FloppySubclass::Ufi => {
-                scsi::prepare_ufi_read(command.cdb, sense[index], media[index], reply)
+                scsi::prepare_attached_ufi(command.cdb, sense[index], media[index], reply)
             }
         };
 

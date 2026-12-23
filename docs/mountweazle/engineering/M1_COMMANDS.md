@@ -229,10 +229,14 @@ and the [T10 registry](https://www.t10.org/lists/2sensekey.htm) agree on all
 six active keys (00h, 03h, 05h, 07h, 0Bh, 0Eh) and vendor-specific 09h.
 UFI reserves 0Ah and 0Fh where SCSI defines COPY ABORTED and COMPLETED.
 Both remain unused. Check command-specific ASC/ASCQ and error lifetime
-separately from the four-bit key. The split probe consumes pending sense
-only on acknowledged nonempty REQUEST SENSE status. Test an intervening
-successful command before claiming UFI last-command semantics. The
-stateful floppy model and the split probe have different lifetimes.
+separately from the four-bit key. The split probe keeps errors per LUN.
+A failed command records the error. Successful transparent commands
+retire it on acknowledgement of the matching command status wrapper
+(CSW), except INQUIRY and zero-allocation REQUEST SENSE. Reading data
+alone does not acknowledge status. The attached UFI path holds a
+failed LUN until REQUEST SENSE succeeds, while allowing INQUIRY.
+The stateless planner cannot enforce that attachment rule. See the
+[interruption tests](M1_SPLIT_USB.md#status-acknowledgement-and-disposable-writes).
 
 [BOT §5.1](https://www.usb.org/sites/default/files/usbmassbulk_10.pdf#page=14)
 provides a 16-byte CBWCB field with 1–16 declared bytes. Ignore the unused

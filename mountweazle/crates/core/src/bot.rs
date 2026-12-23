@@ -2,7 +2,10 @@
 //! USB MSC Bulk-Only Transport 1.0, sections 5.1 and 6.2.
 
 /// BOT 1.0 §5.1, bCBWLUN occupies four bits.
-pub const MAX_LUN: u8 = 0x0f;
+pub const MAX_LUN   : u8    = 0x0f;
+
+/// Start of CBWCB in a validated command wrapper (BOT §5.1).
+pub const CDB_OFFSET: usize = 15;
 
 /// The host's declared data phase, independent of the SCSI command's intent.
 #[derive(Debug, PartialEq, Eq)]
@@ -74,7 +77,7 @@ pub fn decode(packet: &[u8], max_lun: u8) -> Result<Command<'_>, DecodeError> {
         tag: [bytes[4], bytes[5], bytes[6], bytes[7]],
         transfer,
         lun,
-        cdb: &bytes[15..15 + command_length],
+        cdb: &bytes[CDB_OFFSET..CDB_OFFSET + command_length],
     })
 }
 

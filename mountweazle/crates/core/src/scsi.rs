@@ -209,6 +209,12 @@ pub enum Operation {
 }
 
 impl Operation {
+    /// Apply only on successful status delivery to the originating LUN.
+    /// INQUIRY and zero-length sense retrieval preserve a pending error.
+    pub fn retires_sense(&self, opcode: u8) -> bool {
+        opcode != INQUIRY && !matches!(self, Self::Sense(0))
+    }
+
     pub fn transfer(&self) -> HostTransfer {
         match *self {
             Self::Ready => HostTransfer::None,
@@ -445,6 +451,21 @@ fn mode_sense(
     reply[2] = medium_type;
     reply[3] = WRITE_PROTECTED;
     Ok(Operation::Reply(used.min(usize::from(allocation))))
+}
+
+/// UFI §3.5 failure state belongs to the attached LUN. The raw
+/// planner remains usable for stateless command validation.
+pub(crate) fn prepare_attached_ufi(
+    cdb   : &[u8],
+    sense : Sense,
+    medium: Medium,
+    reply : &mut [u8; REPLY_BYTES],
+) -> Result<Operation, Sense> {
+    if sense != Sense::default() && !matches!(cdb.first(), Some(&INQUIRY | &REQUEST_SENSE)) {
+        return Err(sense);
+    }
+
+    prepare_ufi_read(cdb, sense, medium, reply)
 }
 
 /// Isolated UFI 1.0 identity, sense and read experiment for a single synthetic LUN.

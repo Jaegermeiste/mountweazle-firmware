@@ -29,7 +29,7 @@ CONTROL_LIMIT = 2500
 SERVICE_LIMIT = 8192
 
 
-def verify_split(build, app, linked, base, capacity, ram, ram_bytes):
+def verify_split(build, app, linked, base, capacity, ram, ram_bytes, *, writable=False):
     binary = app / "split.bin"
     run("arm-none-eabi-objcopy", "-O", "binary", app / "services.elf", binary)
     image = binary.read_bytes()
@@ -38,15 +38,16 @@ def verify_split(build, app, linked, base, capacity, ram, ram_bytes):
     for name in ("mw_split_stage_in", "mw_split_read_out", "mw_split_plan"):
         assert base < linked[name] < base + len(image)
     peaks = {}
-    for ufi in (False, True):
+    for ufi in ((False,) if writable else (False, True)):
         profile = Profile(linked["_thread_stacktop"], run("arm-none-eabi-nm", "-nC", app / "services.elf"))
-        exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile)
-        profile.report(build, "ufi" if ufi else "scsi")
+        exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile, writable)
+        protocol = "ufi" if ufi else "scsi"
+        profile.report(build, "scsi-ram" if writable else protocol)
     print(f"Thumb split peaks {peaks} B, thread budget "
           f"{linked['_thread_stacktop'] - linked['_thread_stackbottom']} B")
 
 
-def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile):
+def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile, writable):
     cpu = uc.Uc(uc.UC_ARCH_ARM, uc.UC_MODE_THUMB | uc.UC_MODE_MCLASS)
     cpu.ctl_set_cpu_model(arm.UC_CPU_ARM_CORTEX_M4)
     cpu.mem_map(base, capacity, uc.UC_PROT_READ | uc.UC_PROT_EXEC)
@@ -66,7 +67,15 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile)
     state = linked["mw_split_storage"]
     log = linked["mw_log_storage"]
     assert pma + 2 * PMA_BYTES <= ram + ram_bytes
-    assert top <= linked["mw_split_buffers"] < state < log < pma
+    assert top <= state < log < pma
+    if writable:
+        start = linked["mw_split_buffers"]
+        end = linked["mw_split_buffer_end"]
+        assert linked["mw_upper_start"] < start < end < linked["mw_upper_end"]
+        cpu.mem_map(start, linked["mw_upper_end"] - start, uc.UC_PROT_READ | uc.UC_PROT_WRITE)
+        cpu.mem_write(end, b"GUARD")
+    else:
+        assert top <= linked["mw_split_buffers"] < state
     assert all(address % 8 == 0 for address in (state, log, bottom, top))
     lowest = top
 
@@ -346,6 +355,10 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile)
                 armed_in[index] = (actual & mask) == (FIRST_IN, SECOND_IN)[index]
 
     turn.sequence = 0
+    if writable:
+        exercise_writes(turn, inject, packet)
+        assert cpu.mem_read(end, 5) == b"GUARD"
+        return
 
     for delayed in (False, True):
         turn(BOTH, FIRST_IN | SECOND_IN)
@@ -612,6 +625,50 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile)
     sense_for(1, 5, padded=True)
     sense_for(1, 0)
     sense_for(0, 0, padded=True)
+
+    # Only the matching CSW ACK can retire an old reason. Exercise
+    # interruption before data ACK, before CSW ACK and with a stale ticket.
+    def failed_command():
+        request(1, 0, b"\xff" + bytes(5))
+        turn(FLOPPY, FIRST_IN)
+        assert packet(336, 17) == struct.pack("<4sIIB", b"USBS", FLOPPY, 0, 1)
+        turn(FLOPPY, FIRST_OUT)
+
+    for cut in ("data", "status", "late"):
+        failed_command()
+        request(1, 18, bytes([3, 0, 0, 0, 18, 0]))
+        turn(FLOPPY, FIRST_IN)
+        assert packet(336, 17)[12] == 0x20
+        if cut != "data":
+            turn(FLOPPY, FIRST_IN)
+        if cut == "late":
+            turn(LATE | FLOPPY, 0)
+            turn(BUS_RESET, 1)
+        else:
+            turn(RESET_FLOPPY, 0)
+        sense_for(1, 5)
+        sense_for(1, 0)
+
+    failed_command()
+    request(1, 36, inquiry)
+    turn(FLOPPY, FIRST_IN)
+    turn(FLOPPY, FIRST_IN)
+    turn(FLOPPY, FIRST_OUT)
+    request(1, 0, bytes([3]) + bytes(5))
+    turn(FLOPPY, FIRST_IN)
+    turn(FLOPPY, FIRST_OUT)
+    sense_for(1, 5)
+
+    for interrupt in (True, False):
+        failed_command()
+        request(1, 0, bytes(6))
+        turn(FLOPPY, FIRST_IN)
+        assert packet(336, 17) == struct.pack("<4sIIB", b"USBS", FLOPPY, 0, int(ufi))
+        if interrupt:
+            turn(RESET_FLOPPY, 0)
+        else:
+            turn(FLOPPY, FIRST_OUT)
+        sense_for(1, 5 if interrupt or ufi else 0)
 
     # ACK only the console RX. Park the reply across a second command,
     # and only retire its ticket once the matching TX capture arrives.
@@ -1225,3 +1282,85 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile)
         message = b"CRITICAL Rust assert " + label + b" guard\r\nsplit_memory\r\n"
         assert length == len(message) and cpu.mem_read(output, length) == message
         cpu.mem_write(guard, WORD.pack(0xa55ac33c))
+
+
+def exercise_writes(turn, inject, packet):
+    """Drive the writable Thumb fixture through the same PMA and IRQ model."""
+    block = 512
+    out_halt = 0xb085
+
+    def command(lun, lba, count=1, *, write=True, size=None):
+        cdb = struct.pack(">BBIBHB", 0x2a if write else 0x28, 0, lba, 0, count, 0)
+        inject(400, 23, struct.pack("<4sIIBBB16s", b"USBC", FLOPPY,
+                                    count * block if size is None else size,
+                                    0 if write else 128, lun, len(cdb), cdb))
+
+    def status():
+        assert packet(336, 17) == struct.pack("<4sIIB", b"USBS", FLOPPY, 0, 0)
+        turn(FLOPPY, FIRST_OUT)
+
+    def read(lun, lba):
+        command(lun, lba, write=False)
+        data = bytearray()
+        for _ in range(block // 64):
+            turn(FLOPPY, FIRST_IN)
+            data.extend(packet(336, 17))
+        turn(FLOPPY, FIRST_IN)
+        status()
+        return data
+
+    def write(lun, lba, data, cut=None):
+        command(lun, lba, len(data) // block)
+        turn(FLOPPY, FIRST_OUT)
+        for offset in range(0, len(data), 64):
+            if offset == cut:
+                turn(RESET_FLOPPY, 0)
+                return
+            inject(400, 23, data[offset:offset+64])
+            turn(FLOPPY, FIRST_IN if offset + 64 == len(data) else FIRST_OUT)
+        if cut == len(data):
+            turn(BUS_RESET, 1)
+        else:
+            status()
+
+    first, second = bytes(range(256)) * 2, b"B" * block
+    write(0, 10, first)
+    write(1, 10, second)
+    # A short OUT fails with a whole sector outstanding. An unrelated
+    # class reset must neither commit the partial sector nor cancel it.
+    command(0, 10)
+    turn(FLOPPY, FIRST_OUT)
+    inject(400, 23, second[:64])
+    turn(FLOPPY, FIRST_OUT)
+    turn(CLASS_RESET, 0)
+    inject(400, 23, second[:31])
+    turn(FLOPPY, out_halt)
+    turn(BUS_RESET, 1)
+    assert read(0, 10) == first
+
+    # WRITE(10) must still stall on the diagnostic interface.
+    diagnostic_write = struct.pack(">BBIBHB", 0x2a, 0, 2048, 0, 1, 0)
+    inject(528, 31, struct.pack("<4sIIBBB16s", b"USBC", DIAGNOSTIC, block,
+                                0, 0, len(diagnostic_write), diagnostic_write))
+    turn(DIAGNOSTIC, 0xb087 << 16)
+    turn(BUS_RESET, 1)
+    for cut in range(0, block, 64):
+        write(0, 10, second, cut)
+        assert read(0, 10) == first and read(1, 10) == second
+    write(0, 10, second + first, block + 64)
+    assert read(0, 10) == second and read(0, 11) != first
+    write(1, 10, first, block)
+    assert read(1, 10) == first
+    for lba, count, size in ((2879, 2, 1024), (10, 1, 64), (10, 25, 12800)):
+        command(0, lba, count, size=size)
+        turn(FLOPPY, out_halt)
+        turn(BUS_RESET, 1)
+    write(0, 11, first * 23)
+    command(0, 33, 2)
+    turn(FLOPPY, out_halt)
+    turn(BUS_RESET, 1)
+    assert read(0, 33) == first
+    write(0, 33, second)
+    assert read(0, 33) == second
+    write(1, 34, first)
+    assert read(1, 34) == first

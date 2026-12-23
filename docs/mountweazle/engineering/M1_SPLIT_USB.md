@@ -1237,3 +1237,80 @@ After the final unplug the counter still read four. The full SRAM
 comparison passed before guarded reset. Stock vectors, running CPU,
 debug disabled and independent preflight verified. GW data cable out,
 drives disconnected, no firmware flashed.
+
+## Status acknowledgement and disposable writes
+
+2026-12-23 UTC · #24/#25/#29 · MW-USB-01/02/03 · MW-SEC-01
+
+The ARM regression reproduced stale ILLEGAL REQUEST after a successful
+transparent command. The split owner now retires the saved error only
+on the matching successful CSW completion. Tests interrupt the data
+and status stages separately, replay late completions and distinguish
+transparent TEST UNIT READY from the attached UFI failure state.
+See [command policy](M1_COMMANDS.md) for the exceptions.
+
+The emulator additionally links a private `split_ram` variant. It
+accepts exact WRITE(10) commands on the two synthetic SCSI floppies.
+The normal fixture, UFI and diagnostics retain their write restrictions.
+Each drive has 24 slots of 512 bytes plus one 32-bit key per slot.
+Admission counts missing sectors before receiving data. A full overlay
+can replace its own entries. It cannot evict another sector. A USB
+reset discards a partial sector and preserves complete sectors, even
+if their command status was interrupted. Cold initialization requires
+zeroed buffers. This provides neither whole-command atomicity nor
+persistence through power loss.
+
+Run `python3 mountweazle/probes/journal-sram/probe_window.py --emulate`
+in the ARM emulator environment. Both production and debug passed
+same-LBA isolation, interruption at 64-byte boundaries, multi-sector
+cancellation, loss of status, bounds, size and exhaustion checks.
+The production comparison grew from 84,208 to 85,216 linked bytes.
+The owner grew from 928 to 936 bytes. Moving the 6,176-byte buffers
+and adding 24,768 bytes of overlays consumes 30,944 bytes in the last
+32 KiB of extended SRAM. This separate link leaves the dormant upper
+service outside that region. Peak observed thread usage was 1,776
+bytes on initialization and 788 bytes in the writable poll workload
+against 4,096 bytes. These are observed paths, not a worst-case proof.
+
+### Integrated writable Windows trial
+
+The private 87,924-byte SRAM image passed full SWD readback and idle
+checks. With physical drives disconnected, Windows bound the two
+synthetic floppies to A: and B: and mounted MOUNTWEAZLE read-only
+without a letter. The host checked the private parent, child devices,
+driver, geometry, boot signatures and letter mappings before exclusive
+file creation. Each drive received a distinct 1,196-byte file. Both
+flushed and read back correctly. All 13 diagnostic hashes matched
+before and after the writes. The two initial USB reset indications
+remained at two, the heartbeat advanced and both stack and buffer
+guards passed. Normal parent eject returned 23, then succeeded on
+retry without a forced dismount or service change.
+
+After a five-second physical USB disconnect with external power
+maintained, the observer saw A: appear before B:. No per-volume
+mount timestamps were collected. Both original test files matched
+byte for byte without recreation. All 13 hashes matched again with
+diagnostics still letterless. The guard checks passed and the reset
+count reached four, two per attachment. The second safe eject also
+returned 23 then zero. This tests retention across a powered USB
+reconnect only. It does not establish power-loss persistence or
+predict the order in which Explorer displays drive letters.
+
+### Interpreting the attachment reset pair
+
+Both second resets occurred at address zero, with GET_DESCRIPTOR
+(80h/06h) as the last setup and no intervening BOT header on either
+interface. The measured intervals were 106.003 ms on initial attach
+and 105.002 ms on reconnect, modulo the 24-bit 27 MHz timer period
+(621.378 ms). These are lower bounds between indications. The largest
+observed reset service time was 728 ticks (26.96 µs). The first reset
+on reconnect still sampled the previous session's address and history.
+
+This matches the [Microsoft USB team's enumeration sequence](https://techcommunity.microsoft.com/blog/microsoftusbblog/how-does-usb-stack-enumerate-a-device/270685/)
+for Windows 7. The trace records only the first setup word and does
+not establish the descriptor type, host timing policy or reason for
+each Windows 11 reset. Treat this pair as a baseline on this host.
+Keep handling both resets and investigate renewed resets during steady
+traffic separately. The count remained four through final disconnect.
+Full image comparison, reset to stock and independent SWD preflight
+passed. No flashing or physical media access.

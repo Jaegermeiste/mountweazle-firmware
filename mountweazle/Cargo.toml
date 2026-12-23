@@ -11,7 +11,7 @@ publish = false
 mountweazle-core = { path = "crates/core" }
 
 [lints.rust]
-unexpected_cfgs = { level = "warn", check-cfg = ["cfg(crash_probe)", "cfg(device_recovery)", "cfg(split_probe)"] }
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(crash_probe)", "cfg(device_recovery)", "cfg(split_probe)", "cfg(split_ram)"] }
 
 [features]
 # Kani provides its own driver and runtime via quality/prove.sh.
