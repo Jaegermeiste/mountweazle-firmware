@@ -12,6 +12,16 @@ The installed MCU marking establishes 256 KiB nominal flash. The owner approved 
 
 ## M1 — Transport and early observability
 
+2026-12-23 UTC · #24/#25/#29 · [Instrumented reset investigation](engineering/M1_SPLIT_USB.md#instrumented-windows-reset-investigation).
+Windows sent padded REQUEST SENSE on both transparent interfaces.
+Narrow compatibility changes reduced observed reset counts from 218
+and 108 in stopped runs to 44 then four. Concurrent reads exposed a
+separate foreground endpoint selection failure. With the revised poll and
+wider read-only CDB handling, two indications per attachment and none
+under load. One live resample selected floppy IN. Both workloads passed
+(2,560 CDC replies, 640 diagnostic hashes and 3.5 MiB of repeated floppy
+reads). Private SRAM only. No flash writes or physical media.
+
 2026-12-23 UTC · #24–29 · [Offline reset and persistence checks](engineering/M1_SPLIT_USB.md#reset-recovery-and-offline-observation).
 ARM replay passed with a separate 368 B reset path, preserved log history
 and scheduler-based time. Settings rollback and stale completion checks

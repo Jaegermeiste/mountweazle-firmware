@@ -217,7 +217,20 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile)
         assert size == 4
         if in_handler:
             assert offset in (cntr, istr)
-        return peripheral[offset]
+        current = peripheral[offset]
+        if offset == istr and peripheral.pop("transient_ep0", False):
+            # Replay the live idle-poll mismatch. EP0 itself has no CTR.
+            assert not peripheral[port] & 0x8080
+            assert current in (0x8004, 0x8006, 0, 0x400, 0x4000, 0x8300)
+            return 0x8300
+        if servicing and offset == istr and "capture_peer" in peripheral:
+            # A different CTR wins priority after the dispatcher samples
+            # ISTR. The original EPR still owns its unacknowledged packet.
+            peer = peripheral.pop("capture_peer")
+            selected = peripheral["selected"]
+            latch_completion(peer)
+            peripheral.update(selected=selected, after=peripheral[istr])
+        return current
 
     def write_register(_cpu, offset, size, value, _user):
         assert size == 4
@@ -273,7 +286,7 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile)
     def capture(pending, status, after=0):
         selected = port + 4 * (status & 15)
         peripheral.update({istr: status, selected: pending, "selected": selected, "after": after})
-        return call("mw_split_capture", usbd, 0, 0, 0)
+        return call("mw_split_capture", usbd, status, 0, 0)
 
     def irq(pending, stopped):
         status = 0x8000 | (pending & 15) | (16 if pending & 0x8000 else 0)
@@ -467,13 +480,14 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile)
     request(1, 0, bytes(6))
     turn(BOTH, FIRST_IN | SECOND_IN)
     status()
-    request(1, 18, b"\x03\0\0\0\x12\0")
-    turn(BOTH, FIRST_IN | SECOND_IN)
-    for offset, count in ((336, 17), (464, 25)):
-        sense = packet(offset, count)
-        assert len(sense) == 18 and sense[0] == 0x70 and sense[2] == 0
-    turn(BOTH, FIRST_IN | SECOND_IN)
-    status()
+    for width in (6, 10, 12, 16):
+        request(1, 18, bytes([3, 0, 0, 0, 18, 0]).ljust(width, b"\0"))
+        turn(BOTH, FIRST_IN | SECOND_IN)
+        for offset, count in ((336, 17), (464, 25)):
+            assert packet(offset, count) == bytes.fromhex(
+                "70 00 00 00 00 00 00 0a 00 00 00 00 00 00 00 00 00 00")
+        turn(BOTH, FIRST_IN | SECOND_IN)
+        status()
 
     # An unsupported data OUT earns failed status only after the OUT
     # halt is cleared. Other storage and CDC traffic remain serviceable.
@@ -488,6 +502,33 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile)
 
     def check_status(residue, result):
         assert packet(464, 25) == struct.pack("<4sIIB", b"USBS", 99, residue, result)
+
+    # Windows diagnostics also requested 32 bytes with a 12-byte CDB.
+    # Return only the fixed response and account for the 14-byte residue.
+    diagnostic(32, 128, bytes([3, 0, 0, 0, 32]) + bytes(7))
+    turn(DIAGNOSTIC, SECOND_IN)
+    assert packet(464, 25) == bytes.fromhex(
+        "70 00 00 00 00 00 00 0a 00 00 00 00 00 00 00 00 00 00")
+    turn(DIAGNOSTIC, halt_in)
+    turn(clear_in, SECOND_IN)
+    check_status(14, 0)
+    turn(DIAGNOSTIC, SECOND_OUT)
+
+    # A well-framed unsupported command must leave BOT usable. Recover
+    # the failed status, then fetch its reason in a 16-byte envelope.
+    for opcode in (0x7f, 0x88):
+        diagnostic(512, 128, bytes([opcode]) + bytes(15))
+        turn(DIAGNOSTIC, halt_in)
+        turn(clear_in, SECOND_IN)
+        check_status(512, 1)
+        turn(DIAGNOSTIC, SECOND_OUT)
+        diagnostic(18, 128, bytes([3, 0, 0, 0, 18]) + bytes(11))
+        turn(DIAGNOSTIC, SECOND_IN)
+        assert packet(464, 25) == bytes.fromhex(
+            "70 00 05 00 00 00 00 0a 00 00 00 00 20 00 00 00 00 00")
+        turn(DIAGNOSTIC, SECOND_IN)
+        check_status(0, 0)
+        turn(DIAGNOSTIC, SECOND_OUT)
 
     diagnostic(512, 0, bytes([0xa1]) + bytes(11))
     turn(BOTH, FIRST_IN | halt_out)
@@ -545,11 +586,16 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile)
 
     # Unknown no-data opcode on B yields failed CSW, independent of A.
     # Losing the REQUEST SENSE status ACK must not consume the reason.
-    def sense_for(lun, key, interrupted=False):
-        request(lun, 18, b"\x03\0\0\0\x12\0")
+    def sense_for(lun, key, interrupted=False, padded=False):
+        request(lun, 18, bytes([3, 0, 0, 0, 18, 0]) + bytes(6 if padded else 0))
         turn(FLOPPY, FIRST_IN)
         reply = packet(336, 17)
-        assert len(reply) == 18 and reply[2] == key, reply.hex()
+        # Independent fixed-format wire images for NO SENSE and invalid opcode.
+        expected = {
+            0: bytes.fromhex("70 00 00 00 00 00 00 0a 00 00 00 00 00 00 00 00 00 00"),
+            5: bytes.fromhex("70 00 05 00 00 00 00 0a 00 00 00 00 20 00 00 00 00 00"),
+        }
+        assert reply == expected[key], reply.hex()
         turn(FLOPPY, FIRST_IN)
         assert packet(336, 17) == struct.pack("<4sIIB", b"USBS", FLOPPY, 0, 0)
         if interrupted:
@@ -563,8 +609,9 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile)
     turn(FLOPPY, FIRST_OUT)
     sense_for(0, 0)
     sense_for(1, 5, interrupted=True)
-    sense_for(1, 5)
+    sense_for(1, 5, padded=True)
     sense_for(1, 0)
+    sense_for(0, 0, padded=True)
 
     # ACK only the console RX. Park the reply across a second command,
     # and only retire its ticket once the matching TX capture arrives.
@@ -682,6 +729,14 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile)
     complete(2)
     step()
     complete(3)
+    read_boot()
+    for endpoint in (4, 6):
+        complete(endpoint + 1)
+        peripheral["transient_ep0"] = True
+        complete(endpoint)
+        assert not peripheral[istr] and not peripheral[port] & 0x8080
+        for _ in range(packets):
+            complete(endpoint)
     wrap_events = True
 
     # Compare whole sectors against a serialized control. At each data
@@ -692,16 +747,21 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile)
             complete(first)
             complete(second)
             return
-        peripheral["racing_tx"] = second
+        if capture_race:
+            peripheral["capture_peer"] = second
+        else:
+            peripheral["racing_tx"] = second
         complete(first, expected=2)
         assert peripheral[istr] == 0x8000 | second
         assert pending_vectors == peer_irq | usb_low
+        peripheral.update(selected=ep(second), after=0)
         step()
         assert peripheral[istr] == 0 and pending_vectors == peer_irq
 
     reference = None
     channels = ((336, 17, FLOPPY), (464, 25, DIAGNOSTIC))
-    for order in (None, (4, 6), (6, 4)):
+    for order, capture_race in ((None, False), ((4, 6), False), ((6, 4), False),
+                                ((6, 4), True), ((4, 6), True)):
         read_boot()
         complete(5)
         complete(7)
@@ -1005,6 +1065,17 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile)
         assert peripheral[cntr] == 0
         peripheral[istr] = 0  # Latched stop persists after the source disappears.
         step(0)
+        turn(BUS_RESET, 1)
+        configure()
+
+    # A stale EP0 hint permits only one resample. Missing completion,
+    # reset, overrun and a second empty EP0 hint fail without any EPR write.
+    for replacement in (0, 0x400, 0x4000, 0x8300):
+        peripheral[istr] = replacement
+        before = peripheral.copy()
+        peripheral["transient_ep0"] = True
+        assert call("mw_split_turn", state, log, pma, usbd) == 0
+        assert peripheral == before
         turn(BUS_RESET, 1)
         configure()
 

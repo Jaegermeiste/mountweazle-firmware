@@ -223,7 +223,11 @@ impl Split {
         reply    : &mut [u8; REPLY_BYTES],
     ) -> Result<(Role, Result<Operation, Sense>), Error> {
         reply.fill(0);
-        let (role, command) = self.command(interface, wrapper)?;
+        let (role, mut command) = self.command(interface, wrapper)?;
+
+        if role == Role::Diagnostics || self.subclass == FloppySubclass::Scsi {
+            command.cdb = scsi::transparent_cdb(command.cdb);
+        }
 
         if role == Role::Diagnostics {
             return Ok((

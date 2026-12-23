@@ -1095,3 +1095,145 @@ second without a programming window. Live filtering admits 80 configuration
 events before queue limits. Two routine records and one independent critical
 record commit once the simulated backend can run. Actual event rates,
 persistent ring sizing, physical power cuts and flash operation remain open.
+
+## Instrumented Windows reset investigation
+
+2026-12-23 UTC · #24/#25/#29 · MW-USB-01/02/03, MW-SEC-01 · dc5ce06.
+The paused 85,708 B control still had an advancing heartbeat, matching
+image samples and intact guards before attachment. Windows showed A: and
+B: after a visible delay. The composite parent and USB serial binding
+appeared but the diagnostic disk query failed. The control reached 218
+reset indications and stopped at its breakpoint with error 7 during
+endpoint 6 service (ISTR 8306 hex). Fault status registers were clear.
+This is a controller stop, distinct from a PC restart.
+
+Of the final 64 retained records, 32 ended with GET_DESCRIPTOR and
+32 with endpoint CLEAR_FEATURE and a floppy REQUEST SENSE header declaring
+12 bytes. Those 32 included 31 for LUN 1 and one for LUN 0. Only ten also
+had diagnostic READ(10) metadata. The samples are last observations per
+interface, not a total ordering. The endpoint at the final stop alone
+does not identify the cause. IRQ20 was masked by the failed handoff.
+After cable removal the stopped image matched in full. Reset restored
+the stock vectors and running core with debug disabled. Independent
+stock preflight passed. No flash writes or physical drives.
+
+The older successful split fixture matched a REQUEST SENSE prefix. The
+integrated transparent planner demanded an exact six-byte CDB. The same
+linked Thumb test on both LUNs succeeded with six bytes and stalled IN
+with six trailing zeros. Compare BOT 1.0 §5.1, UFI 1.0 §§3 and 4.11
+and the SCSI reference limits in REFERENCES.md. Transport length, CDB
+width and data allocation are independent. Keep diagnostics and UFI
+separate from any transparent floppy compatibility handling.
+
+A second 86,764 B comparison used warm reset handling and the original
+parser. The longest measured reset service fell from 404,100 to 738
+ticks at 27 MHz (14.97 ms to 27.33 µs), yet the device stopped after
+108 indications. Windows cleared endpoint 84h after a 12-byte REQUEST
+SENSE with six trailing zeros and allocation 18. The original parser
+rejected it before serializing any reply. See [command limits](M1_COMMANDS.md#windows-floppy-sense-compatibility).
+ISTR moved from 8317h to 8300h during the failing service. Both runs
+lost the Windows storage interfaces. Stock checks passed between images.
+
+There was also a second endpoint selection in the C acknowledgment path.
+In emulation a priority change after Rust selected the endpoint let C
+acknowledge its peer. Use the original snapshot and recheck transfer,
+fault and bank state before acknowledging. The injected test preserves
+the pending peer. The physical trace alone cannot prove that interleaving.
+
+The 86,968 B intermediate image applied the snapshot fix and allowed
+the exact padded 18-byte allocation on floppies only. A: and B: appeared
+sooner by operator observation. The count reached 44 and stayed there.
+21 of the retained resets had diagnostic opcode 03h with declared length
+12. Windows verified both floppy geometries, COM5, GPT attributes and
+13 files on letterless MOUNTWEAZLE. The concurrent run failed at the
+idle poll (stop 4, ISTR 8306h, CDC count 171, BOT count 13,365).
+Heartbeat stopped with both guards intact. Windows dropped the nodes.
+The complete stopped image matched and stock preflight passed after reset.
+
+The diagnostic regression failed with the floppy-only exception. Moving
+the exception to the transparent split boundary passed both interfaces.
+Independently the wider offline policy tested all 16 declared lengths
+for REQUEST SENSE. Production and debug Thumb runs check full fixed replies,
+failed command status and retrieval after unsupported 7Fh and 88h.
+Growth links use 84,320/85,928 B and static RAM 27,296/27,424 B
+respectively (+176 B code, unchanged static RAM from dc5ce06).
+
+The 87,196 B comparison accepted the 18-byte padded request on both
+interfaces. A: and B: appeared almost immediately by operator observation.
+Four reset indications, both floppies and all 13 diagnostic files verified.
+The diagnostic device received a second form, 03 00 00 00 20 00 followed
+by six zeros with host length 32. This image still rejected it. The wider
+Thumb regression expects 18 bytes of data and residue 14 on that request.
+
+Under concurrency the count held at four, but idle polling stopped again
+at CDC 588 and BOT 14,027. The last Rust ISTR sample selected EP0
+(8300h), the stop recorded 8304h. The board subsequently lost its Windows
+nodes. Full image, reset and independent stock checks passed. Replaying
+an EP0 selection without an EP0 completion and a pending bulk transfer
+failed the old Thumb loop. The revised path samples ISTR once more when
+EP0 lacks both completion flags. Existing validation still owns the new
+sample. No retry loop or unconditional acknowledgment. This is a model
+of the observed transition, not a silicon erratum determination.
+
+### Revised poll and command envelope
+
+Reproduction on dc5ce06 plus the local changes uses the split path of
+`mountweazle/probes/journal-sram/probe_window.py --emulate`. Exercise
+both endpoint orders through status ACK, interrupt arrival after ISTR
+selection, and a transient EP0 selection before each storage completion.
+Inject a vanished interrupt, persistent empty EP0 hint, reset and overrun
+on resample. All four must stop without changing any endpoint. Production
+and debug pass. Final growth links use 84,360/85,968 B (+216 B each from
+dc5ce06), leaving 46,712/45,104 B. Static SRAM remains 27,296/27,424 B.
+Emulated initialization peaks at 1,776 B and foreground at 888 B of the
+4,096 B thread budget. These are observed test paths only.
+
+MW-SEC-01 boundary review covers the declared CBW length before slicing,
+zero-only extension with an opcode allowlist, independent transfer phase,
+failed CSW recovery and no additional writable command. Host checks
+include 4,822 of 4,843 measured lines, 1,223 of 1,314 measured branches,
+Clippy, ASan and Valgrind. Host and Thumb tests do not establish macOS
+behavior, actual interrupt nesting or writable media safety.
+
+Private comparison image 87,004 B, SHA-256
+`7dd345646d93f7239442b8d4aa6af3872da42954929431032b984ca73ecddb3a`.
+Private telemetry counts resamples and records the last replacement
+status. Replay of the exact image checked the three roles at four
+declared widths against independent 18-byte no-error replies. All 12
+passed. The separate reset sequence exercised 75 resets and guard checks.
+
+Windows 11 build 26300, private 1209:0001, externally powered V4.1,
+SWD connected and drives isolated. On both attachments Windows presented
+A: (1.44 MB), B: (720 KB), USB serial and the fixed letterless diagnostic
+volume. All 13 file hashes matched on each attachment. Initial and warm
+attachments each produced two reset indications about 106 ms apart within
+each pair. Neither workload added any. No later reset loop or stop.
+
+| Read-only workload | Initial | After safe eject and physical reconnect |
+|---|---:|---:|
+| Reset counter before → after | 2 → 2 | 4 → 4 |
+| Bytes per floppy, two matching prefix reads combined | 393,216 | 1,441,792 |
+| Unbuffered STATUS.TXT hash matches | 128 | 512 |
+| CDC STATUS replies matching the pending journal message | 512 | 2,048 |
+| Diagnostic / console completions before first worker finished | 79 / 511 | 342 / 2,047 |
+| Additional ISTR samples | 0 | 1 |
+
+The two disk workers used independent device paths and checked boot
+signatures and sector counts before comparing copies. A barrier started
+all four workers together. The final sample showed replacement ISTR
+8304h (floppy IN), continued heartbeat, intact guards and no error.
+Worst reset service was 735 ticks at 27 MHz (27.22 µs). Both normal
+parent ejections returned zero without veto. Windows held the composite
+parent for removal until unplug. The post-eject absence check therefore
+passed only after unplug. No UAC, driver changes or forced dismount.
+
+This qualifies one synthetic read-only Windows sequence, including
+warm reset and concurrent traffic. Several changes and live timing
+vary between runs. Do not infer a single cause for every reset or
+generalize to PC restarts, physical media, full write traffic, UFI,
+other hosts or release firmware. No automatic reconnect was added.
+
+After the final unplug the counter still read four. The full SRAM
+comparison passed before guarded reset. Stock vectors, running CPU,
+debug disabled and independent preflight verified. GW data cable out,
+drives disconnected, no firmware flashed.

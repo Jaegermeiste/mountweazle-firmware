@@ -626,6 +626,27 @@ pub struct DriveAttachment {
     report_formats: bool,
 }
 
+/// Transparent read-only compatibility. A host may declare a larger fixed
+/// envelope. Preserve meaningful fields, including the control byte. Never
+/// shorten an unknown opcode, a write, a variable command or nonzero padding.
+/// Allocation length and BOT phase checks remain with their respective owners.
+pub(crate) fn transparent_cdb(cdb: &[u8]) -> &[u8] {
+    let width = match cdb.first() {
+        Some(&TEST_UNIT_READY | &REQUEST_SENSE | &INQUIRY | &MODE_SENSE_6)            => CDB_6,
+        Some(&READ_FORMAT_CAPACITIES | &READ_CAPACITY_10 | &READ_10 | &MODE_SENSE_10) => CDB_10,
+        _                                                                             => return cdb,
+    };
+
+    if     matches!(cdb.len(), CDB_10 | CDB_12 | CDB_16)
+        && cdb.len() > width
+        && cdb[width..].iter().all(|&byte| byte == 0)
+    {
+        &cdb[..width]
+    } else {
+        cdb
+    }
+}
+
 impl DriveAttachment {
     pub fn attach(drive: &crate::settings::Drive<'_>, initial: Option<Medium>) -> Option<Self> {
         use crate::settings::Presentation;

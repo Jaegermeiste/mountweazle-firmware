@@ -258,6 +258,10 @@ fn planner_uses_frozen_command_set_and_logical_role() {
 
     for (value, len, expected) in [
         ("SCSI",  6, Ok(())),
+        ("SCSI", 10, Ok(())),
+        ("SCSI", 12, Ok(())),
+        ("SCSI", 16, Ok(())),
+        ("UFI",  16, Err(Sense::BAD_FIELD)),
         ("UFI",  12, Ok(())),
         ("UFI",   6, Err(Sense::BAD_FIELD)),
     ] {
@@ -415,5 +419,101 @@ fn split_scsi_advertises_protection_and_rejects_writes_before_data() {
         assert_eq!(&bytes[..4], &[0, 6, 0, 128]);
         let (result, _) = command(&[0x2a, 0, 0, 0, 0, 0, 0, 0, 1, 0], 512, 0);
         assert!(matches!(result, Err(Sense::PROTECTED)));
+    }
+}
+
+#[test]
+fn padded_request_sense_is_limited_to_exact_transparent_requests() {
+    use mountweazle_core::scsi::{Medium::*, Operation, REPLY_BYTES, Sense};
+    const PADDED: [u8; 12] = [3, 0, 0, 0, 18, 0, 0, 0, 0, 0, 0, 0];
+
+    for lun in [0, 1] {
+        let check = |interface, cdb: &[u8], flags, requested: u32| {
+            let mut split = Split::default();
+            assert!(split.configure(&two()));
+            let mut packet = wrapper(lun);
+            packet[8..12].copy_from_slice(&requested.to_le_bytes());
+            packet[12] = flags;
+            packet[14] = cdb.len() as u8;
+            packet[15..15 + cdb.len()].copy_from_slice(cdb);
+            let mut reply       = [0; REPLY_BYTES];
+            let     (_, result) = split
+                                      .prepare(
+                                          interface,
+                                          &packet,
+                                          [Synthetic1440, Synthetic720],
+                                          [Sense::BAD_FIELD, Sense::PROTECTED, Sense::default()],
+                                          &mut reply,
+                                      )
+                                      .unwrap();
+            (result, reply)
+        };
+        let (result, reply) = check(FLOPPY, &PADDED, 128, 18);
+        assert!(matches!(result, Ok(Operation::Sense(18))));
+
+        let expected = if lun == 0 {
+            Sense::BAD_FIELD
+        } else {
+            Sense::PROTECTED
+        };
+
+        assert_eq!(reply[..18], expected.fixed());
+
+        for width in 1..=16 {
+            let mut cdb = [0; 16];
+            cdb[..6].copy_from_slice(&PADDED[..6]);
+            let supported   = matches!(width, 6 | 10 | 12 | 16);
+            let (result, _) = check(FLOPPY, &cdb[..width], 128, 18);
+            assert_eq!(result.is_ok(), supported);
+
+            if lun == 0 {
+                assert_eq!(
+                    check(DIAGNOSTICS, &cdb[..width], 128, 18).0.is_ok(),
+                    supported
+                );
+            }
+
+            if !supported {
+                continue;
+            }
+
+            for index in 0..width {
+                if index == 4 {
+                    continue;
+                }
+
+                let mut changed = cdb;
+                changed[index] ^= 1;
+                assert!(check(FLOPPY, &changed[..width], 128, 18).0.is_err());
+            }
+
+            for allocation in [0, 1, 17, 18, 32, 252, 255] {
+                cdb[4] = allocation;
+                let (result, _) = check(FLOPPY, &cdb[..width], 128, u32::from(allocation));
+                assert!(
+                    matches!(result, Ok(Operation::Sense(bytes)) if bytes == usize::from(allocation.min(18)))
+                );
+            }
+        }
+
+        for width in [10, 12, 16] {
+            let mut capacity = [0; 16];
+            capacity[0] = 0x25;
+            assert!(matches!(
+                check(FLOPPY, &capacity[..width], 128, 8).0,
+                Ok(Operation::Reply(8))
+            ));
+            capacity[width - 1] = 1;
+            assert!(check(FLOPPY, &capacity[..width], 128, 8).0.is_err());
+        }
+
+        for opcode in [0x7f, 0x88, 0x8a, 0xff] {
+            let mut unknown = [0; 16];
+            unknown[0] = opcode;
+            assert!(matches!(
+                check(FLOPPY, &unknown, 128, 512).0,
+                Err(Sense::BAD_OPCODE)
+            ));
+        }
     }
 }
