@@ -74,6 +74,12 @@ observed limitation and keep unverified instructions out of the guide.
    effect, activation, confirmation, undo and recovery. Put warnings before
    risky steps. Explain delays, invisible devices, unexpected prompts and
    safe stopping points. Use synthetic examples without private user data.
+   Start with the reader’s question. Explain unfamiliar terms at first use
+   and illustrate steps or decisions that are easier to see than describe.
+   Keep safety and undo instructions visible. Use expandable details for
+   optional technical material. Keep test history, coverage and gaps in
+   engineering records. Link to the relevant engineering section for readers
+   who want more depth. The guide must make sense without following the link.
 4. Review the staged change and run the check below. Inspect wiki edits in
    the separate wiki checkout. Store guide originals in [the media library](../../../mountweazle/wiki/README.md)
    and preserve shared brand artwork and notices in the kit. The online check

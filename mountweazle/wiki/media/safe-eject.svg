@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="348" viewBox="0 0 960 348" role="img" aria-labelledby="title desc">
+  <title id="title">When can I unplug the USB cable?</title>
+  <desc id="desc">Save and close your files. Select Eject. If the disk is busy, stay connected and retry. Wait for confirmation before unplugging.</desc>
+  <rect width="960" height="348" rx="18" fill="#f7f5ef"/>
+  <g font-family="Segoe UI, DejaVu Sans, sans-serif" fill="#23383d">
+    <g font-size="23" font-weight="bold" text-anchor="middle">
+      <text x="128" y="56">1. Save and close</text>
+      <text x="408" y="56">2. Choose Eject</text>
+      <text x="756" y="56">3. Check the message</text>
+    </g>
+    <g stroke="#23383d" stroke-width="5" stroke-linejoin="round">
+      <rect x="39" y="110" width="175" height="122" rx="9" fill="#fff"/>
+      <path d="M40 142h173" fill="none"/>
+      <path d="M65 165h75m-75 20h46m-46 20h62" stroke="#77aba5" stroke-linecap="round"/>
+      <path d="M186 120l12 12m0-12-12 12" stroke-linecap="round"/>
+      <circle cx="195" cy="221" r="30" fill="#08766e" stroke="#f7f5ef"/>
+      <path d="M182 221l9 9 16-19" fill="none" stroke="white" stroke-linecap="round"/>
+      <rect x="322" y="109" width="172" height="124" rx="9" fill="#23383d"/>
+      <rect x="330" y="116" width="156" height="109" rx="4" fill="#c6e4e1" stroke="none"/>
+      <path d="M398 232h20v15h28v6h-76v-6h28z"/>
+      <rect x="344" y="144" width="128" height="53" rx="7" fill="#fff" stroke="#08766e" stroke-width="3"/>
+      <path d="M357 173l13-15 13 15zm0 5h26v5h-26z" fill="#08766e" stroke="none"/>
+      <path d="M445 182l5 37 9-9 10 15 8-6-10-14 13-3z" fill="#23383d" stroke="#fff" stroke-width="2"/>
+      <path d="M235 171h61m-12-12 12 12-12 12M507 171h29v-51h35m-10-10 10 10-10 10m-25 41v82h35m-10-10 10 10-10 10" fill="none" stroke-linecap="round"/>
+    </g>
+    <text x="393" y="178" font-size="21" font-weight="bold">Eject</text>
+    <g font-size="20" text-anchor="middle">
+      <text x="128" y="299">Close windows too.</text>
+      <text x="408" y="299">Keep it plugged in.</text>
+    </g>
+    <rect x="589" y="78" width="350" height="104" rx="13" fill="#fce4c8"/>
+    <rect x="589" y="203" width="350" height="116" rx="13" fill="#c6e4e1"/>
+    <circle cx="627" cy="129" r="25" fill="#984207"/>
+    <path d="M627 114v16l10 6" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/>
+    <circle cx="627" cy="259" r="25" fill="#08766e"/>
+    <path d="M615 258l9 10 15-19" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+    <g font-size="22" font-weight="bold">
+      <text x="664" y="110" fill="#803700">Disk busy?</text>
+      <text x="664" y="247" fill="#075e58">Safe to remove?</text>
+    </g>
+    <g font-size="19">
+      <text x="664" y="138">Stay connected.</text>
+      <text x="664" y="163">Wait, then try Eject again.</text>
+      <text x="664" y="278">Now you can unplug.</text>
+    </g>
+  </g>
+</svg>

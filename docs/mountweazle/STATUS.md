@@ -12,6 +12,11 @@ The installed MCU marking establishes 256 KiB nominal flash. The owner approved 
 
 ## M1 — Transport and early observability
 
+2026-12-23 UTC · #24/#25/#26 · [FAT12 metadata and eject trials](engineering/M1_OS_METADATA.md#windows-writable-pair-results).
+All four writable cases matched SearchIndexer vetoes and ejected on
+normal retry. Write-protected disks ejected on the first request. Keep
+FAT12. Hidden marker experiments are diagnostic-only and opt-in.
+
 2026-12-23 UTC · #24/#25 · [Windows safe eject investigation](engineering/M1_SPLIT_USB.md#windows-safe-eject-investigation).
 Windows identified SearchIndexer on both synthetic floppy children for
 all four recent refusals. Normal retries succeeded with Search running.
