@@ -92,6 +92,11 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile)
         instructions = 0
         in_handler = name == "mw_split_irq"
         entry = irq_top if in_handler else top
+        if name == "mw_split_service":
+            # Fifth AAPCS argument, retaining public-interface alignment.
+            entry -= 8
+            cpu.mem_write(entry, WORD.pack(args[-1]))
+            args = args[:-1]
         lowest = entry
         profile.begin()
         cpu.reg_write(arm.UC_ARM_REG_SP, entry)
@@ -175,6 +180,8 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile)
 
     pending_vectors = peer_irq
 
+    servicing = False
+
     def vector_read(_cpu, offset, size, _user):
         assert offset == 0x200 and size == 4 and not in_handler
         return pending_vectors
@@ -182,12 +189,16 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile)
     def vector_write(_cpu, offset, size, value, _user):
         nonlocal nvic, pending_vectors
         assert size == 4 and value == usb_low
+        if servicing:
+            assert cpu.reg_read(arm.UC_ARM_REG_PRIMASK) == 1
         if offset == 0x280:
             assert not in_handler and nvic == peer_irq and peripheral[cntr] == 0
             assert pending_vectors & usb_low and not peripheral[istr] & 0xc400
             # A pulse just before the clear is lost at NVIC but remains
             # visible in ISTR. Make the handler prove it restores delivery.
             peripheral[istr] |= peripheral.pop("at_clear", 0)
+            if "racing_tx" in peripheral:
+                latch_completion(peripheral.pop("racing_tx"))
             pending_vectors &= ~value
             peripheral[istr] |= peripheral.pop("after_clear", 0)
         elif offset == 0x200:
@@ -578,34 +589,40 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile)
     wrap_events = False
 
     def step(expected=1, workload="foreground"):
-        # From the first bulk replay through EP0 fault injection, take
-        # every selected CTR through the same deferred interrupt boundary.
-        interrupt = wrap_events and peripheral[istr] & 0x8000
-        total = 0
-        if interrupt:
-            assert peripheral[cntr] == enabled | unrelated
-            token = call("mw_split_irq", usbd)
-            total = instructions
-            assert token == enabled and peripheral[cntr] == unrelated
-            assert nvic == peer_irq and peripheral[istr] & 0x8000
-        result = call("mw_split_turn", state, log, pma, usbd, workload=workload)
+        nonlocal pending_vectors, servicing
+        if not wrap_events or not peripheral[istr] & 0x8000:
+            result = call("mw_split_turn", state, log, pma, usbd, workload=workload)
+            assert result == expected, (ufi, peripheral, result, expected)
+            return
+
+        # Simulate exception acceptance followed by re-pending while held.
+        assert peripheral[cntr] == enabled and nvic == peer_irq | usb_low
+        pending_vectors = peer_irq
+        token = call("mw_split_irq", usbd)
+        total = instructions
+        assert token == enabled and peripheral[cntr] == 0
+        assert nvic == peer_irq and peripheral[istr] & 0x8000
+        pending_vectors |= usb_low
+        prior = cpu.reg_read(arm.UC_ARM_REG_PRIMASK)
+        servicing = True
+        result = call("mw_split_service", state, log, pma, usbd, token, workload=workload)
+        servicing = False
         assert result == expected, (ufi, peripheral, result, expected)
-        if interrupt:
-            total += instructions
-            assert call("mw_split_resume", usbd, token, result) == expected
-            assert peripheral[cntr] == (unrelated | (enabled if expected else 0))
-            assert nvic == peer_irq | (usb_low if expected else 0)
-            total += instructions
-            key = "irq_service_" + workload
-            profile.instructions[key] = max(profile.instructions.get(key, 0), total)
-            assert total <= (SERVICE_LIMIT if workload == "foreground" else CONTROL_LIMIT), (key, total)
+        assert cpu.reg_read(arm.UC_ARM_REG_PRIMASK) == prior
+        assert peripheral[cntr] == (enabled if expected else 0)
+        assert nvic == peer_irq | (usb_low if expected else 0)
+        assert pending_vectors == peer_irq | (0 if expected == 1 else usb_low)
+        total += instructions
+        key = "irq_service_" + workload
+        profile.instructions[key] = max(profile.instructions.get(key, 0), total)
+        assert total <= (SERVICE_LIMIT if workload == "foreground" else CONTROL_LIMIT), (key, total)
 
     def configure(enumerate_device=False):
         nonlocal nvic
         nvic = usb_low | peer_irq
         peripheral.clear()
         peripheral.update({"live": True, istr: 0, "after": 0, port: 0x3220,
-                           cntr: enabled | unrelated})
+                           cntr: enabled})
         word(3, RX_SIZE)
         for index in range(2, 8):
             peripheral[ep(index)] = index | (0x2000 if index in (2, 5, 7) else 0x20)
@@ -620,7 +637,7 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile)
         for index in (2, 5, 7):
             assert peripheral[ep(index)] == index | 0x3000
 
-    def complete(index, after=0, expected=1):
+    def latch_completion(index, after=0):
         address = ep(index)
         receive = index in (2, 5, 7)
         shift = 12 if receive else 4
@@ -629,6 +646,9 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile)
         peripheral[address] |= 0x8000 if receive else 0x80
         peripheral.update({istr: 0x8000 | index | (16 if receive else 0),
                            "selected": address, "after": after})
+
+    def complete(index, after=0, expected=1):
+        latch_completion(index, after)
         step(expected)
 
     configure()
@@ -663,23 +683,47 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile)
     complete(3)
     wrap_events = True
 
-    for _ in range(2):
+    # Compare whole sectors against a serialized control. At each data
+    # ACK and status ACK, collide the other channel with the ICPR write.
+    # The second turn must run from the restored pending bit alone.
+    def ack_pair(first, second, collide):
+        if not collide:
+            complete(first)
+            complete(second)
+            return
+        peripheral["racing_tx"] = second
+        complete(first, expected=2)
+        assert peripheral[istr] == 0x8000 | second
+        assert pending_vectors == peer_irq | usb_low
+        step()
+        assert peripheral[istr] == 0 and pending_vectors == peer_irq
+
+    reference = None
+    channels = ((336, 17, FLOPPY), (464, 25, DIAGNOSTIC))
+    for order in (None, (4, 6), (6, 4)):
         read_boot()
         complete(5)
         complete(7)
-        inject(208, 11, b"STATUS\n")
-        complete(2)
-        step()
-        assert packet(272, 13) == b"journal idle\r\n"
-        complete(3)
-        for offset, count, label in ((336, 17, b"MW RAM TEST"), (464, 25, b"MOUNTWEAZLE")):
-            assert packet(offset, count)[43:54] == label
-        for _ in range(8):
-            complete(6)
-            complete(4)
-        for index, offset, count, tag in ((4, 336, 17, FLOPPY), (6, 464, 25, DIAGNOSTIC)):
+        sectors = [bytearray(), bytearray()]
+        for _ in range(packets):
+            inject(208, 11, b"STATUS\n")
+            complete(2)
+            step()
+            assert packet(272, 13) == b"journal idle\r\n"
+            for sector, (offset, count, _) in zip(sectors, channels):
+                chunk = packet(offset, count)
+                assert len(chunk) == 64
+                sector.extend(chunk)
+            ack_pair(*(order or (6, 4)), collide=order is not None)
+            complete(3)
+        assert sectors[0][43:54] == b"MW RAM TEST"
+        assert sectors[1][43:54] == b"MOUNTWEAZLE"
+        if reference is None:
+            reference = sectors
+        assert sectors == reference
+        for offset, count, tag in channels:
             assert packet(offset, count) == struct.pack("<4sIIB", b"USBS", tag, 0, 0)
-            complete(index)
+        ack_pair(*(order or (6, 4)), collide=order is not None)
         step()
 
     def setup(kind, code, index, length=0):
@@ -873,9 +917,22 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile)
         command(0x21, 0xff, 2, expected=0)
         assert peripheral[port] & 0x30 == 0x20
         word(2, 128)
-        assert peripheral[cntr] == unrelated
+        assert peripheral[cntr] == 0
         peripheral[istr] = 0  # Latched stop persists after the source disappears.
         step(0)
+        turn(BUS_RESET, 1)
+        configure()
+
+    # Reject incomplete ownership before touching the pending transfer.
+    for saved, extra in ((0, 0), (0x8000, 0), (enabled, unrelated)):
+        read_boot()
+        latch_completion(5)
+        peripheral[cntr] |= extra
+        assert call("mw_split_irq", usbd) == enabled
+        before = peripheral.copy()
+        assert call("mw_split_service", state, log, pma, usbd, saved) == 0
+        assert peripheral == before and nvic == peer_irq
+        assert call("mw_split_turn", state, log, pma, usbd) == 0
         turn(BUS_RESET, 1)
         configure()
 

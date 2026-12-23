@@ -923,3 +923,49 @@ the core ran with debug disabled and the SRAM option remained 0x01fe.
 An independent stock preflight confirmed the expected interrupt enables
 and no pending interrupts. Both probe sessions closed. No flash writes
 or physical media access occurred.
+
+## Rust foreground IRQ20 handoff
+
+M1 #24/#25, T-USB-03, MW-USB-01/02/03 and MW-SEC-01. The
+[comparison baseline](https://github.com/Jaegermeiste/mountweazle-firmware/commit/2bba03e924b757bfbd481f569b85bf47f3472078)
+passed all five hosted workflows. [CodeQL](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/51259351152)
+reported zero results, warnings or errors for Rust, C/C++, Python and
+Actions. The work below was verified locally on that base.
+
+The retained Thumb probe now calls mw_split_service with the mask from
+mw_split_irq. The caller owns the single outstanding token and must keep
+IRQ20 exclusive with CAN off and default mapping. Reject partial tokens
+and an unexpected CNTR before dispatch. Service a single event with the
+incoming interrupt mask, then save PRIMASK, disable interrupts for the
+conditional restore above, synchronize and restore the caller's mask.
+A failed restore latches stop for drain. Return 2 leaves work pending
+for delivery through the vector. Do not replay the original command.
+The original resume remains available to the comparison control.
+
+Run probe_window.py --emulate with MW_STACK_REPORT as above. Production
+and debug each passed SCSI and UFI. Per run, read both boot sectors
+with serialized completions, then repeat in both collision orders.
+Inject the peer's actual TX completion at each pending clear, including
+the status wrapper. Verify the second interrupt is pending before taking
+another turn, then check for an empty pending set except for the preserved
+peer IRQ19. Compare all 512 bytes per channel to the serialized control,
+check labels and tagged success wrappers, and hold a CDC STATUS response
+across each data pair. All 72 injected collisions and 96 console exchanges
+passed across four runs. Zero and partial masks and an unexpected source
+stopped dispatch with the pending transfer untouched. The 30 isolated
+arrival schedules and EP0 fault and recovery tests still pass.
+
+| Retained probe | Production | Debug |
+|---|---:|---:|
+| Flash bytes (+96 each) | 83,088 | 84,696 |
+| Lower SRAM bytes (unchanged) | 27,296 | 27,424 |
+| Thread peak at startup / foreground (B) | 1,776 / 904 | 1,776 / 904 |
+| New service SCSI / UFI (B including stack argument) | 836 / 884 | 836 / 884 |
+
+Maxima including the modeled handler body were 5,325 Thumb instructions
+for foreground, 1,704 for setup and 1,968 for control completion. The
+handler body used 8 B before hardware stacking. The emulator schedules
+entries and models NVIC and USB registers. Physical interrupt latency,
+vector installation, startup and live Rust console coexistence remain
+unverified. The link exceeds the 16 KiB loader. The earlier timing
+control ran a different foreground and cannot close these checks.

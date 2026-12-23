@@ -43,6 +43,12 @@ The alternating SRAM control recorded 13,337 empty entries on the original
 path and zero with conditional clearing across 13,696 handled events.
 Full Rust timing remains open. No gates closed.
 
+2026-12-23 UTC · #25/#24 · [Rust foreground IRQ20 handoff](engineering/M1_SPLIT_USB.md#rust-foreground-irq20-handoff).
+Completed the isolated pending-bit comparison, Rust handoff and concurrent
+ARM replay. Those are three steps within the first #25 subtask. The
+remaining acceptance check requires bounded startup and measured timing
+on the integrated image. Repeating the smaller control cannot close it.
+
 ### M1 remaining work and operator time · 2026-12-23 UTC
 
 Eight open packages plus parent #3. About 77% complete by estimated effort.
@@ -52,7 +58,7 @@ These estimates do not change requirements, gates or issue status.
 | Issue | Estimate | Left | Remaining work | Cabling | Required UAC |
 |---|---:|---:|---|---:|---:|
 | #24 | 92% | 2 | Physical EP0, reset and drain integration • integrated BOT acceptance | 1 | 0 |
-| #25 | 83% | 4 | Bounded startup, integrated conditional clear and full Rust timing • fallback path • live console under dual storage traffic • reset and resume | 2 | 0 |
+| #25 | 83% | 4 | Bounded startup and physical Rust timing • fallback path • live console under dual storage traffic • reset and resume | 2 | 0 |
 | #26 | 85% | 3 | Connect protected staging • GUI saves and remount • corruption and regeneration trial | 2 | 0 |
 | #27 | 70% | 4 | Size rings under load • durable driver • archive critical records • interrupted journal recovery | 0 | 0 |
 | #28 | 70% | 4 | Publish snapshots • activation and rollback • migration and backup • power-loss recovery | 0 | 0 |

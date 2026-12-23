@@ -4,17 +4,17 @@ use super::{CTR, FAULT, ISTR, Registers};
 // AT32F403A default mapping only, with CAN off and USBINTMAP clear.
 // Masking CNTR alone allowed IRQ20 to starve foreground on the board.
 // Exclusive privileged ownership of IRQ20 is required by both entries.
-const USB_LOW: u32      = 1 << 20;
-const ENABLE : *mut u32 = 0xe000_e100 as *mut u32;
-const DISABLE: *mut u32 = 0xe000_e180 as *mut u32;
+           const USB_LOW: u32      = 1 << 20;
+           const ENABLE : *mut u32 = 0xe000_e100 as *mut u32;
+           const DISABLE: *mut u32 = 0xe000_e180 as *mut u32;
 
 // The top half owns CNTR until it hands the saved mask to the foreground.
 // No PMA reads, logging, event acknowledgments or retry loops in IRQ context.
 // Both callers require exclusive access to a valid USBD aperture. The
 // foreground must serialize resume against vector entry and consume the
 // token once, after servicing the latched event.
-const CNTR   : usize    = 0x40 / size_of::<u32>();
-const SOURCES: u16      = CTR | FAULT;
+pub(super) const CNTR   : usize    = 0x40 / size_of::<u32>();
+pub(super) const SOURCES: u16      = CTR | FAULT;
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn mw_split_irq(usbd: *mut u32) -> u32 {
@@ -50,7 +50,11 @@ const CLEAR_PENDING: *mut u32 = 0xe000_e280 as *mut u32;
 // PRIMASK stays set from before this call through the caller's DSB/ISB.
 // No CAN, remap, shared IRQ owner or additional CNTR enables are permitted.
 #[unsafe(no_mangle)]
-unsafe extern "C" fn mw_split_resume_quiet(usbd: *mut u32, saved: u32, handled: u32) -> u32 {
+pub(super) unsafe extern "C" fn mw_split_resume_quiet(
+    usbd   : *mut u32,
+    saved  : u32,
+    handled: u32,
+) -> u32 {
     // SAFETY: same aperture and ownership requirements as mw_split_resume.
     unsafe { resume(usbd, saved, handled, true) }
 }

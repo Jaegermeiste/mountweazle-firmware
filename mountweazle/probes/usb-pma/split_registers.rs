@@ -371,3 +371,49 @@ impl Registers {
 
 #[path = "split_irq.rs"]
 mod irq;
+
+// Consume one deferred IRQ20 token in thread mode. The platform guarantees
+// exclusive USB ownership, default mapping, CAN off and disjoint live storage
+// as for mw_split_turn. Keep ordinary interrupts available during dispatch.
+// Returns 0 for stop and drain, 1 for idle or 2 for work awaiting delivery.
+#[cfg(target_arch = "arm")]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn mw_split_service(
+    fixture: &mut Fixture,
+    log    : &mut ControllerLog,
+    words  : &mut Image,
+    usbd   : *mut u32,
+    saved  : u32,
+) -> u32 {
+    if saved != u32::from(irq::SOURCES) || usbd.is_null() || Registers(usbd).read(irq::CNTR) != 0 {
+        fixture.runtime.stopped = true;
+        return 0;
+    }
+
+    // SAFETY: the handler gated IRQ20 and handed off the aperture above.
+    let handled = unsafe { mw_split_turn(fixture, log, words, usbd) };
+    let previous: u32;
+
+    // SAFETY: privileged thread mode. Serialize only restore and recheck.
+    // Preserve an outer critical section even on a latched failure.
+    unsafe {
+        core::arch::asm!(
+            "mrs {}, PRIMASK",
+            "cpsid i",
+            out(reg) previous,
+            options(nostack, preserves_flags)
+        );
+        let outcome = irq::mw_split_resume_quiet(usbd, saved, handled);
+
+        if outcome == 0 {
+            fixture.runtime.stopped = true;
+        }
+
+        core::arch::asm!(
+            "dsb", "isb", "msr PRIMASK, {}",
+            in(reg) previous,
+            options(nostack, preserves_flags)
+        );
+        outcome
+    }
+}
