@@ -12,6 +12,11 @@ The installed MCU marking establishes 256 KiB nominal flash. The owner approved 
 
 ## M1 — Transport and early observability
 
+2026-12-23 UTC · #24/#26 · [Protected diagnostic writes](engineering/M1_DIAGNOSTIC_INTEGRATION.md#protected-multi-sector-writes-in-ram).
+The host BOT harness now uses the shared Rust disk adapter. All 16
+interrupted two-sector transfers preserved live data and both simulated
+banks. The integrated ARM diagnostic interface remains read-only.
+
 2026-12-23 UTC · #24/#25/#26 · [FAT12 metadata and eject trials](engineering/M1_OS_METADATA.md#windows-writable-pair-results).
 All four writable cases matched SearchIndexer vetoes and ejected on
 normal retry. Write-protected disks ejected on the first request. Keep

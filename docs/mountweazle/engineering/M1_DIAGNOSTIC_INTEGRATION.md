@@ -242,3 +242,32 @@ Collect disposable captures before adding rules for Thumbs.db,
 [desktop trash](https://specifications.freedesktop.org/trash/latest/).
 Do not silently discard unknown user files or generalize this behavior
 to floppy data.
+
+## Protected multi-sector writes in RAM
+
+2026-12-23 UTC · #24/#26 · MW-DIAG-03, ADR-004/011 · local work on
+`081e1de6bfaafe4d050a26333036f77a7689205e`. Partial T-DIAG-03 evidence.
+
+The shared [disk adapter](../../../mountweazle/crates/core/src/diagnostic_disk.rs)
+accepts absolute disk byte offsets. Before arming a nonempty data phase,
+`Layout::write_start` checks sector alignment, arithmetic and both ends
+of the GPT partition range. The host BOT harness keeps the original
+offset until the complete payload arrives. `Layout::write_ram` then
+borrows that payload, validates every sector under exclusive volume
+ownership and applies the batch without allocating a second buffer.
+Callers must still bound their receive buffer and verify the durable
+checkpoint before reporting persistent success.
+
+The [disk tests](../../../mountweazle/crates/core/tests/diagnostic_disk.rs)
+cover a protected report after a writable sector, truncated input,
+overflow, both partition edges and a valid two-sector replacement.
+The [BOT replay](../../../mountweazle/crates/core/tests/synthetic_scsi.rs)
+resets before each of 16 packets in a two-sector replacement. At every
+cut the mounted data and both simulated banks matched the previous
+commit. A fresh complete write then replaced both sectors.
+
+Run `bash mountweazle/quality/rust.sh check` with the project formatter
+environment. This is host evidence. The split ARM diagnostic interface
+remains read-only. A bounded receive buffer, reset handling in the ARM
+adapter and live editor qualification remain open. No new static buffer,
+flash operation or physical disk access is required by this change.

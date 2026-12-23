@@ -177,22 +177,16 @@ impl Device<'_> {
                     )
                 };
 
-                let planned = planned.and_then(|op| {
-                                  if let Operation::Write { start, bytes } = op
-                                      && self.diagnostic.is_some()
-                                  {
-                                      let first = Layout::partition_lba((start / 512) as u32)
-                                          .map_err(|_| Sense::PROTECTED)?;
-                                      Layout::partition_lba(((start + bytes - 1) / 512) as u32)
-                                          .map_err(|_| Sense::PROTECTED)?;
-                                      return Ok(Operation::Write {
-                                          start: first as usize * 512,
-                                          bytes,
-                                      });
-                                  }
+                let planned =
+                    planned.and_then(|op| {
+                        if let Operation::Write { start, bytes } = op
+                            && self.diagnostic.is_some()
+                        {
+                            Layout::write_start(start, bytes).map_err(|_| Sense::PROTECTED)?;
+                        }
 
-                                  Ok(op)
-                              });
+                        Ok(op)
+                    });
                 self.offset = 0;
                 let intent = planned
                                  .as_ref()
@@ -245,24 +239,11 @@ impl Device<'_> {
 
         if self.offset == bytes {
             if let Some(volume) = &mut self.diagnostic {
-                let sectors = self.staged[..bytes].as_chunks::<512>().0;
-
-                for (i, sector) in sectors.iter().enumerate() {
-                    if volume
-                        .check_write((start / 512 + i) as u32, sector)
-                        .is_err()
-                    {
-                        self.log.check_condition(Sense::PROTECTED);
-                        self.sense[self.selected] = Sense::PROTECTED;
-                        self.transport.finish(false)?;
-                        return Ok(());
-                    }
-                }
-
-                for (i, sector) in sectors.iter().enumerate() {
-                    volume
-                        .write((start / 512 + i) as u32, sector)
-                        .expect("preflighted");
+                if Layout::write_ram(volume, start, &self.staged[..bytes]).is_err() {
+                    self.log.check_condition(Sense::PROTECTED);
+                    self.sense[self.selected] = Sense::PROTECTED;
+                    self.transport.finish(false)?;
+                    return Ok(());
                 }
 
                 if let Some(store) = &mut self.store

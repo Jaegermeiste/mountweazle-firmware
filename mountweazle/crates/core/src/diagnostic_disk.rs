@@ -143,6 +143,44 @@ impl Layout {
         Ok(())
     }
 
+    /// Preflight a nonempty WRITE data phase in disk bytes before accepting OUT
+    /// packets. Return the first FAT sector. Zero-block commands have no data phase.
+    pub fn write_start(offset: usize, bytes: usize) -> Result<u32, Error> {
+        if bytes == 0 || !offset.is_multiple_of(SECTOR_BYTES) || !bytes.is_multiple_of(SECTOR_BYTES)
+        {
+            return Err(Error::Size);
+        }
+
+        let last = offset.checked_add(bytes - 1).ok_or(Error::Address)?;
+
+        if last / SECTOR_BYTES >= DISK_SECTORS as usize {
+            return Err(Error::Address);
+        }
+
+        let first = Self::partition_lba((offset / SECTOR_BYTES) as u32)?;
+        Self::partition_lba((last / SECTOR_BYTES) as u32)?;
+        Ok(first)
+    }
+
+    /// Apply one fully received command to RAM. The exclusive borrow keeps the
+    /// directory and FAT stable between validation and publication. The caller
+    /// still owns durable commit and must discard incomplete transfers on reset.
+    pub fn write_ram(volume: &mut Volume<'_>, offset: usize, data: &[u8]) -> Result<(), Error> {
+        let first        = Self::write_start(offset, data.len())?;
+        let (sectors, _) = data.as_chunks::<SECTOR_BYTES>();
+
+        // A protected tail must reject the whole request before its first copy.
+        for (index, sector) in sectors.iter().enumerate() {
+            volume.check_write(first + index as u32, sector)?;
+        }
+
+        for (index, sector) in sectors.iter().enumerate() {
+            volume.write(first + index as u32, sector)?;
+        }
+
+        Ok(())
+    }
+
     /// Translate a disk LBA only inside the diagnostic partition, excluding GPT metadata.
     pub fn partition_lba(lba: u32) -> Result<u32, Error> {
         if lba >= DISK_SECTORS {

@@ -41,3 +41,59 @@ fn diagnostic_layout_exposes_only_the_partition_and_protective_metadata() {
         assert_eq!(Layout::partition_lba(invalid), Err(DiskError::Address));
     }
 }
+
+#[test]
+fn diagnostic_write_plan_checks_entire_disk_byte_range() {
+    use mountweazle_core::{
+        diagnostic_disk::{DISK_SECTORS, Layout, START},
+        diagnostic_fat::{Error, SECTORS},
+    };
+    let start = START as usize * 512;
+    let size  = SECTORS as usize * 512;
+    assert_eq!(Layout::write_start(start, size), Ok(0));
+    assert_eq!(
+        Layout::write_start(start + size - 512, 512),
+        Ok(SECTORS - 1)
+    );
+
+    for (offset, bytes, error) in [
+        (start,                          0,       Error::Size),
+        (start + 1,                    512,       Error::Size),
+        (start,                        513,       Error::Size),
+        (start - 512,                 1024,       Error::Protected),
+        (start,                       size + 512, Error::Protected),
+        (DISK_SECTORS as usize * 512,  512,       Error::Address),
+        (usize::MAX - 511,            1024,       Error::Address),
+    ] {
+        assert_eq!(Layout::write_start(offset, bytes), Err(error));
+    }
+}
+
+#[test]
+fn diagnostic_ram_write_rejects_protected_tail_before_copying() {
+    use mountweazle_core::{
+        diagnostic_disk::{Layout, START},
+        diagnostic_fat::{Error, Volume, Workspace},
+    };
+    let mut work   = Workspace::empty();
+    let mut volume = Volume::new(b"", b"", &mut work).unwrap();
+    let mut sector = [0; 512];
+    // Last two staging sectors, immediately before the generated reports.
+    let     offset = (START as usize + 14) * 512;
+    let mut data   = [0x35; 1024];
+    data[512..].fill(0x49);
+    Layout::write_ram(&mut volume, offset, &data).unwrap();
+    assert_eq!(
+        Layout::write_ram(&mut volume, offset + 512, &[0xff; 1024]),
+        Err(Error::Protected)
+    );
+    assert_eq!(
+        Layout::write_ram(&mut volume, offset, &data[..511]),
+        Err(Error::Size)
+    );
+
+    for (lba, expected) in [(14, 0x35), (15, 0x49)] {
+        volume.read(lba, &mut sector).unwrap();
+        assert_eq!(sector, [expected; 512]);
+    }
+}
