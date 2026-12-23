@@ -1647,3 +1647,76 @@ Local checks passed 239 Rust tests, Clippy with warnings denied, the
 readability pass, GCC and Clang checks, sanitizers and 100,000 PMA
 fuzzer runs. LLVM coverage reached all 18 branches in the timing helper.
 The host tests and private timing code add no release image bytes.
+
+## CDC fallback and Flux protocol isolation
+
+2026-12-23 UTC · #25 · MW-USB-03, MW-DIAG-01, T-USB-03, ADR-004 and
+MW-SEC-01. Development base `c743880`. These are offline tests. The
+Windows timing measurements above used the earlier integrated image.
+
+### Mount with storage unavailable
+
+The split adapter validates settings before enumeration. Read-only
+fixture selector 2 provides a malformed schema version to the same
+validator used for the SCSI and UFI fixtures. A validation or storage
+planning failure selects the Mount recovery console. It cannot select
+Flux. The console still requires working USB hardware and a logger.
+A fault after configuration cannot silently change the host's interface
+list. A different plan requires a completed bus drain.
+
+The CDC descriptor is 75 bytes with two interfaces. The minimum packet
+memory plan is 336 bytes (64 for the table, 16 for notifications and
+four 64-byte banks). The host test rejects 335. The ARM harness keeps
+its full 592-byte table and synthetic workspace for this comparison.
+Both production and debug Thumb replays leave EP4–7 at NAK with old
+command packets in RAM. Requests for absent endpoints and BOT class
+requests stall. CDC endpoint status and the console still work.
+
+The replay interrupts `RECO` with a reset, then sends a whole `RECOVER`.
+Only completion of the reply followed by a bus reset makes recovery due.
+Repeated CDC-only attachment preserves the request. A frozen letterless
+diagnostic plan can satisfy it on the next reset. A disabled or automatic
+letter plan needs a fresh recovery layout. Tests cover stale receive
+tickets, missing acknowledgements and the return to both storage pairs.
+Storage remains unavailable while the underlying failure persists.
+
+### Independent Flux check
+
+`emulate_flux.py` runs the pinned 1.8 stock ARM application's
+`floppy_configure` and `floppy_process` before linking the Mount probe.
+Unicorn substitutes the USB packet boundary, time and board helpers.
+V4.1 fields and a 128 KiB buffer are synthetic. The stock parser handles
+GET_INFO (`00 03 00`) whole and split at either byte boundary, and
+discards an interrupted command on reconfiguration. Each complete
+command returns exactly one 34-byte reply. Idle calls emit nothing.
+The Mount console sends no binary response to these bytes and rejects
+the line when terminated.
+
+With the emulator environment active, capture the complete log. Run
+the second command using a Python installation containing Greaseweazle
+1.23. Its USB module must match the SHA-256 in the reference manifest.
+
+```sh
+probe=mountweazle/probes/journal-sram
+python3 -Bu "$probe/probe_window.py" --emulate > replay.log &&
+    /usr/bin/python3 -I -B "$probe/flux_client.py" < replay.log
+```
+
+The unmodified [client parser](https://github.com/keirf/greaseweazle/blob/623f6d369904c60b3ba61ca9a90934d77723bfa4/src/greaseweazle/usb.py)
+accepted both captured replies over an in-memory serial adapter. A
+negative control prepending a console line failed as expected. CI runs
+the stock byte checks and requires a CDC-only stack report for each
+build. Client replay is an additional local check.
+
+The read-only split link grew from 84,688 to 85,272 bytes in production
+and from 86,296 to 86,880 in debug. Accounted SRAM stayed at 27,296 and
+27,424 bytes respectively. All ten stack profiles passed. The highest
+observed thread use was 1,912 of 4,096 bytes at initialization. The
+CDC-only register turn used 704 bytes. These observations bound only the
+exercised paths.
+
+This completes the proposed M1 evidence for review alongside concurrent
+Windows traffic. It does not exercise a live mode transition, magnetic
+media, a real serial port or the installed 1.6 firmware. M5 retains mode
+handoff and broader client qualification. Public USB identity and final
+release approval remain separate.

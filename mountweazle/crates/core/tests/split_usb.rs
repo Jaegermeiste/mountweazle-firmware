@@ -554,3 +554,90 @@ fn pending_sense_belongs_to_the_attached_drive() {
         }
     }
 }
+
+#[test]
+fn unavailable_storage_leaves_only_the_mount_console() {
+    use mountweazle_core::native_usb::CDC_ONLY_CONFIG;
+    assert_eq!(CDC_PMA_BYTES, 336);
+    assert!(matches!(
+        Attachment::cdc_only(335),
+        Err(PlanError::PacketMemory)
+    ));
+    let fallback = Attachment::cdc_only(336).unwrap();
+    assert_eq!(fallback.descriptor(), CDC_ONLY_CONFIG);
+    assert!(fallback.layout().is_none());
+    let mut owner = Split::default();
+    assert!(owner.configure(&two()));
+    assert!(!owner.configure(&fallback));
+    let old = owner.console().unwrap().arm_out().unwrap();
+    owner.bus_reset();
+    assert!(!owner.configure(&fallback));
+    assert_eq!(
+        owner.drain_primary(IDLE, EXTRA),
+        Some(Drained::Unconfigured)
+    );
+    assert!(owner.configure(&fallback));
+    assert!(owner.floppy_io().is_none());
+    assert!(owner.diagnostic_io().is_none());
+
+    for interface in [FLOPPY, DIAGNOSTICS] {
+        assert_eq!(owner.setup(maximum(interface)), Reply::Stall);
+        assert_eq!(owner.setup(reset(interface)),   Reply::Stall);
+        assert!(owner.command(interface, &wrapper(0)).is_err());
+    }
+
+    let port   = owner.console().unwrap();
+    let ticket = port.arm_out().unwrap();
+    assert_eq!(port.received(old, b"RECOVER\n", State::Idle), None);
+    // Stock GET_INFO must never trigger a binary reply or a mode change.
+    assert_eq!(port.received(ticket, &[0, 3, 0], State::Idle), Some(3));
+    assert!(port.send().is_none());
+    let ticket = port.arm_out().unwrap();
+    assert_eq!(port.received(ticket, b"\n", State::Idle), Some(1));
+    let (out, reply) = port.send().unwrap();
+    assert_eq!(reply, b"ERROR unknown command\r\n");
+    assert!(port.sent(out));
+    assert!(!owner.recovery_due());
+}
+
+#[test]
+fn only_acknowledged_recovery_survives_repeated_storage_failure() {
+    let     fallback = Attachment::cdc_only(CDC_PMA_BYTES).unwrap();
+    let mut owner    = Split::default();
+
+    for ack in [false, true] {
+        assert!(owner.configure(&fallback));
+        let port  = owner.console().unwrap();
+        let input = port.arm_out().unwrap();
+        assert_eq!(port.received(input, b"recover\n", State::Idle), Some(8));
+        let (output, _) = port.send().unwrap();
+
+        if ack {
+            assert!(port.sent(output));
+        }
+
+        owner.bus_reset();
+        assert_eq!(
+            owner.drain_primary(IDLE, EXTRA),
+            Some(Drained::Unconfigured)
+        );
+        assert_eq!(owner.recovery_due(), ack);
+    }
+
+    assert!(owner.configure(&fallback));
+    owner.bus_reset();
+    assert_eq!(
+        owner.drain_primary(IDLE, EXTRA),
+        Some(Drained::Unconfigured)
+    );
+
+    for policy in ["enabled=false", "auto_assign_drive_letter=true"] {
+        let config = format!("{SINGLE}[diagnostics]\n{policy}\n");
+        assert!(!owner.configure(&plan(&config, SPLIT_PMA_BYTES, false).unwrap()));
+        assert!(owner.recovery_due());
+    }
+
+    assert!(owner.configure(&two()));
+    assert_eq!(owner.setup(maximum(DIAGNOSTICS)), Reply::MaxLun(0));
+    assert!(!owner.recovery_due());
+}

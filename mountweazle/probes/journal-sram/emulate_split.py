@@ -38,16 +38,17 @@ def verify_split(build, app, linked, base, capacity, ram, ram_bytes, *, writable
     for name in ("mw_split_stage_in", "mw_split_read_out", "mw_split_plan"):
         assert base < linked[name] < base + len(image)
     peaks = {}
-    for ufi in ((False,) if writable else (False, True)):
+    for selector in ((0,) if writable else (2, 0, 1)):
         profile = Profile(linked["_thread_stacktop"], run("arm-none-eabi-nm", "-nC", app / "services.elf"))
-        exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile, writable, diagnostic_ram)
-        protocol = "ufi" if ufi else "scsi"
+        exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, profile, writable, diagnostic_ram)
+        protocol = ("scsi", "ufi", "cdc-only")[selector]
         profile.report(build, "diagnostic-ram" if diagnostic_ram else "scsi-ram" if writable else protocol)
     print(f"Thumb split peaks {peaks} B, thread budget "
           f"{linked['_thread_stacktop'] - linked['_thread_stackbottom']} B")
 
 
-def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile, writable, diagnostic_ram):
+def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, profile, writable, diagnostic_ram):
+    ufi = selector == 1
     cpu = uc.Uc(uc.UC_ARCH_ARM, uc.UC_MODE_THUMB | uc.UC_MODE_MCLASS)
     cpu.ctl_set_cpu_model(arm.UC_CPU_ARM_CORTEX_M4)
     cpu.mem_map(base, capacity, uc.UC_PROT_READ | uc.UC_PROT_EXEC)
@@ -157,7 +158,7 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile,
     cpu.mem_write(log, bytes([0x55 if ufi else 0xaa]) * (pma - log))
     sentinel = b"edge"
     cpu.mem_write(pma, sentinel)
-    assert call("mw_split_init", state, log, int(ufi), linked["mw_split_buffers"]) == 1
+    assert call("mw_split_init", state, log, selector, linked["mw_split_buffers"]) == 1
     assert cpu.mem_read(pma, len(sentinel)) == sentinel
     for index, offset in ((0, 64), (2, 128), (4, 192), (10, 208), (12, 272),
                           (16, 336), (22, 400), (24, 464), (30, 528)):
@@ -425,7 +426,78 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile,
         latch_completion(index, after)
         step(expected)
 
+    # Configured control pipe, without direct setup or status callbacks.
+    def control_event(data=None, setup=False, stale=False, expected=1):
+        receive = data is not None
+        if receive:
+            inject(128, 3, data)
+        peripheral[port] = (0x2220 | (0x8000 if receive else 0x80)
+                            | (0x800 if setup else 0) | (0x80 if stale else 0))
+        peripheral[istr] = 0x8010 if receive else 0x8000
+        step(expected, "setup" if setup else "control_completion")
+        if expected:
+            assert not peripheral[port] & 0x8880
+        return peripheral[port]
+
+    def command(kind, code, index, length=0, **options):
+        if kind == 2:
+            peripheral["clear"] = ep(index & 15)
+        try:
+            return control_event(struct.pack("<BBHHH", kind, code, 0, index, length),
+                                 setup=True, **options)
+        finally:
+            peripheral.pop("clear", None)
+
+    def ack():
+        assert packet(64, 1) == b""
+        assert control_event() == 0x3220
+
+    def response(expected):
+        assert packet(64, 1) == expected
+        assert control_event() == 0x3220
+        assert control_event(b"") == 0x3220
+
+    send, stall = 0x2230, 0x1210
     turn.sequence = 0
+    if selector == 2:
+        # Start with unavailable storage. Repeated enumeration must keep both
+        # BOT pairs at NAK even with valid stale CBWs in the packet banks.
+        for part in (b"RECO", b"RECOVER\n"):
+            turn(BUS_RESET, 1)
+            configure(True)
+            assert control_event(bytes([0, 5, 7, 0, 0, 0, 0, 0]), setup=True) == send
+            ack()
+            assert control_event(bytes([128, 6, 0, 2, 0, 0, 255, 0]), setup=True) == send
+            descriptor = packet(64, 1)
+            assert control_event() == send
+            descriptor += packet(64, 1)
+            assert len(descriptor) == 75 and descriptor[:5] == bytes([9, 2, 75, 0, 2])
+            assert control_event() == control_event(b"") == 0x3220
+            assert control_event(bytes([0, 9, 1, 0, 0, 0, 0, 0]), setup=True) == send
+            ack()
+            complete(1)
+            for interface in (2, 3):
+                assert command(0xa1, 0xfe, interface, 1) == stall
+                assert command(0x21, 0xff, interface) == stall
+            for address in (0x84, 5, 0x86, 7):
+                assert command(0x82, 0, address, 2) == stall
+                assert command(2, 1, address) == stall
+            assert command(0x82, 0, 2, 2) == send
+            response(bytes(2))
+            inject(208, 11, part)
+            complete(2)
+            step()
+            if part.endswith(b"\n"):
+                assert packet(272, 13) == b"diagnostics requested for next attach\r\n"
+                complete(3)
+            else:
+                assert peripheral[ep(3)] & 0x30 == 0x20
+            for index in (4, 5, 6, 7):
+                assert peripheral[ep(index)] == index | (0x2000 if index % 2 else 0x20)
+        turn(BUS_RESET, 1)
+        print("Thumb CDC-only recovery passed")
+        return
+
     if writable:
         def secondary_halt():
             return registers.unpack(cpu.mem_read(frame, registers.size))[-4]
@@ -765,6 +837,15 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile,
     turn(BOTH, 0, bad_rx=True)
     turn(BUS_RESET, 1)
 
+    # The frozen normal configuration is already letterless. Acknowledging
+    # RECOVER must not prevent the next bus reset from restoring both pairs.
+    configure()
+    inject(208, 11, b"RECOVER\n")
+    complete(2)
+    step()
+    assert packet(272, 13) == b"diagnostics requested for next attach\r\n"
+    complete(3)
+    turn(BUS_RESET, 1)
     configure()
     inject(208, 11, b"FOLLOW DEBUG\n")
     complete(2)
@@ -933,38 +1014,6 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile,
         turn(BUS_RESET, 1)
         configure()
 
-    # Configured control pipe, without direct setup or status callbacks.
-    def control_event(data=None, setup=False, stale=False, expected=1):
-        receive = data is not None
-        if receive:
-            inject(128, 3, data)
-        peripheral[port] = (0x2220 | (0x8000 if receive else 0x80)
-                            | (0x800 if setup else 0) | (0x80 if stale else 0))
-        peripheral[istr] = 0x8010 if receive else 0x8000
-        step(expected, "setup" if setup else "control_completion")
-        if expected:
-            assert not peripheral[port] & 0x8880
-        return peripheral[port]
-
-    def command(kind, code, index, length=0, **options):
-        if kind == 2:
-            peripheral["clear"] = ep(index & 15)
-        try:
-            return control_event(struct.pack("<BBHHH", kind, code, 0, index, length),
-                                 setup=True, **options)
-        finally:
-            peripheral.pop("clear", None)
-
-    def ack():
-        assert packet(64, 1) == b""
-        assert control_event() == 0x3220
-
-    def response(expected):
-        assert packet(64, 1) == expected
-        assert control_event() == 0x3220
-        assert control_event(b"") == 0x3220
-
-    send, stall = 0x2230, 0x1210
     turn(BUS_RESET, 1)
     configure(True)
     assert command(0xa1, 0xfe, 2, 1) == stall

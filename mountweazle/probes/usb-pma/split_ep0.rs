@@ -44,13 +44,14 @@ fn transmit(words: &mut Image, bytes: &[u8]) {
 fn endpoint_halted(reg: &Registers, address: u8, interfaces: u8) -> Option<bool> {
     use mountweazle_core::{
         native_usb::{BOT_IN, BOT_OUT, CDC_IN, CDC_NOTIFY, CDC_OUT},
-        split_usb::{DIAGNOSTIC_IN, DIAGNOSTIC_OUT, DIAGNOSTICS},
+        split_usb::{DIAGNOSTIC_IN, DIAGNOSTIC_OUT, DIAGNOSTICS, FLOPPY},
     };
     const STALL_IN : u16 = 0x0010;
     const STALL_OUT: u16 = 0x1000;
 
     match address {
         0 | 0x80                                                    => Some(false),
+        BOT_IN | BOT_OUT if interfaces <= FLOPPY                    => None,
         DIAGNOSTIC_IN | DIAGNOSTIC_OUT if interfaces <= DIAGNOSTICS => None,
 
         BOT_IN | CDC_IN | CDC_NOTIFY | DIAGNOSTIC_IN => {

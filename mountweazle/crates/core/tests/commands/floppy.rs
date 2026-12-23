@@ -217,6 +217,12 @@ fn matrix_matches_executed_commands() {
 }
 
 #[test]
+fn recovery_cannot_construct_a_floppy_even_with_spare_packet_memory() {
+    let fallback = Attachment::cdc_only(SPLIT_PMA_BYTES).unwrap();
+    assert!(fallback.ram_floppy(0, DISK, false, &mut []).is_err());
+}
+
+#[test]
 fn sense_and_failure_are_local() {
     let     owner  = attach("UFI", "Floppy");
     let mut slots  = [Sector::EMPTY; 2];

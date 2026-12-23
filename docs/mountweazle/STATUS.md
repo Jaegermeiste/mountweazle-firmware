@@ -133,26 +133,31 @@ during enumeration and none during concurrent reads, CDC or safe eject.
 The first #25 subtask now has a measured SRAM baseline. This does not
 qualify production startup or certify worst-case timing.
 
+2026-12-23 UTC · #25 · [CDC fallback and Flux protocol isolation](engineering/M1_SPLIT_USB.md#cdc-fallback-and-flux-protocol-isolation).
+Both Thumb builds retained a working Mount console after invalid settings.
+The pinned Greaseweazle client parsed both stock GET_INFO replies offline.
+Live mode handoff remains M5 work.
+
 ### M1 remaining work and operator time · 2026-12-23 UTC
 
-Eight open packages plus parent #3. About 87% complete by estimated effort.
-There are 14 remaining subtasks. Each numbered issue below is one package. Bullets separate subtasks.
+Eight open packages plus parent #3. About 88% complete by estimated effort.
+There are 13 remaining subtasks. Each numbered issue below is one package. Bullets separate subtasks.
 These estimates do not change requirements, gates or issue status.
 
 | Issue | Estimate | Left | Remaining work | Cabling | Required UAC |
 |---|---:|---:|---|---:|---:|
 | #24 | 100% of SRAM scope | 0 | BOT evidence ready for gate review under #11 | 0 | 0 |
-| #25 | 96% | 1 | Fallback path and Flux protocol isolation | 0 | 0 |
+| #25 | 100% of M1 evidence scope | 0 | Integrated timing, fallback and Flux replay ready for review under #11 | 0 | 0 |
 | #26 | 100% of SRAM scope | 0 | Evidence ready for gate review under #11 | 0 | 0 |
 | #27 | 70% | 4 | Size rings under load • durable driver • archive critical records • interrupted journal recovery | 0 | 0 |
 | #28 | 70% | 4 | Publish snapshots • activation and rollback • migration and backup • power-loss recovery | 0 | 0 |
 | #29 | 100% of SRAM scope | 0 | Powered sleep and restart evidence ready for review under #11 | 0 | 0 |
 | #52 | 55% | 3 | Settings walkthrough • errors and restore • verify guide against supported build | 0 | 0 |
 | #11 | 65% | 2 | Reconcile evidence and outstanding limitations • owner exit review | 0 | 0 |
-| Total | ~87% | 14 | | 0 | 0 |
+| Total | ~88% | 13 | | 0 | 0 |
 
-The table at `6be3597` estimated 77% with 24 subtasks left. Ten have
-since passed on the private SRAM path. [Integrated USB evidence](engineering/M1_SPLIT_USB.md)
+The table at `6be3597` estimated 77% with 24 subtasks left. Eleven now have
+private SRAM or offline evidence. [Integrated USB evidence](engineering/M1_SPLIT_USB.md)
 covers #24 EP0 and reset handling, #25 concurrent console and storage,
 and #29 Windows identity on powered reconnect. [Windows staging evidence](engineering/M1_DIAGNOSTIC_INTEGRATION.md#guarded-arm-staging-on-windows)
 covers #26 protected staging and the GUI save and remount. The final #26
@@ -165,13 +170,13 @@ ordered endpoint clears passed in emulation. The subsequent #24 review and #25 t
 No issue closure is implied.
 
 For continuity, distribute the remaining 23 percentage points at that
-baseline evenly across its 24 subtasks. With 14 left, 100 − 23 × 14 / 24
-rounds to 87%. This is a planning approximation. Durability work may
+baseline evenly across its 24 subtasks. With 13 left, 100 − 23 × 13 / 24
+rounds to 88%. This is a planning approximation. Durability work may
 take longer per task. Issue estimates are independent judgments. Record
 scope changes separately before revising this baseline.
 
 No further cable changes or elevation are scheduled for the current
-SRAM plan. Start #25 fallback verification offline. If a live Flux
+SRAM plan. Next, size the #27 journal rings under load. If a live Flux
 comparison is needed, budget one additional connection and safe eject.
 Two further subtasks (#27 and #28) may require
 operator power cycling with USB already disconnected. Any flash work

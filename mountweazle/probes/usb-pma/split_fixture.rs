@@ -212,13 +212,13 @@ struct Runtime {
 extern "C" fn mw_split_init(
     state  : &mut MaybeUninit<Fixture>,
     log    : &mut MaybeUninit<ControllerLog>,
-    ufi    : u32,
+    profile: u32,
     buffers: &'static mut Buffers,
 ) -> u32 {
     memory::guards();
 
     #[cfg(split_ram)]
-    if ufi != 0 {
+    if profile != 0 {
         return 0;
     }
 
@@ -226,7 +226,7 @@ extern "C" fn mw_split_init(
         return 0;
     }
 
-    let Some(attachment) = attachment_for(ufi) else {
+    let Some(attachment) = attachment_for(profile) else {
         return 0;
     };
 
@@ -257,15 +257,20 @@ fn start_log(log: &mut MaybeUninit<ControllerLog>) -> bool {
 }
 
 #[inline(never)]
-fn attachment_for(ufi: u32) -> Option<Attachment> {
-    let config: &[u8] = if ufi == 0 {
+fn attachment_for(profile: u32) -> Option<Attachment> {
+    let config: &[u8] = if profile == 0 {
         b"[system]\nschema_version=1\n[profile.test]\nhead_settle_ms=12\n[drive_a]\nphysical_unit=0\ninstance_id=a\nprofile=test\n[drive_b]\nphysical_unit=1\ninstance_id=b\nprofile=test\n"
-    } else {
+    } else if profile == 1 {
         b"[system]\nschema_version=1\n[profile.test]\nhead_settle_ms=12\n[drive_a]\nphysical_unit=0\ninstance_id=a\nprofile=test\n[drive_b]\nphysical_unit=1\ninstance_id=b\nprofile=test\n[usb]\nfloppy_subclass=UFI\n"
+    } else if profile == 2 {
+        // Corrupt synthetic settings exercise the real validation failure path.
+        b"[system]\nschema_version=invalid\n"
+    } else {
+        return None;
     };
 
     let Ok(settings) = validate(config, &[Some(8..=20), Some(8..=20)]) else {
-        return None;
+        return Attachment::cdc_only(SPLIT_PMA_BYTES).ok();
     };
     Attachment::plan(
         &settings,
@@ -275,6 +280,7 @@ fn attachment_for(ufi: u32) -> Option<Attachment> {
         false,
         SPLIT_PMA_BYTES,
     )
+    .or_else(|_| Attachment::cdc_only(SPLIT_PMA_BYTES))
     .ok()
 }
 

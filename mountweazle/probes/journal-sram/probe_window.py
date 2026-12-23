@@ -433,8 +433,11 @@ ASSERT(_thread_stacktop == _sbss, "stack painting overlaps BSS")
 def build(root, profile, compare, emulate):
     run("make", "-s", "-j4", profile + "-at32f4", cwd=root)
     app = root / "out/at32f4" / profile / "greaseweazle"
-    compile_control(root, app, host=False)
     baseline = symbols(app / "target.elf")
+    if emulate:
+        import emulate_flux
+        emulate_flux.verify(app, baseline)
+    compile_control(root, app, host=False)
     (app / "window.ld").write_text(window_script((app / "target.ld").read_text()))
     make = ["make", "-s", "-f", str(root / "Rules.mk"), "window.elf",
             f"ROOT={root}", "mcu=at32f4", "at32f4=y", f"{profile}=y",
