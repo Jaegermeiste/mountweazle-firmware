@@ -446,3 +446,37 @@ Private image SHA-256 values for local reproduction checks
 
 - UFI · `ad7bd784f35ff0904b4600cb08b92b87907440ca20fa428b052fdc9d7a847880`
 - Writable SCSI · `3f1090626e2f96495f987cc54a935b2b2fcc223e194d7a978261cba30abbbeea`
+
+## Rust foreground register adapter
+
+2026-12-23 UTC · #24 and #25 · local follow-up to cc589de.
+
+The retained ARM probe now exposes mw_split_turn. Each call consumes at
+most one pending transfer using the C capture helper, runs the shared
+Rust floppy, diagnostic and CDC dispatcher, and publishes checked endpoint
+writes with restored RX capacity. The caller owns initial configuration,
+control and notification events (return 2), and physical stop and drain
+after failure (return 0). Success returns 1. The test-only frame entry
+models recovery separately. Never mix the two entry points on hardware.
+
+Run probe_window.py --emulate from mountweazle/probes/journal-sram using
+the repository root as working directory. Production and debug Thumb
+emulation passed repeated interleaved sector reads, status replies, halt
+isolation, peer ownership rejection and reset or overrun between writes.
+A rejected live peer preserved sentinel bytes. The emulator supplies
+register transitions and synthetic time. These checks provide no physical
+IRQ latency, power management or durable storage evidence.
+
+| Retained probe | Flash bytes / 131072 | Static SRAM bytes / 32768 |
+|---|---:|---:|
+| Production | 78,080 | 26,568 |
+| Debug | 79,688 | 26,696 |
+
+Both add 660 bytes flash and 40 bytes static SRAM over the prior split
+probe. Retaining the dispatch frame and separating publication reduced
+observed foreground peak from 980 to 924 of 1,024 bytes. Startup used
+2,212 of 3,072 bytes. The remaining 100 thread bytes are a measured
+margin on these paths only. Before live qualification, integrate EP0,
+verified drain, IRQ ownership and real timing, remeasure stack and qualify
+a suitable image loading path. This full probe exceeds the 16 KiB loader.
+Keep SCSI as the Windows baseline given the UFI Code 28 result.

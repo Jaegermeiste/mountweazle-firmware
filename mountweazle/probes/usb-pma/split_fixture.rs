@@ -31,13 +31,14 @@ const DTOG_RX: u16 = 0x4000;
 /// Frozen endpoint registers before and after clearing one CTR. The
 /// caller serializes capture, poll and rearm. Both zero denotes no IRQ.
 #[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 struct Capture {
     pending: u16,
     stopped: u16,
 }
 
 #[repr(C)]
+#[derive(Default)]
 struct Interrupts {
     flags            : u32,
     floppy           : Capture,
@@ -159,10 +160,11 @@ impl<const TX: u8> Pending<TX> {
 
 #[derive(Default)]
 struct Ports {
-    floppy    : Pending<BOT_IN>,
-    diagnostic: Pending<DIAGNOSTIC_IN>,
-    rx        : Option<Rx>,
-    tx        : Option<Tx>,
+    registers_armed: bool,
+    floppy         : Pending<BOT_IN>,
+    diagnostic     : Pending<DIAGNOSTIC_IN>,
+    rx             : Option<Rx>,
+    tx             : Option<Tx>,
 }
 
 // The emulator supplies exclusive, zeroed integer arrays, disjoint from
@@ -173,7 +175,14 @@ pub(super) struct Buffers {
     memory : MaybeUninit<super::Workspace>,
 }
 
+// Retain one frame outside the recurrent thread stack. The layout probe
+// charges its full size to static SRAM. It never aliases a USB bank.
 pub(super) struct Fixture {
+    runtime: Runtime,
+    frame  : Interrupts,
+}
+
+struct Runtime {
     sectors   : &'static mut [super::split_loop::Sector; 2],
     volume    : super::Volume<'static>,
     senses    : [Sense; 3],
@@ -254,14 +263,17 @@ fn start_ports(
     }
 
     state.write(Fixture {
-        sectors,
-        volume,
-        senses: [Sense::default(); 3],
-        owner,
-        attachment,
-        ports  : Ports::default(),
-        clock  : 0,
-        stopped: false,
+        frame  : Interrupts::default(),
+        runtime: Runtime {
+            sectors,
+            volume,
+            senses: [Sense::default(); 3],
+            owner,
+            attachment,
+            ports  : Ports::default(),
+            clock  : 0,
+            stopped: false,
+        },
     });
     1
 }
@@ -271,6 +283,16 @@ fn start_ports(
 #[unsafe(no_mangle)]
 extern "C" fn mw_measure_split(
     state     : &mut Fixture,
+    log       : &mut ControllerLog,
+    words     : &mut Image,
+    interrupts: &mut Interrupts,
+) -> u32 {
+    dispatch(&mut state.runtime, log, words, interrupts)
+}
+
+#[inline(never)]
+fn dispatch(
+    state     : &mut Runtime,
     log       : &mut ControllerLog,
     words     : &mut Image,
     interrupts: &mut Interrupts,
@@ -449,3 +471,6 @@ fn clear_reset<const TX: u8, const RX: u8>(
 
     true
 }
+
+#[path = "split_registers.rs"]
+mod registers;

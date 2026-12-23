@@ -12,6 +12,51 @@ The installed MCU marking establishes 256 KiB nominal flash. The owner approved 
 
 ## M1 — Transport and early observability
 
+### M1 remaining work and operator time · 2026-12-23 UTC
+
+Eight open packages plus parent #3. About 75% complete by estimated effort.
+The [register adapter](engineering/M1_SPLIT_USB.md#rust-foreground-register-adapter)
+takes the estimate from 26 to 25 remaining subtasks. Each numbered issue
+below is one package. Each bullet separator separates one estimated subtask.
+These estimates do not change requirements, gates or issue status.
+
+| Issue | Estimate | Left | Remaining work | Cabling | Required UAC |
+|---|---:|---:|---|---:|---:|
+| #24 | 85% | 3 | EP0 and clear-halt routing • reset and drain integration • integrated BOT acceptance | 1 | 0 |
+| #25 | 80% | 4 | Bounded startup and IRQ timing • fallback path • live console under dual storage traffic • reset and resume | 2 | 0 |
+| #26 | 85% | 3 | Connect protected staging • GUI saves and remount • corruption and regeneration trial | 2 | 0 |
+| #27 | 70% | 4 | Size rings under load • durable driver • archive critical records • interrupted journal recovery | 0 | 0 |
+| #28 | 70% | 4 | Publish snapshots • activation and rollback • migration and backup • power-loss recovery | 0 | 0 |
+| #29 | 90% | 2 | Integrated identity and reconnect • integrated sleep and restart | 2 | 0 |
+| #52 | 55% | 3 | Settings walkthrough • errors and restore • verify guide against supported build | 0 | 0 |
+| #11 | 65% | 2 | Reconcile evidence and outstanding limitations • owner exit review | 0 | 0 |
+| Total | ~75% | 25 | | 7 | 0 |
+
+Cabling counts subtasks needing a connection, including shared setups.
+Plan to combine #24, #25 and #29 on one read-only image and both #26
+trials on disposable staging where feasible. Allow roughly 2–4 sessions
+with one connect and disconnect per session, plus reconnects. Budget
+0–2 optional elevated port cycles if selected. Unexpected eject vetoes may
+need separate approval. Sleep and restart overlap #29. Two further
+subtasks (#27 and #28) may require operator power cycling with USB already
+disconnected. Any flash work requires separate approval. No live action
+is needed for the offline adapter.
+
+Group compatible trials by default. Prepare all images and checks offline
+before asking for the first connection. On the read-only attachment,
+collect identity, BOT and concurrent console evidence together, then
+reuse the reconnect for reset and identity checks. Capture sleep and
+restart results last. Keep writable staging separate, save the GUI
+evidence before fault injection and start corruption tests from a clean
+fixture. Combine independent power-loss cases only after each has a
+verified recovery checkpoint. Preserve safe eject and stock reset between
+images even when that costs another cable change.
+
+Refresh this estimate after each package or live trial and at M1 handoff.
+Report changes, outstanding tasks and subtasks, cable and elevation counts,
+power events and decisions separately. Count shared prompts once and keep
+compact bench results distinct from integrated acceptance.
+
 2026-12-23 UTC · #24/#25/#29 · [Split reconnect, concurrent traffic and UFI](engineering/M1_SPLIT_USB.md#split-reconnect-concurrent-traffic-and-ufi--2026-12-23-utc). Windows preserved both SCSI floppy identities and disposable files across reconnect. Concurrent CDC passed. UFI failed driver installation with Code 28 while diagnostics and CDC remained available. Targeted class resets were emulated. Stock restored.
 
 2026-12-23 UTC · #24/#25/#29 · [Live split storage and CDC](engineering/M1_SPLIT_USB.md#live-split-storage-and-cdc--2026-12-23-utc) passed one read-only Windows attachment. Two floppy devices, separate letterless diagnostics and CDC echo worked together. Stock operation was verified after reset. Reconnect and UFI remain open.

@@ -125,11 +125,22 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks):
         return peripheral[offset]
 
     def write_register(_cpu, offset, size, value, _user):
-        assert size == 4 and offset == peripheral["selected"]
+        assert size == 4
         old = peripheral[offset]
-        assert value == (old & 15) | (0x8080 ^ (old & 0x8080))
+        if value & 0x8080 == 0x8080:
+            assert peripheral.get("live") and not peripheral[istr] & 0x4400
+            assert offset == port + 4 * (value & 15)
+            assert (value & 0x7070) in (0x10, 0x1000, 0x30, 0x3000)
+            if value & 0x7070 == 0x1000:
+                count = (value & 15) * 4 + 3
+                assert cpu.mem_read(pma + 4 * count, 4) == WORD.pack(RX_SIZE)
+        else:
+            assert offset == peripheral["selected"]
+            assert value == (old & 15) | (0x8080 ^ (old & 0x8080))
         peripheral[offset] = ((old & value & 0x8080) | ((old ^ value) & 0x7070)
                               | (value & 0x070f))
+        if value & 0x8080 == 0x8080 and "publish_fault" in peripheral:
+            peripheral["after"] = peripheral.pop("publish_fault")
         peripheral[istr] = peripheral["after"]
 
     cpu.mmio_map(registers_base, 4096, read_register, None, write_register, None)
@@ -443,3 +454,88 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks):
     turn(BOTH, FIRST_IN | SECOND_IN, hold=0)
     turn(BOTH, 0, bad_rx=True)
     turn(BUS_RESET, 1)
+
+    # Integrated path: only ISTR, EPRs and packet bytes are supplied by
+    # the host. No fabricated foreground snapshots or returned plan unpacking.
+    def ep(index):
+        return port + 4 * index
+
+    def step(expected=1):
+        result = call("mw_split_turn", state, log, pma, usbd)
+        assert result == expected, (ufi, peripheral, result, expected)
+
+    def configure():
+        peripheral.clear()
+        peripheral.update({"live": True, istr: 0, "after": 0})
+        for index in range(2, 8):
+            peripheral[ep(index)] = index | (0x2000 if index in (2, 5, 7) else 0x20)
+        step()
+        for index in (2, 5, 7):
+            assert peripheral[ep(index)] == index | 0x3000
+
+    def complete(index, after=0, expected=1):
+        address = ep(index)
+        receive = index in (2, 5, 7)
+        shift = 12 if receive else 4
+        assert peripheral[address] & (3 << shift) == 3 << shift
+        peripheral[address] ^= 5 << shift  # VALID to NAK and new DATA toggle
+        peripheral[address] |= 0x8000 if receive else 0x80
+        peripheral.update({istr: 0x8000 | index | (16 if receive else 0),
+                           "selected": address, "after": after})
+        step(expected)
+
+    configure()
+    for reserved in (0, 1):
+        peripheral[istr] = 0x8000 | reserved
+        step(2)
+        assert peripheral[istr] == 0x8000 | reserved
+    peripheral[istr] = 0
+    for _ in range(2):
+        read_boot()
+        complete(5)
+        complete(7)
+        inject(208, 11, b"STATUS\n")
+        complete(2)
+        step()
+        assert packet(272, 13) == b"journal idle\r\n"
+        complete(3)
+        for offset, count, label in ((336, 17, b"MW RAM TEST"), (464, 25, b"MOUNTWEAZLE")):
+            assert packet(offset, count)[43:54] == label
+        for _ in range(8):
+            complete(6)
+            complete(4)
+        for index, offset, count, tag in ((4, 336, 17, FLOPPY), (6, 464, 25, DIAGNOSTIC)):
+            assert packet(offset, count) == struct.pack("<4sIIB", b"USBS", tag, 0, 0)
+            complete(index)
+        step()
+
+    # Losing the bus after CTR consumption must never arm a response.
+    for fault in (0x400, 0x4000):
+        complete(5, fault, 0)
+        assert peripheral[ep(4)] & 0x30 == 0x20
+        peripheral[istr] = 0
+        step(0)
+        turn(BUS_RESET, 1)
+        configure()
+    # A malformed wrapper stalls both floppy endpoints only. A fault
+    # between the two writes must suppress the second and latch the stop.
+    for fault in (0, 0x400, 0x4000):
+        inject(400, 23, bytes(31))
+        peripheral["publish_fault"] = fault
+        complete(5, expected=int(not fault))
+        assert peripheral[ep(4)] & 0x30 == 0x10
+        assert peripheral[ep(5)] & 0x3000 == (0x2000 if fault else 0x1000)
+        assert peripheral[ep(7)] & 0x3000 == 0x3000
+        if fault:
+            peripheral[istr] = 0
+            step(0)
+        turn(BUS_RESET, 1)
+        configure()
+
+    # Fail closed if a response would overwrite a bank still owned by USB.
+    peripheral[ep(4)] |= 0x10
+    sentinel = b"untouched"
+    cpu.mem_write(pma + 2 * 336, sentinel)
+    complete(5, expected=0)
+    assert cpu.mem_read(pma + 2 * 336, len(sentinel)) == sentinel
+    step(0)
