@@ -344,6 +344,36 @@ A local comparison using fixed-size slot parameters without forced
 inlining left 168 bytes but required 9,522 instructions on the production
 report echo and failed the service gate. Keep the passing implementation.
 
-Next qualify the actual SRAM image and host request sizes before any
-Windows editor trial. Keep the 96 KiB image and upper buffer guards.
-The growth link alone does not establish loader fit.
+## Guarded ARM staging on Windows
+
+Private SRAM build from `718115f` for #24, #25 and #26, with the test
+USB identity and instrumentation. The 89,756-byte image left 8,548 bytes
+in the 96 KiB loader window. The upper buffer occupied 31,976 bytes of
+32 KiB before guards. The 21 loader checks and an emulated two-sector
+create, rename, reset and readback passed before SWD upload. Full image
+readback matched and the idle heartbeat advanced with no USB events.
+
+Windows saw A: and B:, COM5 and a separate fixed 4 MiB GPT device
+with a letterless 26-sector MOUNTWEAZLE FAT12 partition. All 13 generated
+files matched. The host created EDIT.TMP by volume GUID, flushed 598 bytes,
+read them back and renamed the file BENCH.INI. The trace included a
+1,024-byte WRITE(10). The host rechecked the file and original hashes
+before exposing only this volume through a temporary session mapping.
+
+Notepad changed only `head_settle_ms=4` to `head_settle_ms=5`. All 598
+bytes matched the expected result. The host removed the session mapping
+before safe eject. After a five-second USB disconnect with the board
+externally powered, both floppy letters, COM5 and the letterless volume
+returned. The edited file and all 13 originals matched by volume GUID.
+Reset indications advanced from two to four across the two connections.
+The heartbeat advanced and stack and buffer guards remained intact.
+
+Each first eject returned 23. Windows logged SearchIndexer.exe and each
+normal retry succeeded with Search still running. No elevation, forced
+dismount or repair was needed. This proves retention across a powered
+USB reconnect only. No settings were activated. Corruption and
+regeneration on the integrated build still need a fresh RAM fixture.
+
+The running image matched in full before reset. Stock vectors, running
+core, disabled debug and a separate stock preflight passed. Physical drives
+remained disconnected and no flash was written.

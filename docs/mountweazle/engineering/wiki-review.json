@@ -1,9 +1,9 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-23 · #52 reviewed current features, disk safety and safe eject. The bounded diagnostic writer is confined to a separate emulator build. Shipped behavior, host instructions and generated-file protections are unchanged.",
+  "review": "2026-12-23 · #52 reviewed diagnostic editing and safe eject. The temporary drive letter and Notepad trial are private SRAM evidence only. No supported user workflow changed.",
   "reviewed": {
     "artwork": "ba65debb6563b1729561687eca07a760c683b0448633869a42aba119d4fc38fc",
-    "engineering": "4827ed4e9ed0d354bf304698ced185bcbc381610a4bc2583a2c61cd59e7f0041",
+    "engineering": "6f84ef52850ed2e7ea1c087da4518647d6a4143cb23a4914d53b6f18e89515e6",
     "firmware": "8b3a3fd16740ed63fc1798490dc9bae3af3c1cca4404e070e0ac4cf9e41964a7",
     "project and support": "8e24b53c2d5697062bad4a3f904adc2f568e03baed5efad50798df6e45d7c149",
     "tools and delivery": "071f018f1f3e46caab53ecc8b4c48934edf50af46d6200e687cb961070dcb3ec",

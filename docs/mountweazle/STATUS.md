@@ -12,6 +12,12 @@ The installed MCU marking establishes 256 KiB nominal flash. The owner approved 
 
 ## M1 — Transport and early observability
 
+2026-12-23 UTC · #26 · [Guarded ARM staging on Windows](engineering/M1_DIAGNOSTIC_INTEGRATION.md#guarded-arm-staging-on-windows).
+Protected staging and the Notepad save and remount passed together.
+All 13 generated files and the edited file matched after USB reconnect.
+The temporary session letter was removed before eject. Both normal
+retries succeeded. Integrated corruption recovery remains open.
+
 2026-12-23 UTC · #24/#25/#26 · [Bounded ARM diagnostic staging](engineering/M1_DIAGNOSTIC_INTEGRATION.md#bounded-arm-diagnostic-staging).
 Both Thumb links passed a RAM-only two-sector editor replay, 32 reset
 cuts and concurrent writes with a held CDC reply. The peak modeled IRQ
@@ -115,25 +121,38 @@ on the integrated image. Repeating the smaller control cannot close it.
 
 ### M1 remaining work and operator time · 2026-12-23 UTC
 
-Eight open packages plus parent #3. About 77% complete by estimated effort.
-There are 24 remaining subtasks. Each numbered issue below is one package. Bullets separate subtasks.
+Eight open packages plus parent #3. About 82% complete by estimated effort.
+There are 19 remaining subtasks. Each numbered issue below is one package. Bullets separate subtasks.
 These estimates do not change requirements, gates or issue status.
 
 | Issue | Estimate | Left | Remaining work | Cabling | Required UAC |
 |---|---:|---:|---|---:|---:|
-| #24 | 92% | 2 | Physical EP0, reset and drain integration • integrated BOT acceptance | 1 | 0 |
-| #25 | 83% | 4 | Bounded startup and physical Rust timing • fallback path • live console under dual storage traffic • reset and resume | 2 | 0 |
-| #26 | 85% | 3 | Connect protected staging • GUI saves and remount • corruption and regeneration trial | 2 | 0 |
+| #24 | 96% | 1 | Integrated BOT acceptance including live recovery | 1 | 0 |
+| #25 | 89% | 3 | Bounded startup and physical Rust timing • fallback path • reset and resume | 2 | 0 |
+| #26 | 95% | 1 | Integrated corruption and regeneration trial | 1 | 0 |
 | #27 | 70% | 4 | Size rings under load • durable driver • archive critical records • interrupted journal recovery | 0 | 0 |
 | #28 | 70% | 4 | Publish snapshots • activation and rollback • migration and backup • power-loss recovery | 0 | 0 |
-| #29 | 90% | 2 | Integrated identity and reconnect • integrated sleep and restart | 2 | 0 |
+| #29 | 95% | 1 | Integrated sleep and restart | 1 | 0 |
 | #52 | 55% | 3 | Settings walkthrough • errors and restore • verify guide against supported build | 0 | 0 |
 | #11 | 65% | 2 | Reconcile evidence and outstanding limitations • owner exit review | 0 | 0 |
-| Total | ~77% | 24 | | 7 | 0 |
+| Total | ~82% | 19 | | 5 | 0 |
+
+The table at `6be3597` estimated 77% with 24 subtasks left. Five have
+since passed on the private SRAM path. [Integrated USB evidence](engineering/M1_SPLIT_USB.md)
+covers #24 EP0 and reset handling, #25 concurrent console and storage,
+and #29 Windows identity on powered reconnect. [Windows staging evidence](engineering/M1_DIAGNOSTIC_INTEGRATION.md#guarded-arm-staging-on-windows)
+covers #26 protected staging and the GUI save and remount. Sleep, restart
+and final BOT recovery remain separate. No issue closure is implied.
+
+For continuity, distribute the remaining 23 percentage points at that
+baseline evenly across its 24 subtasks. With 19 left, 100 − 23 × 19 / 24
+rounds to 82%. This is a planning approximation. Durability work may
+take longer per task. Issue estimates are independent judgments. Record
+scope changes separately before revising this baseline.
 
 Cabling counts subtasks needing a connection, including shared setups.
-Plan to combine #24, #25 and #29 on one read-only image and both #26
-trials on disposable staging where feasible. Allow roughly 2–4 sessions
+Plan to combine #24, #25 and #29 on one read-only image. Run the #26
+recovery trial separately on fresh disposable staging. Allow roughly 2–4 sessions
 with one connect and disconnect per session, plus reconnects. Budget
 0–2 optional elevated port cycles if selected. Unexpected eject vetoes may
 need separate approval. Sleep and restart overlap #29. Two further
@@ -145,9 +164,8 @@ Group compatible trials by default. Prepare all images and checks offline
 before asking for the first connection. On the read-only attachment,
 collect identity, BOT and concurrent console evidence together, then
 reuse the reconnect for reset and identity checks. Capture sleep and
-restart results last. Keep writable staging separate, save the GUI
-evidence before fault injection and start corruption tests from a clean
-fixture. Combine independent power-loss cases only after each has a
+restart results last. Preserve the completed GUI evidence and use a clean
+fixture for fault injection. Combine independent power-loss cases only after each has a
 verified recovery checkpoint. Preserve safe eject and stock reset between
 images even when that costs another cable change.
 
