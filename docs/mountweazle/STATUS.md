@@ -16,8 +16,11 @@ The installed MCU marking establishes 256 KiB nominal flash. The owner approved 
 passed dual synthetic sector reads, independent completion and recovery
 in emulation. Host tests cover torn USB settings, journal overload and
 independent FAT media bytes. [Offline Windows replay](engineering/M1_DIRECT_IDENTITY.md#offline-replay-of-the-12-mb-format-and-rejected-out-controls)
-preserved both observed marker values. Neither the 1.2 MB format failure
-nor the historical OUT rejection is resolved. No new physical evidence.
+preserved both observed marker values. The [live SRAM replay](engineering/M1_DIRECT_IDENTITY.md#windows-marker-replay-on-the-private-shared-interface-24-29)
+found zeros before overlay storage on the failed 1.2 MB format. Across
+a Windows restart all three identities matched and the diagnostic LUN
+rejected one A1h OUT request. Both causes remain open. These trials used
+the shared interface and synthetic disks only.
 
 #52 · Reviewed [current capabilities](https://github.com/Jaegermeiste/mountweazle-firmware/wiki/What-you-can-do-today)
 and [hardware setup](https://github.com/Jaegermeiste/mountweazle-firmware/wiki/Hardware-setup)

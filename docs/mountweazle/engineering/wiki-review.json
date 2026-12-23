@@ -1,9 +1,9 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-23 · #52 reviewed What you can do today and Hardware setup. Split Thumb emulation, synthetic media replay and host recovery checks add no released configuration or wiring steps.",
+  "review": "2026-12-23 · #52 reviewed What you can do today and Hardware setup. Private SRAM format and restart trials use synthetic volumes only. No released capability or wiring changes.",
   "reviewed": {
     "artwork": "d61f8fda2cad114ee56a96fa2b25619655e243480a0d518d0edfff7e80f596b9",
-    "engineering": "f16ab8c7ebd9dd2950cbf6f9dcde11bde52bbffae770fa3f3cae8e62aaa29361",
+    "engineering": "3732eaf66315585c08c0405ce50b6c836131cbbc8f8b2f3d59f842ae204c5137",
     "firmware": "13246d0ea61d67c6d75e0dfd5aa6e48c9f81911256c5955e6356aec9f7410674",
     "project and support": "4b553827be74422f6317444e74dc94a0131a61392cf37b08850f0e9744bbd221",
     "tools and delivery": "613ad2cbc6cd0ede26da93451fbde2d378015d0c01379f7bfcd6ebdab84f53b5",

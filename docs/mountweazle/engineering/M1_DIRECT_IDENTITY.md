@@ -1407,3 +1407,67 @@ Both controls use the previous shared interface and private test identity.
 They cannot establish split-interface binding. Keep private images and
 host-specific captures outside Git. Require fresh isolation, stock and
 identity checks, normal eject and verified stock recovery for each trial.
+
+## Windows marker replay on the private shared interface (#24, #29)
+
+The 7,960-byte probe above ran from SRAM with the physical drives
+disconnected. Windows bound both synthetic disks to sfloppy. Check the
+exact composite parent, device interfaces, volume GUIDs, geometry and
+initial FATs before targeting the disposable 1.2 MB volume. Both boot
+sectors matched the prior controls. Windows had already written metadata
+and submitted both A FAT markers twice before the format attempt.
+
+Normal locking failed with zero FORMAT commands. With explicit approval
+to dismount only that verified GUID, full FAT format returned exit 4 after
+160 FORMATs on A and zero on B. The trace samples the assembled sector
+immediately before overlay submission. Counts include initial host writes.
+
+| A byte offset | First | Last | Samples | Raw after format |
+|---|---|---|---:|---|
+| 21 | 00 | 00 | 2 | 00 |
+| 512 | F9 | 00 | 3 | 00 |
+| 4096 | F9 | 00 | 3 | 00 |
+
+Both FAT copies agreed. The boot signature remained 55 AA. All 737,280
+bytes of B matched the same-session baseline. Stored sectors increased
+from 34 to 83 across the attempt, with zero full events and zero OUT
+rejects. Normal eject succeeded on retry.
+
+**1.2 MB formatting remains failed.** The final zeros were present before
+overlay storage. The trace cannot distinguish host generation from a
+change earlier in USB reception or sector assembly. Compare with an
+independent host-side transfer capture before attributing cause. No
+repair or marker substitution was performed.
+
+## Windows restart with rejected OUT tracing (#24, #29)
+
+On 2026-12-23 UTC at development revision `5d7bb5f`, the pinned
+6,244-byte read-only control ran after stock restoration and preflight.
+The V4.1 remained externally powered with drives disconnected and probe
+sessions closed across one normal Windows restart.
+
+| Sample | USB resets | Configurations | READ(10) / read CSWs | OUT rejects |
+|---|---:|---:|---:|---:|
+| Before restart | 2 | 1 | 131 / 131 | 0 |
+| First sample after restart | 7 | 4 | 573 / 573 | 1 |
+| After file verification | 7 | 4 | 590 / 590 | 1 |
+
+A (1.44 MB), B (720 KB) and letterless MOUNTWEAZLE retained identical
+Windows identity observations. Boot geometry and last-sector reads passed
+on both floppies. All 14 diagnostic file hashes and both hidden assets
+matched. Normal eject passed on the first attempt. Both trials ended
+with complete image comparison, reset to stock and a separate passing
+SWD preflight. The first recovery helper initially expected the older
+image and stopped before halt. Re-pinning the image and digest for each
+helper preserved full readback checks.
+
+The only rejection recorded reset count 5, LUN 2 (diagnostics), CDB
+length 12, opcode A1h and a 512-byte OUT request. The event records a
+31-byte wrapper with the direction bit clear and a rejection result.
+The [T10 pass-through proposal, table 1](https://www.t10.org/ftp/t10/document.04/04-262r8.pdf#page=5)
+lists A1h for ATA PASS-THROUGH (12). This is a possible interpretation.
+The trace omits wrapper validity, the remaining CDB, payload and issuer.
+It cannot establish an ATA operation, attribute the earlier rejection,
+or distinguish shutdown from startup. Preserve refusal of unsupported
+requests. Separate malformed wrappers from valid unsupported commands
+in the next trace. No split-interface or physical media claim follows.
