@@ -431,7 +431,7 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile,
             return registers.unpack(cpu.mem_read(frame, registers.size))[-4]
 
         if diagnostic_ram:
-            exercise_diagnostic_ram(turn, inject, packet, console)
+            exercise_diagnostic_ram(turn, inject, packet, console, cpu, linked)
             turn(BUS_RESET, 1)
             configure()
             wrap_events = True
@@ -1468,7 +1468,7 @@ def exercise_writes(turn, inject, packet, secondary_halt, console):
     assert read(1, 34) == first
 
 
-def exercise_diagnostic_ram(turn, inject, packet, console):
+def exercise_diagnostic_ram(turn, inject, packet, console, cpu, linked):
     """Replay a bounded RAM-only editor transfer through the split Thumb adapter."""
     block = 512
     root = 2048 + 2
@@ -1531,6 +1531,27 @@ def exercise_diagnostic_ram(turn, inject, packet, console):
     write(first, original)
     status()
     assert read(first, 2) == original
+
+    # Fault only the emulator's FAT sector. Locate the unique copy in
+    # the split buffers after the read cache has moved on to staged data.
+    metadata = read(root - 1, 2)
+    assert read(first, 2) == original
+    buffer_start = linked["mw_split_buffers"]
+    buffer_size = linked["mw_split_buffer_end"] - buffer_start
+    buffers = cpu.mem_read(buffer_start, buffer_size)
+    fat = metadata[:block]
+    assert fat[:3] == b"\xf8\xff\xff" and buffers.count(fat) == 1
+    address = buffer_start + buffers.index(fat)
+    # Media descriptor, status, last active link and report directory.
+    damaged = bytearray(fat)
+    for offset in (0, 3, 9, 23):
+        damaged[offset] ^= 0x80
+    cpu.mem_write(address, bytes(damaged))
+    assert read(root - 1, 1) == damaged
+    turn(BUS_RESET, 1)
+    assert read(root - 1, 2) == metadata
+    assert read(first, 2) == original
+    print("Diagnostic RAM: generated FAT repaired on reset, staging retained")
 
     # Reject GPT, crossing the end of FAT, an oversized data phase and
     # an oversized command before OUT. Never truncate an editor write.

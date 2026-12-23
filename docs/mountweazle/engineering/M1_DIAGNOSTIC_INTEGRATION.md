@@ -377,3 +377,70 @@ regeneration on the integrated build still need a fresh RAM fixture.
 The running image matched in full before reset. Stock vectors, running
 core, disabled debug and a separate stock preflight passed. Physical drives
 remained disconnected and no flash was written.
+
+## Integrated FAT repair on USB reset
+
+MW-DIAG-04 / T-DIAG-04, #26, ADR-004 and ADR-011. Development base
+`4985ec8`. Only the writable diagnostic probe invokes this check after
+both transports drain and before reconfiguration. It reconstructs the
+FAT12 header and the links for status, active settings and generated
+reports from immutable snapshot lengths. A changed table triggers
+`DiagnosticRestored`. The repair and full rebuild share one definition
+of the generated links.
+
+MW-SEC-01 boundary review. The caller supplies no address, path or
+replacement link. Packed writes preserve adjacent staging nibbles.
+A bus reset can arrive between directory and allocation writes. Preserve
+the editor's eight clusters and directory, even if temporarily incomplete.
+Reject invalid chains during candidate validation. Destructive regeneration
+remains a separate decision at recovery of a frozen bank. This check
+does not validate arbitrary directory damage or restore overwritten
+editor data. No new commands, stored pages, heap, endpoints or interrupts.
+
+* Host unit test flipped all 12 bits individually in each of 17 protected
+  entries. All 204 cases restored the table, preserved staging and had
+  no work on the next check. Existing cold recovery and interrupted
+  publication tests remain distinct.
+* `probe_window.py --emulate` ran the production and debug Thumb links.
+  The emulator located the unique FAT in the split RAM reservation,
+  changed four bytes and read the damage through BOT before reset.
+  After reset the FAT, root and two staged sectors matched. The measured
+  peak remained 7,985 instructions including IRQ service against 8,192.
+  Stack peaks were 1,776 bytes at startup and 1,012 in service against
+  4,096. The 31,976-byte upper buffer did not grow.
+* Production and debug diagnostic growth links used 87,228 and 88,836
+  bytes respectively. The separate 48 KiB debug PMA comparison has
+  20 bytes free. This is a comparison link, not release headroom.
+* The private guarded V4.1 build used 90,168 of 98,304 bytes. A local
+  fault hook ran only in this test image after drain. It changed the
+  media descriptor and cleared links 2, 3, 6, 15 and 22. Each reset had
+  to report a repair followed by a clean second check before serving
+  USB. The host cannot invoke the hook in repository builds. A separate
+  clean control supplied all 26 reference sectors. The private emulator
+  replay matched these sectors, passed 73 resets and retained the renamed
+  two-sector file in a separate editor replay.
+  A further replay interrupted a two-sector metadata write before each
+  of the 16 OUT packets. Every reset injected the same damage. The
+  previous complete 26-sector image survived every cut.
+
+On Windows 11, the isolated board reported two resets on first connection
+and four total after a powered physical USB reconnect. The fixture could
+only enumerate after the repair and clean second pass on every reset.
+Windows returned A:, B:, COM5 and the fixed letterless diagnostic volume.
+All 13 reference hashes matched, including a 35-byte synthetic ACTIVE.INI
+and a 33-byte synthetic EVENTS.LOG. Creating, flushing and renaming a
+598-byte file by volume GUID added BENCH.INI. Host verification output
+for all 14 files was identical before and after reconnect. Both initial
+ejects returned 23 with SearchIndexer.exe events. Both normal retries
+succeeded with no elevation or service change.
+
+This covers the SRAM recovery subtask. The active settings and log are
+independent test snapshots. Proving flash retention, activation and
+power-fail behavior still depends on #27 and #28. The event is emitted to
+the runtime logger, separate from the frozen EVENTS.LOG. This run did
+not verify durable event delivery.
+
+The running SRAM image matched in full before reset. Stock vectors,
+running core, disabled debug and a second stock preflight passed.
+No flash writes or physical drive access occurred. The private USB
+identity remained confined to the isolated trial.

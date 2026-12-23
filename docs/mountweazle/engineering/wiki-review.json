@@ -1,12 +1,12 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-23 · #52 reviewed diagnostic editing and safe eject. The temporary drive letter and Notepad trial are private SRAM evidence only. No supported user workflow changed.",
+  "review": "2026-12-23 · #52 reviewed recovery, safe eject and editing. Generated FAT repair runs in the private writable diagnostic probe. No user action or supported configuration changed. Keep declining host repairs.",
   "reviewed": {
     "artwork": "ba65debb6563b1729561687eca07a760c683b0448633869a42aba119d4fc38fc",
-    "engineering": "6f84ef52850ed2e7ea1c087da4518647d6a4143cb23a4914d53b6f18e89515e6",
-    "firmware": "8b3a3fd16740ed63fc1798490dc9bae3af3c1cca4404e070e0ac4cf9e41964a7",
+    "engineering": "fc596ac76184c6c97bf8b8ba528a3ff29600f95b73d26a43dddb5394c45a0a47",
+    "firmware": "539c0adbdd41d0e32d8db206a635efae29c9b067d74747cd32fe8d6b2e2a8bda",
     "project and support": "8e24b53c2d5697062bad4a3f904adc2f568e03baed5efad50798df6e45d7c149",
-    "tools and delivery": "071f018f1f3e46caab53ecc8b4c48934edf50af46d6200e687cb961070dcb3ec",
+    "tools and delivery": "bde0fad1c3b2b5ce64b397674f60464409b4b446680124ba81eb3692a55b4818",
     "wiki": "1d94ff80f573209a7dc80a566b833a0019619aea"
   },
   "media": {

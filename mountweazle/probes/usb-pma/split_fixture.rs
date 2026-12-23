@@ -372,6 +372,13 @@ fn dispatch(
             return 0;
         };
         log.record_drain(&Drained::Unconfigured);
+
+        // Both storage transports are drained. Repair before accepting any CBW.
+        #[cfg(split_diag)]
+        if state.volume.repair_generated_fat() {
+            log.emit(mountweazle_core::events::Kind::DiagnosticRestored);
+        }
+
         state.stopped = !owner.configure(&state.attachment);
         return u32::from(!state.stopped);
     }
