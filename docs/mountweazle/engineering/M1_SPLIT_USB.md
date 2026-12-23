@@ -1314,3 +1314,44 @@ Keep handling both resets and investigate renewed resets during steady
 traffic separately. The count remained four through final disconnect.
 Full image comparison, reset to stock and independent SWD preflight
 passed. No flashing or physical media access.
+
+### Writable BOT phase recovery
+
+2026-12-23 UTC · #24 · MW-USB-01, MW-SCSI-01, MW-SEC-01 · T-USB-01,
+T-SCSI-01 · ADR-002/004 · development baseline `37742a9`.
+
+The initial writable test checked the OUT halt and immediately reset
+the bus. Clearing the halt exposed a missed error in the status wrapper.
+For a one-sector WRITE(10) with a 64-byte host transfer, the planner
+had converted the disagreement into BAD FIELD. The resulting CSW
+reported 01h (command failed). The transport needs the intended
+512-byte length to report 02h (phase error).
+
+[USB-IF BOT 1.0](https://www.usb.org/sites/default/files/usbmassbulk_10.pdf)
+§§5–6, table 6.1 and §§6.7.1–6.7.3 cover the host and device expectations.
+The local bot.pdf digest matched the reference manifest. In the private
+split_ram link the new checks cover otherwise admissible WRITE(10)
+commands. Only an exact OUT can publish data.
+
+| Host wrapper or transfer | Recovery observed in the ARM model |
+|---|---|
+| Missing data (case 3) | Phase error directly |
+| IN for a write (case 8) | Halt IN, clear IN, phase error |
+| 64-byte OUT for one sector (case 13) | Halt OUT, clear OUT, phase error |
+| Excess OUT, invalid LBA or over-budget request | Rejected before receiving data, failed CSW with full residue after clear |
+| Short packet during an admitted write | Failed CSW after clear, residue counts the uncommitted sector |
+
+For all three phase errors the test verifies both halts after CSW
+acknowledgement, performs floppy class reset and endpoint recovery,
+then reads both drives at the same LBA. For a short second sector
+the first sector remains complete and the old second sector survives
+without resetting the bus. Host software must ignore phase-error
+residue. The emulator checks its encoding for regression purposes.
+
+Reproduce with the ARM command above. The production and debug
+writable links shrink by 24 bytes each to 85,192 and 86,800 bytes
+respectively. Lower SRAM stays at 21,128 and 21,256 bytes, the upper
+buffers at 30,944 bytes. Peak initialization and writable poll stack
+remain 1,776 and 788 bytes out of 4,096. No new allocation, endpoint,
+IRQ or flash operation. These recovery paths were exercised in
+emulation only. The earlier Windows trial covered ordinary writes.

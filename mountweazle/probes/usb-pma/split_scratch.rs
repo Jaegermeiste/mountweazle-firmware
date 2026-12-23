@@ -48,17 +48,20 @@ impl Overlay {
             (Ok(Operation::Reply(_)), [MODE_SENSE_10, ..]) => reply[3] &= !WRITE_PROTECT,
 
             // The read-only planner already validated flags, nonzero
-            // count and medium bounds. Require exact OUT length as well.
+            // count and medium bounds. Preserve device intent for BOT.
             (Err(Sense::Protected), [WRITE_10, 0, msb, upper, lower, lsb, 0, hi, lo, 0]) => {
                 let first = u32::from_be_bytes([*msb, *upper, *lower, *lsb]);
                 let count = u32::from(u16::from_be_bytes([*hi, *lo]));
                 let bytes = count * BLOCK as u32;
 
-                if command.transfer != HostTransfer::Out(bytes) {
+                // Transport::plan rejects missing, reversed and short
+                // transfers with phase error before arming OUT. Excess
+                // OUT would otherwise be accepted, so deny it here.
+                if matches!(command.transfer, HostTransfer::Out(offered) if offered > bytes) {
                     return Err(Sense::BAD_FIELD);
                 }
 
-                if count            >  SLOTS as u32 {
+                if count > SLOTS as u32 {
                     return Err(Sense::WRITE_ERROR);
                 }
 

@@ -12,6 +12,12 @@ The installed MCU marking establishes 256 KiB nominal flash. The owner approved 
 
 ## M1 — Transport and early observability
 
+2026-12-23 UTC · #24 · [Writable BOT recovery](engineering/M1_SPLIT_USB.md#writable-bot-phase-recovery).
+The private SRAM planner now preserves device intent for short, reversed
+and missing transfers. ARM tests check CSW status, dual halt, reset
+recovery, retained data and partial-sector residue. Live recovery and
+physical-media handling remain unverified.
+
 2026-12-23 UTC · #24/#25/#29 · [Status acknowledgement and disposable writes](engineering/M1_SPLIT_USB.md#status-acknowledgement-and-disposable-writes).
 The ARM emulator checks pending errors across interrupted status,
 late completions and independent synthetic floppy writes. The writable

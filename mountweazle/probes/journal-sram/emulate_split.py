@@ -356,7 +356,10 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile,
 
     turn.sequence = 0
     if writable:
-        exercise_writes(turn, inject, packet)
+        def secondary_halt():
+            return registers.unpack(cpu.mem_read(frame, registers.size))[-4]
+
+        exercise_writes(turn, inject, packet, secondary_halt)
         assert cpu.mem_read(end, 5) == b"GUARD"
         return
 
@@ -1284,20 +1287,26 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile,
         cpu.mem_write(guard, WORD.pack(0xa55ac33c))
 
 
-def exercise_writes(turn, inject, packet):
+def exercise_writes(turn, inject, packet, secondary_halt):
     """Drive the writable Thumb fixture through the same PMA and IRQ model."""
     block = 512
     out_halt = 0xb085
 
-    def command(lun, lba, count=1, *, write=True, size=None):
+    in_halt = 0x80b4
+    clear_in, clear_out = 0x84 << 8, 5 << 8
+
+    def command(lun, lba, count=1, *, write=True, size=None, wrong_direction=False):
         cdb = struct.pack(">BBIBHB", 0x2a if write else 0x28, 0, lba, 0, count, 0)
         inject(400, 23, struct.pack("<4sIIBBB16s", b"USBC", FLOPPY,
                                     count * block if size is None else size,
-                                    0 if write else 128, lun, len(cdb), cdb))
+                                    0 if write and not wrong_direction else 128, lun, len(cdb), cdb))
 
-    def status():
-        assert packet(336, 17) == struct.pack("<4sIIB", b"USBS", FLOPPY, 0, 0)
-        turn(FLOPPY, FIRST_OUT)
+    def status(residue=0, result=0):
+        actual = packet(336, 17)
+        assert actual == struct.pack("<4sIIB", b"USBS", FLOPPY, residue, result), actual
+        turn(FLOPPY, in_halt if result == 2 else FIRST_OUT)
+        if result == 2:
+            assert secondary_halt() == out_halt
 
     def read(lun, lba):
         command(lun, lba, write=False)
@@ -1326,6 +1335,19 @@ def exercise_writes(turn, inject, packet):
     first, second = bytes(range(256)) * 2, b"B" * block
     write(0, 10, first)
     write(1, 10, second)
+    # BOT 1.0 cases 13, 8 and 3. A valid write CDB still intends
+    # one sector even if the wrapper disagrees. No OUT may be armed.
+    for size, wrong_direction in ((64, False), (block, True), (0, False)):
+        command(0, 10, size=size, wrong_direction=wrong_direction)
+        if size:
+            turn(FLOPPY, in_halt if wrong_direction else out_halt)
+            turn(clear_in if wrong_direction else clear_out, FIRST_IN)
+        else:
+            turn(FLOPPY, FIRST_IN)
+        status(size, 2)
+        turn(RESET_FLOPPY, 0)
+        assert read(0, 10) == first and read(1, 10) == second
+
     # A short OUT fails with a whole sector outstanding. An unrelated
     # class reset must neither commit the partial sector nor cancel it.
     command(0, 10)
@@ -1335,8 +1357,24 @@ def exercise_writes(turn, inject, packet):
     turn(CLASS_RESET, 0)
     inject(400, 23, second[:31])
     turn(FLOPPY, out_halt)
-    turn(BUS_RESET, 1)
+    turn(clear_out, FIRST_IN)
+    status(block, 1)
     assert read(0, 10) == first
+
+    # A short packet in the second sector must credit the first only.
+    # The uncommitted tail retains its old bytes, even without a reset.
+    previous = read(1, 11)
+    command(1, 10, 2)
+    turn(FLOPPY, FIRST_OUT)
+    for offset in range(0, block, 64):
+        inject(400, 23, first[offset:offset+64])
+        turn(FLOPPY, FIRST_OUT)
+    inject(400, 23, first[:63])
+    turn(FLOPPY, out_halt)
+    turn(clear_out, FIRST_IN)
+    status(block, 1)
+    assert read(1, 10) == first and read(1, 11) == previous
+    write(1, 10, second)
 
     # WRITE(10) must still stall on the diagnostic interface.
     diagnostic_write = struct.pack(">BBIBHB", 0x2a, 0, 2048, 0, 1, 0)
@@ -1351,10 +1389,12 @@ def exercise_writes(turn, inject, packet):
     assert read(0, 10) == second and read(0, 11) != first
     write(1, 10, first, block)
     assert read(1, 10) == first
-    for lba, count, size in ((2879, 2, 1024), (10, 1, 64), (10, 25, 12800)):
+    for lba, count, size in ((2879, 2, 1024), (10, 1, 1024), (10, 25, 12800)):
         command(0, lba, count, size=size)
         turn(FLOPPY, out_halt)
-        turn(BUS_RESET, 1)
+        turn(clear_out, FIRST_IN)
+        status(size, 1)
+        assert read(0, 10) == second
     write(0, 11, first * 23)
     command(0, 33, 2)
     turn(FLOPPY, out_halt)
