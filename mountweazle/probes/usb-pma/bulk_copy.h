@@ -33,4 +33,7 @@ bool mw_split_read_out(const volatile uint32_t *pma, unsigned logical_bytes, uin
                        uint8_t *data, unsigned capacity, unsigned *length);
 uint16_t mw_split_plan(const volatile uint32_t *pma, unsigned logical_bytes,
                        uint16_t snapshot, uint8_t endpoint, unsigned action);
+// Serialized split IRQ only. Pass the USBD register base. Zero invalidates
+// the whole batch. Recheck reset before applying any foreground plans.
+uint32_t mw_split_capture(volatile uint32_t *usbd);
 #endif

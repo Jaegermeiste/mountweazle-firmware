@@ -262,3 +262,66 @@ The fully committed store stayed at generation three. Settings validation
 also compared the recovered profile contents. Journal evidence covers
 generation selection. This is a serialized prefix model, with no claim
 about physical flash fault patterns, wear, timing or cold boot activation.
+
+## Split register and recovery rehearsal · 2026-12-23 UTC
+
+M1 #24, #25 and #29, MW-USB-01/02/03, ADR-002/004. Run
+`python3 mountweazle/probes/journal-sram/probe_window.py --emulate`
+in the ARM emulator environment. The private probe now reads USBD ISTR
+and the selected 32-bit endpoint register through a volatile base.
+It accepts only a matching, single-direction bulk completion at NAK.
+It clears just the selected CTR, preserving toggle state, and compares
+readback. A zero result invalidates the batch. The owner must still
+serialize the turn, check reset before rearm and drain on ambiguity.
+
+The Thumb tests model register side effects for CDC and both storage
+pairs. They reject setup, wrong direction or address, both CTRs, an
+active bank, reset and packet memory overrun. They exercise a rejected
+512-byte OUT, a 36-byte reply to a 64-byte request, the wrong clear,
+phase error followed by dual HALT, malformed wrappers and independent
+class resets. Each status check compares tag, residue and result.
+Clear readback and EP0 status completion are simulated. A production
+interrupt vector, physical ACK timing and reset races remain open.
+
+| Retained probe | Flash bytes of 131,072 | Static SRAM bytes of 32,768 |
+| --- | ---: | ---: |
+| Production | 77,420 | 26,528 |
+| Debug | 79,028 | 26,656 |
+
+For both builds the capture call peaked at 20 bytes, initialization at
+2,212 of 3,072 and polling at 884 of 1,024, up from 860. Separate call
+peaks do not prove an interrupt nesting margin. These links exceed the
+16 KiB SRAM execution window.
+
+### Private Windows control prepared offline
+
+The separate read-only SCSI/BOT control uses the shared test PID only
+in a private build. It links the same capture helper and polls CTR.
+It uses a compact command adapter and CDC echo. It cannot qualify the
+full Rust loop, class recovery timing or UFI. The 6,628-byte SRAM image
+fits the original 8,192-byte window. Its emulator exercised concurrent
+reads, either interface resetting mid-read while its peer finishes,
+CDC, both maximum LUN responses, role identities and rejected OUT traffic.
+Windows verification code passed a syntax check only.
+
+Before any target run, verify bench isolation, pin and review the new
+image and sparse backing independently of earlier loader approvals.
+On Windows require one composite parent, CDC on MI_00, 1.44 MB and
+720 KB on MI_02 (LUNs 0 and 1), and a separate letterless GPT diagnostic
+disk on MI_03 (LUN 0). Check each driver, volume identity and file hashes.
+Stop on any unexpected identity. Record actual letters and safe eject
+before a physical disconnect and stock reset. No Windows or board result
+is claimed for this image.
+
+### Delayed activation and journal callbacks
+
+M1 #27 and #28, MW-LOG-02, MW-CFG-01/02, ADR-012/015.
+The committed-directory test in `tests/diagnostic_fat.rs` now carries
+the validated settings and two staged profiles through a cancelled
+marker write. The same controller then commits a queued validation
+event. A late settings ticket cannot advance either journal phase,
+even with the correct journal bytes. After drain, scanning the slots
+selects generation 17 without a durable marker or 18 with it. Stale
+replacement after generation 18 is rejected. This exercises simulated
+storage and recovery, leaving physical persistence and running-device
+activation to separate trials.

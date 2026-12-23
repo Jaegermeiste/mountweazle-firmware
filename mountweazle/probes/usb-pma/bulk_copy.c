@@ -235,3 +235,44 @@ uint16_t mw_split_plan(const volatile uint32_t *pma, unsigned logical_bytes,
         return plan_change(snapshot, endpoint, endpoint == DIAG_IN, change);
     return mw_bulk_plan(snapshot, endpoint, change);
 }
+
+// Single-bank bulk endpoints only. EP0 and notification belong to the
+// control owner. Read ISTR first, then verify the actual EPR direction.
+// The next endpoint may become pending as soon as the selected CTR clears.
+uint32_t mw_split_capture(volatile uint32_t *usbd)
+{
+    enum {
+        ISTR             = 0x44 / sizeof(uint32_t),
+        CTR              = 0x8000,
+        RX               =   0x10,
+        RESET_OR_OVERRUN = 0x4400,
+        TX_COMPLETE      = 0x0080,
+        RX_COMPLETE      = 0x8000,
+        CONSOLE_RX       = 2,
+        CONSOLE_TX       = 3
+    };
+    if (!usbd)
+        return 0;
+    unsigned status = usbd[ISTR];
+    unsigned index = status & ADDRESS;
+    bool     receive = (status & RX) != 0;
+    if ((status & (CTR | RESET_OR_OVERRUN)) != CTR)
+        return 0;
+    if (receive ? (index != CONSOLE_RX && index != BOT_OUT && index != DIAG_OUT)
+                : (index != CONSOLE_TX && index != (BOT_IN & ADDRESS)
+                   && index != (DIAG_IN & ADDRESS)))
+        return 0;
+
+    unsigned shift = receive ? RX_SHIFT : TX_SHIFT;
+    unsigned completion = receive ? RX_COMPLETE : TX_COMPLETE;
+    unsigned pending = usbd[index];
+    unsigned stopped = pending & ~completion;
+    if (!(pending & completion)
+        || (stopped & ~((unsigned)DATA_TOGGLE << shift)) != (index | ((unsigned)NAK << shift))
+        || (usbd[ISTR] & RESET_OR_OVERRUN))
+        return 0;
+    usbd[index] = index | (CTR_FLAGS ^ completion);
+    if (usbd[index] != stopped || (usbd[ISTR] & RESET_OR_OVERRUN))
+        return 0;
+    return pending | (stopped << 16);
+}

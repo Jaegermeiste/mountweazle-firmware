@@ -9,16 +9,18 @@ use super::{
 };
 use core::{mem::MaybeUninit, num::NonZeroU32};
 use mountweazle_core::{
+    bulk_io::Channel,
     completion::Ticket,
     composite::{Drained, Idle, Reply},
     foreground::{Rx, Stopped, Tx},
-    native_usb::BOT_IN,
+    native_usb::{BOT_IN, BOT_OUT},
     scsi::Sense,
     settings::validate,
     split_usb::{
-        Attachment, DIAGNOSTIC_IN, DIAGNOSTIC_OUT, DIAGNOSTICS, DiagnosticIdle, SPLIT_PMA_BYTES,
-        Split,
+        Attachment, DIAGNOSTIC_IN, DIAGNOSTIC_OUT, DIAGNOSTICS, DiagnosticIdle, FLOPPY,
+        SPLIT_PMA_BYTES, Split,
     },
+    transport::Transport,
 };
 
 const CTR_TX : u16 = 0x0080;
@@ -37,16 +39,19 @@ struct Capture {
 
 #[repr(C)]
 struct Interrupts {
-    flags     : u32,
-    floppy    : Capture,
-    diagnostic: Capture,
-    receive   : Capture,
-    transmit  : Capture,
+    flags            : u32,
+    floppy           : Capture,
+    diagnostic       : Capture,
+    receive          : Capture,
+    transmit         : Capture,
     // Write plans are valid only when the whole turn succeeds.
-    rx_plan   : u16,
-    tx_plan   : u16,
+    floppy_second    : u16,
+    diagnostic_second: u16,
+    rx_plan          : u16,
+    tx_plan          : u16,
 }
 
+const RESET_FLOPPY    : u32 = 64;
 const RESET_DIAGNOSTIC: u32 =  4;
 const RESET_BUS       : u32 =  8;
 const STALE_ACK       : u32 = 16;
@@ -83,8 +88,13 @@ struct Pending<const TX: u8> {
 }
 
 impl<const TX: u8> Pending<TX> {
-    fn observe(&self, capture: Capture, stale: bool) -> Result<Option<Observation<TX>>, ()> {
-        if capture.pending == 0 && capture.stopped == 0 {
+    fn observe(
+        &self,
+        capture: Capture,
+        stale  : bool,
+        clear  : u8,
+    ) -> Result<Option<Observation<TX>>, ()> {
+        if clear == 0 && capture.pending == 0 && capture.stopped == 0 {
             return Ok(None);
         }
 
@@ -92,7 +102,13 @@ impl<const TX: u8> Pending<TX> {
         let mut input    = TX_NAK | endpoint;
         let mut output   = RX_NAK | (endpoint + 1);
 
-        let event = if let Some(active) = self.active {
+        let event = if clear != 0 {
+            if capture.pending != 0 || capture.stopped != 0 || self.active.is_some() || stale {
+                return Err(());
+            }
+
+            Event::Clear(clear)
+        } else if let Some(active) = self.active {
             input |= capture.stopped & DTOG_TX;
 
             if capture.stopped != input || capture.pending != input | CTR_TX {
@@ -121,7 +137,7 @@ impl<const TX: u8> Pending<TX> {
         }))
     }
 
-    fn apply(&mut self, plan: Option<Submit<TX>>) -> u16 {
+    fn apply(&mut self, plan: Option<Submit<TX>>, second: &mut u16) -> u16 {
         let Some(plan) = plan else { return 0 };
         self.previous = self.active.take();
 
@@ -132,6 +148,11 @@ impl<const TX: u8> Pending<TX> {
             }
 
             Submit::Output(register) => register,
+
+            Submit::Halt(first, other) => {
+                *second = other;
+                first
+            }
         }
     }
 }
@@ -254,8 +275,10 @@ extern "C" fn mw_measure_split(
     words     : &mut Image,
     interrupts: &mut Interrupts,
 ) -> u32 {
-    interrupts.rx_plan = 0;
-    interrupts.tx_plan = 0;
+    interrupts.floppy_second     = 0;
+    interrupts.diagnostic_second = 0;
+    interrupts.rx_plan           = 0;
+    interrupts.tx_plan           = 0;
     let flags =  interrupts.flags;
     let owner = &mut state.owner;
     let ports = &mut state.ports;
@@ -265,17 +288,18 @@ extern "C" fn mw_measure_split(
         storage: true,
     };
 
+    let primary = Idle {
+        ep0       : true,
+        bulk_out  : true,
+        bulk_in   : true,
+        storage   : true,
+        cdc_out   : true,
+        cdc_in    : true,
+        cdc_notify: true,
+    };
+
     if flags & RESET_BUS != 0 {
         owner.bus_reset();
-        let primary = Idle {
-            ep0       : true,
-            bulk_out  : true,
-            bulk_in   : true,
-            storage   : true,
-            cdc_out   : true,
-            cdc_in    : true,
-            cdc_notify: true,
-        };
         *ports = Ports::default();
         state.stopped =
             owner.drain_primary(primary, idle).is_none() || !owner.configure(&state.attachment);
@@ -296,46 +320,43 @@ extern "C" fn mw_measure_split(
             return 0;
         }
 
-        // Simulate separate CLEAR_FEATURE requests with a terminal EP0
-        // ACK after each readback. Both banks start halted with DATA1.
-        let Some((channel, transport)) = owner.diagnostic_io() else {
+        if !clear_reset::<DIAGNOSTIC_IN, DIAGNOSTIC_OUT>(owner.diagnostic_io(), words) {
             return 0;
-        };
-
-        for (address, halted, nak) in [
-            (DIAGNOSTIC_IN,    0x56,   0x26),
-            (DIAGNOSTIC_OUT, 0x5007, 0x2007),
-        ] {
-            let Ok(ticket) = channel.begin_clear(transport, [2, 1, 0, 0, address, 0, 0, 0]) else {
-                return 0;
-            };
-            let Ok(write)  = plan(words, halted, address, CLEAR_DATA0) else {
-                return 0;
-            };
-            let observed   = halted ^ (write & 0x7070);
-
-            if channel
-                .finish_clear(transport, ticket, observed == nak, true)
-                .is_err()
-            {
-                return 0;
-            }
         }
 
         ports.diagnostic = Pending::default();
     }
 
-    let Ok(floppy) = ports
-        .floppy
-        .observe(interrupts.floppy, flags & STALE_ACK != 0)
-    else {
-        return 0;
+    let floppy = if flags & RESET_FLOPPY != 0 {
+        if      resetting
+            ||  owner.setup([0x21, 0xff, 0, 0, FLOPPY, 0, 0, 0]) != Reply::CancelStorage
+            ||  owner.drain_primary(primary, idle)               != Some(Drained::AckClassReset)
+            || !clear_reset::<BOT_IN, BOT_OUT>(owner.floppy_io(), words)
+        {
+            return 0;
+        }
+
+        ports.floppy = Pending::default();
+        None
+    } else {
+        let Ok(floppy) = ports.floppy.observe(
+            interrupts.floppy,
+            flags & STALE_ACK != 0,
+            (flags >> 8) as u8,
+        ) else {
+            return 0;
+        };
+
+        floppy
     };
 
     let diagnostic = if resetting {
         None
     } else {
-        let Ok(event) = ports.diagnostic.observe(interrupts.diagnostic, false) else {
+        let Ok(event) = ports
+            .diagnostic
+            .observe(interrupts.diagnostic, false, (flags >> 16) as u8)
+        else {
             return 0;
         };
         event
@@ -386,6 +407,45 @@ extern "C" fn mw_measure_split(
     }
 
     state.stopped = false;
-    u32::from(ports.floppy.apply(plans.floppy))
-        | (u32::from(ports.diagnostic.apply(plans.diagnostic)) << 16)
+    u32::from(
+        ports
+            .floppy
+            .apply(plans.floppy, &mut interrupts.floppy_second),
+    ) | (u32::from(
+        ports
+            .diagnostic
+            .apply(plans.diagnostic, &mut interrupts.diagnostic_second),
+    ) << 16)
+}
+
+// Model two separate EP0 requests after the addressed class reset drains.
+// Both banks start halted in DATA1. Only a verified DATA0 NAK may advance.
+fn clear_reset<const TX: u8, const RX: u8>(
+    io   : Option<(&mut Channel<TX, RX>, &mut Transport)>,
+    words: &Image,
+) -> bool {
+    let Some((channel, transport)) = io else {
+        return false;
+    };
+
+    for (address, nak, mask) in [(TX, TX_NAK, 0x70), (RX, RX_NAK, 0x7000)] {
+        let stopped    = nak | u16::from(address & ADDRESS_MASK);
+        let halted     = stopped ^ mask;
+        let Ok(ticket) = channel.begin_clear(transport, [2, 1, 0, 0, address, 0, 0, 0]) else {
+            return false;
+        };
+        let Ok(write)  = plan(words, halted, address, CLEAR_DATA0) else {
+            return false;
+        };
+        let observed   = halted ^ (write & 0x7070);
+
+        if channel
+            .finish_clear(transport, ticket, observed == stopped, true)
+            .is_err()
+        {
+            return false;
+        }
+    }
+
+    true
 }

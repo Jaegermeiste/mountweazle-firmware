@@ -266,7 +266,7 @@ def measure_services(root, app, make, profile, compare, emulate):
             from emulate_split import verify_split
             print("Additional split foreground link (synthetic only)")
             (app / "services.ld").write_text(layout)
-            extra[-1] += " -Wl,-u,mw_measure_split,-u,mw_split_init"
+            extra[-1] += " -Wl,-u,mw_measure_split,-u,mw_split_init,-u,mw_split_capture"
             split_roots = roots + ("device_recovery", "validation", "crash",
                                    "archive", "telemetry", "split")
             link_services(app, extra, profile, split_roots, accounted, upper, opt, "s", helpers)

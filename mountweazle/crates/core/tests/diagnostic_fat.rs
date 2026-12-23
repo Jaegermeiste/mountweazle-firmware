@@ -625,6 +625,7 @@ fn committed_directory_is_the_only_source_for_selected_profiles() {
                    )
                    .unwrap();
     check_settings_cut_points(&accepted, &limits);
+    check_delayed_activation(&accepted, &limits);
 }
 
 fn check_settings_cut_points(
@@ -1171,5 +1172,129 @@ fn two_sector_replacement_at_zero_one_and_two_free_clusters() {
         }
 
         assert_eq!(&read(&volume, 4)[..8], b"original");
+    }
+}
+
+// The staging generation, active settings generation and journal epoch are
+// independent. Reuse the same controller across cancellation and log writes.
+fn check_delayed_activation(
+    candidate: &mountweazle_core::settings::Candidate<'_>,
+    limits   : &mountweazle_core::settings::Limits,
+) {
+    use mountweazle_core::{
+        events::{Event, Kind, Queue},
+        persistence::{Commit, Controller, Error, Progress, journal_batch, replacement},
+        record::{MARKER_BYTES, PAGE_BYTES},
+        settings,
+    };
+    const MARKER    : usize            = PAGE_BYTES - MARKER_BYTES;
+    const EMPTY_PAGE: [u8; PAGE_BYTES] = [0xff; PAGE_BYTES];
+    const ACTIVE    : u32              = 17;
+    let prior=settings::validate(
+        b"[system]\nschema_version=1\n[drive_a]\nphysical_unit=0\ninstance_id=a\nprofile=old\n[profile.old]\nhead_settle_ms=3\n",
+        limits,
+    ).unwrap();
+    let mut active = EMPTY_PAGE;
+    prior.prepare(&mut active, ACTIVE).unwrap();
+    active[MARKER..].fill(0);
+
+    for marker_durable in [false, true] {
+        let mut controller = Controller::default();
+        let mut scratch    = EMPTY_PAGE;
+        let mut inactive   = EMPTY_PAGE;
+        let mut queue      = Queue::<2>::default();
+        let     plan       = replacement(
+                                 [&active, &inactive],
+                                 Some(ACTIVE),
+                                 candidate,
+                                 limits,
+                                 &mut scratch,
+                             )
+                             .unwrap();
+        assert_eq!(plan.index, 1);
+
+        let late = {
+            let (mut commit, body) = Commit::begin(&mut controller, plan).unwrap();
+            inactive.copy_from_slice(commit.plan().prepared());
+            assert_eq!(commit.observe(body, 1, None), Progress::Waiting);
+            assert!(queue.push(Event {
+                boot_id: 1,
+                sequence: 1,
+                uptime_us: 1,
+                kind: Kind::SettingsValidated
+            }));
+            let Progress::ProgramMarker(marker) = commit.observe(body, 1, Some(Ok(&inactive)))
+            else {
+                panic!("missing marker ticket");
+            };
+
+            if marker_durable {
+                inactive[MARKER..].fill(0);
+            }
+
+            commit.cancel();
+            assert!(!commit.drain_cancelled(false));
+            assert!(commit.drain_cancelled(true));
+            marker
+        };
+
+        // A delayed settings callback must neither publish a journal page
+        // nor remove the queued event. Only verified log readback releases it.
+        let mut payload        = EMPTY_PAGE;
+        let     (batch, count) = journal_batch(
+                                     &[&EMPTY_PAGE, &EMPTY_PAGE],
+                                     &queue,
+                                     &mut payload,
+                                     &mut scratch,
+                                 )
+                                 .unwrap();
+        assert_eq!(count, 1);
+        let     index = batch.index;
+        let mut page  = EMPTY_PAGE;
+
+        {
+            let (mut commit, body) = Commit::begin(&mut controller, batch).unwrap();
+            page.copy_from_slice(commit.plan().prepared());
+            assert_eq!(
+                commit.observe(late, index, Some(Ok(&inactive))),
+                Progress::Waiting
+            );
+            let Progress::ProgramMarker(marker) = commit.observe(body, index, Some(Ok(&page)))
+            else {
+                panic!("missing journal ticket");
+            };
+            page[MARKER..].fill(0);
+            assert_eq!(
+                commit.observe(late, index, Some(Ok(&page))),
+                Progress::Waiting
+            );
+            assert_eq!(
+                commit.observe(marker, index, Some(Ok(&page))),
+                Progress::Verified
+            );
+        }
+
+        assert_eq!(queue.pop().unwrap().kind, Kind::SettingsValidated);
+        let (generation, recovered) = settings::recover(&active, &inactive, limits)
+                                          .unwrap()
+                                          .unwrap();
+
+        if marker_durable {
+            assert_eq!( generation, ACTIVE + 1);
+            assert_eq!(&recovered,  candidate);
+            assert!(matches!(
+                replacement(
+                    [&active, &inactive],
+                    Some(ACTIVE),
+                    candidate,
+                    limits,
+                    &mut scratch
+                ),
+                Err(Error::Stale)
+            ));
+        } else {
+            assert_eq!(generation, ACTIVE);
+            assert_eq!(recovered,  prior);
+        }
     }
 }

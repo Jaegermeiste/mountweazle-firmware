@@ -14,15 +14,17 @@ use mountweazle_core::{
     native_usb::{BOT_IN, BOT_OUT},
     scsi::{BLOCK, Medium, Operation, REPLY_BYTES, Sense},
     split_usb::{DIAGNOSTIC_IN, DIAGNOSTIC_OUT, DIAGNOSTICS, FLOPPY, Split},
-    transport::{Phase, Transport},
+    transport::{Phase, Pipe, Transport},
 };
 
-const ARM: u32 = 3;
+const HALT: u32 = 1;
+const ARM : u32 = 3;
 
 /// An absent observation means hardware still owns the bank. Never reconstruct an ACK
 /// from the current endpoint number after the interrupt.
 pub enum Event<const TX: u8> {
     Command,
+    Clear(u8),
     Ack(Ticket<TX>),
 }
 
@@ -35,6 +37,7 @@ pub struct Observation<const TX: u8> {
 pub enum Submit<const TX: u8> {
     Input(Ticket<TX>, u16),
     Output(u16),
+    Halt(u16, u16),
 }
 
 type Access<const TX: u8, const RX: u8> =
@@ -89,6 +92,24 @@ impl Sector {
     }
 }
 
+// A phase error or invalid wrapper stops both banks until class reset.
+// A normal short transfer stalls only the selected data endpoint until clear.
+fn halt<const TX: u8, const RX: u8>(
+    words   : &Image,
+    observed: &Observation<TX>,
+    phase   : Phase,
+) -> Result<Submit<TX>, Error> {
+    let input  = || split_banks::plan(words, observed.input, TX, HALT);
+    let output = || split_banks::plan(words, observed.output, RX, HALT);
+
+    match phase {
+        Phase::HaltForStatus(Pipe::In)  => Ok(Submit::Halt(input()?, 0)),
+        Phase::HaltForStatus(Pipe::Out) => Ok(Submit::Halt(output()?, 0)),
+        Phase::HaltBoth                 => Ok(Submit::Halt(input()?, output()?)),
+        _                               => Err(Error::Bank),
+    }
+}
+
 fn advance<const TX: u8, const RX: u8>(
     owner    : &mut Split,
     words    : &mut Image,
@@ -107,14 +128,16 @@ fn advance<const TX: u8, const RX: u8>(
             let (packet, size) = split_banks::receive(words, observed.output, channel, transport)?;
             // While awaiting a CBW there is no active sector. Keep command
             // replies in this same bank through the final IN completion.
-            let reply          = sector
-                                     .data
-                                     .first_chunk_mut::<REPLY_BYTES>()
-                                     .ok_or(Error::Bank)?;
-            let (role, result) =
-                owner
-                    .prepare(interface, &packet[..size], MEDIA, *source.senses, reply)
-                    .map_err(|_| Error::Bank)?;
+            let reply              = sector
+                                         .data
+                                         .first_chunk_mut::<REPLY_BYTES>()
+                                         .ok_or(Error::Bank)?;
+            let Ok((role, result)) =
+                owner.prepare(interface, &packet[..size], MEDIA, *source.senses, reply)
+            else {
+                let phase = access(owner).ok_or(Error::Offline)?.1.phase();
+                return halt::<TX, RX>(words, &observed, phase);
+            };
 
             let index = match role {
                 Role::DriveA      => 0,
@@ -143,34 +166,66 @@ fn advance<const TX: u8, const RX: u8>(
 
             pipe.plan(operation.transfer()).map_err(|_| Error::Bank)?;
 
-            match operation {
-                Operation::Ready | Operation::Reply(0) | Operation::Sense(0) => {
-                    pipe.finish(success).map_err(|_| Error::Bank)?;
-                    &[]
-                }
-
-                Operation::Reply(length) | Operation::Sense(length) => {
-                    if length > REPLY_BYTES {
-                        return Err(Error::Bank);
-                    }
-
-                    sector.end = length;
-                    &sector.data[..length.min(PACKET)]
-                }
-
-                Operation::Read { start, bytes } if bytes > 0 && bytes.is_multiple_of(BLOCK) => {
-                    if !matches!(pipe.phase(), Phase::Transfer(_)) {
-                        return Err(Error::Bank);
-                    }
-
-                    sector.next    = start;
-                    sector.end     = start.checked_add(bytes).ok_or(Error::Bank)?;
-                    sector.drive_b = usize::from(role == Role::DriveB);
-                    sector.chunk(source, interface == DIAGNOSTICS)?
-                }
-
-                _ => return Err(Error::Bank),
+            if matches!(pipe.phase(), Phase::HaltForStatus(_)) {
+                sector.clear_after_status = source.senses.len();
+                return halt::<TX, RX>(words, &observed, pipe.phase());
             }
+
+            if pipe.phase() == Phase::StatusReady {
+                sector.clear_after_status = source.senses.len();
+                &[]
+            } else {
+                match operation {
+                    Operation::Ready | Operation::Reply(0) | Operation::Sense(0) => {
+                        pipe.finish(success).map_err(|_| Error::Bank)?;
+                        &[]
+                    }
+
+                    Operation::Reply(length) | Operation::Sense(length) => {
+                        if length > REPLY_BYTES {
+                            return Err(Error::Bank);
+                        }
+
+                        sector.end = length;
+                        &sector.data[..length.min(PACKET)]
+                    }
+
+                    Operation::Read { start, bytes }
+                        if bytes > 0 && bytes.is_multiple_of(BLOCK) =>
+                    {
+                        if !matches!(pipe.phase(), Phase::Transfer(_)) {
+                            return Err(Error::Bank);
+                        }
+
+                        sector.next    = start;
+                        sector.end     = start.checked_add(bytes).ok_or(Error::Bank)?;
+                        sector.drive_b = usize::from(role == Role::DriveB);
+                        sector.chunk(source, interface == DIAGNOSTICS)?
+                    }
+
+                    _ => return Err(Error::Bank),
+                }
+            }
+        }
+
+        Event::Clear(address) => {
+            // The emulator models the EP0 status ACK and readback here.
+            let clear = channel
+                            .begin_clear(transport, [2, 1, 0, 0, address, 0, 0, 0])
+                            .map_err(|_| Error::Bank)?;
+
+            let nak = if address == TX {
+                observed.input
+            } else {
+                observed.output
+            };
+
+            let halted = nak ^ if address == TX { 0x70 } else { 0x7000 };
+            let change = split_banks::plan(words, halted, address, 2)?;
+            channel
+                .finish_clear(transport, clear, halted ^ (change & 0x7070) == nak, true)
+                .map_err(|_| Error::Bank)?;
+            &[]
         }
 
         Event::Ack(ticket) => {
@@ -179,7 +234,7 @@ fn advance<const TX: u8, const RX: u8>(
                 .map_err(|_| Error::Stale)?
             else {
                 if !channel.may_arm_out(transport) {
-                    return Err(Error::Bank);
+                    return halt::<TX, RX>(words, &observed, transport.phase());
                 }
 
                 // A reset or stale completion must not consume pending sense.
@@ -215,9 +270,14 @@ fn advance<const TX: u8, const RX: u8>(
     };
 
     let (channel, transport) = access(owner).ok_or(Error::Offline)?;
-    let ticket               = channel
-                                   .queue_in(transport, payload)
-                                   .map_err(|_| Error::Bank)?;
+
+    if matches!(transport.phase(), Phase::HaltForStatus(_)) {
+        return halt::<TX, RX>(words, &observed, transport.phase());
+    }
+
+    let ticket = channel
+                     .queue_in(transport, payload)
+                     .map_err(|_| Error::Bank)?;
     Ok(Submit::Input(
         ticket,
         split_banks::stage(words, observed.input, channel, ticket)?,

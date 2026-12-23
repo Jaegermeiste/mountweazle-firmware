@@ -12,6 +12,8 @@ The installed MCU marking establishes 256 KiB nominal flash. The owner approved 
 
 ## M1 — Transport and early observability
 
+2026-12-23 UTC · #24/#25/#27/#28/#29 · [Split register and recovery rehearsal](engineering/M1_SPLIT_USB.md#split-register-and-recovery-rehearsal--2026-12-23-utc) passed in emulation. Delayed settings completions could not advance the journal. The separate read-only Windows image awaits bench qualification.
+
 2026-12-23 UTC · #24/#25/#27/#28/#29 · [Split ARM completion tests](engineering/M1_SPLIT_USB.md#captured-endpoint-completions-and-multi-sector-reads--2026-12-23-utc)
 covered concurrent sector boundaries, CDC backpressure and per-role
 sense in emulation. Settings and journal recovery passed 8,194 simulated

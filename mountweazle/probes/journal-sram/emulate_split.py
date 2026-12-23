@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Exercise the retained foreground loop against synthetic PMA, without MMIO."""
+"""Exercise the retained foreground loop against synthetic PMA, with modeled USBD registers."""
 import struct
 
 import unicorn as uc
@@ -14,6 +14,7 @@ CLASS_RESET, BUS_RESET, LATE, HOLD_CONSOLE = 4, 8, 16, 32
 # Expected toggle writes, independent of the register planner.
 FIRST_IN, SECOND_IN = 0x8094, 0x8096 << 16
 FIRST_OUT, SECOND_OUT = 0x9085, 0x9087 << 16
+RESET_FLOPPY = 64
 PMA_BYTES = 592
 RX_SIZE = 0x8400
 STARTUP_BYTES = 3 * 1024
@@ -107,19 +108,57 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks):
     inject(208, 11, b"STATUS\n")
 
     frame = pma + 2 * PMA_BYTES
-    registers = struct.Struct("<I10H")
+    registers = struct.Struct("<I12H")
     assert frame + registers.size <= ram + ram_bytes
     armed_in = [False, False]
     console = [False, False]
+
+    # Model rc_w0 CTR and toggle-on-write STAT/DTOG independently of C.
+    usbd = 0x40005c00
+    registers_base = usbd & ~4095
+    port = usbd - registers_base
+    istr = port + 0x44
+    peripheral = {}
+
+    def read_register(_cpu, offset, size, _user):
+        assert size == 4
+        return peripheral[offset]
+
+    def write_register(_cpu, offset, size, value, _user):
+        assert size == 4 and offset == peripheral["selected"]
+        old = peripheral[offset]
+        assert value == (old & 15) | (0x8080 ^ (old & 0x8080))
+        peripheral[offset] = ((old & value & 0x8080) | ((old ^ value) & 0x7070)
+                              | (value & 0x070f))
+        peripheral[istr] = peripheral["after"]
+
+    cpu.mmio_map(registers_base, 4096, read_register, None, write_register, None)
+
+    def capture(pending, status, after=0):
+        selected = port + 4 * (status & 15)
+        peripheral.update({istr: status, selected: pending, "selected": selected, "after": after})
+        return call("mw_split_capture", usbd, 0, 0, 0)
+
+    def irq(pending, stopped):
+        status = 0x8000 | (pending & 15) | (16 if pending & 0x8000 else 0)
+        assert capture(pending, status) == pending | (stopped << 16)
+        return pending, stopped
+
+    for status in (0x15, 0x8010, 0x8015 | 0x400, 0xc015, 0x8005, 0x801f):
+        assert not capture(0xa005, status)
+    for invalid in (0x2005, 0xa007, 0xa805, 0xb005, 0xa085, 0xa105):
+        assert not capture(invalid, 0x8015)
+    for fault in (0x400, 0x4000):
+        assert not capture(0xa005, 0x8015, fault)
 
     def completion(index):
         # Alternate DTOG across transactions. Only the addressed CTR clears.
         toggle = (turn.sequence & 1)
         if armed_in[index]:
             stopped = 0x24 + 2 * index + (toggle << 6)
-            return stopped | 0x80, stopped
+            return irq(stopped | 0x80, stopped)
         stopped = 0x2005 + 2 * index + (toggle << 14)
-        return stopped | 0x8000, stopped
+        return irq(stopped | 0x8000, stopped)
 
     def turn(flags, expected, override=None, hold=None, bad_rx=False):
         turn.sequence += 1
@@ -131,11 +170,11 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks):
                 captures.extend((0, 0))
             else:
                 pending = stopped | ctr if console[index] else 0
-                captures.extend((pending, stopped))
+                captures.extend(irq(pending, stopped) if pending else (0, stopped))
         if bad_rx:
             captures[0] = 0x2082
         cpu.mem_write(frame, registers.pack(flags & ~(BOTH | HOLD_CONSOLE),
-                                           *(override or primary), *secondary, *captures, 0, 0))
+                                           *(override or primary), *secondary, *captures, 0, 0, 0, 0))
         actual = call("mw_measure_split", state, log, pma, frame)
         assert actual == expected, (ufi, flags, hex(actual), hex(expected))
         if flags & BUS_RESET:
@@ -149,6 +188,8 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks):
             else:
                 assert write in (0, arm_word), hex(write)
                 console[index] = bool(write)
+        if flags & RESET_FLOPPY:
+            armed_in[0] = False
         if flags & CLASS_RESET:
             armed_in[1] = False
         for index, mask in enumerate((0xffff, 0xffff0000)):
@@ -297,6 +338,62 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks):
         assert len(sense) == 18 and sense[0] == 0x70 and sense[2] == 0
     turn(BOTH, FIRST_IN | SECOND_IN)
     status()
+
+    # An unsupported data OUT earns failed status only after the OUT
+    # halt is cleared. Other storage and CDC traffic remain serviceable.
+    clear_out = 7 << 16
+    clear_in = 0x86 << 16
+    halt_in = 0x80b6 << 16
+    halt_out = 0xb087 << 16
+
+    def diagnostic(length, direction, cdb):
+        inject(528, 31, struct.pack("<4sIIBBB16s", b"USBC", 99, length,
+                                    direction, 0, len(cdb), cdb))
+
+    def check_status(residue, result):
+        assert packet(464, 25) == struct.pack("<4sIIB", b"USBS", 99, residue, result)
+
+    diagnostic(512, 0, bytes([0xa1]) + bytes(11))
+    turn(BOTH, FIRST_IN | halt_out)
+    turn(FLOPPY | clear_out, FIRST_IN | SECOND_IN)
+    check_status(512, 1)
+    turn(BOTH, FIRST_OUT | SECOND_OUT)
+    inquiry = bytes([0x12, 0, 0, 0, 36, 0])
+    diagnostic(64, 128, inquiry)
+    turn(DIAGNOSTIC, SECOND_IN)
+    assert len(packet(464, 25)) == 36
+    turn(DIAGNOSTIC, halt_in)
+    turn(clear_in, SECOND_IN)
+    check_status(28, 0)
+    turn(DIAGNOSTIC, SECOND_OUT)
+    # Direction mismatch produces phase error and then dual HALT.
+    diagnostic(36, 0, inquiry)
+    turn(DIAGNOSTIC, halt_out)
+    turn(clear_out, SECOND_IN)
+    check_status(36, 2)
+    turn(DIAGNOSTIC, halt_in)
+    assert registers.unpack(cpu.mem_read(frame, registers.size))[-3] == 0xb087
+    turn(CLASS_RESET, 0)
+    inject(528, 31, bytes(31))
+    turn(DIAGNOSTIC, halt_in)
+    assert registers.unpack(cpu.mem_read(frame, registers.size))[-3] == 0xb087
+    turn(CLASS_RESET, 0)
+    diagnostic(512, 0, bytes([0xa1]) + bytes(11))
+    turn(DIAGNOSTIC, halt_out)
+    turn(clear_in, 0)
+    turn(BUS_RESET, 1)
+    request(0, 18, bytes([3, 0, 0, 0, 18, 0]))
+
+    # A malformed primary command must not interrupt diagnostic data.
+    inject(400, 23, bytes(31))
+    turn(BOTH, 0x80b4 | SECOND_IN)
+    assert registers.unpack(cpu.mem_read(frame, registers.size))[-4] == 0xb085
+    turn(RESET_FLOPPY | DIAGNOSTIC, SECOND_IN)
+    turn(DIAGNOSTIC, SECOND_OUT)
+    request(0, 18, bytes([3, 0, 0, 0, 18, 0]))
+    turn(BOTH, FIRST_IN | SECOND_IN)
+    turn(RESET_FLOPPY | BOTH, SECOND_IN)
+    turn(DIAGNOSTIC, SECOND_OUT)
 
     # No ticket for a stray TX, wrong direction, uncleared or coalesced
     # CTR, changed DTOG, wrong address or a still-valid bank. Drain first.
