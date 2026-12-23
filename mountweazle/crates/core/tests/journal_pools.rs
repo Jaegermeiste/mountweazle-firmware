@@ -900,3 +900,60 @@ fn closed_window_preserves_controller_fault_through_routine_overload() {
     assert!(log.pools.service(Pool::Routine).workload().committed_events > 0);
     assert!(log.pools.quarantined().is_none());
 }
+
+/// Stress envelope only. RESET indications do not establish actual configuration
+/// counts or a measured rate. Assume every one produces a fresh configuration.
+#[test]
+fn repeated_usb_reconfiguration_keeps_history_and_limits_journal_pressure() {
+    use mountweazle_core::{composite::Drained, telemetry::ControllerLog};
+    const INDICATIONS: u32 =       794;
+    const SECOND_US  : u64 = 1_000_000;
+    let mut log     = ControllerLog::new(41, pools());
+    let mut nor     = Nor::default();
+    let mut scratch = [0; PAGE_BYTES];
+    log.emit(Kind::UsbControllerFault);
+
+    for iteration in 0..INDICATIONS {
+        // Ten reattachments per second, no available programming windows.
+        let time = u64::from(iteration) * SECOND_US / 10;
+        assert!(log.sample(time));
+        log.record_drain(&Drained::Unconfigured);
+        log.emit        ( Kind::UsbConfigured);
+        assert_eq!(log.poll(time, false, &mut nor, &mut scratch).unwrap(), None);
+    }
+
+    assert!(nor.starts.is_empty());
+    assert_eq!(log.suppressed(), (INDICATIONS - 80, INDICATIONS - 2, 0));
+    let routine = log.pools.service(Pool::Routine);
+    assert_eq!(routine.dropped(),                            0);
+    assert_eq!(routine.volatile_event(0).unwrap().uptime_us, 0);
+    assert_eq!(routine.volatile_event(1).unwrap().uptime_us, 60 * SECOND_US);
+    assert!(routine.volatile_event(2).is_none());
+    let critical = log.pools.service(Pool::Critical);
+    assert_eq!(
+        critical.volatile_event(0).unwrap().kind,
+        Kind::UsbControllerFault
+    );
+
+    for tick in 0..64 {
+        if log
+            .poll(80 * SECOND_US + tick, true, &mut nor, &mut scratch)
+            .unwrap()
+            .is_none()
+        {
+            break;
+        }
+    }
+
+    assert_eq!(
+        log.pools
+            .service(Pool::Critical)
+            .workload()
+            .committed_events,
+        1
+    );
+    assert_eq!(
+        log.pools.service(Pool::Routine).workload().committed_events,
+        2
+    );
+}

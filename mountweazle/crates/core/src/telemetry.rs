@@ -194,12 +194,18 @@ impl<const CRITICAL: usize, const ROUTINE: usize, const DEPTH: usize, const PAGE
     ) -> Option<Drained> {
         let done = owner.drain(transport, idle)?;
 
-        if done == Drained::Unconfigured {
+        self.record_drain(&done);
+        Some(done)
+    }
+
+    /// Shared by the single and split adapters after hardware quiescence.
+    /// End the CDC subscription on bus reset without losing journal history.
+    pub fn record_drain(&mut self, done: &Drained) {
+        if *done == Drained::Unconfigured {
             self.console.stop();
         }
 
         self.emit(Kind::DrainComplete);
-        Some(done)
     }
 
     pub fn mount(

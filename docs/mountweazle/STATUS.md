@@ -12,6 +12,12 @@ The installed MCU marking establishes 256 KiB nominal flash. The owner approved 
 
 ## M1 — Transport and early observability
 
+2026-12-23 UTC · #24–29 · [Offline reset and persistence checks](engineering/M1_SPLIT_USB.md#reset-recovery-and-offline-observation).
+ARM replay passed with a separate 368 B reset path, preserved log history
+and scheduler-based time. Settings rollback and stale completion checks
+passed in simulation. The connected trace, integrated acceptance and physical
+persistence tests remain open. No change to exit estimates.
+
 2026-12-23 UTC · #24/#25/#29 · [Integrated SRAM execution](engineering/M1_SPLIT_USB.md#integrated-sram-execution).
 The 96 KiB control passed. The 85,328 B Rust image booted and both
 Windows floppy geometries read correctly. Repeated reset indications

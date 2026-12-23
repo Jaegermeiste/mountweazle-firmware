@@ -172,7 +172,13 @@ unsafe extern "C" fn mw_split_turn(
             if ok && first && fixture.runtime.link == ep0::Link::Configured {
                 // No idle poll is guaranteed before the first notification
                 // completes. Arm the data channels during configuration ACK.
-                return service(fixture, log, words, &registers, first);
+                let ready = service(fixture, log, words, &registers, first);
+
+                if ready != 0 {
+                    log.emit(mountweazle_core::events::Kind::UsbConfigured);
+                }
+
+                return ready;
             }
 
             return u32::from(ok);

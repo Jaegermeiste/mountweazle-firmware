@@ -39,6 +39,29 @@ fn transmit(words: &mut Image, bytes: &[u8]) {
     unsafe { core::ptr::write_volatile(&mut words[TX_COUNT], bytes.len() as u32) };
 }
 
+// USB 2.0 §§9.4.4–5. Query the hardware halt without consuming a
+// completion, advancing a BOT clear ticket or resetting a data toggle.
+fn endpoint_halted(reg: &Registers, address: u8, interfaces: u8) -> Option<bool> {
+    use mountweazle_core::{
+        native_usb::{BOT_IN, BOT_OUT, CDC_IN, CDC_NOTIFY, CDC_OUT},
+        split_usb::{DIAGNOSTIC_IN, DIAGNOSTIC_OUT, DIAGNOSTICS},
+    };
+    const STALL_IN : u16 = 0x0010;
+    const STALL_OUT: u16 = 0x1000;
+
+    match address {
+        0 | 0x80                                                    => Some(false),
+        DIAGNOSTIC_IN | DIAGNOSTIC_OUT if interfaces <= DIAGNOSTICS => None,
+
+        BOT_IN | CDC_IN | CDC_NOTIFY | DIAGNOSTIC_IN => {
+            Some(reg.endpoint(address) & HALT_TX == STALL_IN)
+        }
+
+        BOT_OUT | CDC_OUT | DIAGNOSTIC_OUT => Some(reg.endpoint(address) & HALT_RX == STALL_OUT),
+        _                                  => None,
+    }
+}
+
 fn request(
     fixture: &mut Fixture,
     words  : &mut Image,
@@ -48,6 +71,38 @@ fn request(
     let state  = &mut fixture.runtime;
     let length =  usize::from(u16::from_le_bytes([setup[6], setup[7]]));
     let link   =  state.link;
+
+    const INTERFACES   : usize =  4;
+    const GET_STATUS   : u8    =  0;
+    const GET_INTERFACE: u8    = 10;
+    let interfaces = state.attachment.descriptor()[INTERFACES];
+    let configured = link == Link::Configured && state.ports.registers_armed;
+
+    let query = match setup {
+        // Bus-powered probe without remote wakeup. EP0 always accepts SETUP.
+        [0x80, GET_STATUS, 0, 0, 0, 0, 2, 0] if link != Link::Default => Some(0),
+
+        [0x81, GET_STATUS, 0, 0, index, 0, 2, 0] | [0x81, GET_INTERFACE, 0, 0, index, 0, 1, 0]
+            if configured && index < interfaces =>
+        {
+            Some(0)
+        }
+
+        [0x82, GET_STATUS, 0, 0, address, 0, 2, 0]
+            if configured || (link == Link::Addressed && matches!(address, 0 | 0x80)) =>
+        {
+            endpoint_halted(reg, address, interfaces).map(u8::from)
+        }
+
+        _ => None,
+    };
+
+    if let Some(value) = query {
+        state.control.cancel();
+        state.owner.supersede_setup();
+        transmit(words, &[value, 0][..length]);
+        return Some(Phase::DataIn);
+    }
 
     match setup {
         [0x80, 6, 0, kind @ (1 | 2), 0, 0, _, _] if length != 0 => {
@@ -279,6 +334,61 @@ extern "C" fn mw_split_attach(fixture: &mut Fixture) -> u32 {
 
     state.link = Link::Default;
     1
+}
+
+// The adapter has disconnected DADDR, masked USB sources, acknowledged
+// RESET and restored the table. Require the reset image before retiring
+// tickets. Keep the cold-start logger, volume and monotonic clock alive.
+fn reset_banks(reg: &Registers, words: &Image) -> bool {
+    const CNTR       : usize    = 0x40 / size_of::<u32>();
+    const RESET_BANKS: [u16; 8] = [
+        CONTROL | IDLE,
+        NOTIFY | TX_NAK,
+        2 | RX_NAK,
+        3 | TX_NAK,
+        4 | TX_NAK,
+        5 | RX_NAK,
+        6 | TX_NAK,
+        7 | RX_NAK,
+    ];
+    reg.read(CNTR) == 0
+        && reg.read(DADDR) == 0
+        && reg.read(super::ISTR) & (super::CTR | super::FAULT) == 0
+        && RESET_BANKS
+            .iter()
+            .enumerate()
+            .all(|(index, &expected)| reg.read(index) == expected)
+        && super::super::super::split_banks::valid(words)
+}
+
+/// # Safety
+/// Exclusive initialized fixture, stopped PMA and valid aligned register
+/// aperture through DADDR. The caller keeps the device off on failure.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn mw_split_bus_reset(
+    fixture: &mut Fixture,
+    log    : &mut super::ControllerLog,
+    words  : &mut Image,
+    usbd   : *mut u32,
+) -> u32 {
+    super::super::memory::guards();
+    let reg = Registers(usbd);
+
+    if usbd.is_null() || !reset_banks(&reg, words) {
+        return 0;
+    }
+
+    fixture.frame       = super::Interrupts::default();
+    fixture.frame.flags = super::super::RESET_BUS;
+
+    if      super::dispatch(&mut fixture.runtime, log, words, &mut fixture.frame) == 0
+        || !reset_banks(&reg, words)
+    {
+        return 0;
+    }
+
+    fixture.runtime.senses.fill(Default::default());
+    mw_split_attach(fixture)
 }
 
 fn notify(fixture: &mut Fixture, words: &mut Image, reg: &Registers) -> bool {

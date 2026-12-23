@@ -37,6 +37,35 @@ impl Write<'_> {
         self.image
     }
 
+    /// Only publish the settings actually read back at a safe boundary.
+    /// A late completion can still match its own slot after a newer save.
+    /// Borrow the selected copy so callers cannot erase it while in use.
+    pub fn verified_settings<'a>(
+        &self,
+        slots : [&'a [u8]; 2],
+        limits: &Limits,
+    ) -> Result<Candidate<'a>, Error> {
+        let target = *slots.get(self.index).ok_or(Error::Readback)?;
+        self.verify_after_marker(target)?;
+        let written = record::inspect(target, Store::Settings)
+                          .map_err(Error::Record)?
+                          .ok_or(Error::Readback)?;
+
+        if written.generation != self.generation {
+            return Err(Error::Readback);
+        }
+
+        let (generation, active) = settings::recover(slots[0], slots[1], limits)
+                                       .map_err(Error::Recovery)?
+                                       .ok_or(Error::Readback)?;
+
+        if generation != self.generation {
+            return Err(Error::Stale);
+        }
+
+        Ok(active)
+    }
+
     /// Require a byte-for-byte readback, including the still-erased marker.
     pub fn verify_before_marker(&self, readback: &[u8]) -> Result<(), Error> {
         if readback != self.image {

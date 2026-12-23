@@ -1031,3 +1031,67 @@ floppy and diagnostic CBW header summaries, address and ISTR. No payloads.
 A 75-reset emulator replay retained the last 64 sequence numbers with
 guards intact. This build has not run on hardware. The cause of repeated
 RESET indications remains unknown.
+
+## Reset recovery and offline observation
+
+2026-12-23 UTC · #24/#25/#29 · MW-USB-01/02/03 · ADR-002/004.
+The instrumented control reached idle in SRAM with readback and heartbeat
+verified before the bench pause. No connected trace was obtained. Verify
+the running image and guard state before resuming. Keep this control and
+the later offline candidate separate.
+
+The candidate cold-starts once. After each RESET the caller disables
+DADDR, masks the interrupt sources, acknowledges RESET and rebuilds
+the stopped banks. The Rust entry checks those preconditions, drains
+the old tickets, clears per-LUN sense and returns to the default state.
+A failed check must leave USB disabled. Preserve the frozen volume,
+event history and uptime. End the old console session. Count configuration
+only after the successful status stage. GET_STATUS samples actual endpoint
+halt without clearing it. GET_INTERFACE reports alternate setting zero.
+See USB 2.0 chapter 9, sections 9.4.4 and 9.4.5.
+
+Use the existing journal-sram probe_window.py --emulate run for SCSI
+and UFI in production and debug. It covers both active reads, pending
+notification and line coding, bad banks, status requests and halt recovery.
+The scheduler supplies elapsed whole seconds to the logger. Reject stale,
+duplicate and half-range ambiguous samples. Traffic cannot advance time.
+No claim of microsecond timing accuracy follows from the timestamp units.
+
+| Offline measurement | e3df432 | Candidate |
+|---|---:|---:|
+| Production/debug growth link (B) | 83,352 / 84,960 | 84,144 / 85,752 |
+| Static SRAM (B) | 27,296 / 27,424 | 27,296 / 27,424 |
+| Cold initialization stack (B) | 1,776 | 1,776 |
+| Foreground turn peak (B) | 904 | 888 |
+| Separate bus reset entry peak (B) | — | 368 |
+
+The private 86,548 B candidate passed 21 loader mock checks, 75 emulated
+resets, write rejection and guard checks. STATUS reports journal pending
+after configuration because programming is disabled. This is a different
+image from the idle trace control. Neither reset frequency nor IRQ latency
+has been measured on the candidate board path.
+
+From the repository root, feed a single observer transcript to
+`python3 -B mountweazle/probes/usb-pma/reset_trace.py < observation.log`.
+Each event contains sequence, 24-bit SysTick, heartbeat, last SETUP,
+last floppy and diagnostic CBW summaries and DADDR/ISTR. The fields are
+independent last observations since the prior indication. Zero denotes
+no recorded header. A gap suppresses elapsed reporting. The 27 MHz
+down-counter wraps in about 621 ms, so min_us is only a lower bound.
+A frozen emulator counter cannot measure real time. The decoder recovered
+the last 64 rows after ring wrap. Correlate with host observations before
+assigning a cause or counting independent host resets.
+
+### Persistence across reconfiguration
+
+For #26–28 the host suite checks both settings destinations through
+2,049 interruption points each. Reread the marked page and recover both
+copies under current limits before handing out the next candidate. Reject
+stale completions. Restoring a verified same-controller backup publishes a
+new generation without changing the already attached configuration.
+
+As a stress assumption, model 794 successful configurations at ten per
+second without a programming window. Live filtering admits 80 configuration
+events before queue limits. Two routine records and one independent critical
+record commit once the simulated backend can run. Actual event rates,
+persistent ring sizing, physical power cuts and flash operation remain open.

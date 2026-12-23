@@ -680,6 +680,12 @@ fn check_settings_cut_points(
             slots[write.index][..prefix].copy_from_slice(&durable[..prefix]);
             let complete = prefix == PAGE_BYTES;
             assert_eq!(
+                write
+                    .verified_settings(slots.each_ref().map(|slot| slot.as_slice()), limits)
+                    .is_ok(),
+                complete
+            );
+            assert_eq!(
                 write.verify_after_marker(&slots[write.index]).is_ok(),
                 complete
             );
