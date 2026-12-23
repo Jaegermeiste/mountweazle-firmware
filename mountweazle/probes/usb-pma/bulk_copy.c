@@ -260,7 +260,7 @@ uint32_t mw_split_capture(volatile uint32_t *usbd)
         return 0;
     if (receive ? (index != CONSOLE_RX && index != BOT_OUT && index != DIAG_OUT)
                 : (index != CONSOLE_TX && index != (BOT_IN & ADDRESS)
-                   && index != (DIAG_IN & ADDRESS)))
+                   && index != ((unsigned)DIAG_IN & ADDRESS)))
         return 0;
 
     unsigned shift = receive ? RX_SHIFT : TX_SHIFT;
