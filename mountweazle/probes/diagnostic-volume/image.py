@@ -14,7 +14,7 @@ SECTORS = 8192
 START = 2048
 
 
-def create(directory, auto_letter, scenario="valid"):
+def create(directory, auto_letter, scenario="valid", *, index_markers=False):
     if not __debug__:
         raise RuntimeError("image checks require enabled assertions")
     directory.mkdir(mode=0o700, parents=False, exist_ok=False)
@@ -24,6 +24,13 @@ def create(directory, auto_letter, scenario="valid"):
          "diagnostic_partition", "--", disk_id.bytes_le.hex(), part_id.bytes_le.hex(),
          "auto" if auto_letter else "letterless", scenario], cwd=ROOT / "mountweazle/crates/core")
     assert len(raw) == SECTORS * 512
+    if index_markers:
+        from index_markers import add_markers
+        if scenario != "valid":
+            raise ValueError("use a clean generated diagnostic image for indexing tests")
+        raw = bytearray(raw)
+        root = (START + 2) * 512
+        add_markers(memoryview(raw)[root:root + 512])
     disk = directory / "diagnostic.raw"
     with disk.open("xb") as out:
         out.write(raw)
@@ -72,5 +79,7 @@ if __name__ == "__main__":
     parser.add_argument("--auto-letter", action="store_true",
                         help="omit GPT bit 63 for a separate opt-in trial")
     parser.add_argument("--scenario", choices=("valid", "rejected", "broken-chain", "lost-seal"), default="valid")
+    parser.add_argument("--index-markers", action="store_true",
+                        help="add hidden Linux and experimental Spotlight marker files")
     args = parser.parse_args()
-    create(args.new_directory, args.auto_letter, args.scenario)
+    create(args.new_directory, args.auto_letter, args.scenario, index_markers=args.index_markers)

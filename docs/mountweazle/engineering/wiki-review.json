@@ -1,12 +1,12 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-23 · #52 reviewed Home, setup, disk safety, current features, help and sidebar links to Background search and safe eject. Checked both illustrations, optional Windows rules, rollback and desktop guidance.",
+  "review": "2026-12-23 · #52 reviewed Home, setup, disk safety, current features, help and sidebar links to Background search and safe eject. Checked both illustrations, optional Windows rules, rollback and desktop guidance. Synthetic metadata and optional marker probes leave user media and default indexing behavior unchanged.",
   "reviewed": {
     "artwork": "ba65debb6563b1729561687eca07a760c683b0448633869a42aba119d4fc38fc",
     "engineering": "eef95a775c35339165e8ef90231748edc628caebca95b4a00dfc39e71dc6692b",
     "firmware": "24e4db4378b46e7cdffa0308fdd133e2408d9cf445bddbbba4437b26fbf9ce1d",
     "project and support": "8e24b53c2d5697062bad4a3f904adc2f568e03baed5efad50798df6e45d7c149",
-    "tools and delivery": "e4193263748c80ccdcb49eb6a958674ac154b7f3966a1a5195a6363d1eab486a",
+    "tools and delivery": "610f59e5b6b5825e574de44c67fb8aafbc92ab7e47ebcd91113358706526c01c",
     "wiki": "1d94ff80f573209a7dc80a566b833a0019619aea"
   },
   "media": {
