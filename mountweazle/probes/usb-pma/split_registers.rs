@@ -130,22 +130,22 @@ impl Registers {
 }
 
 /// Returns zero on a latched failure requiring physical stop and drain,
-/// one on success, two for a control or notification IRQ owned elsewhere.
+/// one on success, two for a notification IRQ owned elsewhere.
 /// The caller must supply disjoint live fixture storage and the correctly
 /// mapped register aperture. No physical vector is installed by this probe.
 #[unsafe(no_mangle)]
 unsafe extern "C" fn mw_split_turn(
-    state: &mut Fixture,
-    log  : &mut ControllerLog,
-    words: &mut Image,
-    usbd : *mut u32,
+    fixture: &mut Fixture,
+    log    : &mut ControllerLog,
+    words  : &mut Image,
+    usbd   : *mut u32,
 ) -> u32 {
     super::memory::guards();
     let Fixture {
         runtime: state,
         frame,
         ..
-    } = state;
+    } = fixture;
 
     if state.stopped || usbd.is_null() {
         state.stopped = true;
@@ -165,7 +165,13 @@ unsafe extern "C" fn mw_split_turn(
     if status & CTR != 0 {
         let index = status & u16::from(ADDRESS_MASK);
 
-        if index < 2 {
+        if index == 0 {
+            let ok = ep0::poll(fixture, words, &registers);
+            fixture.runtime.stopped |= !ok;
+            return u32::from(ok);
+        }
+
+        if index == 1 {
             return 2;
         }
 
@@ -263,4 +269,116 @@ fn publish_all(
     }
 
     true
+}
+
+#[path = "split_ep0.rs"]
+pub(super) mod ep0;
+
+impl Registers {
+    // One direction per storage EPR. Toggle VALID to DISABLED first.
+    // If hardware wins the race, NAK becomes STALL instead. Neither
+    // outcome can accept another packet while we retire the old CTR.
+    pub(super) fn quiesce(&self, address: u8) -> bool {
+        let index = u16::from(address & ADDRESS_MASK);
+
+        let (valid, nak, toggle, completion) = if address & 0x80 == 0 {
+            (HALT_RX, RX_NAK, DTOG_RX, CTR)
+        } else {
+            (HALT_TX, TX_NAK, DTOG_TX, super::CTR_TX)
+        };
+
+        let sample = self.endpoint(address);
+
+        if sample & !(valid | toggle | completion) != index || !self.healthy() {
+            return false;
+        }
+
+        // SAFETY: only validated storage indices in the caller's aperture.
+        let     write  = |bits: u16| unsafe {
+            self.0
+                .add(usize::from(index))
+                .write_volatile(u32::from(index | bits))
+        };
+        let mut frozen = sample;
+
+        if sample & valid == valid {
+            if sample & completion != 0 {
+                return false;
+            }
+
+            write(PRESERVE | valid);
+            frozen = self.endpoint(address);
+            let disabled = sample ^ valid;
+            let raced    = disabled ^ toggle ^ (valid ^ nak) ^ completion;
+
+            if (frozen != disabled && frozen != raced) || !self.healthy() {
+                return false;
+            }
+        } else if sample & valid == 0 {
+            return false;
+        }
+
+        // Preserve an existing halt until CLEAR_FEATURE.
+        let target = if sample & valid == valid {
+            nak
+        } else {
+            sample & valid
+        };
+
+        let expected = index | target | (frozen & toggle);
+
+        if frozen != expected {
+            write((PRESERVE ^ completion) | ((frozen ^ expected) & valid));
+        }
+
+        self.endpoint(address) == expected && self.healthy()
+    }
+}
+
+// The top half owns CNTR until it hands the saved mask to the foreground.
+// No PMA reads, logging, event acknowledgments or retry loops in IRQ context.
+// Both callers require exclusive access to a valid USBD aperture. The
+// foreground must serialize resume against vector entry and consume the
+// token once, after servicing the latched event.
+const CNTR   : usize = 0x40 / size_of::<u32>();
+const SOURCES: u16   = CTR | FAULT;
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn mw_split_irq(usbd: *mut u32) -> u32 {
+    let reg     = Registers(usbd);
+    let control = reg.read(CNTR);
+    let saved   = control & SOURCES;
+
+    if reg.read(ISTR) & saved == 0 {
+        return 0;
+    }
+
+    // SAFETY: sole CNTR writer, unrelated enable bits remain unchanged.
+    unsafe { usbd.add(CNTR).write_volatile(u32::from(control & !saved)) };
+    u32::from(saved)
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn mw_split_resume(usbd: *mut u32, saved: u32, handled: u32) -> u32 {
+    let reg    = Registers(usbd);
+    let masked = reg.read(CNTR);
+
+    if      handled                     != 1
+        ||  saved                       == 0
+        ||  saved & !u32::from(SOURCES) != 0
+        ||  masked & SOURCES            != 0
+        || !reg.healthy()
+    {
+        return 0;
+    }
+
+    // SAFETY: serialized restore. Interrupts arriving after the health
+    // check stay latched, including bus faults. Never clear ISTR here.
+    unsafe { usbd.add(CNTR).write_volatile(u32::from(masked) | saved) };
+
+    if u32::from(reg.read(ISTR)) & saved != 0 {
+        2
+    } else {
+        1
+    }
 }

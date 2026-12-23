@@ -12,18 +12,18 @@ use mountweazle_core::{bulk_io::ClearTicket, transport::Phase};
 
 // Returned to the control owner. IGNORE consumes only a stale callback.
 // MAX_LUN encodes one reply byte. Clear IDs occupy a disjoint range.
-const STOP               : u32 = 0;
-const STALL              : u32 = 1;
-const ACK                : u32 = 2;
-const PASS               : u32 = 3;
-const MAX_LUN            : u32 = 0x100;
-const IGNORE             : u32 = 4;
-const FIRST_CLEAR        : u32 = 0x10000;
+pub(super) const STOP               : u32 = 0;
+pub(super) const STALL              : u32 = 1;
+pub(super) const ACK                : u32 = 2;
+pub(super) const PASS               : u32 = 3;
+pub(super) const MAX_LUN            : u32 = 0x100;
+           const IGNORE             : u32 = 4;
+pub(super) const FIRST_CLEAR        : u32 = 0x10000;
 
-const ENDPOINT_OUT       : u8  = 0x02;
-const CLEAR_FEATURE      : u8  = 1;
-const CLASS_INTERFACE_OUT: u8  = 0x21;
-const CLASS_INTERFACE_IN : u8  = 0xa1;
+           const ENDPOINT_OUT       : u8  = 0x02;
+           const CLEAR_FEATURE      : u8  = 1;
+           const CLASS_INTERFACE_OUT: u8  = 0x21;
+           const CLASS_INTERFACE_IN : u8  = 0xa1;
 
 enum Target {
     Floppy(ClearTicket<BOT_IN>),
@@ -43,12 +43,13 @@ impl Control {
 }
 
 // Only the synchronous synthetic backend is idle at every call boundary.
-// Both EPRs must already be NAK or STALL without a pending completion.
+// Retire both banks before discarding any software tickets.
 // Never infer hardware idleness just from the Rust reset request.
 fn stopped(reg: &Registers, words: &Image, input: u8, output: u8) -> bool {
-    [input, output]
-        .into_iter()
-        .all(|address| plan(words, reg.endpoint(address), address, CLEAR_DATA0).is_ok())
+    super::super::split_banks::valid(words)
+        && [input, output].into_iter().all(|address| {
+            reg.quiesce(address) && plan(words, reg.endpoint(address), address, CLEAR_DATA0).is_ok()
+        })
         && reg.healthy()
 }
 
@@ -57,7 +58,7 @@ fn stopped(reg: &Registers, words: &Image, input: u8, output: u8) -> bool {
 // and drains older status IRQs before replacing the fixture. No hardware
 // vector is installed. Pass unrelated requests on to their own handlers.
 #[unsafe(no_mangle)]
-unsafe extern "C" fn mw_split_setup(
+pub(super) unsafe extern "C" fn mw_split_setup(
     fixture: &mut Fixture,
     words  : &Image,
     usbd   : *mut u32,
@@ -221,7 +222,7 @@ fn finish<const TX: u8, const RX: u8>(
 
 // A stale status callback cannot consume or acknowledge the next transfer.
 #[unsafe(no_mangle)]
-unsafe extern "C" fn mw_split_status(
+pub(super) unsafe extern "C" fn mw_split_status(
     fixture   : &mut Fixture,
     words     : &mut Image,
     usbd      : *mut u32,

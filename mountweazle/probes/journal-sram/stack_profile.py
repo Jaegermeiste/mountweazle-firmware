@@ -33,6 +33,8 @@ class Profile:
                 self.names[int(parts[0], 16)] = parts[2]
         self.addresses = sorted(self.names)
         self.peaks = {}
+        self.instructions = {}
+        self.handler_bytes = 0
         self.begin()
 
     def begin(self):
@@ -73,7 +75,9 @@ class Profile:
 
     def report(self, build, protocol):
         data = dict(build=build, protocol=protocol, thread_bytes=THREAD_BYTES,
-                    irq_bytes=IRQ_BYTES, irq_peak=None, entries=self.peaks)
+                    irq_bytes=IRQ_BYTES, irq_peak=None, entries=self.peaks,
+                    emulated_handler_bytes=self.handler_bytes,
+                    max_thumb_instructions=self.instructions)
         print("Stack profile", json.dumps(data))
         if folder := os.getenv("MW_STACK_REPORT"):
             path = Path(folder)

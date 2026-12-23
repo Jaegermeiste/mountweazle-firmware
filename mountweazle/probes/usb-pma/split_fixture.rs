@@ -184,6 +184,7 @@ pub(super) struct Fixture {
 }
 
 struct Runtime {
+    ep0       : registers::ep0::Phase,
     control   : control::Control,
     sectors   : &'static mut [super::split_loop::Sector; 2],
     volume    : super::Volume<'static>,
@@ -270,6 +271,7 @@ fn start_ports(
         monitor: memory::Monitor::default(),
         frame  : Interrupts::default(),
         runtime: Runtime {
+            ep0    : registers::ep0::Phase::default(),
             control: control::Control::default(),
             sectors,
             volume,
@@ -328,6 +330,7 @@ fn dispatch(
 
     if flags & RESET_BUS != 0 {
         state.control.cancel();
+        state.ep0 = registers::ep0::Phase::default();
         owner.bus_reset();
         *ports = Ports::default();
         state.stopped =

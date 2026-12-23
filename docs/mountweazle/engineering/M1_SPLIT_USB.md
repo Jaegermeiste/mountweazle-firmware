@@ -618,3 +618,74 @@ IRQ serialization and stopping live banks still need integration. The
 adapter stops if the reset owner has not already quiesced both addressed
 banks. Do not apply the synchronous storage idle assumption to an
 asynchronous backend. Keep the pending reset and timing gates open.
+
+## Configured EP0 and deferred IRQ service
+
+M1 #24 and #25, MW-USB-01/02/03, MW-SEC-01, ADR-002/004.
+The baseline for this comparison is [ff74bd9](https://github.com/Jaegermeiste/mountweazle-firmware/commit/ff74bd96d852354a035a06e11ffc4cc045118b4e).
+That revision passed all five hosted workflows and all four CodeQL languages.
+The following measurements apply to the local successor.
+
+The foreground now owns the configured control pipe. It reads SETUP from
+the validated split PMA table and retains the phase through the status
+transaction. A newer SETUP wins over a coincident old TX completion. Only
+a matching status IN releases a clear ticket. The tests cover both LUN
+limits, malformed requests, CDC line coding, supersession and ordered
+clears. The older direct callback tests remain independent controls.
+
+A class reset freezes just the addressed storage pair before discarding
+its pending operations. With the modeled AT32 toggle semantics a VALID
+bank becomes disabled, or a concurrent completion leaves it stalled with
+CTR set. The adapter checks the result, retires the stale completion and
+checks NAK or an existing halt before issuing status. Each protocol and
+build exercises both storage interfaces, IN and OUT, with and without
+a racing completion. The other interface keeps its response and CDC
+registers stay unchanged. Bad table, stuck bank, RESET or PMA overrun
+suppresses the reply and latches a stop. Only the synchronous synthetic
+backend is known idle at these boundaries.
+
+### Emulated instruction budgets
+
+Run the same probe_window.py --emulate command and MW_STACK_REPORT setting
+as the stack gates. The retained handler reads CNTR and ISTR and masks the
+owned sources without clearing events. The serialized foreground consumes
+one turn and restores the saved mask on success. Tests cover masked
+re-entry, unrelated enables, simultaneous faults and events arriving
+during restore. The harness models the handoff and supplies the token.
+The vector and critical section are still platform responsibilities.
+
+| Path | Maximum observed Thumb instructions | Regression ceiling |
+|---|---:|---:|
+| IRQ body | 13 | 64 |
+| Foreground resume | 25 | 64 |
+| IRQ through SETUP service and resume | 1,626 | 2,500 |
+| IRQ through control completion and resume | 1,022 | 2,500 |
+| IRQ through bulk or CDC service and resume | 5,249 | 8,192 |
+
+Service totals sum the three executed functions for each event. The
+ceilings allow compiler variation. They exclude scheduling delays and
+are neither cycle counts nor USB deadlines. The handler alone used 8 B
+of stack against a 64 B body gate. Keep irq_peak unknown until measuring
+exception entry and nesting. Startup remained 1,776 B and foreground
+rose from 824 to 832 B within the 4,096 B thread stack. The retained
+production and debug links used 81,720 and 83,328 B of 131,072 B flash
+and 27,288 and 27,416 B of 32,768 B lower SRAM respectively. Both added
+1,256 B flash and 8 B lower SRAM.
+
+### Remaining timing qualification
+
+Bind the vector, serialized mask handoff, notification endpoint and
+preconfiguration request routing in a guarded test build first. Verify
+the actual EPR status transitions and handling of SETUP during control
+data transfer. Exercise bus reset, reconfiguration and recovery before
+treating a stopped fixture as restartable. Keep asynchronous cancellation
+separate until the backend acknowledges drain.
+
+With separate bench approval, measure handler entry to exit, masked
+duration and event to foreground response separately with a calibrated
+counter and an independent bus trace where available. Record clock,
+compiler, instrumentation cost, maximum and distribution under concurrent
+dual storage reads, CDC, repeated clears and reset. Check for missed
+events, unexpected stalls, guard damage, stack peaks including nesting
+and peer corruption. Compare against protocol deadlines before acceptance.
+No vector, physical timing, live USB or flash qualification is claimed here.

@@ -21,6 +21,12 @@ RX_SIZE = 0x8400
 # Validation and initial record checksums cost more than a single poll.
 STARTUP_STEPS = 2_000_000
 POLL_STEPS = 100_000
+# Regression ceilings in executed Thumb instructions. No timing conversion.
+HANDLER_LIMIT = 64
+HANDLER_BYTES = 64
+RESUME_LIMIT = 64
+CONTROL_LIMIT = 2500
+SERVICE_LIMIT = 8192
 
 
 def verify_split(build, app, linked, base, capacity, ram, ram_bytes):
@@ -64,19 +70,31 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile)
     assert all(address % 8 == 0 for address in (state, log, bottom, top))
     lowest = top
 
+    instructions = 0
+    in_handler = False
+    irq_top = linked["_irq_stacktop"]
+
     def observe(machine, _pc, _size, _data):
-        nonlocal lowest
+        nonlocal lowest, instructions
+        instructions += 1
         current = machine.reg_read(arm.UC_ARM_REG_SP)
-        profile.sample(current, _pc)
+        if in_handler:
+            assert irq_top - IRQ_BYTES <= current <= irq_top
+            profile.handler_bytes = max(profile.handler_bytes, irq_top - current)
+        else:
+            profile.sample(current, _pc)
         lowest = min(lowest, current)
 
     cpu.hook_add(uc.UC_HOOK_CODE, observe)
 
-    def call(name, *args, fatal=False):
-        nonlocal lowest
-        lowest = top
+    def call(name, *args, fatal=False, workload=None):
+        nonlocal lowest, instructions, in_handler
+        instructions = 0
+        in_handler = name == "mw_split_irq"
+        entry = irq_top if in_handler else top
+        lowest = entry
         profile.begin()
-        cpu.reg_write(arm.UC_ARM_REG_SP, top)
+        cpu.reg_write(arm.UC_ARM_REG_SP, entry)
         cpu.reg_write(arm.UC_ARM_REG_LR, base | 1)
         assert len(args) <= len(ARGS)
         for register, value in zip(ARGS, args):
@@ -89,9 +107,14 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile)
             profile.finish(name + "_fault")
             return
         assert cpu.reg_read(arm.UC_ARM_REG_PC) == base, (name, hex(cpu.reg_read(arm.UC_ARM_REG_PC)), top - lowest)
-        assert cpu.reg_read(arm.UC_ARM_REG_SP) == top
-        profile.finish(name)
-        peaks[name] = max(peaks.get(name, 0), top - lowest)
+        assert cpu.reg_read(arm.UC_ARM_REG_SP) == entry
+        key = workload or name
+        profile.instructions[key] = max(profile.instructions.get(key, 0), instructions)
+        if in_handler:
+            assert instructions <= HANDLER_LIMIT and profile.handler_bytes <= HANDLER_BYTES
+        else:
+            profile.finish(name)
+            peaks[name] = max(peaks.get(name, 0), top - lowest)
         return cpu.reg_read(ARGS[0])
 
     def word(index, value):
@@ -141,17 +164,37 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile)
     usbd = 0x40005c00
     registers_base = usbd & ~4095
     port = usbd - registers_base
+    cntr = port + 0x40
     istr = port + 0x44
     peripheral = {}
 
     def read_register(_cpu, offset, size, _user):
         assert size == 4
+        if in_handler:
+            assert offset in (cntr, istr)
         return peripheral[offset]
 
     def write_register(_cpu, offset, size, value, _user):
         assert size == 4
+        if in_handler:
+            assert offset == cntr
+        if offset == cntr:
+            peripheral[cntr] = value
+            peripheral[istr] |= peripheral.pop("late", 0)
+            return
         old = peripheral[offset]
-        if value & 0x8080 == 0x8080:
+        if offset == port:
+            assert value & 0x070f == 0x200 and not value & 0x4040
+            assert value & 0x8080 == ~old & 0x8080
+            assert cpu.mem_read(pma + 12, 4) == WORD.pack(RX_SIZE)
+        elif offset == peripheral.get("drain"):
+            assert value & 0x4040 == 0 and value & 15 == old & 15
+            if peripheral.get("race"):
+                peripheral["race"] = False
+                old ^= 0xd000 if old & 0x3000 else 0xd0
+            if peripheral.get("stuck"):
+                return
+        elif value & 0x8080 == 0x8080:
             assert peripheral.get("live") and not peripheral[istr] & 0x4400
             assert offset == port + 4 * (value & 15)
             if peripheral.get("clear") == offset:
@@ -169,7 +212,10 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile)
                               | (value & 0x070f))
         if value & 0x8080 == 0x8080 and "publish_fault" in peripheral:
             peripheral["after"] = peripheral.pop("publish_fault")
-        peripheral[istr] = peripheral["after"]
+        if offset == port or peripheral[istr] != 0x8010:
+            peripheral[istr] = peripheral["after"]
+        elif peripheral.get("drain_fault"):
+            peripheral[istr] |= peripheral.pop("drain_fault")
 
     cpu.mmio_map(registers_base, 4096, read_register, None, write_register, None)
 
@@ -488,13 +534,35 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile)
     def ep(index):
         return port + 4 * index
 
-    def step(expected=1):
-        result = call("mw_split_turn", state, log, pma, usbd)
+    enabled, unrelated = 0xc400, 0x0800
+    wrap_events = False
+
+    def step(expected=1, workload="foreground"):
+        # From the first bulk replay through EP0 fault injection, take
+        # every selected CTR through the same deferred interrupt boundary.
+        interrupt = wrap_events and peripheral[istr] & 0x8000 and expected != 2
+        total = 0
+        if interrupt:
+            assert peripheral[cntr] == enabled | unrelated
+            token = call("mw_split_irq", usbd)
+            total = instructions
+            assert token == enabled and peripheral[cntr] == unrelated
+        result = call("mw_split_turn", state, log, pma, usbd, workload=workload)
         assert result == expected, (ufi, peripheral, result, expected)
+        if interrupt:
+            total += instructions
+            assert call("mw_split_resume", usbd, token, result) == expected
+            assert peripheral[cntr] == (unrelated | (enabled if expected else 0))
+            total += instructions
+            key = "irq_service_" + workload
+            profile.instructions[key] = max(profile.instructions.get(key, 0), total)
+            assert total <= (SERVICE_LIMIT if workload == "foreground" else CONTROL_LIMIT), (key, total)
 
     def configure():
         peripheral.clear()
-        peripheral.update({"live": True, istr: 0, "after": 0})
+        peripheral.update({"live": True, istr: 0, "after": 0, port: 0x3220,
+                           cntr: enabled | unrelated})
+        word(3, RX_SIZE)
         for index in range(2, 8):
             peripheral[ep(index)] = index | (0x2000 if index in (2, 5, 7) else 0x20)
         step()
@@ -542,10 +610,10 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile)
     complete(2)
     step()
     complete(3)
-    for reserved in (0, 1):
-        peripheral[istr] = 0x8000 | reserved
-        step(2)
-        assert peripheral[istr] == 0x8000 | reserved
+    wrap_events = True
+    peripheral[istr] = 0x8001  # Notification belongs to its separate handler.
+    step(2)
+    assert peripheral[istr] == 0x8001
     peripheral[istr] = 0
     for _ in range(2):
         read_boot()
@@ -645,11 +713,132 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile)
         turn(BUS_RESET, 1)
         configure()
 
-    # An active bank is no evidence of drain, even with idle software.
-    assert setup(0x21, 0xff, 2) == 0
-    step(0)
-    turn(BUS_RESET, 1)
-    configure()
+    # Configured control pipe, without direct setup or status callbacks.
+    def control_event(data=None, setup=False, stale=False, expected=1):
+        receive = data is not None
+        if receive:
+            inject(128, 3, data)
+        peripheral[port] = (0x2220 | (0x8000 if receive else 0x80)
+                            | (0x800 if setup else 0) | (0x80 if stale else 0))
+        peripheral[istr] = 0x8010 if receive else 0x8000
+        step(expected, "setup" if setup else "control_completion")
+        if expected:
+            assert not peripheral[port] & 0x8880
+        return peripheral[port]
+
+    def command(kind, code, index, length=0, **options):
+        if kind == 2:
+            peripheral["clear"] = ep(index & 15)
+        try:
+            return control_event(struct.pack("<BBHHH", kind, code, 0, index, length),
+                                 setup=True, **options)
+        finally:
+            peripheral.pop("clear", None)
+
+    def ack():
+        assert packet(64, 1) == b""
+        assert control_event() == 0x3220
+
+    def response(expected):
+        assert packet(64, 1) == expected
+        assert control_event() == 0x3220
+        assert control_event(b"") == 0x3220
+
+    send, stall = 0x2230, 0x1210
+    assert control_event(bytes(7), setup=True) == stall
+    assert command(0xa1, 0xfe, 2, 2) == stall
+    coding = struct.pack("<IBBB", 57600, 0, 0, 8)
+    assert command(0x21, 0x20, 0, 7) == 0x3220
+    assert control_event(coding) == send
+    ack()
+    assert command(0xa1, 0x21, 0, 7) == send
+    response(coding)
+
+    for interface, tx, rx, peer in ((2, 4, 5, 6), (3, 6, 7, 4)):
+        for active_in in (False, True):
+            for race in (False, True):
+                read_boot()
+                complete(peer + 1)
+                if active_in:
+                    complete(rx)
+                parked = packet(peer * 64 + 80, peer * 4 + 1)
+                unchanged = {ep(n): peripheral[ep(n)] for n in (2, 3, peer, peer + 1)}
+                active = ep(tx if active_in else rx)
+                peripheral.update(drain=active, race=race)
+                assert command(0x21, 0xff, interface) == send
+                assert not peripheral.pop("race")
+                peripheral.pop("drain")
+                assert peripheral[active] & 0xb0b0 == (0x20 if active_in else 0x2000)
+                ack()
+                assert command(2, 1, rx) == stall
+                assert command(2, 1, tx | 0x80) == send
+                # Supersede a clear before status can advance the state.
+                assert command(0xa1, 0xfe, interface, 1, stale=True) == send
+                response(bytes([3 - interface]))
+                assert command(2, 1, rx) == stall
+                assert command(2, 1, tx | 0x80) == send
+                ack()
+                assert command(2, 1, rx) == send
+                assert peripheral[ep(rx)] == rx | 0x2000
+                ack()
+                assert peripheral[ep(rx)] == rx | 0x3000
+                assert all(peripheral[key] == value for key, value in unchanged.items())
+                assert parked == packet(peer * 64 + 80, peer * 4 + 1)
+                turn(BUS_RESET, 1)
+                configure()
+
+    for fault in ("stuck", "layout", 0x400, 0x4000):
+        peripheral.update(drain=ep(5), stuck=fault == "stuck")
+        if fault == "layout":
+            word(2, 64)
+        elif fault != "stuck":
+            peripheral["drain_fault"] = fault
+        command(0x21, 0xff, 2, expected=0)
+        assert peripheral[port] & 0x30 == 0x20
+        word(2, 128)
+        assert peripheral[cntr] == unrelated
+        peripheral[istr] = 0  # Latched stop persists after the source disappears.
+        step(0)
+        turn(BUS_RESET, 1)
+        configure()
+
+    # Execute the compiled handler body on the reserved IRQ stack.
+    # Exception stacking and vector entry are outside the CPU model.
+    wrap_events = False
+    peripheral[cntr] = enabled | unrelated
+    assert call("mw_split_irq", usbd) == 0
+    assert peripheral[cntr] == enabled | unrelated
+    for late in (0, 0x8005, 0x0400, 0x4000):
+        peripheral.update({cntr: enabled | unrelated, istr: 0x8010})
+        peripheral[port] = 0xaa20
+        inject(128, 3, struct.pack("<BBHHH", 0xa1, 0xfe, 0, 2, 1))
+        token = call("mw_split_irq", usbd)
+        assert token == enabled and peripheral[cntr] == unrelated
+        assert peripheral[istr] == 0x8010 and call("mw_split_irq", usbd) == 0
+        step(workload="irq_max_lun")
+        assert packet(64, 1) == bytes([1])
+        peripheral["late"] = late
+        assert call("mw_split_resume", usbd, token, 1) == (2 if late else 1)
+        assert peripheral[cntr] == enabled | unrelated and peripheral[istr] == late
+        if late:
+            assert call("mw_split_irq", usbd) == enabled
+        turn(BUS_RESET, 1)
+        configure()
+
+    for fault in (0x0400, 0x4000):
+        peripheral.update({cntr: unrelated | 0x8000, istr: 0x8015, "late": fault})
+        token = call("mw_split_irq", usbd)
+        assert token == 0x8000
+        step(0)
+        assert call("mw_split_resume", usbd, token, 0) == 0
+        assert call("mw_split_resume", usbd, token, 1) == 0
+        assert peripheral[cntr] == unrelated and peripheral[istr] == 0x8015 | fault
+        turn(BUS_RESET, 1)
+        configure()
+
+    assert profile.instructions["mw_split_resume"] <= RESUME_LIMIT
+    assert all(profile.instructions["irq_service_" + name] > 0
+               for name in ("foreground", "setup", "control_completion"))
 
     # Losing the bus after CTR consumption must never arm a response.
     for fault in (0x400, 0x4000):

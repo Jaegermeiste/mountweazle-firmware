@@ -22,24 +22,28 @@ to the grouped bench estimate or accepted hardware scope.
 Local ARM profiles reduced startup peak to 1,776 B. Control routing
 passed with modeled SETUP and status events. Live drain remains open.
 
+2026-12-23 UTC · #24/#25 · [Configured EP0 and deferred IRQ service](engineering/M1_SPLIT_USB.md#configured-ep0-and-deferred-irq-service).
+Configured control transactions, active endpoint shutdown and interrupt
+handoff passed in emulation. Target interrupt timing and integrated
+enumeration remain open. The grouped bench estimate is unchanged.
+
 ### M1 remaining work and operator time · 2026-12-23 UTC
 
-Eight open packages plus parent #3. About 76% complete by estimated effort.
-The storage control adapter takes the estimate from 25 to 24 remaining
-subtasks. Each numbered issue below is one package. Bullets separate subtasks.
+Eight open packages plus parent #3. About 77% complete by estimated effort.
+There are 24 remaining subtasks. Each numbered issue below is one package. Bullets separate subtasks.
 These estimates do not change requirements, gates or issue status.
 
 | Issue | Estimate | Left | Remaining work | Cabling | Required UAC |
 |---|---:|---:|---|---:|---:|
-| #24 | 90% | 2 | Physical EP0, reset and drain integration • integrated BOT acceptance | 1 | 0 |
-| #25 | 80% | 4 | Bounded startup and IRQ timing • fallback path • live console under dual storage traffic • reset and resume | 2 | 0 |
+| #24 | 92% | 2 | Physical EP0, reset and drain integration • integrated BOT acceptance | 1 | 0 |
+| #25 | 83% | 4 | Bounded startup and IRQ timing • fallback path • live console under dual storage traffic • reset and resume | 2 | 0 |
 | #26 | 85% | 3 | Connect protected staging • GUI saves and remount • corruption and regeneration trial | 2 | 0 |
 | #27 | 70% | 4 | Size rings under load • durable driver • archive critical records • interrupted journal recovery | 0 | 0 |
 | #28 | 70% | 4 | Publish snapshots • activation and rollback • migration and backup • power-loss recovery | 0 | 0 |
 | #29 | 90% | 2 | Integrated identity and reconnect • integrated sleep and restart | 2 | 0 |
 | #52 | 55% | 3 | Settings walkthrough • errors and restore • verify guide against supported build | 0 | 0 |
 | #11 | 65% | 2 | Reconcile evidence and outstanding limitations • owner exit review | 0 | 0 |
-| Total | ~76% | 24 | | 7 | 0 |
+| Total | ~77% | 24 | | 7 | 0 |
 
 Cabling counts subtasks needing a connection, including shared setups.
 Plan to combine #24, #25 and #29 on one read-only image and both #26
