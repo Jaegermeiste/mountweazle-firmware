@@ -562,3 +562,59 @@ those reads when enabling protection. Verify MemManage handling, stacking
 faults, reset recovery, DMA exclusions and Flux handoff separately. A
 64-byte guard can be skipped by a large frame. Keep the profiling gates.
 The reset, clock and IRQ owners still need integrated board qualification.
+
+## Logger initialization and storage control recovery
+
+2026-12-23 UTC · #24, #25 and #27 · MW-USB-01/02/03, MW-SEC-01,
+MW-TST-01. Local follow-up to 6e70a57. The
+[hosted baseline](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/51238050398)
+recorded the same 2,212 B startup and 824 B foreground peaks as the local
+baseline in all four profiles.
+
+### Constructing the permanent logger
+
+The existing destination is a borrowed MaybeUninit in the linker reservation.
+Blocking inlining of Queue::default made Thumb LTO materialize larger
+temporaries and the emulator caught SP outside the reservation. Rejected.
+Instead evaluate the empty slot array as a constant. This preserves the
+typed constructor and the one-owner lifetime. No heap, new unsafe code
+for initialization or assumption about valid zero bit patterns is needed.
+On this toolchain the start_log prologue dropped from 1,472 to 376 bytes
+including saved registers. Some temporary storage remains. This is a
+measured optimization, not a Rust guarantee of copy elimination.
+
+| Split link | Production flash / static B | Debug flash / static B | Startup peak B |
+|---|---:|---:|---:|
+| Published baseline | 78,824 / 27,264 | 80,432 / 27,392 | 2,212 |
+| Constant queue slots only | 78,696 / 27,264 | 80,304 / 27,392 | 1,776 |
+| Plus storage control adapter | 80,464 / 27,280 | 82,072 / 27,408 | 1,776 |
+
+Settings validation now sets the observed startup peak. The final emulator
+fills the entire logger reservation with nonzero bytes before initialization
+and checks the neighboring PMA sentinel. The final production link leaves
+50,608 B of the growth flash budget and 5,488 B of lower static SRAM.
+
+### Split storage control boundary
+
+The retained Thumb entries mw_split_setup and mw_split_status consume a
+frozen eight-byte SETUP and matching status completion from a serialized
+EP0 owner. GET_MAX_LUN returns 1 for the floppy pair and 0 for diagnostics.
+BOT reset drains only the selected synchronous backend. A clear requires
+the expected pipe, a validated bank, DATA0 NAK readback and the original
+status ID. Every newer SETUP cancels pending observations. Duplicate or
+superseded status IDs cannot advance recovery. A normal single-pipe halt
+resumes the pending CSW. Dual-halt recovery waits for both clears before
+arming the command bank.
+
+Ran probe_window.py --emulate as in the stack gates. Production and debug
+SCSI/UFI passed wrong-order clears, failed and short data phases, stale
+callbacks, preserved peer data, changed toggle readback, reset and overrun
+during clear, and rejection of a still-active endpoint. Setup peaked at
+184 B, status at 288 B and foreground at 824 B. Local Rust check, Clippy,
+format checks and coverage passed (4,763 of 4,784 lines).
+
+The test harness supplies SETUP and ACK events. Physical EP0 transactions,
+IRQ serialization and stopping live banks still need integration. The
+adapter stops if the reset owner has not already quiesced both addressed
+banks. Do not apply the synchronous storage idle assumption to an
+asynchronous backend. Keep the pending reset and timing gates open.

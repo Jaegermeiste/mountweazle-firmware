@@ -32,28 +32,60 @@ unsafe extern "C" {
     fn mw_split_capture(usbd: *mut u32) -> u32;
 }
 
-struct Registers(*mut u32);
+pub(super) struct Registers(pub(super) *mut u32);
 
 impl Registers {
+    pub(super) fn endpoint(&self, address: u8) -> u16 {
+        self.read(usize::from(address & ADDRESS_MASK))
+    }
+
+    pub(super) fn data0(&self, address: u8) -> bool {
+        let nak = if address & 0x80 != 0 { TX_NAK } else { RX_NAK };
+        self.endpoint(address) == nak | u16::from(address & ADDRESS_MASK)
+    }
+
+    pub(super) fn clear(&self, words: &Image, address: u8) -> bool {
+        let Ok(write) = super::plan(words, self.endpoint(address), address, super::CLEAR_DATA0)
+        else {
+            return false;
+        };
+
+        if !self.healthy() {
+            return false;
+        }
+
+        // SAFETY: caller owns this validated, stopped storage bank.
+        unsafe {
+            self.0
+                .add(usize::from(address & ADDRESS_MASK))
+                .write_volatile(u32::from(write))
+        };
+        self.data0(address) && self.healthy()
+    }
+
+    pub(super) fn arm_receive(&self, words: &mut Image, address: u8) -> bool {
+        self.publish(words, PRESERVE | ARM_RX | u16::from(address))
+    }
+
     fn read(&self, index: usize) -> u16 {
         // SAFETY: caller provides the aligned aperture through ISTR.
         unsafe { self.0.add(index).read_volatile() as u16 }
     }
 
-    fn healthy(&self) -> bool {
+    pub(super) fn healthy(&self) -> bool {
         self.read(ISTR) & FAULT == 0
     }
 
     // The opposite bank can receive a staged reply before publish().
     // Refuse a stale or live peer before touching any of its packet bytes.
-    fn pair_stopped(&self, input: u16, output: u16) -> bool {
+    pub(super) fn pair_stopped(&self, input: u16, output: u16) -> bool {
         self.read(usize::from(input)) & !DTOG_TX == TX_NAK | input
             && self.read(usize::from(output)) & !DTOG_RX == RX_NAK | output
     }
 
     // Preserve DTOG. Only arm or stall a stopped, single-direction bulk
     // bank. An immediate host completion after VALID is a new event.
-    fn publish(&self, words: &mut Image, write: u16) -> bool {
+    pub(super) fn publish(&self, words: &mut Image, write: u16) -> bool {
         if write == 0 {
             return true;
         }

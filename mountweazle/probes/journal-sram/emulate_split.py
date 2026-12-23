@@ -115,7 +115,13 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile)
     cpu.reg_write(arm.UC_ARM_REG_PRIMASK, 0)
     start = linked["_irq_guard"]
     assert cpu.mem_read(start, top - start) == WORD.pack(0xa55ac33c) * ((top - start) // WORD.size)
+    # MaybeUninit must work with stale SRAM as well as a zero-filled BSS.
+    # The final reservation ends at u_buf. Confirm the first PMA word survives.
+    cpu.mem_write(log, bytes([0x55 if ufi else 0xaa]) * (pma - log))
+    sentinel = b"edge"
+    cpu.mem_write(pma, sentinel)
     assert call("mw_split_init", state, log, int(ufi), linked["mw_split_buffers"]) == 1
+    assert cpu.mem_read(pma, len(sentinel)) == sentinel
     for index, offset in ((0, 64), (2, 128), (4, 192), (10, 208), (12, 272),
                           (16, 336), (22, 400), (24, 464), (30, 528)):
         word(index, offset)
@@ -148,7 +154,11 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile)
         if value & 0x8080 == 0x8080:
             assert peripheral.get("live") and not peripheral[istr] & 0x4400
             assert offset == port + 4 * (value & 15)
-            assert (value & 0x7070) in (0x10, 0x1000, 0x30, 0x3000)
+            if peripheral.get("clear") == offset:
+                mask = 0x7000 if value & 15 in (5, 7) else 0x70
+                assert (old ^ value) & mask == (mask & 0x2020)
+            else:
+                assert (value & 0x7070) in (0x10, 0x1000, 0x30, 0x3000)
             if value & 0x7070 == 0x1000:
                 count = (value & 15) * 4 + 3
                 assert cpu.mem_read(pma + 4 * count, 4) == WORD.pack(RX_SIZE)
@@ -555,6 +565,91 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile)
             assert packet(offset, count) == struct.pack("<4sIIB", b"USBS", tag, 0, 0)
             complete(index)
         step()
+
+    def setup(kind, code, index, length=0):
+        cpu.mem_write(frame, struct.pack("<BBHHH", kind, code, 0, index, length))
+        if kind == 2:
+            peripheral["clear"] = ep(index & 15)
+        result = call("mw_split_setup", state, pma, usbd, frame)
+        peripheral.pop("clear", None)
+        return result
+
+    def status_ack(token):
+        return call("mw_split_status", state, pma, usbd, token)
+
+    assert setup(0xa1, 0xfe, 2, 1) == 0x101
+    assert setup(0xa1, 0xfe, 3, 1) == 0x100
+    assert setup(0xa1, 0xfe, 2, 2) == 1
+    assert setup(0x21, 0xff, 3, 1) == 1
+    for interface, tx, rx, offset, count, peer in ((2, 4, 5, 400, 23, 7), (3, 6, 7, 528, 31, 5)):
+        inject(offset, count, bytes(31))
+        complete(rx)
+        other = peripheral[ep(peer)]
+        assert setup(0x21, 0xff, interface) == 2
+        assert setup(2, 1, rx) == 1  # wrong order
+        stale = setup(2, 1, tx | 0x80)
+        assert stale >= 0x10000
+        assert setup(0xa1, 0xfe, interface, 1) == 0x103 - interface
+        assert status_ack(stale) == 4
+        retry = setup(2, 1, tx | 0x80)
+        assert retry > stale and status_ack(stale) == 4
+        assert status_ack(retry) == 2 and status_ack(retry) == 4
+        assert peripheral[ep(tx)] == tx | 0x20
+        token = setup(2, 1, rx)
+        assert token > retry and peripheral[ep(rx)] == rx | 0x2000
+        assert status_ack(token) == 2
+        assert peripheral[ep(rx)] == rx | 0x3000
+        assert peripheral[ep(peer)] == other
+
+    # A single-pipe halt needs a CSW after EP0 status, not a fresh command.
+    # Keep a floppy response live throughout the independent recovery.
+    request(0, 0, bytes(6))
+    complete(5)
+    parked = packet(336, 17)
+    diagnostic(512, 0, bytes([0xa1]) + bytes(11))
+    complete(7)
+    token = setup(2, 1, 7)
+    assert token >= 0x10000 and setup(0x80, 6, 0, 18) == 3
+    assert status_ack(token) == 4
+    assert peripheral[ep(6)] & 0x30 == 0x20
+    assert status_ack(setup(2, 1, 7)) == 2
+    check_status(512, 1)
+    complete(6)
+    diagnostic(64, 128, inquiry)
+    complete(7)
+    complete(6)
+    assert status_ack(setup(2, 1, 0x86)) == 2
+    check_status(28, 0)
+    complete(6)
+    assert packet(336, 17) == parked
+    complete(4)
+
+    # Stale or changed hardware readback must not authorize a status reply.
+    diagnostic(512, 0, bytes([0xa1]) + bytes(11))
+    complete(7)
+    token = setup(2, 1, 7)
+    peripheral[ep(7)] |= 0x4000
+    assert status_ack(token) == 0
+    step(0)
+    turn(BUS_RESET, 1)
+    configure()
+
+    # A reset or overflow during a clear invalidates the entire operation.
+    for fault in (0x400, 0x4000):
+        diagnostic(512, 0, bytes([0xa1]) + bytes(11))
+        complete(7)
+        peripheral["publish_fault"] = fault
+        assert setup(2, 1, 7) == 0
+        peripheral[istr] = 0
+        step(0)
+        turn(BUS_RESET, 1)
+        configure()
+
+    # An active bank is no evidence of drain, even with idle software.
+    assert setup(0x21, 0xff, 2) == 0
+    step(0)
+    turn(BUS_RESET, 1)
+    configure()
 
     # Losing the bus after CTR consumption must never arm a response.
     for fault in (0x400, 0x4000):

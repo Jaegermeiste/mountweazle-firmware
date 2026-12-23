@@ -248,15 +248,25 @@ impl Split {
         Ok((role, result))
     }
 
-    /// Dispatch every SETUP here, including standard requests. CancelStorage
-    /// applies only to the addressed interface. EP0 status is shared.
-    pub fn setup(&mut self, setup: [u8; 8]) -> Reply {
+    /// Retire both storage observations when another EP0 handler owns
+    /// the new request. Do not consume a CDC payload on its behalf.
+    pub fn supersede_setup(&mut self) {
+        self.primary.new_setup();
+        self.cancel_diagnostic_status();
+    }
+
+    fn cancel_diagnostic_status(&mut self) {
         self.extra.cancel_clear();
 
         if let Some(due) = self.diagnostic_reset.as_mut() {
             *due = false;
         }
+    }
 
+    /// Dispatch every SETUP here, including standard requests. CancelStorage
+    /// applies only to the addressed interface. EP0 status is shared.
+    pub fn setup(&mut self, setup: [u8; 8]) -> Reply {
+        self.cancel_diagnostic_status();
         let primary = self.primary.setup(setup);
 
         if !self.enabled || self.bus_drain {

@@ -148,6 +148,10 @@ fn class_and_bus_cancellation() {
     );
     assert!(bulk.take_out(old, false).is_err());
     assert_eq!(owner.setup(reset(DIAGNOSTICS)), Reply::CancelStorage);
+    owner.supersede_setup();
+    assert_eq!(owner.drain_diagnostics(EXTRA), Some(Drained::Superseded));
+
+    assert_eq!(owner.setup(reset(DIAGNOSTICS)), Reply::CancelStorage);
     assert!(owner.diagnostic_io().is_none());
     assert_eq!(owner.drain_diagnostics(Default::default()), None);
     assert_eq!(owner.setup(maximum(FLOPPY)),                Reply::MaxLun(1));

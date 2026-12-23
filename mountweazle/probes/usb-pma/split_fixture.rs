@@ -184,6 +184,7 @@ pub(super) struct Fixture {
 }
 
 struct Runtime {
+    control   : control::Control,
     sectors   : &'static mut [super::split_loop::Sector; 2],
     volume    : super::Volume<'static>,
     senses    : [Sense; 3],
@@ -269,6 +270,7 @@ fn start_ports(
         monitor: memory::Monitor::default(),
         frame  : Interrupts::default(),
         runtime: Runtime {
+            control: control::Control::default(),
             sectors,
             volume,
             senses: [Sense::default(); 3],
@@ -325,6 +327,7 @@ fn dispatch(
     };
 
     if flags & RESET_BUS != 0 {
+        state.control.cancel();
         owner.bus_reset();
         *ports = Ports::default();
         state.stopped =
@@ -481,3 +484,6 @@ mod registers;
 
 #[path = "split_memory.rs"]
 mod memory;
+
+#[path = "split_control.rs"]
+mod control;
