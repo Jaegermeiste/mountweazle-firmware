@@ -1,9 +1,9 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-23 · #52 reviewed What you can do today and Hardware setup. The MSVC unsigned endpoint mask conversion leaves probe behavior, supported hardware and wiring unchanged.",
+  "review": "2026-12-23 · #52 reviewed What you can do today and Hardware setup. The private split-interface bench observation changes no released behavior, wiring or user procedure.",
   "reviewed": {
     "artwork": "d61f8fda2cad114ee56a96fa2b25619655e243480a0d518d0edfff7e80f596b9",
-    "engineering": "a59d6129f1873531d68869f297ab165d80acbe16e7b5f3afe926d46e7703ee9f",
+    "engineering": "331121ab7cb228b98a0b8fe9af7b88a028eb0d2e7e65f7996303179a476feed3",
     "firmware": "13246d0ea61d67c6d75e0dfd5aa6e48c9f81911256c5955e6356aec9f7410674",
     "project and support": "4b553827be74422f6317444e74dc94a0131a61392cf37b08850f0e9744bbd221",
     "tools and delivery": "bbe53070b0aa0e89d86a9d2248469d92f8e93d88ac72cfc7fda5784434d12151",

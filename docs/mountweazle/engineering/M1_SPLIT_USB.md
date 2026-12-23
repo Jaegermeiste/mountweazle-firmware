@@ -325,3 +325,44 @@ selects generation 17 without a durable marker or 18 with it. Stale
 replacement after generation 18 is rejected. This exercises simulated
 storage and recovery, leaving physical persistence and running-device
 activation to separate trials.
+
+## Live split storage and CDC · 2026-12-23 UTC
+
+M1 #24, #25 and #29 · MW-USB-01/02/03, T-USB-02, ADR-002/004.
+The private control described above passed one live Windows 11 build
+26300 attachment on an externally powered V4.1 with drives disconnected.
+The board ran the 6,628-byte read-only synthetic image at 0x20024000
+with 5,440 bytes of sparse backing at 0x20030000. The rebuild at
+`959b6a8` matched the rehearsal image (SHA-256
+`5887d0da49dc2f2b041364736b5bf0c19b76990051d97efb491afdbc2c40e908`).
+The debugger verified upload readback before execution. No flash writes.
+
+| Function under usbccgp | Windows observation |
+| --- | --- |
+| MI_00 | usbser, COM5. Exact echoes of 1, 63, 64, 65, 128 and 129 bytes |
+| MI_02, floppy A | USBSTOR → GenSFloppy / sfloppy, A:, 80 × 2 × 18 × 512 |
+| MI_02, floppy B | USBSTOR → GenSFloppy / sfloppy, B:, 80 × 2 × 9 × 512 |
+| MI_03, diagnostics | USBSTOR → GenDisk / disk, fixed read-only 4 MiB GPT, letterless MOUNTWEAZLE |
+
+Each floppy's current and supported geometries agreed. Both boot
+sectors reported the expected totals and 55 AA signature. Each last
+sector returned 512 zero bytes. The FAT diagnostic partition reported
+the no-default-letter bit. All 14 expected file digests matched.
+MWCTRL05.ICO and AUTORUN.INF separately matched their hashes and
+read-only, hidden and system attributes.
+
+The controller counted two bus resets, 79 setup requests, one
+configuration, 401 status wrappers, 130 READ(10) requests covering
+1,487 blocks, 130 corresponding status completions and zero rejected
+OUT commands. Normal composite eject succeeded without veto. Windows
+held only the parent for eject. After cable removal, SWD matched the
+running image, reset to the stock vector table and disabled debugging.
+Independent preflight rechecked the running stock core, clocks and
+interrupt enables. No host reset was observed.
+
+This establishes split binding and basic read and echo interoperability
+for this private SCSI/BOT control. It does not establish repeatability
+across enumeration, live overlap under sustained traffic, UFI, writable
+media, interrupt timing or the full retained Rust foreground path.
+Next repeat the same image across a safe reconnect and compare all
+three identity chains and file checks before changing subclass.
