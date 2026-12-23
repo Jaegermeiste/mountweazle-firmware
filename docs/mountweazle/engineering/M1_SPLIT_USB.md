@@ -1415,11 +1415,54 @@ both final sequence numbers and file contents intact. The counter
 reached four, consistent with two attachment pairs roughly 106 ms
 apart within each pair. SRAM guards and heartbeat passed. Both normal
 parent ejects returned 23 then zero on retry, without elevation,
-forced dismount or Windows service changes. The first refusals were
-not attributed to a specific process. This test measured a slow
+forced dismount or Windows service changes. The [Windows event review](#windows-safe-eject-investigation)
+identified the process behind both refusals. This test measured a slow
 application reader. USB driver queue depth was unmeasured.
 
 After final data cable removal, the reset counter was still four.
 Full SRAM image comparison passed before reset. Stock vectors, running
 core, debug disable and a separate stock preflight passed. No firmware
 was flashed and no physical drives were attached.
+
+### Windows safe eject investigation
+
+On 2026-12-23, Windows named `SearchIndexer.exe` in all four
+first-attempt refusals during the writable split trials. Each System
+log event listed both synthetic floppy children (1.44 MB and 720 KB).
+None listed diagnostics or CDC. The pattern occurred with ordinary
+and delayed console reads. Both earlier read-only ejects succeeded
+on the first attempt.
+
+| Writable run | Kernel-PnP 225 UTC | Normal retry succeeded after |
+| --- | --- | ---: |
+| Ordinary, first attachment | 17:02:48.906 | 28.2 s |
+| Ordinary, reconnect | 17:05:16.857 | 28.8 s |
+| Slow reader, first attachment | 17:28:19.090 | 27.4 s |
+| Slow reader, reconnect | 17:30:39.517 | 28.5 s |
+
+The parent [eject request](https://learn.microsoft.com/en-us/windows/win32/api/cfgmgr32/nf-cfgmgr32-cm_request_device_ejectw)
+returned 23 with [veto type zero](https://learn.microsoft.com/en-us/windows/win32/api/cfg/ne-cfg-pnp_veto_type)
+(unknown). The process attribution comes from the event log.
+The retry intervals measure time between helper log writes. They
+cannot establish how long a handle remained open or which file
+Windows accessed.
+
+To reproduce the correlation, select single-attempt helper logs with
+one verified private parent. Match the complete parent instance to
+System provider `Microsoft-Windows-Kernel-PnP`, event 225, XML field
+`DeviceInstance`. Compare event UTC with log modification time within
+one second either side and inspect `ProcessName` and `VetoingDevices`.
+Keep device identifiers and full paths private.
+
+Across 78 eligible attempts on December 22–23, 22 of 23 refusals
+matched a unique SearchIndexer event. None of 55 successes matched.
+The result held with 250 ms and five-second windows. The December 22
+05:51:23 UTC refusal remains unexplained even with a one-minute
+search either side for any System event 225.
+
+For the next bench run, close test handles and request normal parent
+eject. On refusal, leave USB connected, capture the event, wait about
+30 seconds, revalidate the controller and retry once. If refused again,
+stop and report the veto. Verify successful removal before unplugging.
+All four recent retries succeeded with Windows Search running. No
+service change, forced dismount or firmware workaround is indicated.

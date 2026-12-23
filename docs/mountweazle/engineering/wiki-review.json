@@ -1,9 +1,9 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-23 · #52 reviewed Hardware setup and What you can do today. Private simultaneous RAM writes, diagnostic reads and delayed console acknowledgements change no released behavior or setup instructions.",
+  "review": "2026-12-23 · #52 reviewed Hardware setup and What you can do today. Windows eject evidence from private synthetic trials leaves released user instructions unchanged.",
   "reviewed": {
     "artwork": "d61f8fda2cad114ee56a96fa2b25619655e243480a0d518d0edfff7e80f596b9",
-    "engineering": "1fdbde931d44bc03d61bb10e37438420b0d0f73d21fa1dc5e32f21042a11a307",
+    "engineering": "db7e5a738b14e760520ea104fbd5c6c602a7da9a360232a15b77c65d184440e8",
     "firmware": "24e4db4378b46e7cdffa0308fdd133e2408d9cf445bddbbba4437b26fbf9ce1d",
     "project and support": "8e24b53c2d5697062bad4a3f904adc2f568e03baed5efad50798df6e45d7c149",
     "tools and delivery": "3b3a7a497a5a266c754c8fdd1309ac0dcb5d2c9876a5143d5e3f0d373749e98e",

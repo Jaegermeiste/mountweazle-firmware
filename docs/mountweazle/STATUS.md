@@ -12,6 +12,10 @@ The installed MCU marking establishes 256 KiB nominal flash. The owner approved 
 
 ## M1 — Transport and early observability
 
+2026-12-23 UTC · #24/#25 · [Windows safe eject investigation](engineering/M1_SPLIT_USB.md#windows-safe-eject-investigation).
+Windows identified SearchIndexer on both synthetic floppy children for
+all four recent refusals. Normal retries succeeded with Search running.
+
 2026-12-23 UTC · #24/#25 · [Writable storage under CDC backpressure](engineering/M1_SPLIT_USB.md#writable-storage-under-cdc-backpressure).
 The ARM model held the console reply through concurrent floppy writes
 and diagnostic reads. Both builds passed ordered reply recovery and
