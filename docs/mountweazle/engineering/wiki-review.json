@@ -1,10 +1,10 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-23 · #52 and #53 reviewed Hardware setup and What you can do today. The synchronized USB reset and recovery experiments and drive simulation are private tests. No released setup or user instructions change.",
+  "review": "2026-12-23 · #53 reviewed Hardware setup and What you can do today. Simulated journal timeouts and motion cancellation leave user setup unchanged.",
   "reviewed": {
     "artwork": "d61f8fda2cad114ee56a96fa2b25619655e243480a0d518d0edfff7e80f596b9",
-    "engineering": "80c887daca9a6186452e770d4fbecb92e17e87f64323e15f184419419071b5a6",
-    "firmware": "d004c2b4a3b8b77b3fd34dbb95672c551c1710ff2a495de458001c147c50b4d8",
+    "engineering": "a626022037bacad5a0a37ef39ea3d4221109fd19f8b0b26ad67921a89706f92d",
+    "firmware": "2cfaf24c8e0b81e37621cd83017d779499d549c4961c0b040712d92850620394",
     "project and support": "cfb64531bdeb8ede84130c358a847636d824bf3a38a301b14ac9030f26600306",
     "tools and delivery": "c81d3cc92356b8b3c31cc0c1687f43dd9ed6846287465b6f96ef74edb9c3bd6f",
     "wiki": "bad6d1cb54ab87137fdfea3f6ec16ee50ce7c0b7"

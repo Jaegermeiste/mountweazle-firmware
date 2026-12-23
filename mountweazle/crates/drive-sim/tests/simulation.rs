@@ -2722,3 +2722,107 @@ fn mapped_timer_and_fallback_sample_the_selected_connector_only_when_due() {
         }
     }
 }
+
+// Shared fixture follows the core crate's column formatter.
+#[rustfmt::skip]
+#[path = "../../core/tests/support/journal_nor.rs"]
+mod journal_nor;
+
+#[test]
+fn shared_flash_timeout_revokes_write_before_the_next_motion_tick() {
+    use journal_nor::{FILTER, Nor, event, pools};
+    use mountweazle_core::{
+        events::Kind,
+        flash_service::{Fault as FlashFault, State},
+        record::PAGE_BYTES,
+    };
+
+    for kind in [Kind::BotReset, Kind::UsbControllerFault] {
+        let mut owner = pools();
+        let mut nor = Nor::default();
+        let mut page = [0; PAGE_BYTES];
+        let mut sim = ready();
+        let write = sim.begin(0, WRITE, 7, 10).unwrap();
+        let unknown = Checks {
+            journal: Outcome::Skipped,
+            ..GOOD
+        };
+        assert!(
+            !unknown
+                .with_journal_state(owner.diagnostic_state())
+                .durable()
+        );
+        assert_eq!(owner.enqueue(event(kind, 1), &FILTER), Some(true));
+        owner.poll(0, true, &mut nor, &mut page).unwrap();
+        nor.stuck = true;
+        for delay in 1..=3 {
+            owner.poll(delay, false, &mut nor, &mut page).unwrap();
+            let state = owner.diagnostic_state();
+            assert!(!unknown.with_journal_state(state).durable());
+            sim.poll_safety_units(
+                2025 + delay,
+                GOOD.with_journal_state(state),
+                &[Some(SIGNAL); 2],
+            )
+            .unwrap();
+            assert_eq!(sim.write_gate(), state == State::Pending);
+        }
+        assert_eq!(
+            owner.diagnostic_state(),
+            State::VolatileOnly(FlashFault::BusyTimeout)
+        );
+        assert!(!sim.finish(write));
+        assert!(sim.volatile_only());
+        assert_eq!(sim.begin(0, WRITE, 7, 10), Err(Denied::Unsafe));
+        let read = sim.begin(0, Access::Read, 7, 10).unwrap();
+        assert!(sim.finish(read));
+        sim.reset();
+        assert!(sim.volatile_only());
+        assert!(!sim.finish(write));
+    }
+}
+
+#[test]
+fn repeated_bus_resets_retire_both_roles_even_with_same_deadline() {
+    // Replay the observed indication count as a stress bound. No simulated
+    // time passes until the final callback, so timestamps cannot identify it.
+    const RESET_INDICATIONS: usize = 794;
+    let mut sim = ready();
+    let mut queue = MotionQueue::default();
+    let mut retired = Vec::new();
+    for turn in 0..RESET_INDICATIONS {
+        let request = sim.home(turn % 2).unwrap();
+        let wake = sim.motion_wake().unwrap();
+        assert_eq!(
+            queue.enqueue(wake),
+            if turn == 0 {
+                Enqueue::Queued
+            } else {
+                Enqueue::ReplacedOlder
+            }
+        );
+        sim.reset();
+        assert!(!sim.cancel_motion(request));
+        assert_eq!(sim.selected_unit(), None);
+        assert!(!sim.write_gate());
+        retired.push(wake);
+    }
+    sim.home(0).unwrap();
+    let current = sim.motion_wake().unwrap();
+    assert_eq!(queue.enqueue(current), Enqueue::ReplacedOlder);
+    for wake in retired.into_iter().rev() {
+        assert_eq!(wake.due_ms(), current.due_ms());
+        assert_eq!(queue.enqueue(wake), Enqueue::IgnoredOlder);
+    }
+    let due = current.due_ms();
+    assert_eq!(
+        queue.dispatch_units(&mut sim, due, || (GOOD, &[Some(SIGNAL); 2])),
+        Ok(Dispatch::Ran)
+    );
+    assert_eq!(queue.enqueue(current), Enqueue::Queued);
+    assert_eq!(
+        queue.dispatch_units(&mut sim, due, || panic!("duplicate sample")),
+        Ok(Dispatch::Stale)
+    );
+    assert_eq!(sim.motion(1).unwrap().steps, 0);
+}

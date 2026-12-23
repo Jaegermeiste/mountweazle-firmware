@@ -382,6 +382,20 @@ impl History {
     }
 }
 
+impl Checks {
+    /// Apply the shared flash owner's verdict to this safety sample. A busy
+    /// queue is normal. Neither idle nor pending proves journal POST passed.
+    pub fn with_journal_state(mut self, state: mountweazle_core::flash_service::State) -> Self {
+        if matches!(
+            state,
+            mountweazle_core::flash_service::State::VolatileOnly(_)
+        ) {
+            self.journal = Outcome::Fail;
+        }
+        self
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

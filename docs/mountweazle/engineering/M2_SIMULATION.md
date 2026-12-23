@@ -588,3 +588,23 @@ valgrind modes. All 80 tests passed. Local LLVM recorded 1,071/1,079 lines,
 113/113 functions and 329/346 branch outcomes. Four reviewed line locations
 moved with the mapper. No coverage limit changed. These simulated events
 do not establish actual wiring, interrupt latency or hardware timing.
+
+## Journal loss and repeated resets
+
+2026-12-23 UTC · #30–33 · Host simulation after the dev merge at 238917b.
+
+Use the aggregate M1 journal state on each safety sample. Idle and pending
+preserve the independent POST decision. Volatile-only operation withdraws
+write permission. The shared synthetic NOR model times out separately on
+routine and critical writes while a transfer is active. The safety poll
+drops the gate before the next motion tick, rejects late completion and
+still permits a safe read. A bus reset alone cannot restore durability.
+
+A second test alternates both roles through 794 resets with a frozen
+deadline, then delivers the retired callbacks in reverse order. Only the
+current home request runs. The count comes from the integrated M1 probe
+as a stress case. It does not imply 794 distinct host resets.
+
+All 82 tests passed with the five drive-sim modes above. LLVM recorded
+1,078/1,086 lines, 114/114 functions and 329/346 branch outcomes. The
+simulator still needs real mechanism timing and connector validation.
