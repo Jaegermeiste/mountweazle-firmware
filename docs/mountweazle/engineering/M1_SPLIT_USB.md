@@ -366,3 +366,83 @@ across enumeration, live overlap under sustained traffic, UFI, writable
 media, interrupt timing or the full retained Rust foreground path.
 Next repeat the same image across a safe reconnect and compare all
 three identity chains and file checks before changing subclass.
+
+## Split reconnect, concurrent traffic and UFI · 2026-12-23 UTC
+
+M1 #24, #25 and #29 · MW-USB-01/02/03, T-USB-02, ADR-002/004.
+Windows 11 build 26300, externally powered V4.1, physical drives
+disconnected. All images used the shared private test ID, BOT and
+synthetic sectors. Each load followed stock preflight and full SRAM
+readback. The controls poll endpoint flags with interrupts masked.
+
+### SCSI control
+
+The same 6,628-byte split control ran through safe eject and one
+physical data cable reconnect without loss of external power.
+Windows returned the same composite parent, child identities, driver
+chains, A: (1.44 MB), B: (720 KB), COM5 and letterless diagnostic
+volume. The 14 diagnostic file hashes and two hidden assets matched
+on both attachments.
+
+On each attachment, three host threads started together. Each floppy
+reader checked the boot sector and compared two reads of the first
+192 KiB in 16 KiB chunks. COM5 echoed 512 messages cycling through
+63, 64, 65 and 128 bytes. All echoes matched before either reader
+finished, on both runs. Device counters across the two runs recorded
+356 completed reads out of 356 requests, 6,046 blocks and zero rejected
+OUT commands. These are overlapping host operations, with no measured
+latency guarantee or claim of simultaneous USB packets.
+
+### UFI on the floppy interface only
+
+The 6,828-byte read-only probe advertised MI_02 as 08/04/50 and retained
+08/06/50 on MI_03. It accepts padded 12-byte floppy requests and the
+shorter control forms. Windows reported those compatible IDs but
+failed to install MI_02 (Code 28). No floppy appeared. All command
+width counters for that interface stayed zero. This is a binding
+failure before command processing. UFI command behavior remains untested
+on this host. The installed usbstor.inf listed the generic 08/06/50
+match and no equivalent 08/04/50 match.
+
+MI_03 still passed all 14 file checks. COM5 echoed 1, 63, 64, 65,
+128 and 129 bytes. All 77 reads completed. The composite parent safely
+ejected without a veto. Returning through stock and advertising SCSI
+again restored both floppies on the same port without a driver change.
+Keep SCSI/BOT as the Windows default pending contrary binding evidence.
+This result covers this Windows installation and private identity only.
+
+### Writable split SCSI control
+
+The 7,192-byte private control provided 24 changed-sector slots per
+synthetic floppy in SRAM and kept diagnostics read-only. Windows
+reported 08/06/50 for each storage interface. Before creating each
+new file, the host checked the private composite parent and child
+drivers, boot signature, expected size and current drive letter against
+the corresponding Windows device object. Exclusive creation, flush and
+immediate comparison passed for MWA1192.TXT and MWB1192.TXT (1,196
+distinctly patterned bytes each). Both matched again after normal safe
+eject and physical USB reconnect under continuous external power.
+
+Both identity chains, diagnostic identity, all 14 file digests and
+hidden assets matched after reconnect. The device counted 45 and 44
+sector commits respectively, including repeated writes, with zero
+overlay exhaustion events. The remount sample showed 236 completed
+reads for 236 requests. Both writable eject sequences required one
+normal retry. Windows logged a SearchIndexer veto on the first sequence.
+No service changes or forced dismount were needed. Final SRAM readback,
+stock reset and independent stock preflight passed. The GW data cable
+was removed, with external power retained and physical drives isolated.
+
+In emulation, class reset after zero through seven packets of an
+eight-packet sector retained the prior contents. Resetting diagnostics
+mid-write allowed the floppy write to finish. Resetting the floppy
+interface during a diagnostic read discarded the partial sector while
+the diagnostic read completed. Full overlays preserved earlier data.
+These targeted reset cases remain emulator evidence. Physical reconnect
+exercised controller-wide recovery. Neither proves power-loss durability,
+real media writes or targeted class-reset recovery on Windows.
+
+Private image SHA-256 values for local reproduction checks
+
+- UFI · `ad7bd784f35ff0904b4600cb08b92b87907440ca20fa428b052fdc9d7a847880`
+- Writable SCSI · `3f1090626e2f96495f987cc54a935b2b2fcc223e194d7a978261cba30abbbeea`

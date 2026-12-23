@@ -12,6 +12,8 @@ The installed MCU marking establishes 256 KiB nominal flash. The owner approved 
 
 ## M1 — Transport and early observability
 
+2026-12-23 UTC · #24/#25/#29 · [Split reconnect, concurrent traffic and UFI](engineering/M1_SPLIT_USB.md#split-reconnect-concurrent-traffic-and-ufi--2026-12-23-utc). Windows preserved both SCSI floppy identities and disposable files across reconnect. Concurrent CDC passed. UFI failed driver installation with Code 28 while diagnostics and CDC remained available. Targeted class resets were emulated. Stock restored.
+
 2026-12-23 UTC · #24/#25/#29 · [Live split storage and CDC](engineering/M1_SPLIT_USB.md#live-split-storage-and-cdc--2026-12-23-utc) passed one read-only Windows attachment. Two floppy devices, separate letterless diagnostics and CDC echo worked together. Stock operation was verified after reset. Reconnect and UFI remain open.
 
 2026-12-23 UTC · #24/#25/#27/#28/#29 · [Split register and recovery rehearsal](engineering/M1_SPLIT_USB.md#split-register-and-recovery-rehearsal--2026-12-23-utc) passed in emulation. Delayed settings completions could not advance the journal. The separate read-only Windows image awaits bench qualification.
