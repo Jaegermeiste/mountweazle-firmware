@@ -1,10 +1,10 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-23 · #52 published the Hardware setup illustrations for internal USB headers, drive power plugs and twisted PC floppy cables. Reviewed cable selection, pin 1 and the distinction between drive positions and Windows letters.",
+  "review": "2026-12-23 · #52 reviewed M1 acceptance, production identity tracking and offline settings and journal simulation. No change to stock firmware, public hardware setup or supported user workflow.",
   "reviewed": {
     "artwork": "bda08df1d435747f2b2635a0729b49d41055b45b0c28782e94e590afa62bd848",
-    "engineering": "b1fb794149cff7d146ff2155e54b073b55c178d7c2c46922177a438425dcd291",
-    "firmware": "99b0e212e6be2112a631854d0789a69b06c384bb093c578b564e52ddf21a88fe",
+    "engineering": "7a9e0a7823be2d207ddc46d1482e9b7b11846f2cbd1bb26eb633ec908fe74313",
+    "firmware": "5083ab2e7732f87eeeffe27116838d930f06b7383be9931b3690e4ff0968393e",
     "project and support": "8e24b53c2d5697062bad4a3f904adc2f568e03baed5efad50798df6e45d7c149",
     "tools and delivery": "200e44deb48f735cd937caaeaf6b5b72e998f15d419849d4265168e9de9b3ff2",
     "wiki": "ded6bc0a3078acd653a69e6ec1d8bc2c94809805"

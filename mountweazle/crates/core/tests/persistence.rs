@@ -450,3 +450,47 @@ fn publish_only_verified_current_settings_and_restore_as_a_new_generation() {
     assert!(attach(&restored).layout().is_some());
     assert!(frozen.layout().is_none());
 }
+
+#[test]
+fn published_settings_are_independent_of_flash_and_reject_stale_replacements() {
+    use record::{MARKER_BYTES, PAGE_BYTES};
+
+    fn pair(pages: &[[u8; PAGE_BYTES]; 2]) -> [&[u8]; 2] {
+        pages.each_ref().map(|page| page.as_slice())
+    }
+
+    let mut slots     = [[0xff; PAGE_BYTES]; 2];
+    let mut image     = [0; PAGE_BYTES];
+    let mut ram       = [0xa5; PAGE_BYTES];
+    let     candidate = settings::validate(CFG, &LIMIT).unwrap();
+    let     plan      = replacement(pair(&slots), None, &candidate, &LIMIT, &mut image).unwrap();
+    slots[0].copy_from_slice(plan.prepared());
+    assert_eq!(
+        plan.freeze_settings(pair(&slots), &LIMIT, &mut ram),
+        Err(Error::Readback)
+    );
+    slots[0][PAGE_BYTES - MARKER_BYTES..].fill(0);
+    assert_eq!(
+        plan.freeze_settings(pair(&slots), &LIMIT, &mut ram[..CFG.len() - 1]),
+        Err(Error::Size)
+    );
+    assert_eq!(ram, [0xa5; PAGE_BYTES]);
+    let (generation, frozen) = plan
+                                   .freeze_settings(pair(&slots), &LIMIT, &mut ram)
+                                   .unwrap();
+    let saved                = slots[0];
+    slots[0].fill(0);
+    assert_eq!(generation,                                 1);
+    assert_eq!(frozen,                                     candidate);
+    assert_eq!(frozen.drives()[0].unwrap().head_settle_ms, 4);
+    assert!(ram[CFG.len()..].iter().all(|&byte| byte == 0xa5));
+    slots[0] = saved;
+    candidate.prepare(&mut slots[1], 2).unwrap();
+    slots[1][PAGE_BYTES - MARKER_BYTES..].fill(0);
+    let before = ram;
+    assert_eq!(
+        plan.freeze_settings(pair(&slots), &LIMIT, &mut ram),
+        Err(Error::Stale)
+    );
+    assert_eq!(before, ram);
+}

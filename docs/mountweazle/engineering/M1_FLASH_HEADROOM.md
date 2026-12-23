@@ -278,3 +278,51 @@ Compact production/debug SHA-256 values were
 `a164b1d297866fda256ddf2db5540209f71b59ed3466ff601e81324f3769886d`
 and `cc346b34a70d7c3c9da6c0d2c2954c84f0954839be3940d93676aab1529f668d`.
 No hardware, firmware update, physical media or Windows binding test ran.
+
+## Shared controller simulation
+
+2026-12-23 UTC · #27 and #28 · Host simulation on the V4.1 page map.
+Reproduce from the repository root with the following command.
+
+```sh
+cargo test --frozen --manifest-path mountweazle/crates/core/Cargo.toml \
+  --test journal_pools --test persistence -- --nocapture
+```
+
+One simulated NOR device serves two settings pages and 45 journal pages.
+Canaries cover six staging and two receipt pages. The test saves an edit
+at round 24 and restores a same-controller backup at round 72 as a new
+generation. Each of 96 rounds starts with one routine event and drains
+before the next round. Twelve critical faults arrive over the run, two
+immediately after settings erase starts. One extra routine event arrives
+per tick during erase, body and marker operations.
+
+| Queue entries per ring | Thumb pool bytes | Routine drops at 1 tick per operation | 3 ticks | 6 ticks |
+|---:|---:|---:|---:|---:|
+| 8 | 4,648 | 0 | 6 | 24 |
+| 16 | 5,032 | 0 | 0 | 8 |
+| 32 | 5,800 | 0 | 0 | 0 |
+
+Each row ran at each delay with critical/routine splits of 2/43, 4/41
+and 8/37. All 12 critical events committed in every run. Maximum critical
+wait was 9, 15 and 24 simulation ticks respectively across the three
+delays. The split affected retention and wear. It did not change drops.
+Erase counts differed by at most one within each ring.
+
+For the next replay use 4/41 with depth 32. For 12 critical batches and
+96 routine batches this keeps four critical batches and 41 routine batches
+with at most two erases per page starting from blank NOR. The 2/43 split
+requires five on critical pages. The 8/37 split trades four more routine
+pages for critical history. Field rates and sustained backlog still need
+evaluation. Thumb sizes measure only
+`size_of::<JournalPools<4, 41, DEPTH, 2048>>()` on thumbv7em-none-eabi.
+The application must budget active settings bytes and scratch space separately.
+
+At 4/41, depth 16 and delay 3, recovery checks every byte prefix of each
+settings operation for both saves, including completion before callback.
+That gives 2 × (2,049 + 2,047 + 3) = 8,198 checks. The previous generation
+wins until the complete marker is present. Generation four restores the
+original values. The RAM snapshot API checks the committed pair and
+reparses a caller-owned copy so later flash reuse cannot change the active
+profile. Foreground integration, actual flash timing and physical power
+interruption remain open.

@@ -957,3 +957,6 @@ fn repeated_usb_reconfiguration_keeps_history_and_limits_journal_pressure() {
         2
     );
 }
+
+#[path = "support/shared_store.rs"]
+mod shared_store;

@@ -611,12 +611,20 @@
         {
           "number": 25,
           "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/25"
+        },
+        {
+          "number": 66,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/66"
         }
       ],
       "verification": [
         {
           "number": 11,
           "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/11"
+        },
+        {
+          "number": 16,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/16"
         }
       ]
     },
@@ -1978,6 +1986,10 @@
       {
         "number": 29,
         "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/29"
+      },
+      {
+        "number": 66,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/66"
       }
     ],
     "ADR-018": [
@@ -2678,7 +2690,8 @@
         "MW-TST-02",
         "MW-DIST-02",
         "MW-DIST-03",
-        "MW-SYS-01"
+        "MW-SYS-01",
+        "MW-USB-05"
       ],
       "adrs": [],
       "labels": [
@@ -2687,6 +2700,7 @@
       ],
       "blocks": [
         "windows",
+        "production-pid",
         "release",
         "verify-M5"
       ],
@@ -2864,7 +2878,7 @@
       "number": 24,
       "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/24",
       "node_id": "I_kwDOWOypzc8AAAABnodTQg",
-      "state": "open",
+      "state": "closed",
       "title": "M1: Implement USB BOT and SCSI command foundation",
       "milestone": "M1",
       "kind": "work",
@@ -2892,7 +2906,7 @@
       "number": 25,
       "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/25",
       "node_id": "I_kwDOWOypzc8AAAABnodUHQ",
-      "state": "open",
+      "state": "closed",
       "title": "M1: Validate USB personalities and diagnostic CDC",
       "milestone": "M1",
       "kind": "work",
@@ -3497,6 +3511,7 @@
       "blocks": [
         "windows",
         "license",
+        "production-pid",
         "verify-M5"
       ],
       "target": "V1"
@@ -3601,6 +3616,31 @@
         "windows"
       ],
       "target": "Future"
+    },
+    "production-pid": {
+      "number": 66,
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/66",
+      "node_id": "I_kwDOWOypzc8AAAABrwaqSg",
+      "state": "open",
+      "title": "M6: Qualify the production USB identity before release",
+      "milestone": "M6",
+      "kind": "work",
+      "refs": [
+        "MW-USB-05"
+      ],
+      "adrs": [
+        "ADR-004"
+      ],
+      "labels": [
+        "type:verification",
+        "area:usb",
+        "hardware-validation",
+        "scope:v1"
+      ],
+      "blocks": [
+        "cdc"
+      ],
+      "target": "V1"
     }
   },
   "labels": [
@@ -4025,7 +4065,8 @@
         "MW-TST-02",
         "MW-DIST-02",
         "MW-DIST-03",
-        "MW-SYS-01"
+        "MW-SYS-01",
+        "MW-USB-05"
       ],
       "adrs": [],
       "labels": [
@@ -4034,6 +4075,7 @@
       ],
       "blocks": [
         "windows",
+        "production-pid",
         "release",
         "verify-M5"
       ],
@@ -4746,6 +4788,7 @@
       "blocks": [
         "windows",
         "license",
+        "production-pid",
         "verify-M5"
       ],
       "target": "V1"
@@ -4834,6 +4877,27 @@
         "windows"
       ],
       "target": "Future"
+    },
+    "production-pid": {
+      "title": "M6: Qualify the production USB identity before release",
+      "milestone": "M6",
+      "kind": "work",
+      "refs": [
+        "MW-USB-05"
+      ],
+      "adrs": [
+        "ADR-004"
+      ],
+      "labels": [
+        "type:verification",
+        "area:usb",
+        "hardware-validation",
+        "scope:v1"
+      ],
+      "blocks": [
+        "cdc"
+      ],
+      "target": "V1"
     }
   },
   "issues_enabled": true,
@@ -4918,7 +4982,7 @@
       "filter": "label:bug,\"type:bug\",\"type:technical-debt\""
     }
   ],
-  "dependency_count": 91,
-  "project_item_count": 49,
+  "dependency_count": 94,
+  "project_item_count": 59,
   "missing": []
 }

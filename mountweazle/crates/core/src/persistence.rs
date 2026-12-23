@@ -66,6 +66,22 @@ impl Write<'_> {
         Ok(active)
     }
 
+    /// At a safe activation boundary, verify the current committed pair
+    /// before touching the caller's RAM. Reparse the copy so all profile
+    /// and instance references remain valid during later flash operations.
+    pub fn freeze_settings<'a>(
+        &self,
+        slots : [&[u8]; 2],
+        limits: &Limits,
+        output: &'a mut [u8],
+    ) -> Result<(u32, Candidate<'a>), Error> {
+        let active = self.verified_settings(slots, limits)?;
+        let bytes  = output.get_mut(..active.bytes.len()).ok_or(Error::Size)?;
+        bytes.copy_from_slice(active.bytes);
+        let frozen = settings::validate(bytes, limits).map_err(Error::Candidate)?;
+        Ok((self.generation, frozen))
+    }
+
     /// Require a byte-for-byte readback, including the still-erased marker.
     pub fn verify_before_marker(&self, readback: &[u8]) -> Result<(), Error> {
         if readback != self.image {

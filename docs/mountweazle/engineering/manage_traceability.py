@@ -88,7 +88,7 @@ def plan(doc, packages):
                             refs=refs, adrs=[], labels=['type:architecture'], blocks=[])
         objects[f'verify-{mid}'] = dict(title=f'{mid}: verify the documented exit gate',
             milestone=mid, kind='verification', refs=refs, adrs=[], labels=['type:verification'], blocks=[])
-    objects['verify-M6']['refs'].append('MW-SYS-01')
+    objects['verify-M6']['refs'].extend(['MW-SYS-01', 'MW-USB-05'])
     for line in packages.read_text().splitlines():
         mid, slug, title, refs, adrs, labels, blocks = line.split('|')
         if slug in objects:
@@ -101,7 +101,8 @@ def plan(doc, packages):
         for ref in refs:
             actual = requirements[ref]['milestone']
             if actual != mid and (slug, ref) not in {
-                    ('windows', 'MW-SYS-01'), ('future-platform', 'MW-SYS-03')}:
+                    ('production-pid', 'MW-USB-05'), ('windows', 'MW-SYS-01'),
+                    ('future-platform', 'MW-SYS-03')}:
                 raise ValueError(f'Inconsistent milestone for {slug} / {ref}')
         objects[slug] = dict(title=f'{mid}: {title}', milestone=mid, kind='work',
                             refs=refs, adrs=adrs, labels=labels.split(','), blocks=blocks.split())
@@ -111,7 +112,8 @@ def plan(doc, packages):
         item['labels'].append('scope:'+item['target'].lower())
         if item['kind'] == 'verification':
             item['blocks'] = [k for k, v in objects.items() if v['milestone'] == mid and v['kind']=='work']
-        if item['kind'] == 'work' and mid not in ('M0', 'F1'):
+        # Registry qualification can start on assignment, independently of M5.
+        if item['kind'] == 'work' and mid not in ('M0', 'F1') and key != 'production-pid':
             item['blocks'].append('verify-M'+str(int(mid[1])-1))
         if key == 'verify-M6':
             item['blocks'].append('verify-M5')
@@ -148,6 +150,7 @@ def issue_body(key, item, requirements, roadmap, ids=None):
         'native': 'M3 assesses native reads and media changes. Full write/format acceptance for MW-SYS-01 continues in M4 and M6.',
         'verify-M0': f'**Partial evidence:** [stock build and verified artifacts]({doc_link(EVIDENCE)}). Mixed-link, recovery constraints, resource budgets and the CI skeleton remain open.',
         'verify-M1': 'Complete diagnostic LUN, logs, atomic configuration and fallback before the synthetic identity acceptance experiment.',
+        'production-pid': 'Private M1 evidence covers the test identity only. Verify the approved allocation, collision review, serial stability and LUN reattachment before release.',
         'future-platform': 'Track deferred roadmap capabilities. MW-SYS-03 is a cross-reference to an existing V1 portability constraint. Future formal OS qualification remains deferred.',
     }.get(key, '')
     title, scope = roadmap[mid]
