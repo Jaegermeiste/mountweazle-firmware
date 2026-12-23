@@ -378,3 +378,75 @@ fn settings_activation_and_journal_rotation_survive_either_commit_order() {
         }
     }
 }
+
+#[test]
+fn publish_only_verified_current_settings_and_restore_as_a_new_generation() {
+    use mountweazle_core::{
+        snapshot,
+        split_usb::{Attachment, SPLIT_PMA_BYTES},
+    };
+    const PAGE  : usize      = record::PAGE_BYTES;
+    const MARKER: usize      = PAGE - record::MARKER_BYTES;
+    const UID   : [u32; 3]   = [1, 2, 3];
+    const ERASED: [u8; PAGE] = [0xff; PAGE];
+    let     original = settings::validate(CFG, &LIMIT).unwrap();
+    let mut first    = ERASED;
+    original.prepare(&mut first, 1).unwrap();
+    first[MARKER..].fill(0);
+    let mut backup = [0; PAGE];
+    let     bytes  = snapshot::export([&first, &ERASED], UID, &LIMIT, &mut backup).unwrap();
+    let     reread = bytes.to_vec();
+    snapshot::verify_readback(bytes, &reread, &LIMIT).unwrap();
+
+    let     edited    = [CFG, b"[diagnostics]\nenabled=false\n"].concat();
+    let     candidate = settings::validate(&edited, &LIMIT).unwrap();
+    let mut scratch   = ERASED;
+    let mut save      =
+        replacement([&first, &ERASED], Some(1), &candidate, &LIMIT, &mut scratch).unwrap();
+    let mut second    = ERASED;
+    second.copy_from_slice(save.prepared());
+    save.verify_before_marker(&second).unwrap();
+    assert_eq!(
+        save.verified_settings([&first, &second], &LIMIT),
+        Err(Error::Readback)
+    );
+    second[MARKER..].fill(0);
+    let pair   = [first.as_slice(), second.as_slice()];
+    let active = save.verified_settings(pair, &LIMIT).unwrap();
+    let attach = |set: &settings::Candidate<'_>| {
+        Attachment::plan(set, [None; 2], [1; 16], [2; 16], false, SPLIT_PMA_BYTES).unwrap()
+    };
+    let frozen = attach(&active);
+    assert!(frozen.layout().is_none());
+    assert!(matches!(
+        save.verified_settings(pair, &[None, None]),
+        Err(Error::Recovery(_))
+    ));
+    save.index = 2;
+    assert_eq!(save.verified_settings(pair, &LIMIT), Err(Error::Readback));
+    save.index      = 1;
+    save.generation = 3;
+    assert_eq!(save.verified_settings(pair, &LIMIT), Err(Error::Readback));
+    save.generation = 2;
+
+    let     imported      = snapshot::import_same_controller(&reread, UID, &LIMIT).unwrap();
+    let mut restore_image = ERASED;
+    let     restore       = replacement(
+                                pair,
+                                Some(2),
+                                &imported.candidate,
+                                &LIMIT,
+                                &mut restore_image,
+                            )
+                            .unwrap();
+    assert_eq!((restore.index, restore.generation), (0, 3));
+    first.copy_from_slice(restore.prepared());
+    restore.verify_before_marker(&first).unwrap();
+    first[MARKER..].fill(0);
+    let pair = [first.as_slice(), second.as_slice()];
+    assert_eq!(save.verified_settings(pair, &LIMIT), Err(Error::Stale));
+    let restored = restore.verified_settings(pair, &LIMIT).unwrap();
+    assert_eq!(restored, original);
+    assert!(attach(&restored).layout().is_some());
+    assert!(frozen.layout().is_none());
+}

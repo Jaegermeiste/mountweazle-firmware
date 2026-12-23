@@ -108,11 +108,26 @@ extern "C" fn mw_split_tick(state: &mut Fixture, log: &mut ControllerLog, second
     guards();
     let monitor = &mut state.monitor;
 
-    if seconds == monitor.last {
+    // Reject stale ticks using half-range ordering. USB traffic and bus
+    // resets cannot accelerate or reopen the logger's admission windows.
+    const MICROS_PER_SECOND: u64 = 1_000_000;
+    let elapsed = seconds.wrapping_sub(monitor.last);
+
+    if elapsed == 0 || elapsed > i32::MAX as u32 {
         return 0;
     }
 
-    monitor.last = seconds;
+    let clock = state
+                    .runtime
+                    .clock
+                    .saturating_add(u64::from(elapsed) * MICROS_PER_SECOND);
+
+    if !log.sample(clock) {
+        return 0;
+    }
+
+    state.runtime.clock = clock;
+    monitor.last        = seconds;
     thread().advance(&mut monitor.thread);
     irq().advance(&mut monitor.irq);
 

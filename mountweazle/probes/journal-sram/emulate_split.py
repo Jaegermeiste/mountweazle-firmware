@@ -659,7 +659,8 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile)
     complete(3)
     for seconds in range(1, 61):
         assert call("mw_split_tick", state, log, seconds) == 1
-    assert call("mw_split_tick", state, log, 60) == 0
+    for stale in (60, 59, 0, 0xffffffff, 60 + (1 << 31)):
+        assert call("mw_split_tick", state, log, stale) == 0
     step()
     line = packet(272, 13)
     assert line.startswith(b"DEBUG peak_B thread=") and b" irq=0 arena=0" in line, line
@@ -848,6 +849,11 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile)
     assert control_event(bytes([0, 5, 7, 0, 0, 0, 0, 0]), setup=True) == send
     ack()
     assert peripheral[port + 0x4c] == 135
+    for kind in (0x80, 0x82):
+        assert command(kind, 0, 0, 2) == send
+        response(bytes(2))
+    assert command(0x82, 0, 0x84, 2) == stall
+    assert command(0x81, 10, 0, 1) == stall
     for length in (9, 64, 65, 255):
         assert control_event(bytes([128, 6, 0, 2, 0, 0, length, 0]), setup=True) == send
         data = packet(64, 1)
@@ -874,6 +880,42 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile)
     ack()
     assert command(0xa1, 0x21, 0, 7) == send
     response(coding)
+
+    for interface in range(4):
+        assert command(0x81, 10, interface, 1) == send
+        response(bytes(1))
+        assert command(0x81, 0, interface, 2) == send
+        response(bytes(2))
+    for address in (0, 128, 129, 2, 131, 132, 5, 134, 7):
+        assert command(0x82, 0, address, 2) == send
+        response(bytes(2))
+    for invalid in ((0x81, 10, 4, 1), (0x81, 0, 4, 2), (0x81, 10, 0, 2),
+                    (0x82, 0, 4, 2), (0x82, 0, 0x87, 2), (0x82, 0, 0x184, 2),
+                    (0x82, 0, 0x84, 1), (0x80, 0, 0, 3)):
+        assert command(*invalid) == stall
+
+    # A host can inspect a stalled pipe before clearing it. A query cannot
+    # release the original CSW, change its residue or alter another endpoint.
+    for address, direction, length, cdb, status_code in (
+            (7, 0, 512, bytes.fromhex("2a000000000000000100"), 1),
+            (0x86, 128, 192, bytes.fromhex("1a083f00c000"), 0)):
+        diagnostic(length, direction, cdb)
+        complete(7)
+        residue = length
+        if direction:
+            assert packet(464, 25) == bytes([3, 0, 128, 0])
+            complete(6)
+            residue -= 4
+        parked = [peripheral[ep(index)] for index in range(1, 8)]
+        assert command(0x82, 0, address, 2) == send
+        response(bytes([1, 0]))
+        assert parked == [peripheral[ep(index)] for index in range(1, 8)]
+        assert command(2, 1, address) == send
+        ack()
+        assert command(0x82, 0, address, 2) == send
+        response(bytes(2))
+        check_status(residue, status_code)
+        complete(6)
 
     for interface, tx, rx, peer in ((2, 4, 5, 6), (3, 6, 7, 4)):
         for active_in in (False, True):
@@ -907,6 +949,49 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile)
                 assert parked == packet(peer * 64 + 80, peer * 4 + 1)
                 turn(BUS_RESET, 1)
                 configure()
+
+    # Re-enumerate from stopped hardware, including interrupted control,
+    # active sibling reads and a notification that has not completed.
+    def warm_reset():
+        peripheral.update({port: 0x3220, ep(1): 0x621, cntr: 0, istr: 0, port + 0x4c: 0})
+        for index in range(2, 8):
+            peripheral[ep(index)] = index | (0x2000 if index in (2, 5, 7) else 0x20)
+        word(3, RX_SIZE)
+        def reset():
+            return call("mw_split_bus_reset", state, log, pma, usbd)
+        for addr, bad in ((cntr, enabled), (istr, 0x400), (istr, 0x4000),
+                          (istr, 0x8000), (port + 0x4c, 128), (ep(5), 0x3005),
+                          (ep(6), 0xa6), (ep(1), 0x661)):
+            saved = peripheral[addr]
+            peripheral[addr] = bad
+            assert reset() == 0
+            peripheral[addr] = saved
+        word(2, 64)
+        assert reset() == 0
+        word(2, 128)
+        assert reset() == 1
+        assert instructions < POLL_STEPS
+        peripheral[port + 0x4c] = 128
+        peripheral[cntr] = enabled
+        assert command(0xa1, 0xfe, 2, 1) == stall
+        assert control_event(bytes([0, 5, 7, 0, 0, 0, 0, 0]), setup=True) == send
+        ack()
+        assert control_event(bytes([0, 9, 1, 0, 0, 0, 0, 0]), setup=True) == send
+        ack()
+        assert command(0xa1, 0xfe, 2, 1) == send
+        response(bytes([1]))
+        assert command(0xa1, 0xfe, 3, 1) == send
+        response(bytes([0]))
+
+    for _ in range(3):
+        read_boot()
+        complete(5)
+        complete(7)
+        assert command(0x21, 0x20, 0, 7) == 0x3220
+        warm_reset()
+    complete(1)
+    turn(BUS_RESET, 1)
+    configure()
 
     for fault in ("stuck", "layout", 0x400, 0x4000):
         peripheral.update(drain=ep(5), stuck=fault == "stuck")

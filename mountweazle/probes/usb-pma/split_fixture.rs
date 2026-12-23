@@ -339,8 +339,12 @@ fn dispatch(
         state.ep0    = registers::ep0::Phase::default();
         owner.bus_reset();
         *ports = Ports::default();
-        state.stopped =
-            owner.drain_primary(primary, idle).is_none() || !owner.configure(&state.attachment);
+        let Some(Drained::Unconfigured) = owner.drain_primary(primary, idle) else {
+            state.stopped = true;
+            return 0;
+        };
+        log.record_drain(&Drained::Unconfigured);
+        state.stopped = !owner.configure(&state.attachment);
         return u32::from(!state.stopped);
     }
 
@@ -413,7 +417,6 @@ fn dispatch(
         diagnostic,
         console: Snapshot { rx, tx },
     };
-    state.clock += 1;
     let Ok(plans) = poll(
         owner,
         log,
