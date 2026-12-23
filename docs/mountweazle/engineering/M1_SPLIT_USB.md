@@ -969,3 +969,65 @@ entries and models NVIC and USB registers. Physical interrupt latency,
 vector installation, startup and live Rust console coexistence remain
 unverified. The link exceeds the 16 KiB loader. The earlier timing
 control ran a different foreground and cannot close these checks.
+
+## Integrated SRAM execution
+
+2026-12-23 UTC · #24/#25/#29. See the [guarded transfer procedure](STOCK_BENCH.md#guarded-96-kib-sram-trial).
+The private production-derived SRAM image occupies 85,328 of 98,304 B,
+including a temporary startup and IRQ harness, vectors and initializers.
+The link retained every exported `mw_` name from the production probe.
+That checks symbol retention, not execution coverage. The harness uses
+the Rust split foreground, EP0, interrupt handling, sector generation and
+console with private test descriptors. Upper storage initialization is
+retained but not run. No persistent service or physical mechanism is active.
+
+The first linked replay exposed a valid diagnostic WRITE(10) reaching a
+dispatcher with no data sink. Split SCSI now advertises protection for
+current all-pages MODE SENSE(6/10) and rejects valid, nonempty writes
+before arming OUT. The writable nonsplit planner remains available.
+The corrected replay checks enumeration, capacities, interleaved CDC
+STATUS and storage reads, generated FAT, OUT halt, clear-feature, failed
+CSW with 512 B residue, bus reset and intact image and guards on all three
+write rejection paths. The diagnostic fixture uses 26 FAT sectors and
+13 files, smaller than the separate staging and icon experiment.
+
+Production/debug growth links use 83,352/84,960 B with 27,296/27,424 B
+static SRAM respectively. The modeled split initialization and foreground
+peaks are 1,776 and 904 B against 4,096 B. A linked flash budget is not a
+stock upgrade or permission to program the board.
+
+The integrated board passed preflight, complete image readback, startup,
+sentinels, both stack guards and an advancing idle heartbeat without USB
+events. Windows showed A: and B: after a subjectively slower attachment.
+Both sfloppy children and the diagnostic disk were present. Floppy reads
+returned 80 × 2 × 18 and 80 × 2 × 9, 512-byte sectors, expected boot
+signatures and zero final sectors. The identity capture was incomplete.
+
+**Failed stability check.** With one cable attachment, the harness counted
+116 then 524 RESET indications, reaching 794 by the sample after normal
+eject (result 0, veto 0). These are firmware observations of ISTR bit 10,
+not proof of 794 host resets. The latter sample showed 21,851 nonempty
+entries, 153 empty entries, 581 re-pends and zero harness faults. Maximum
+top, dispatch delay and overall service were 14, 42 and 404,086 timer
+ticks. The last figure includes reset handling. The counters cannot
+attribute it to a particular command. No throughput or timing acceptance.
+Stopped before volume hashes or simultaneous CDC and storage stress.
+Offline replay of short MODE SENSE, unsupported VPD and format-capacity
+queries completed with halt recovery and REQUEST SENSE on all roles.
+Next capture reset timing, preceding SETUP and CBW and per-path maxima
+with bounded counters before repeating live traffic. Distinguish multiple
+indications during a reset from separate host recovery requests.
+
+The RESET count stayed at 794 from the post-eject sample through cable
+removal and the pre-reset check while the heartbeat advanced. The prior
+smaller control recorded two indications. The integrated image and guards
+matched before reset. Stock vectors, running core, disabled debug and an
+independent stock preflight passed after reset. No flash or media access.
+
+An offline instrumentation build separates reset and CTR maxima and keeps
+the last 64 reset observations in the mailbox, ending at 20026780 exclusive.
+Each records the sequence, timer, heartbeat, SETUP request type and code,
+floppy and diagnostic CBW header summaries, address and ISTR. No payloads.
+A 75-reset emulator replay retained the last 64 sequence numbers with
+guards intact. This build has not run on hardware. The cause of repeated
+RESET indications remains unknown.

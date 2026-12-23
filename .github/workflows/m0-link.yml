@@ -66,6 +66,7 @@ jobs:
           emu="$RUNNER_TEMP/m1-emulator"
           bash .github/ci/python.sh "$emu" emulator
           "$emu/bin/python" -B "$probe/test_stack_profile.py"
+          python3 -B mountweazle/probes/usb-pma/test_sram_window.py
           export MW_STACK_REPORT="$RUNNER_TEMP/m1-stacks"
           "$emu/bin/python" -Bu "$probe/probe_window.py" --emulate 2>&1 | tee "$RUNNER_TEMP/m1-thumb.log"
           for profile in prod debug; do

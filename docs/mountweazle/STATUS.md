@@ -12,6 +12,12 @@ The installed MCU marking establishes 256 KiB nominal flash. The owner approved 
 
 ## M1 — Transport and early observability
 
+2026-12-23 UTC · #24/#25/#29 · [Integrated SRAM execution](engineering/M1_SPLIT_USB.md#integrated-sram-execution).
+The 96 KiB control passed. The 85,328 B Rust image booted and both
+Windows floppy geometries read correctly. Repeated reset indications
+blocked integrated acceptance and concurrent traffic. Keep the timing,
+reset and identity tasks open and group the next read-only checks.
+
 2026-12-23 UTC · #24/#25/#27 · [Split stack budgets and memory telemetry](engineering/M1_SPLIT_USB.md#stack-and-memory-monitor).
 Four ARM profiles passed locally. Thread peak 2,212 B at startup and
 824 B in foreground. Real IRQ nesting, MPU and timing remain unqualified.

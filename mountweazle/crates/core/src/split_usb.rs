@@ -228,7 +228,7 @@ impl Split {
         if role == Role::Diagnostics {
             return Ok((
                 role,
-                scsi::prepare(command.cdb, sense[2], Medium::Diagnostic, reply),
+                scsi::prepare_read_only(command.cdb, sense[2], Medium::Diagnostic, reply),
             ));
         }
 

@@ -879,3 +879,54 @@ Keep exclusive ownership through reset. No concurrent Flux operation.
 Only this padded control ran on target. A full 16 KiB fill passed in
 emulation only. The integrated split link needs a separate startup,
 resource review and hardware qualification.
+
+## Guarded 96 KiB SRAM trial
+
+2026-12-23 UTC, M1 #24/#25, Option A. Private V4.1, AT32F403ACCT7
+mask 2, extended SRAM confirmed, stock 1.6. No general-purpose downloader.
+The smaller control remains available. These are separate, pinned builds.
+
+| Address range, end exclusive | Integrated use |
+|---|---|
+| 20000000–20008000 | Stock low memory, preserve including boot flag |
+| 20008000–2000E000 | Relocated writable sections, BSS ends at 2000D608, sentinel at 2000DFFC |
+| 2000E000–20026000 | 512 B vectors, code, constants and initializers, 98,304 B limit |
+| 20026000–20026800 | Counters and sentinel at 200267FC |
+| 20026800–20028000 | IRQ and thread stacks with separate 64 B paint guards, initial MSP 20028000 |
+| 20028000–20038000 | Preserve upper 64 KiB, no integrated loader writes |
+
+This uses the inactive stock stream ring while stock is halted. It cannot
+coexist with Flux streaming. The full-window control relocates vectors,
+keeps the earlier IRQ control code at 20024200, fills gaps with Thumb UDF
+and uses its own guard at 20027000 and 5,440 B span table at 20030000.
+Only the control needs that table. Its entire 96 KiB was written and
+compared before launch and checked again before reset. Execution,
+heartbeat, zero idle traffic, reset to stock and independent preflight
+passed without a host connection. Padding exercises transfer boundaries,
+not the execution of 96 KiB of instructions.
+
+Run offline from the repository root with private artifacts available.
+
+```sh
+probe=mountweazle/probes/usb-pma
+python3 -B "$probe/test_sram_window.py"
+python3 -B "$probe/sram_window.py" control/private.sram control/spans.bin
+python3 -B "$probe/sram_window.py" full/private.sram
+```
+
+The offline policy mirrors the private SWD adapter. It validates pins,
+vector bounds and payload readback in memory. CI uses artificial bytes.
+The live adapter, private USB identity, captures and images stay local.
+A rebuild needs review and its own pin. Passing the offline check never
+authorizes a halt, core register write, launch or flash operation.
+
+For the isolated trial keep drives and GW USB disconnected, enable
+jumpers open, independent power and three-wire SWD only. Require the
+known stock CPU, memory option, clock, vectors, flash status, DMA and
+interrupt state. Halt before transfer. Compare every planned word before
+redirecting VTOR, quiesce Timer 5 and stock IRQ sources and recheck
+pending state before release. Require healthy core, stack guards,
+heartbeat, expanded PMA and IRQ20 alone before host attachment. Stop on
+mismatch. For normal return require safe eject and confirmed cable removal,
+image and guard verification, then stock reset, debug release and a fresh
+stock check. Never blindly retry an interrupted loader.

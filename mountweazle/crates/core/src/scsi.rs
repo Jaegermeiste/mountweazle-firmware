@@ -251,6 +251,39 @@ fn block_operation(medium: Medium, lba: u32, count: u32, write: bool) -> Result<
     })
 }
 
+/// Split synthetic storage has no write sink. Advertise write protection
+/// for current settings and refuse data OUT before the transport arms it.
+pub(crate) fn prepare_read_only(
+    cdb   : &[u8],
+    sense : Sense,
+    medium: Medium,
+    reply : &mut [u8; REPLY_BYTES],
+) -> Result<Operation, Sense> {
+    const WRITE_PROTECTED: u8 = 0x80;
+    reply.fill(0);
+
+    match cdb {
+        [MODE_SENSE_6, 0 | 8, 0x3f, 0, allocation, 0] => {
+            reply[0] = 3;
+            reply[2] = WRITE_PROTECTED;
+            Ok(Operation::Reply(4.min(usize::from(*allocation))))
+        }
+
+        [MODE_SENSE_10, 0 | 8, 0x3f, 0, 0, 0, 0, hi, lo, 0] => {
+            reply[1] = 6;
+            reply[3] = WRITE_PROTECTED;
+            Ok(Operation::Reply(
+                8.min(usize::from(u16::from_be_bytes([*hi, *lo]))),
+            ))
+        }
+
+        _ => match prepare(cdb, sense, medium, reply)? {
+            Operation::Write { .. } => Err(Sense::PROTECTED),
+            operation               => Ok(operation),
+        },
+    }
+}
+
 /// Only accept supported CDB sizes and field values. All offsets are checked
 /// against the synthetic medium before indexing. Allocation lengths truncate replies.
 pub fn prepare(
@@ -639,7 +672,7 @@ impl DriveAttachment {
             }
 
             [READ_FORMAT_CAPACITIES, ..] => Err(Sense::BAD_FIELD),
-            cdb                          => prepare(cdb, sense, medium, reply),
+            cdb                          => prepare_read_only(cdb, sense, medium, reply),
         }
     }
 }
