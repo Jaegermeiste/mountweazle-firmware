@@ -184,6 +184,8 @@ pub(super) struct Fixture {
 }
 
 struct Runtime {
+    link      : registers::ep0::Link,
+    notify    : Option<Ticket<{ mountweazle_core::native_usb::CDC_NOTIFY }>>,
     ep0       : registers::ep0::Phase,
     control   : control::Control,
     sectors   : &'static mut [super::split_loop::Sector; 2],
@@ -271,6 +273,8 @@ fn start_ports(
         monitor: memory::Monitor::default(),
         frame  : Interrupts::default(),
         runtime: Runtime {
+            link   : registers::ep0::Link::Configured,
+            notify : None,
             ep0    : registers::ep0::Phase::default(),
             control: control::Control::default(),
             sectors,
@@ -330,7 +334,9 @@ fn dispatch(
 
     if flags & RESET_BUS != 0 {
         state.control.cancel();
-        state.ep0 = registers::ep0::Phase::default();
+        state.notify = None;
+        state.link   = registers::ep0::Link::Configured;
+        state.ep0    = registers::ep0::Phase::default();
         owner.bus_reset();
         *ports = Ports::default();
         state.stopped =

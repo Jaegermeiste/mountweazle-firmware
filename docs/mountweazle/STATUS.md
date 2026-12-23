@@ -27,6 +27,15 @@ Configured control transactions, active endpoint shutdown and interrupt
 handoff passed in emulation. Target interrupt timing and integrated
 enumeration remain open. The grouped bench estimate is unchanged.
 
+2026-12-23 UTC · #24/#25 · [Enumeration replay and separate IRQ control](engineering/M1_SPLIT_USB.md#enumeration-replay-and-separate-irq-control).
+The integrated emulator covers configuration, address cancellation and
+notification ownership. The smaller physical control exposed IRQ20
+starvation. The NVIC gate passed the offline matrix and the read-only Windows
+control with concurrent CDC and two disks. Empty IRQ entries tracked
+traffic and still need investigation. Stock operation was verified by
+SWD after safe eject and reset.
+Full foreground timing, hardware configuration and reset remain open.
+
 ### M1 remaining work and operator time · 2026-12-23 UTC
 
 Eight open packages plus parent #3. About 77% complete by estimated effort.
@@ -36,7 +45,7 @@ These estimates do not change requirements, gates or issue status.
 | Issue | Estimate | Left | Remaining work | Cabling | Required UAC |
 |---|---:|---:|---|---:|---:|
 | #24 | 92% | 2 | Physical EP0, reset and drain integration • integrated BOT acceptance | 1 | 0 |
-| #25 | 83% | 4 | Bounded startup and IRQ timing • fallback path • live console under dual storage traffic • reset and resume | 2 | 0 |
+| #25 | 83% | 4 | Bounded startup, empty IRQs and full Rust timing • fallback path • live console under dual storage traffic • reset and resume | 2 | 0 |
 | #26 | 85% | 3 | Connect protected staging • GUI saves and remount • corruption and regeneration trial | 2 | 0 |
 | #27 | 70% | 4 | Size rings under load • durable driver • archive critical records • interrupted journal recovery | 0 | 0 |
 | #28 | 70% | 4 | Publish snapshots • activation and rollback • migration and backup • power-loss recovery | 0 | 0 |

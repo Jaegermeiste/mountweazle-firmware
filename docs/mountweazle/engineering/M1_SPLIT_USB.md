@@ -689,3 +689,132 @@ dual storage reads, CDC, repeated clears and reset. Check for missed
 events, unexpected stalls, guard damage, stack peaks including nesting
 and peer corruption. Compare against protocol deadlines before acceptance.
 No vector, physical timing, live USB or flash qualification is claimed here.
+
+## Enumeration replay and separate IRQ control
+
+M1 #24/#25, MW-USB-01/02/03, MW-SEC-01, ADR-002/004.
+[6be3597](https://github.com/Jaegermeiste/mountweazle-firmware/commit/6be35979c48a5d19c3911cd5edab265023200437)
+passed five hosted workflows. CodeQL returned no findings, warnings or errors
+for Rust, C/C++, Python or Actions. The following work is local.
+
+### Retained Rust link
+
+The optional mw_split_attach replay starts with a drained fixture, reset
+registers and a frozen attachment. It gates class traffic until configuration,
+applies the address only on status completion, and serves the actual split
+configuration in up to two packets. A newer SETUP cancels a pending address.
+The notification endpoint owns a ticket until the initial ten-byte SERIAL_STATE
+completes. The emulator uses an unassigned device descriptor without strings.
+The physical platform still owns bus reset, initial bank placement and identity.
+
+Run probe_window.py --emulate with MW_STACK_REPORT enabled. Production and
+debug passed SCSI and UFI including 9, 64, 65 and 255 byte configuration
+requests. Startup used 1,776 B, foreground 904 B and the handler body 8 B.
+Production used 82,896 B flash and 27,296 B lower SRAM. Debug used 84,504 B
+and 27,424 B respectively. Both increase by 1,176 B flash and 8 B lower
+SRAM. Neither link fits the qualified 16 KiB SRAM code window.
+
+### Isolated timing control
+
+The owner approved a separate control using the earlier read-only split
+fixture, shared Rust split_irq.rs, C foreground, private 1209:0001 and
+synthetic A, B and diagnostics. No physical drive connection or flash.
+The private flat image is 7,132 B at 0x20024000, SHA-256
+`48ff37cb3f7fd5b9a6809cb6fea3ef5999aec540b1f39fe985008de7bced190e`.
+The span table and guarded stack retain their previous locations.
+The private harness is under .session/split1077/split-adapter/phase1176/integrate1212/timing.
+The older polling loader keeps interrupts masked and is incompatible.
+
+Verified pinned rm.pdf (Artery AT32F403A/407/407A Rev 2.06, interrupt
+table, CRM_INTMAP §4.3.15 and system timer), arm.pdf (§4.4 SysTick)
+and bot.pdf. Check USBINTMAP zero, Timer 5 isolated, no active exceptions,
+CAN and DMA idle, untied stock interrupt enables cleared, matching RAM
+readback and Thumb IRQ20 vector at offset 0x90. Enable only USBFS_L.
+The handler masks the three owned sources. Foreground serializes restore
+with PRIMASK and checks pending work. Use the existing downcounter at
+HCLK/8 with reload 0xffffff. Record maxima modulo 24 bits for handler
+sampling, foreground pickup and through source restore. The samples
+exclude exception entry, scheduling before the first sample and final
+unmask. Intervals exceeding one wrap are ambiguous.
+
+The initial private build failed the emulated READ CAPACITY replay.
+Instruction tracing showed a skipped compare after an IT sequence.
+Rebuilt the C control with -fno-if-conversion -fno-if-conversion2 and
+repeated all checks. The cause remains unconfirmed. The final pinned
+image passed 959 simulated IRQ deliveries, all three write rejections,
+overlapping reads, CDC and reset isolation. Observed stack use was
+2,008 B including a modeled 32-byte exception frame. Sixteen loader
+simulation cases passed. These checks do not measure target time.
+
+### Interrupt starvation and containment
+
+The first physical control failed before the first SETUP. Windows reported
+a failed descriptor on the expected hub port. The foreground heartbeat
+stayed at 191,220,187 after one reset. CNTR was zero, ISTR 0x8f10, IRQ20
+active and the saved mask still 0xc400. The spurious count rose from
+81,626,015 to 105,568,648. This establishes starvation despite the mask
+readback. The precise internal source remains uncertain. There were no
+mounted volumes. After unplug, a guarded halt and reset with the matching
+image, stalled heartbeat and active IRQ20 restored stock. Checked the
+stock vector table, original NVIC enables, running core and debug off.
+
+The corrected private image is 7,172 B, SHA-256
+`de791c175ee8a5d5a67f3a1faf5878c5a000a686ce195a7f933c59dcf83cb004`
+in the sibling timing2 directory. Use this revision for recovery of that
+exact image only. On the default map with CAN off, mask IRQ20 at NVIC ICER
+before returning to foreground. Use barriers and restore through ISER
+after successful service, with interrupts serialized. Leave peer IRQs
+alone. See the pinned Arm reference §4.2. The revised emulator holds
+the source asserted after masking and verifies independent peer enables.
+The configuration ACK also arms data channels immediately so a notification
+completion can arrive before the next idle poll.
+
+Repeated the 16 loader cases and 959 control interrupts. The full Rust
+emulator passed all four profiles. Maxima in executed instructions were
+18 for the IRQ body, 29 for resume, 1,657 through SETUP, 1,921 through
+control completion and 5,278 through bulk or CDC. The separate vector
+wrapper and exception entry are outside those instruction counts.
+
+### Windows timing results for the corrected control
+
+On the isolated V4.1, Windows build 26300 bound both synthetic floppy
+LUNs to sfloppy and the letterless MOUNTWEAZLE diagnostic volume to
+the disk driver. COM5 used usbser. The 14 file hashes and both hidden
+assets matched. Two reads of the first 192 KiB of each floppy matched
+byte for byte. All 512 CDC echoes (63, 64, 65 and 128 bytes) finished
+before either disk worker finished. Windows ejected the composite
+parent on the first request with no veto.
+
+| From the first handler counter read to | Peak ticks | Approximate µs |
+|---|---:|---:|
+| Handler sample before publishing token | 15 | 0.56 |
+| Foreground pickup | 31 | 1.15 |
+| Through restore, worst case (floppy OUT) | 2,333 | 86.41 |
+| Through restore, EP0 | 420 | 15.56 |
+| Through restore, CDC OUT | 680 | 25.19 |
+| Through restore, diagnostic OUT | 1,469 | 54.41 |
+
+Conversions assume the previously observed 216 MHz core and verified
+HCLK/8 selection (27 ticks/µs). These are cumulative maxima within
+one run. The worst sample was already present after enumeration.
+There was no independent bus trace or calibration. The smaller control
+uses a C foreground and CDC echo, so these measurements cannot qualify
+Rust foreground latency or live logging.
+
+Before ejection the controller recorded 178 completed reads of 3,023
+blocks and zero rejected OUT requests. Handled interrupts grew from
+9,874 to 27,480. Entries with no owned source grew from 9,555 to
+26,548. Both counts then held steady while the heartbeat advanced.
+This differs from the continuous starvation on the first image.
+Re-pending while the original signal is still asserted is plausible.
+Measure pending state before and after restore in a separate control.
+Preserve new arrivals and verify back-to-back traffic and reset races
+before considering a pending-bit clear. No timing gate closes here.
+
+After safe eject and confirmed USB data disconnect, SWD readback matched
+the entire 7,172-byte control. Reset returned execution to stock at VTOR
+0x08004000 with debug disabled, SRAM option 0x01fe and interrupt enables
+0x80000, 0x40100, 0. A fresh read-only SWD session confirmed the stock
+clock and timer state, then disconnected. See timing2/stock-return.log
+and timing2/stock-confirm.log in the private harness. No flash writes
+or physical media operations occurred. Stock USB was left disconnected.

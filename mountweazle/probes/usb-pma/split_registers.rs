@@ -130,7 +130,7 @@ impl Registers {
 }
 
 /// Returns zero on a latched failure requiring physical stop and drain,
-/// one on success, two for a notification IRQ owned elsewhere.
+/// one on success. Unexpected completions latch a stop.
 /// The caller must supply disjoint live fixture storage and the correctly
 /// mapped register aperture. No physical vector is installed by this probe.
 #[unsafe(no_mangle)]
@@ -157,7 +157,7 @@ unsafe extern "C" fn mw_split_turn(
     *frame = Interrupts::default();
     let first = !state.ports.registers_armed;
 
-    if status & FAULT != 0 || (first && status & CTR != 0) {
+    if status & FAULT != 0 || (first && status & CTR != 0 && state.link == ep0::Link::Configured) {
         state.stopped = true;
         return 0;
     }
@@ -168,11 +168,25 @@ unsafe extern "C" fn mw_split_turn(
         if index == 0 {
             let ok = ep0::poll(fixture, words, &registers);
             fixture.runtime.stopped |= !ok;
+
+            if ok && first && fixture.runtime.link == ep0::Link::Configured {
+                // No idle poll is guaranteed before the first notification
+                // completes. Arm the data channels during configuration ACK.
+                return service(fixture, log, words, &registers, first);
+            }
+
             return u32::from(ok);
         }
 
         if index == 1 {
-            return 2;
+            let ok = ep0::notified(fixture, &registers);
+            fixture.runtime.stopped |= !ok;
+            return u32::from(ok);
+        }
+
+        if state.link != ep0::Link::Configured {
+            state.stopped = true;
+            return 0;
         }
 
         // SAFETY: the caller serializes access to this USBD instance.
@@ -199,6 +213,26 @@ unsafe extern "C" fn mw_split_turn(
             }
         }
     }
+
+    if state.link != ep0::Link::Configured {
+        return 1;
+    }
+
+    service(fixture, log, words, &registers, first)
+}
+
+fn service(
+    fixture  : &mut Fixture,
+    log      : &mut ControllerLog,
+    words    : &mut Image,
+    registers: &Registers,
+    first    : bool,
+) -> u32 {
+    let Fixture {
+        runtime: state,
+        frame,
+        ..
+    } = fixture;
 
     if ((first || frame.floppy.pending != 0) && !registers.pair_stopped(FLOPPY_TX, FLOPPY_RX))
         || ((first || frame.diagnostic.pending != 0)
@@ -227,7 +261,7 @@ unsafe extern "C" fn mw_split_turn(
 
     super::memory::guards();
 
-    if !publish_all(&registers, words, frame, plans, first) {
+    if !publish_all(registers, words, frame, plans, first) {
         state.stopped = true;
         return 0;
     }
@@ -335,50 +369,5 @@ impl Registers {
     }
 }
 
-// The top half owns CNTR until it hands the saved mask to the foreground.
-// No PMA reads, logging, event acknowledgments or retry loops in IRQ context.
-// Both callers require exclusive access to a valid USBD aperture. The
-// foreground must serialize resume against vector entry and consume the
-// token once, after servicing the latched event.
-const CNTR   : usize = 0x40 / size_of::<u32>();
-const SOURCES: u16   = CTR | FAULT;
-
-#[unsafe(no_mangle)]
-unsafe extern "C" fn mw_split_irq(usbd: *mut u32) -> u32 {
-    let reg     = Registers(usbd);
-    let control = reg.read(CNTR);
-    let saved   = control & SOURCES;
-
-    if reg.read(ISTR) & saved == 0 {
-        return 0;
-    }
-
-    // SAFETY: sole CNTR writer, unrelated enable bits remain unchanged.
-    unsafe { usbd.add(CNTR).write_volatile(u32::from(control & !saved)) };
-    u32::from(saved)
-}
-
-#[unsafe(no_mangle)]
-unsafe extern "C" fn mw_split_resume(usbd: *mut u32, saved: u32, handled: u32) -> u32 {
-    let reg    = Registers(usbd);
-    let masked = reg.read(CNTR);
-
-    if      handled                     != 1
-        ||  saved                       == 0
-        ||  saved & !u32::from(SOURCES) != 0
-        ||  masked & SOURCES            != 0
-        || !reg.healthy()
-    {
-        return 0;
-    }
-
-    // SAFETY: serialized restore. Interrupts arriving after the health
-    // check stay latched, including bus faults. Never clear ISTR here.
-    unsafe { usbd.add(CNTR).write_volatile(u32::from(masked) | saved) };
-
-    if u32::from(reg.read(ISTR)) & saved != 0 {
-        2
-    } else {
-        1
-    }
-}
+#[path = "split_irq.rs"]
+mod irq;

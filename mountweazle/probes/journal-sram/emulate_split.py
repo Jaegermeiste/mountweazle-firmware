@@ -168,6 +168,23 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile)
     istr = port + 0x44
     peripheral = {}
 
+    # Model a source held high across exception return even after CNTR
+    # masking. Only the dedicated NVIC bit may change. A peer stays enabled.
+    usb_low, peer_irq = 1 << 20, 1 << 19
+    nvic = usb_low | peer_irq
+
+    def vector_write(_cpu, offset, size, value, _user):
+        nonlocal nvic
+        assert size == 4 and value == usb_low
+        if in_handler:
+            assert offset == 0x180 and nvic & usb_low
+            nvic &= ~value
+        else:
+            assert offset == 0x100 and not nvic & usb_low
+            nvic |= value
+
+    cpu.mmio_map(0xe000e000, 4096, None, None, vector_write, None)
+
     def read_register(_cpu, offset, size, _user):
         assert size == 4
         if in_handler:
@@ -182,8 +199,14 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile)
             peripheral[cntr] = value
             peripheral[istr] |= peripheral.pop("late", 0)
             return
+        if offset == port + 0x4c:
+            assert 128 <= value < 256
+            peripheral[offset] = value
+            return
         old = peripheral[offset]
-        if offset == port:
+        if peripheral.get("live") and offset == port + 4:
+            assert value in (0x8691, 0x8601)
+        elif offset == port:
             assert value & 0x070f == 0x200 and not value & 0x4040
             assert value & 0x8080 == ~old & 0x8080
             assert cpu.mem_read(pma + 12, 4) == WORD.pack(RX_SIZE)
@@ -540,31 +563,42 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile)
     def step(expected=1, workload="foreground"):
         # From the first bulk replay through EP0 fault injection, take
         # every selected CTR through the same deferred interrupt boundary.
-        interrupt = wrap_events and peripheral[istr] & 0x8000 and expected != 2
+        interrupt = wrap_events and peripheral[istr] & 0x8000
         total = 0
         if interrupt:
             assert peripheral[cntr] == enabled | unrelated
             token = call("mw_split_irq", usbd)
             total = instructions
             assert token == enabled and peripheral[cntr] == unrelated
+            assert nvic == peer_irq and peripheral[istr] & 0x8000
         result = call("mw_split_turn", state, log, pma, usbd, workload=workload)
         assert result == expected, (ufi, peripheral, result, expected)
         if interrupt:
             total += instructions
             assert call("mw_split_resume", usbd, token, result) == expected
             assert peripheral[cntr] == (unrelated | (enabled if expected else 0))
+            assert nvic == peer_irq | (usb_low if expected else 0)
             total += instructions
             key = "irq_service_" + workload
             profile.instructions[key] = max(profile.instructions.get(key, 0), total)
             assert total <= (SERVICE_LIMIT if workload == "foreground" else CONTROL_LIMIT), (key, total)
 
-    def configure():
+    def configure(enumerate_device=False):
+        nonlocal nvic
+        nvic = usb_low | peer_irq
         peripheral.clear()
         peripheral.update({"live": True, istr: 0, "after": 0, port: 0x3220,
                            cntr: enabled | unrelated})
         word(3, RX_SIZE)
         for index in range(2, 8):
             peripheral[ep(index)] = index | (0x2000 if index in (2, 5, 7) else 0x20)
+        if enumerate_device:
+            peripheral[ep(1)] = 0x621
+            peripheral[port + 0x4c] = 128
+            assert call("mw_split_attach", state) == 1
+            step()
+            assert peripheral[ep(5)] == 0x2005
+            return
         step()
         for index in (2, 5, 7):
             assert peripheral[ep(index)] == index | 0x3000
@@ -611,10 +645,7 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile)
     step()
     complete(3)
     wrap_events = True
-    peripheral[istr] = 0x8001  # Notification belongs to its separate handler.
-    step(2)
-    assert peripheral[istr] == 0x8001
-    peripheral[istr] = 0
+
     for _ in range(2):
         read_boot()
         complete(5)
@@ -745,6 +776,35 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile)
         assert control_event(b"") == 0x3220
 
     send, stall = 0x2230, 0x1210
+    turn(BUS_RESET, 1)
+    configure(True)
+    assert command(0xa1, 0xfe, 2, 1) == stall
+    assert command(0, 9, 0) == stall
+    assert control_event(bytes([0, 5, 42, 0, 0, 0, 0, 0]), setup=True) == send
+    assert control_event(bytes([128, 6, 0, 1, 0, 0, 8, 0]), setup=True, stale=True) == send
+    response(bytes([18, 1, 0, 2, 239, 2, 1, 64]))
+    assert peripheral[port + 0x4c] == 128
+    assert control_event(bytes([0, 5, 7, 0, 0, 0, 0, 0]), setup=True) == send
+    ack()
+    assert peripheral[port + 0x4c] == 135
+    for length in (9, 64, 65, 255):
+        assert control_event(bytes([128, 6, 0, 2, 0, 0, length, 0]), setup=True) == send
+        data = packet(64, 1)
+        if length > 64:
+            assert control_event() == send
+            data += packet(64, 1)
+        assert len(data) == min(length, 121) and data[:5] == bytes([9, 2, 121, 0, 4])
+        assert control_event() == 0x3220
+        assert control_event(b"") == 0x3220
+    assert control_event(bytes([0, 9, 1, 0, 0, 0, 0, 0]), setup=True) == send
+    assert peripheral[ep(1)] == 0x621
+    ack()
+    assert packet(192, 5) == bytes([161, 32, 0, 0, 0, 0, 2, 0, 0, 0])
+    assert peripheral[ep(5)] == 0x3005 and peripheral[ep(7)] == 0x3007
+    complete(1)
+    assert peripheral[ep(1)] == 0x661
+    assert command(128, 8, 0, 1) == send
+    response(bytes([1]))
     assert control_event(bytes(7), setup=True) == stall
     assert command(0xa1, 0xfe, 2, 2) == stall
     coding = struct.pack("<IBBB", 57600, 0, 0, 8)
@@ -807,6 +867,7 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, ufi, peaks, profile)
     wrap_events = False
     peripheral[cntr] = enabled | unrelated
     assert call("mw_split_irq", usbd) == 0
+    assert nvic == usb_low | peer_irq
     assert peripheral[cntr] == enabled | unrelated
     for late in (0, 0x8005, 0x0400, 0x4000):
         peripheral.update({cntr: enabled | unrelated, istr: 0x8010})

@@ -20,6 +20,9 @@ pub(in super::super) enum Phase {
     #[default]
     Idle,
     DataIn,
+    ConfigTail(usize),
+    Address(u8),
+    Configure,
     StatusOut,
     StatusIn(u32),
     CodingOut(CodingTicket),
@@ -28,7 +31,7 @@ pub(in super::super) enum Phase {
 fn transmit(words: &mut Image, bytes: &[u8]) {
     for (index, pair) in bytes.chunks(2).enumerate() {
         let value = u16::from_le_bytes([pair[0], pair.get(1).copied().unwrap_or(0)]);
-        // SAFETY: validated table, stopped EP0, at most seven bytes.
+        // SAFETY: validated table, stopped EP0, at most one control packet.
         unsafe { core::ptr::write_volatile(&mut words[TX_WORD + index], u32::from(value)) };
     }
 
@@ -42,6 +45,52 @@ fn request(
     reg    : &Registers,
     setup  : [u8; 8],
 ) -> Option<Phase> {
+    let state  = &mut fixture.runtime;
+    let length =  usize::from(u16::from_le_bytes([setup[6], setup[7]]));
+    let link   =  state.link;
+
+    match setup {
+        [0x80, 6, 0, kind @ (1 | 2), 0, 0, _, _] if length != 0 => {
+            state.control.cancel();
+            state.owner.supersede_setup();
+
+            let bytes = if kind == 1 {
+                &DEVICE[..]
+            } else {
+                state.attachment.descriptor()
+            };
+
+            let end = length.min(bytes.len());
+
+            if end > PACKET * 2 {
+                return None;
+            }
+
+            transmit(words, &bytes[..end.min(PACKET)]);
+            return Some(if end > PACKET {
+                Phase::ConfigTail(end)
+            } else {
+                Phase::DataIn
+            });
+        }
+
+        [0, 5, address @ 0..=127, 0, 0, 0, 0, 0] if link != Link::Configured => {
+            return Some(Phase::Address(address));
+        }
+
+        [0, 9, 1, 0, 0, 0, 0, 0] if link == Link::Addressed => return Some(Phase::Configure),
+
+        [0x80, 8, 0, 0, 0, 0, 1, 0] if link != Link::Default => {
+            state.control.cancel();
+            state.owner.supersede_setup();
+            transmit(words, &[u8::from(link == Link::Configured)]);
+            return Some(Phase::DataIn);
+        }
+
+        _ if link != Link::Configured || !state.ports.registers_armed => return Some(Phase::Idle),
+        _                                                             => {}
+    }
+
     // SAFETY: same exclusive owner and validated aperture as mw_split_turn.
     let result = unsafe { control::mw_split_setup(fixture, words, reg.0, &setup) };
 
@@ -115,6 +164,29 @@ pub(super) fn poll(fixture: &mut Fixture, words: &mut Image, reg: &Registers) ->
         reply
     } else {
         match (previous, old & (SETUP | PRESERVE), count) {
+            (Phase::ConfigTail(end), CTR_TX, _) => {
+                transmit(words, &fixture.runtime.attachment.descriptor()[PACKET..end]);
+                Phase::DataIn
+            }
+
+            (Phase::Address(address), CTR_TX, _) => {
+                // SAFETY: aperture includes DADDR. Only commit after status ACK.
+                unsafe { reg.0.add(DADDR).write_volatile(ENABLE | u32::from(address)) };
+
+                fixture.runtime.link = if address == 0 {
+                    Link::Default
+                } else {
+                    Link::Addressed
+                };
+
+                return finish(reg, words, old, IDLE);
+            }
+
+            (Phase::Configure, CTR_TX, _) => {
+                fixture.runtime.link = Link::Configured;
+                return notify(fixture, words, reg) && finish(reg, words, old, IDLE);
+            }
+
             (Phase::DataIn, CTR_TX, _)    => Phase::StatusOut,
             (Phase::StatusOut, CTR_RX, 0) => return finish(reg, words, old, IDLE),
 
@@ -147,9 +219,9 @@ pub(super) fn poll(fixture: &mut Fixture, words: &mut Image, reg: &Registers) ->
             STALL
         }
 
-        Phase::DataIn => SEND,
+        Phase::DataIn | Phase::ConfigTail(_) => SEND,
 
-        Phase::StatusIn(_) => {
+        Phase::StatusIn(_) | Phase::Address(_) | Phase::Configure => {
             transmit(words, &[]);
             SEND
         }
@@ -173,4 +245,83 @@ fn finish(reg: &Registers, words: &mut Image, old: u16, target: u16) -> bool {
         reg.0.write_volatile(u32::from(write));
     }
     reg.healthy()
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in super::super) enum Link {
+    Default,
+    Addressed,
+    Configured,
+}
+
+const ENABLE      : u32      = 0x80;
+const DADDR       : usize    = 0x4c / size_of::<u32>();
+const PACKET      : usize    = 64;
+// Synthetic harness only. No allocated identity or strings in this link.
+const DEVICE      : [u8; 18] = [18, 1, 0, 2, 0xef, 2, 1, 64, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+const NOTIFY      : u16      = 0x601;
+const NOTIFY_WORD : usize    = 192 / 2;
+const NOTIFY_COUNT: usize    = 5;
+
+// Start an enumeration replay immediately after initialization or a drained
+// synthetic reset. The platform supplies reset banks and address zero.
+#[unsafe(no_mangle)]
+extern "C" fn mw_split_attach(fixture: &mut Fixture) -> u32 {
+    let state = &mut fixture.runtime;
+
+    if     state.stopped
+        || state.ports.registers_armed
+        || state.notify.is_some()
+        || state.link != Link::Configured
+    {
+        return 0;
+    }
+
+    state.link = Link::Default;
+    1
+}
+
+fn notify(fixture: &mut Fixture, words: &mut Image, reg: &Registers) -> bool {
+    if reg.endpoint(1) != NOTIFY | TX_NAK || !reg.healthy() {
+        return false;
+    }
+
+    let Some((ticket, bytes)) = fixture.runtime.owner.serial_state() else {
+        return false;
+    };
+
+    for (index, pair) in bytes.as_chunks::<2>().0.iter().enumerate() {
+        // SAFETY: validated table, stopped 16-byte notification bank.
+        unsafe {
+            core::ptr::write_volatile(
+                &mut words[NOTIFY_WORD + index],
+                u32::from(u16::from_le_bytes(*pair)),
+            )
+        };
+    }
+
+    fixture.runtime.notify = Some(ticket);
+    // SAFETY: publish only the owned notification descriptor and EPR.
+    unsafe {
+        core::ptr::write_volatile(&mut words[NOTIFY_COUNT], bytes.len() as u32);
+        reg.0
+            .add(1)
+            .write_volatile(u32::from(NOTIFY | PRESERVE | super::ARM_TX));
+    }
+    reg.healthy()
+}
+
+pub(super) fn notified(fixture: &mut Fixture, reg: &Registers) -> bool {
+    let Some(ticket) = fixture.runtime.notify.take() else {
+        return false;
+    };
+    let completed    = NOTIFY | TX_NAK | super::DTOG_TX;
+
+    if reg.endpoint(1) != completed | CTR_TX || !reg.healthy() {
+        return false;
+    }
+
+    // SAFETY: acknowledge only the captured IN completion.
+    unsafe { reg.0.add(1).write_volatile(u32::from(NOTIFY | CTR_RX)) };
+    reg.endpoint(1) == completed && reg.healthy() && fixture.runtime.owner.notified(ticket, true)
 }
