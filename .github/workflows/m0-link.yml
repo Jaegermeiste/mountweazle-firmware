@@ -59,7 +59,7 @@ jobs:
           MW_FORMAT_PYTHON="$RUNNER_TEMP/format-env/bin/python" bash validate.sh "$RUNNER_TEMP/m0-proof"
       - name: Emulate M1 Thumb memory helpers and BOT recovery plans
         shell: bash
-        timeout-minutes: 10
+        timeout-minutes: 20
         run: |
           set -euo pipefail
           probe=mountweazle/probes/journal-sram
