@@ -315,9 +315,10 @@ spare recovery have separate permissions and fixed destinations. For both
 journals, review the ring scan and selected page against the prior
 generation. Never authorize a region alone.
 
-**[Bug #72](https://github.com/Jaegermeiste/mountweazle-firmware/issues/72).** The detached claim checks both DMA clock gates and the USB
-clock. The per-operation check repeats protection and reset checks but
-omits those gates. A change after claim can pass the first unlock check.
+**[Bug #72](https://github.com/Jaegermeiste/mountweazle-firmware/issues/72).**
+At `d491a61` the detached claim checked both DMA clock gates and the USB
+clock. The per-operation check repeated protection and reset checks but
+omitted those gates. A change after claim could pass the first unlock check.
 This simulated fault does not establish that a real clock changes
 spontaneously or explain any previous PC restart.
 
@@ -341,10 +342,54 @@ controls, use command 2 with CRM bits 28+26, 28+27 or none.
 Both production and debug gave the results above. The temporary build
 repeated the three clock checks at the start of each issue. It added 20
 load bytes and 64 lower SRAM bytes per private link. The comparison was
-limited to the focused cases. Before target work, integrate the checks,
-test interference before programming as well as erase, and rerun the
-complete replay and stack budgets. Keep an exclusive owner through reset.
-Clock checks alone cannot prove disabled clients or safe drive outputs.
+limited to the focused cases.
+
+### Per-operation ownership regression
+
+The integrated probe shares one inline predicate between planning, claim
+and the last check before writing the unlock keys. Each erase and each
+nonblank halfword requires new volatile reads. A conflict leaves the bank
+locked and waits for the already running independent watchdog. The page,
+reset history, protection and programming order checks remain in place.
+
+Run `python3 -Bu mountweazle/probes/journal-sram/probe_window.py --emulate`
+in the ARM emulator environment. The maintenance harness sets one clock
+bit at entry to the selected operation. Each trial starts with a fresh CPU.
+
+| Dimension | Cases |
+|---|---|
+| Transaction | Replace settings, install first settings, recover interrupted installation, append critical journal, append routine journal |
+| Conflicting clock | USB, DMA1, DMA2 |
+| Injection point | Before erase, before first program, before second program |
+| Build | Production, debug |
+
+The oracle snapshots the entire synthetic store at injection. Two key
+writes, one launch and one watchdog refresh must already have occurred
+for each completed operation. None may follow the injection. The bank must
+remain locked, the watchdog must expire without a requested reset and the
+snapshot must match byte for byte. A completed erase or partial program
+remains visible. Recovery is a separate boot decision.
+
+2026-12-24 UTC · Local replay on base `d491a61`. Both builds passed
+45 of 45 injections each. A separate negative control ran the same
+assertions with the original C issuer and rejected all 90 cases.
+The full replay produced all 18 stack reports. Each private store link
+grew by 20 load bytes and 64 static SRAM bytes. The production link
+used 93,072 of 131,072 load bytes and 24,120 of 32,768 static SRAM bytes.
+
+| Maintenance maximum | Production and debug | Budget |
+|---|---:|---:|
+| Thread stack | 1,264 bytes | 4,096 bytes |
+| Startup | 1,334,307 instructions | 1,600,000 instructions |
+| Single page scan | 30,967 instructions | 40,000 instructions |
+
+The first out-of-line helper variant stopped at a Thumb conditional
+branch in Unicorn's claim test. The inline version passed the same
+test with both interrupt masks. No emulator checks were relaxed.
+Instruction counts describe these traces only. Hardware timing remains open.
+
+Keep an exclusive owner through reset. These reads cannot prevent a
+change after the final sample or prove disabled clients or safe outputs.
 
 **Remaining blockers.** RM §4.3.10 p. 72 gives power-on defaults of one
 for both PORRSTF and NRSTF. The emulator starts with software reset alone.

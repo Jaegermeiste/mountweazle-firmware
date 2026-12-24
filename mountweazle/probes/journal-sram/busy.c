@@ -41,14 +41,20 @@ enum outcome {
 
 #define WINDOW __attribute__((section(".journal_window"), __noinline__))
 
+// Volatile reads at planning, claim and every controller unlock.
+static always_inline unsigned int clocks_quiet(void)
+{
+    return !(rcc->ahbenr & (RCC_AHBENR_DMA1EN | RCC_AHBENR_DMA2EN))
+        && !(rcc->apb1enr & RCC_APB1ENR_USBEN);
+}
+
 // Both callers enter masked. Only the single-operation control restores
 // the interrupt state. A detached transaction must terminate in reset.
 static WINDOW unsigned int claim(uint32_t grant)
 {
     if ((grant != (quiet | settings) && grant != (quiet | journal))
         || claimed || (rcc->csr & WATCHDOG_FLAGS)
-        || (rcc->ahbenr & (RCC_AHBENR_DMA1EN | RCC_AHBENR_DMA2EN))
-        || (rcc->apb1enr & RCC_APB1ENR_USBEN)
+        || !clocks_quiet()
         || iwdg->sr || iwdg->pr || iwdg->rlr != max_count) {
         return rejected;
     }
@@ -226,8 +232,7 @@ static WINDOW unsigned int ready_to_plan(void)
         && (SYSCLK_MHZ == 144 || SYSCLK_MHZ == 216)
         && (stk->ctrl & (STK_CTRL_CLKSOURCE | STK_CTRL_ENABLE)) == STK_CTRL_ENABLE
         && stk->load == STK_MASK && BANK->cr == FLASH_CR_LOCK && !BANK->sr
-        && !(rcc->ahbenr & (RCC_AHBENR_DMA1EN | RCC_AHBENR_DMA2EN))
-        && !(rcc->apb1enr & RCC_APB1ENR_USBEN)
+        && clocks_quiet()
         && !iwdg->sr && !iwdg->pr && iwdg->rlr == max_count;
 }
 
@@ -356,6 +361,10 @@ WINDOW void mw_maintenance_issue(volatile uint8_t *bytes,
     }
 
     ticks      = stk_us(erase ? erase_us : program_us);
+    // A grant cannot guarantee that the gates stayed off between pulses.
+    if (!clocks_quiet())
+        await_watchdog();
+
     BANK->keyr = FLASH_UNLOCK_KEY1;
     BANK->keyr = FLASH_UNLOCK_KEY2;
     if (BANK->cr != 0)

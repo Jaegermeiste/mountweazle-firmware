@@ -1,12 +1,12 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-24 · #52 reviewed the controller ownership, isolated bench and project field reviews against hardware setup and backup guidance. No new user command, physical write support or changes to the local guide drafts.",
+  "review": "2026-12-24 · #52 reviewed the #72 emulator guard against settings recovery guidance. No new user command, physical write support or changes to the local guide drafts.",
   "reviewed": {
     "artwork": "bda08df1d435747f2b2635a0729b49d41055b45b0c28782e94e590afa62bd848",
-    "engineering": "f81677beeb035cfcf371b69ee42c36618becf8e1d716439a59fc9c92920cb0fa",
+    "engineering": "fc86eb5ea19295927d286953be5ca72df1b05e6f825a36e2ecb21e0e28ea6d0a",
     "firmware": "25b1e05909b8935b3c815b738e50537ded0a9dffd028e0649422e3c332fd3eb3",
     "project and support": "8e24b53c2d5697062bad4a3f904adc2f568e03baed5efad50798df6e45d7c149",
-    "tools and delivery": "0b694487e87b0a7a79770af1e22e9cee754c81695aea4101f4bf01d9dd6c6def",
+    "tools and delivery": "6dd200f139369bb8faf956b9aa5ef2ef69e43f75ed8ce61879b908dd26fcb909",
     "wiki": "ded6bc0a3078acd653a69e6ec1d8bc2c94809805"
   },
   "media": {

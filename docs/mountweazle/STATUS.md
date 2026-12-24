@@ -265,7 +265,10 @@ Physical qualification and any decision to reinitialize remain separate.
 A late USB or DMA clock change reached the first simulated key attempt in
 18 cases. Rechecking at issue time stopped all 18 in a temporary build.
 [Bug #72](https://github.com/Jaegermeiste/mountweazle-firmware/issues/72)
-under #67 blocks both tasks pending integration and regression coverage.
+under #67 blocks both tasks pending publication and verification.
+The [integrated probe](engineering/M1_BENCH_READINESS.md#per-operation-ownership-regression)
+passed 90 clock injections and the full ARM replay locally. The original
+issuer failed the same 90 checks.
 Both historical stock images revalidated. [Isolated bench setup](engineering/M1_BENCH_READINESS.md#isolated-bench-and-reset-path)
 and independent reset recovery remain unqualified. No hardware activity.
 

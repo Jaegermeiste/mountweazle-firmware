@@ -25,9 +25,10 @@ REFUSED = {
     "protected": (EPPS, 0x7FFFFFFF), "mask": (REVISION, 0),
     "sram": (EXTENDED, 0xFF), "paused": (DEBUG, 1 << 8), "owned": (OWNED, 1),
     "mixed": (RESET, SOFTWARE | (1 << 26)), "bad-inverse": (EXTENDED, 0xFE),
-    "dma": (AHB, 1), "usb": (APB, 1 << 23),
+    "dma": (AHB, 1), "dma2": (AHB, 2), "usb": (APB, 1 << 23),
     "divider": (DIV, 2), "sync": (WDT + 12, 1), "reload": (RELOAD, 1),
 }
+CLOCK_GATES = ("usb", "dma", "dma2")
 STORE = 0x08024800
 LOCK = 0x80
 AIRCR = VTOR + 4
@@ -117,7 +118,8 @@ def verify_maintenance(image, linked, profile, siblings):
     assert linked["_sbss"] <= offer <= linked["_ebss"] - 4
     snapshots = {}
 
-    def trial(command, fault="", grant=None, mhz=216, rotated=False, retained=None, resume=None):
+    def trial(command, fault="", grant=None, mhz=216, rotated=False, retained=None, resume=None,
+              gate=None, inject_after=0):
         cpu = uc.Uc(uc.UC_ARCH_ARM, uc.UC_MODE_THUMB | uc.UC_MODE_MCLASS)
         cpu.ctl_set_cpu_model(arm.UC_CPU_ARM_CORTEX_M4)
         cpu.mem_map(base, 128 * 1024, uc.UC_PROT_READ | uc.UC_PROT_EXEC)
@@ -225,7 +227,18 @@ def verify_maintenance(image, linked, profile, siblings):
             assert machine.mem_read(offer, 4) == bytes(4)
             capture("before-clear")
 
+        at_injection = None
+
         def redirect(machine, address, length, data):
+            nonlocal at_injection
+            if fault == "late-clock" and launches == inject_after:
+                assert at_injection is None and feeds == launches and keys == 2 * launches
+                assert machine.mem_read(CTRL, 4) == WORD.pack(LOCK)
+                at_injection = machine.mem_read(NOR, MAILBOX - NOR)
+                register, mask = REFUSED[gate]
+                current, = WORD.unpack(machine.mem_read(register, 4))
+                machine.mem_write(register, WORD.pack(current | mask))
+                return
             # Corrupt ABI arguments after Rust planning, before the SRAM checks.
             if fault == "wrong-pool":
                 machine.reg_write(arm.UC_ARM_REG_R2, {PROVISION: 1, RECOVER_FIRST: 0}.get(command, 12))
@@ -417,7 +430,7 @@ def verify_maintenance(image, linked, profile, siblings):
 
         cpu.hook_add(uc.UC_HOOK_CODE, step)
         cpu.hook_add(uc.UC_HOOK_MEM_WRITE, clear_token, begin=MAILBOX, end=MAILBOX + 3)
-        if fault in ("wrong-pool", "overflow", "redirect", "late-protection", "reset-after-erase"):
+        if fault in ("late-clock", "wrong-pool", "overflow", "redirect", "late-protection", "reset-after-erase"):
             entry = linked["mw_maintenance_" + ("begin" if fault in ("wrong-pool", "overflow") else "issue")]
             cpu.hook_add(uc.UC_HOOK_CODE, redirect, begin=entry, end=entry)
         cpu.hook_add(uc.UC_HOOK_MEM_READ, read, begin=TICK, end=TICK + 3)
@@ -489,6 +502,11 @@ def verify_maintenance(image, linked, profile, siblings):
                                          "cumulative", "mid-scan"):
             assert cpu.reg_read(arm.UC_ARM_REG_PC) == base and cpu.reg_read(arm.UC_ARM_REG_R0) == 5
             assert not armed and not keys and before == after
+        elif fault == "late-clock":
+            assert configured and expired and not requested and not unlocked
+            assert cpu.mem_read(CTRL, 4) == WORD.pack(LOCK)
+            assert keys == 2 * inject_after and launches == feeds == inject_after
+            assert at_injection is not None and after == at_injection
         elif fault in ("redirect", "late-protection"):
             assert expired and not requested and not keys and not launches and before == after
         elif fault == "reset-after-erase":
@@ -575,6 +593,14 @@ def verify_maintenance(image, linked, profile, siblings):
         if point in ("partial", "committed"):
             trial(PROVISION, "no-active-set", resume=(pages, point))
     print("First installation: generation 1, refusal cases and six retained handoffs passed")
+
+    # Restore each conflicting clock before erase, first program and a subsequent pair.
+    for command in (2, 3, 4, PROVISION, RECOVER_FIRST):
+        for gate in CLOCK_GATES:
+            for prior_operations in (0, 1, 2):
+                trial(command, "late-clock", gate=gate, inject_after=prior_operations)
+    print("Detached clock loss: 45 locked watchdog stops with unchanged store after injection")
+
     # Use the real interrupted page, including all bytes beyond the first
     # record. A new offer cannot reseed a used spare or erase the source.
     partial = snapshots[PROVISION, "partial"][0]
