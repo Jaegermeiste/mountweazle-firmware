@@ -54,6 +54,36 @@ def start(cpu, selector, saved):
     return NOR
 
 
+def sibling_replay(cpu, invoke, blocked, saved):
+    """Reject one pool, then drain the other without rebuilding the owner."""
+    rejected, pending = 5, 2
+    healthy, slot, generation, kind = (4, 12, 42, 2) if blocked == 3 else (3, 8, 5, 3)
+
+    def until_refusal(command):
+        # The retained event will fail again after the healthy batch drains.
+        for _ in range(BODY_STEPS + 2 * 45 + 10):
+            result = invoke(command, MAILBOX, True)
+            if result == rejected:
+                return
+            assert result == pending, (blocked, command, result)
+            command = 1
+        raise AssertionError("blocked journal did not report refusal")
+
+    until_refusal(blocked)
+    assert cpu.mem_read(NOR, len(saved)) == saved
+    assert invoke(0, MAILBOX, True) == pending
+    until_refusal(healthy)
+    after = cpu.mem_read(NOR, len(saved))
+    start = slot * PAGE
+    page = after[start:start + PAGE]
+    assert after[:start] == saved[:start] and after[start + PAGE:] == saved[start + PAGE:]
+    assert page[:12] == struct.pack("<4sHHI", b"MWEV", 1, 18, generation), page[:30]
+    assert page[12:18] == struct.pack("<HI", kind, 1)
+    assert page[-6:] == struct.pack("<IH", zlib.crc32(page[:-6]), 0)
+    assert invoke(5, MAILBOX, False) == 1
+    assert invoke(6, MAILBOX, False) == zlib.crc32(SCSI)
+
+
 def replay(cpu, invoke, selector, saved, usb, advance_clock):
     idle, pending, committed_status, busy, rejected = range(1, 6)
 

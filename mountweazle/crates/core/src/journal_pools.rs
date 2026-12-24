@@ -78,11 +78,12 @@ pub struct JournalPools<
     const QUEUE_DEPTH   : usize,
     const PAGE_BYTES    : usize,
 > {
-    critical   : Service<QUEUE_DEPTH, PAGE_BYTES>,
-    routine    : Service<QUEUE_DEPTH, PAGE_BYTES>,
-    active     : Option<Pool>,
-    scan       : Option<(Pool, RingScan)>,
-    quarantined: Option<Fault>,
+    critical      : Service<QUEUE_DEPTH, PAGE_BYTES>,
+    routine       : Service<QUEUE_DEPTH, PAGE_BYTES>,
+    defer_critical: bool,
+    active        : Option<Pool>,
+    scan          : Option<(Pool, RingScan)>,
+    quarantined   : Option<Fault>,
 }
 
 impl<
@@ -102,11 +103,12 @@ impl<
         }
 
         Ok(Self {
-            critical   : Service::new(timeout_ticks, retry_limit),
-            routine    : Service::new(timeout_ticks, retry_limit),
-            active     : None,
-            scan       : None,
-            quarantined: None,
+            critical      : Service::new(timeout_ticks, retry_limit),
+            routine       : Service::new(timeout_ticks, retry_limit),
+            defer_critical: false,
+            active        : None,
+            scan          : None,
+            quarantined   : None,
         })
     }
 
@@ -228,9 +230,9 @@ impl<
 
         for service in [&self.critical, &self.routine] {
             match service.state() {
-                fault @ State::VolatileOnly(_)                     => return fault,
-                State::Idle if service.volatile_event(0).is_none() => {}
-                _                                                  => result = State::Pending,
+                fault @ State::VolatileOnly(_)       => return fault,
+                State::Idle if !service.has_queued() => {}
+                _                                    => result = State::Pending,
             }
         }
 
@@ -277,6 +279,8 @@ impl<
     /// One batch retains its owner through readback. A new batch may start
     /// only with a safe window. A shared protection/timeout fault quarantines
     /// both rings until external recovery has established physical idle.
+    /// Inline to specialize the scan and pool selection in compact Thumb links.
+    #[inline(always)]
     pub fn poll(
         &mut self,
         now_ticks   : u64,
@@ -296,14 +300,16 @@ impl<
             Some(pool) => pool,
 
             None if write_window => {
-                let Some(pool) =
-                    [Pool::Critical, Pool::Routine]
-                        .into_iter()
-                        .find(|&candidate_pool| {
-                            self.service(candidate_pool).state() == State::Idle
-                                && self.service(candidate_pool).volatile_event(0).is_some()
-                        })
-                else {
+                // A rejected critical history stays queued. Give a waiting
+                // routine batch one complete scan before retrying it.
+                let critical = self.critical.state() == State::Idle && self.critical.has_queued();
+                let routine  = self.routine.state() == State::Idle && self.routine.has_queued();
+
+                let pool = if critical && !(routine && self.defer_critical) {
+                    Pool::Critical
+                } else if routine {
+                    Pool::Routine
+                } else {
                     return Ok(None);
                 };
 
@@ -314,6 +320,11 @@ impl<
                         &mut self.routine,
                         CRITICAL_PAGES..CRITICAL_PAGES + ROUTINE_PAGES,
                     ),
+                };
+
+                let rejected = |error: &Error| {
+                    self.defer_critical = pool == Pool::Critical
+                        && matches!(error, Error::Damaged | Error::FullGeneration);
                 };
 
                 if backend.yield_after_page() {
@@ -327,22 +338,28 @@ impl<
 
                     if scan.index < page_range.len() {
                         let page = backend.page(page_range.start + scan.index);
-                        scan.observe(page, page_range.len(), PAGE_BYTES)?;
+                        scan.observe(page, page_range.len(), PAGE_BYTES)
+                            .inspect_err(rejected)?;
                         self.scan = Some((pool, scan));
                     } else {
-                        service.begin_at(scan.finish(page_range.len())?, scratch)?;
-                        self.active = Some(pool);
+                        let target = scan.finish(page_range.len()).inspect_err(rejected)?;
+                        service.begin_at(target, scratch)?;
+                        self.defer_critical = false;
+                        self.active         = Some(pool);
                     }
 
                     return Ok(Some((pool, State::Pending)));
                 }
 
                 self.scan = None;
-                service.begin_iter(
-                    page_range.map(|page_index| backend.page(page_index)),
-                    scratch,
-                )?;
-                self.active = Some(pool);
+                service
+                    .begin_iter(
+                        page_range.map(|page_index| backend.page(page_index)),
+                        scratch,
+                    )
+                    .inspect_err(rejected)?;
+                self.defer_critical = false;
+                self.active         = Some(pool);
                 pool
             }
 

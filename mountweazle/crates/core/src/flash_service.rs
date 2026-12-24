@@ -164,6 +164,11 @@ impl<const QUEUE_DEPTH: usize, const PAGE_BYTES: usize> Service<QUEUE_DEPTH, PAG
         Ok(pending)
     }
 
+    // Scheduling only needs occupancy. Avoid copying an event on each poll.
+    pub(crate) fn has_queued(&self) -> bool {
+        self.writer.has_queued()
+    }
+
     pub fn volatile_event(&self, index: usize) -> Option<Event> {
         self.writer.queued(index)
     }

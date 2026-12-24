@@ -351,6 +351,10 @@ impl<const QUEUE_DEPTH: usize, const PAGE_BYTES: usize> JournalWriter<QUEUE_DEPT
         self.queue.peek(index)
     }
 
+    pub(crate) fn has_queued(&self) -> bool {
+        !self.queue.is_empty()
+    }
+
     pub fn dropped(&self) -> u32 {
         self.queue.dropped
     }

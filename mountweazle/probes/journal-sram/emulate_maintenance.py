@@ -82,7 +82,9 @@ def verify_history_limits(trial, command, baseline):
         # Congruent modulo count, but two epochs cannot coexist in one ring.
         ("stale-epoch", journal_page(kind, count * 2, 1)),
     ):
-        trial(command, "history", resume=(with_ring([prefix, last]), name))
+        refused = trial(command, "history", resume=(with_ring([prefix, last]), name))
+        if name == "stale-epoch":
+            damaged = refused
 
     # No committed record and no blank slot. Preserve the torn evidence.
     torn = b"MW".ljust(PAGE, b"\xff")
@@ -94,10 +96,11 @@ def verify_history_limits(trial, command, baseline):
     pages = with_ring(journal_page(kind, number, 1, slot + 1)
                       for slot, number in enumerate(generations))
     final = trial(command, resume=(pages, "last-generation"))
-    trial(command, "history", resume=(final, "exhausted"))
+    exhausted = trial(command, "history", resume=(final, "exhausted"))
+    return (("stale-epoch", damaged), ("exhausted", exhausted))
 
 
-def verify_maintenance(image, linked, profile):
+def verify_maintenance(image, linked, profile, siblings):
     """Run each case on a fresh CPU. The caller reboots the returned pages."""
     base = linked["vector_table"]
     ram = 0x20000000
@@ -533,7 +536,14 @@ def verify_maintenance(image, linked, profile):
                 # the entire new record and every byte outside its one page.
                 trial(command, resume=(pages, point))
     for command in RINGS:
-        verify_history_limits(trial, command, snapshots[command, "before-clear"][0])
+        histories = verify_history_limits(trial, command, snapshots[command, "before-clear"][0])
+        for point, pages in histories:
+            # The fresh grant must still bind the healthy pool, even when
+            # the earlier command refused to plan its sibling's destination.
+            healthy = 4 if command == 3 else 3
+            trial(healthy, resume=(pages, point))
+            siblings.append((command, pages))
+    print("Detached isolation: four fresh grants committed only to the healthy pool")
     print("Journal limits: 10 unsafe histories refused, both final appends passed, both wraps refused")
     print("Journal continuity: 12 fresh appends across six cuts in each ring passed")
     print("Retained handoff: 18 fresh boots refused replay, including three intact grants")

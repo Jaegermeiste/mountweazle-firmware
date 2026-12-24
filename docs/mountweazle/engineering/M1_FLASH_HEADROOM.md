@@ -1489,3 +1489,81 @@ for production and debug respectively. Maintenance stack remained
 instructions and one planning page at 30,967 of 40,000. No board,
 physical flash or media access occurred. These trials do not qualify
 real power loss or establish a field procedure for an exhausted ring.
+
+## Journal pool isolation
+
+2026-12-24 UTC · #27 and #28 · MW-LOG-02, MW-SEC-01, MW-CFG-01/02,
+ADR-012/015. Base `fd0bc58dfee3749f0d18e8b037bccfcb13c3537e`
+and stock `e6396e9ca5fa8b58b8bfbb76805443cc215c339c`.
+
+### Failure and correction
+
+With a conflicting critical history, a queued critical event repeatedly
+won selection and failed planning. A routine event could wait forever.
+The host regression reproduced a second `Damaged` result when the routine
+batch should have started. The private foreground also treated any planner
+error as a failed controller and stopped servicing both queues.
+
+* Only `Damaged` and `FullGeneration` during journal planning get the
+  local refusal path. The foreground reports rejection. No operation
+  has started and the failed queue keeps its event in volatile memory.
+* After a critical refusal a waiting routine batch gets priority through
+  its scan. The priority exception clears on admission. An active batch
+  still owns the controller through readback. With no routine work, a
+  later safe window can retry the critical scan.
+* The failed event stays in its original pool. It can still be lost
+  on reset or contribute to queue pressure. No automatic repair, counter
+  reset or transfer between pools occurs.
+* A closed window cannot launch writes. Timeout and protection faults
+  still quarantine the shared controller. A local refusal does not make
+  settings submission safe while journal work remains pending.
+
+### Test cases
+
+Run `bash mountweazle/quality/rust.sh` in check, coverage, branches and
+asan modes. The host regression covers both pools, both failure reasons
+and both snapshot and incremental scanners. It checks the original event,
+a closed window, the healthy record and the complete operation list.
+A separate core test corrupts both attempts at body readback in one
+pool and checks that its sibling can commit while the failed service
+remains volatile. It repeats with the pools reversed.
+The host runs passed 543 test executions, 39 formatting checks and 270
+AddressSanitizer tests. Line and branch coverage reached 99.68% and 94.07%.
+The same reviewed acknowledgement guard moved to line 270.
+
+Run `probe_window.py --emulate` with `MW_STACK_REPORT`. Reuse the pages
+from the rejected stale-epoch and exhausted-generation trials above.
+For each direction compare an independently authorized detached append
+with a foreground owner that encounters both queues on the same boot.
+
+| Refused pool | Healthy pool | Expected first slot in store | Generation |
+|---|---|---:|---:|
+| Critical | Routine | 12 | 42 |
+| Routine | Critical | 8 | 5 |
+
+The detached replay checks the full new page. In the foreground, require
+the first refusal with no byte changed, pause with a closed window, queue
+the healthy event and wait for the refused queue to surface again. Check
+the committed record header, event kind, boot ID, CRC and marker. Compare
+every other byte of the 55-page store, the active settings generation and
+checksum, both USB storage responses and the RAM guard.
+
+### Results
+
+All 18 ARM profiles passed. Each build ran 109 detached maintenance
+cases (the previous 105 plus four healthy sibling grants) and four
+same-boot isolation cases. All eight healthy appends per build passed.
+The refused pages and active settings stayed unchanged. No physical
+board, flash or media was accessed.
+
+The private store links grew by 280 bytes each to 92,112 production
+and 93,720 debug bytes of 131,072. Lower SRAM stayed at 24,056 and
+24,184 bytes respectively. In the separate 49,152-byte link checks,
+the tightest production and debug variants had 64 and 36 bytes free.
+The poll and maintenance stack peaks each grew by eight bytes to
+1,008 and 1,256 of 4,096 bytes. The journal turn peaked at 37,539 of
+40,000 Thumb instructions. All existing limits remain in force.
+
+Monitor the hosted ARM step on the next push. The preceding run at
+[fd0bc58](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/51518824387)
+used 9 minutes 11 seconds of the 10-minute allowance before these extra cases.

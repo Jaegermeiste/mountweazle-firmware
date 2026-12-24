@@ -52,11 +52,17 @@ def verify_split(build, app, linked, base, capacity, ram, ram_bytes, *, writable
             import emulate_store
             from emulate_maintenance import verify_maintenance
             from zlib import crc32
-            for pages, watchdog, committed in verify_maintenance(image, linked, profile):
+            siblings = []
+            for pages, watchdog, committed in verify_maintenance(image, linked, profile, siblings):
                 payload = emulate_store.UFI if committed else emulate_store.SCSI
                 exercise(image, linked, base, capacity, ram, ram_bytes, int(committed),
                          peaks, profile, False, False, pages, restart=(1 + int(committed), crc32(payload)),
                          reset_flags=reset_flags if watchdog else 0)
+            assert len(siblings) == 4
+            for blocked, snapshot in siblings:
+                exercise(image, linked, base, capacity, ram, ram_bytes, 0, peaks, profile,
+                         False, False, snapshot, restart=(1, crc32(emulate_store.SCSI)), blocked=blocked)
+            print("Foreground isolation: four same-boot sibling commits and USB checks passed")
             # Each exercise creates a new CPU and RAM. Include restart stack
             # peaks in the writing scenario and keep its saved NOR untouched.
             for snapshot, generation, crc in emulate_store.restart_cases(saved):
@@ -82,7 +88,7 @@ def verify_split(build, app, linked, base, capacity, ram, ram_bytes, *, writable
           f"{linked['_thread_stacktop'] - linked['_thread_stackbottom']} B")
 
 
-def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, profile, writable, diagnostic_ram, saved, restart=None, archive=None, reset_flags=0):
+def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, profile, writable, diagnostic_ram, saved, restart=None, archive=None, reset_flags=0, blocked=None):
     ufi = selector == 1
     cpu = uc.Uc(uc.UC_ARCH_ARM, uc.UC_MODE_THUMB | uc.UC_MODE_MCLASS)
     cpu.ctl_set_cpu_model(arm.UC_CPU_ARM_CORTEX_M4)
@@ -617,6 +623,9 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, pro
             assert store_turn(6, emulate_store.MAILBOX, False) == crc
             store_usb()
             assert cpu.mem_read(emulate_store.NOR, len(saved)) == saved
+            if blocked is not None:
+                emulate_store.sibling_replay(cpu, store_turn, blocked, saved)
+                store_usb()
             assert cpu.mem_read(end, 5) == b"GUARD"
             return
 

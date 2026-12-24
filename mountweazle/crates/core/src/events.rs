@@ -189,6 +189,10 @@ impl<const QUEUE_DEPTH: usize, Item: Copy> Queue<QUEUE_DEPTH, Item> {
         true
     }
 
+    pub(crate) fn is_empty(&self) -> bool {
+        self.count == 0
+    }
+
     pub fn peek(&self, offset: usize) -> Option<Item> {
         if offset >= self.count {
             return None;

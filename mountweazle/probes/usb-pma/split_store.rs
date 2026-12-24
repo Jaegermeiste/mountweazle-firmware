@@ -11,6 +11,7 @@ use mountweazle_core::{
     flash_layout::{JOURNAL_LIMIT, Plan, Region, STORE_BASE, STORE_PAGES},
     flash_service::{Fault, Flash, State},
     journal_pools::{Archive, Pool},
+    persistence::Error as PlanError,
     record::{self, PAGE_BYTES, Store},
     retained::{REPORT_BYTES, Retained},
     settings::{self, Limits},
@@ -215,9 +216,12 @@ impl Owner {
         let mut view = self.device.journal();
 
         match log.poll(self.ticks, window, &mut view, self.journal) {
-            Ok(Some((_, State::VolatileOnly(_)))) | Err(_)   => Err(()),
-            _ if log.pools.diagnostic_state() == State::Idle => Ok(IDLE),
-            _                                                => Ok(PENDING),
+            // A refused ring scan issued no controller operation. Preserve
+            // the queued event and let the other pool make progress.
+            Err(PlanError::Damaged | PlanError::FullGeneration) => Ok(REJECTED),
+            Ok(Some((_, State::VolatileOnly(_)))) | Err(_)      => Err(()),
+            _ if log.pools.diagnostic_state() == State::Idle    => Ok(IDLE),
+            _                                                   => Ok(PENDING),
         }
     }
 }
