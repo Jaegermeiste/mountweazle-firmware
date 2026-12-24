@@ -97,6 +97,7 @@ pub(super) struct Owner {
 }
 
 unsafe extern "C" {
+    static mut mw_boot_plan: BootPlan;
     fn mw_watchdog_reset() -> u32;
     fn mw_maintenance_take(token: *mut u32, command: u32) -> u32;
     fn mw_maintenance_progress() -> u32;
@@ -348,14 +349,48 @@ extern "C" fn mw_store_poll(
     }
 }
 
-// Trusted emulator boot mailbox only. The first three bits attest detached
-// USB, drained DMA and stopped Flux. The owner is checked again in SRAM.
+// Retained mailbox. A request alone carries no authority. The first three
+// grant bits describe detached USB, drained DMA and stopped Flux. The SRAM
+// issuer checks the owner separately.
 #[repr(C)]
 struct Maintenance {
     grant  : u32,
     command: u32,
     boot_id: u32, // Synthetic event provenance only. Never grants ownership.
     request: Request,
+}
+
+// Private BSS populated only by the emulator. The producer supplies an
+// independently planned successor and the exact settings, never a digest
+// or an address selected by the mailbox. Journal events have no input.
+#[repr(C)]
+struct BootPlan {
+    page      : u32,
+    generation: u32,
+    boot_id   : u32,
+    request   : Request,
+}
+
+impl BootPlan {
+    fn matches(&self, task: &Maintenance, settings: bool) -> bool {
+        let proposed = &task.request;
+        let approved = &self.request;
+
+        if     self.boot_id      == 0
+            || self.boot_id      != task.boot_id
+            || proposed.expected != approved.expected
+            || proposed.length   != approved.length
+        {
+            return false;
+        }
+
+        if !settings {
+            return proposed.expected == 0 && proposed.length == 0;
+        }
+
+        let length = approved.length as usize;
+        length != 0 && length <= PAGE_BYTES && proposed.data[..length] == approved.data[..length]
+    }
 }
 
 // Private boot command only. Never infer permission from generation zero.
@@ -365,10 +400,10 @@ const RECOVER_FIRST: u32 = 6;
 // Bind one destination before the backend can issue commands. The ordinary
 // writer still selects its own page and must agree with this immutable scan.
 // Detached journal startup may scan a complete ring before arming WDT.
-fn destination(pages: &Pages, command: u32) -> Option<usize> {
+fn destination(pages: &Pages, command: u32) -> Option<(usize, u32)> {
     if command == RECOVER_FIRST {
         // The writer independently checks the interrupted prefix and spare.
-        return pages[1].iter().all(|&byte| byte == 0xff).then_some(1);
+        return pages[1].iter().all(|&byte| byte == 0xff).then_some((1, 1));
     }
 
     if command == PROVISION {
@@ -378,15 +413,14 @@ fn destination(pages: &Pages, command: u32) -> Option<usize> {
             .iter()
             .flatten()
             .all(|&byte| byte == 0xff)
-            .then_some(0);
+            .then_some((0, 1));
     }
 
     if command == 2 {
         let active = record::latest_settings(&pages[0], &pages[1]).ok()??;
         let first  = record::inspect(&pages[0], Store::Settings).ok()?;
-        return Some(usize::from(
-            first.is_some_and(|slot| slot.generation == active.generation),
-        ));
+        let index  = usize::from(first.is_some_and(|slot| slot.generation == active.generation));
+        return Some((index, active.generation.checked_add(1)?));
     }
 
     let layout = Plan::checked(
@@ -404,23 +438,24 @@ fn destination(pages: &Pages, command: u32) -> Option<usize> {
         _ => return None,
     };
 
-    let start      = (layout.page(region, 0)? - STORE_BASE) / PAGE_BYTES;
-    let ring       = pages.get(start..start + count)?;
-    let (index, _) = mountweazle_core::persistence::destination(
-                         ring.iter().map(|page| {
-                             // SAFETY: this private entry owns the scan counter. An empty
-                             // slice ends the scan with Error::Size before decoding a page.
-                             if unsafe { mw_maintenance_progress() } == 0 {
-                                 page.as_slice()
-                             } else {
-                                 &[]
-                             }
-                         }),
-                         PAGE_BYTES,
-                     )
-                     .ok()?;
+    let start               = (layout.page(region, 0)? - STORE_BASE) / PAGE_BYTES;
+    let ring                = pages.get(start..start + count)?;
+    let (index, generation) =
+        mountweazle_core::persistence::destination(
+            ring.iter().map(|page| {
+                // SAFETY: this private entry owns the scan counter. An empty
+                // slice ends the scan with Error::Size before decoding a page.
+                if unsafe { mw_maintenance_progress() } == 0 {
+                    page.as_slice()
+                } else {
+                    &[]
+                }
+            }),
+            PAGE_BYTES,
+        )
+        .ok()?;
     // SAFETY: close the final page interval before opening the store.
-    (unsafe { mw_maintenance_progress() } == 0).then_some(start + index)
+    (unsafe { mw_maintenance_progress() } == 0).then_some((start + index, generation))
 }
 
 #[unsafe(no_mangle)]
@@ -450,13 +485,22 @@ extern "C" fn mw_store_maintain(
         _             => return REJECTED,
     };
 
-    if grant != (QUIET | owner) || !super::start_log(log, task.boot_id) {
+    if grant != (QUIET | owner) {
         return REJECTED;
     }
 
-    let Some(target) = destination(pages, task.command) else {
+    // SAFETY: the emulator writes this initialized C object before issuing
+    // the one-shot offer. The issuer and planner only read it until reset.
+    let plan     = unsafe { &*(&raw const mw_boot_plan) };
+    let settings = owner & SETTINGS != 0;
+
+    if !plan.matches(task, settings) || !super::start_log(log, plan.boot_id) {
         return REJECTED;
-    };
+    }
+
+    if destination(pages, task.command) != Some((plan.page as usize, plan.generation)) {
+        return REJECTED;
+    }
 
     // SAFETY: start_log initialized this exclusive slot on success.
     let log             = unsafe { log.assume_init_mut() };
@@ -468,10 +512,8 @@ extern "C" fn mw_store_maintain(
         return REJECTED;
     }
 
-    let settings = owner & SETTINGS != 0;
-
     if settings {
-        let input       = &task.request;
+        let input       = &plan.request;
         let Some(bytes) =  input.data.get(..input.length as usize) else {
             return REJECTED;
         };
@@ -508,7 +550,7 @@ extern "C" fn mw_store_maintain(
 
     // SAFETY: this dedicated entry never attaches USB. A successful
     // claim owns the controller and IRQ mask through the terminal reset.
-    if unsafe { mw_maintenance_begin(grant, task.command, target) } != 0 {
+    if unsafe { mw_maintenance_begin(grant, task.command, plan.page as usize) } != 0 {
         return REJECTED;
     }
 

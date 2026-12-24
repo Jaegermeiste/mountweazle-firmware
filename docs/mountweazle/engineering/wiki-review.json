@@ -1,12 +1,12 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-24 · #52 reviewed the offline readback comparison against recovery guidance. No new user command, physical write support or changes to the local guide drafts.",
+  "review": "2026-12-24 · #52 reviewed the private boot plan, strict stock baseline and standalone reset measurements against existing recovery guidance. No new user command, physical write support or changes to the local guide drafts.",
   "reviewed": {
     "artwork": "bda08df1d435747f2b2635a0729b49d41055b45b0c28782e94e590afa62bd848",
-    "engineering": "583cd3f720971006183ce5fa72197386293028da5216441c6f3a9792ec983267",
+    "engineering": "de62e7630389136acceec1fe1a06c2040e4b9787213c95f2b4ef046f823fc5fe",
     "firmware": "25b1e05909b8935b3c815b738e50537ded0a9dffd028e0649422e3c332fd3eb3",
     "project and support": "8e24b53c2d5697062bad4a3f904adc2f568e03baed5efad50798df6e45d7c149",
-    "tools and delivery": "2857e6fabfb115ffbe1ad8dc00c7df9bd2fec3f79990d3ceec81b46541d18d7e",
+    "tools and delivery": "6d57e0af5a5efd770653c278dcfa38925e690beb89b1438a12de962ff2b5ae58",
     "wiki": "ded6bc0a3078acd653a69e6ec1d8bc2c94809805"
   },
   "media": {

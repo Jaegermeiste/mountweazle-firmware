@@ -216,7 +216,16 @@ static WINDOW unsigned int safe_boot(void)
 // The emulator models a trusted producer explicitly arming one command
 // after BSS initialization. Retained RAM alone cannot authorize a command.
 // No board startup code populates this private word.
+// The emulator fills the private plan before publishing boot_command.
+// After publication the producer must relinquish the entire plan through
+// reset. Layout shared with split_store.rs. No pointer into retained RAM.
+struct boot_plan {
+    uint32_t page, generation, boot_id, expected, length;
+    uint8_t  data[page_bytes];
+};
+struct boot_plan         mw_boot_plan;
 static volatile uint32_t boot_command;
+static uint32_t          pending_page;
 static uint32_t          attempted;
 static uint32_t          pending_command;
 static uint32_t          startup_clock;
@@ -255,6 +264,7 @@ WINDOW unsigned int mw_maintenance_take(volatile uint32_t *token, uint32_t comma
         grant = 0;
     }
     attempted       = 1;
+    pending_page    = mw_boot_plan.page;
     pending_command = grant ? command : 0;
     if (grant) {
         startup_clock = SYSCLK_MHZ;
@@ -307,7 +317,8 @@ WINDOW unsigned int mw_maintenance_begin(uint32_t grant, uint32_t command,
     }
     // Only after binding command and slot may installation or recovery
     // share the ordinary settings controller and readback checks.
-    if (command != pending_command || mw_maintenance_progress()
+    if (command != pending_command || destination != pending_page
+        || mw_maintenance_progress()
         || claim(grant & ~(uint32_t)(initial | recovery))) {
         pending_command = 0;
         IRQ_global_restore(flags);

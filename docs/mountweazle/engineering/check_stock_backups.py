@@ -20,7 +20,7 @@ def read_dump(path):
     return data
 
 
-def check_pair(first, second, payloads):
+def check_pair(first, second, payloads, *, pristine=False):
     if first.samefile(second):
         raise ValueError("Same file")
     image = read_dump(first)
@@ -33,6 +33,10 @@ def check_pair(first, second, payloads):
         offset = start - BASE
         if not 0 < len(code) <= end - start or image[offset:offset + len(code)] != code:
             raise ValueError("Stock code differs")
+        # Only the explicit stock baseline requires erased gaps. An ordinary
+        # application update can legitimately leave earlier records behind.
+        if pristine and image[offset + len(code):end - BASE].strip(b"\xff"):
+            raise ValueError("Unexpected bytes outside pinned stock payloads")
     return hashlib.sha256(image).hexdigest()
 
 
@@ -40,16 +44,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("recovery", "first", "second"):
         parser.add_argument(name, type=Path)
+    parser.add_argument("--pristine", action="store_true",
+                        help="also require erased padding, guard and storage outside both stock payloads")
     args = parser.parse_args()
     try:
         if not args.recovery.is_file():
             raise ValueError("Missing recovery archive")
         payloads = inspect(args.recovery, RECOVERY)
-        digest = check_pair(args.first, args.second, payloads)
+        digest = check_pair(args.first, args.second, payloads, pristine=args.pristine)
     except (OSError, ValueError, KeyError):
         print("STOP. Review archive, full reads and stock code privately.", file=sys.stderr)
         return 1
-    print("Matching reads and stock code. Private full-read SHA-256", digest)
+    result = "Pristine stock image" if args.pristine else "Matching reads and stock code"
+    print(result + ". Private full-read SHA-256", digest)
     return 0
 
 

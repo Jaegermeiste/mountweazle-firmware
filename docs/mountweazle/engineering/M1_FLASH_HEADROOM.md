@@ -1285,7 +1285,7 @@ for settings and both journal pools given a clean software reset and
 those inputs. The comparison stopped at that key. The revised image
 returned rejected in all three cases without starting the watchdog.
 
-The private loader now models a trusted producer by setting a separate
+The original private loader modeled a trusted producer by setting a separate
 command word in zero-initialized BSS only for a fresh request. With
 interrupts masked, SRAM code consumes that word before clearing the
 mailbox grant. Both must match the requested operation. A critical
@@ -1299,6 +1299,8 @@ check, provides no authentication of payload contents, and cannot
 detect a producer that wrongly reauthorizes an old command. A future
 producer must construct a fresh validated request before arming it.
 Never synthesize permission on boot from retained data.
+The [subsequent admission checks](M1_BENCH_READINESS.md#private-maintenance-request-admission)
+add independent page, generation and exact payload checks to that latch.
 
 ### Restart matrix
 

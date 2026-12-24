@@ -310,6 +310,13 @@ Windows recovered through bus resets. The targeted BOT class reset and
 ordered endpoint clears passed in emulation. The subsequent #24 review and #25 timing trial are recorded above.
 The #29 record retains the 1.2 MB full-format failure and Windows UFI Code 28.
 
+2026-12-24 UTC · #67 and #68 · [Private boot plan and recovery checks](engineering/M1_BENCH_READINESS.md#private-maintenance-request-admission).
+Both builds refused plan substitutions and unsafe reset histories.
+Historical recovery copies passed the strict stock baseline. The
+[standalone debugger reset output](engineering/M1_BENCH_READINESS.md#standalone-treedix-reset-output)
+toggled in SWD mode with the GW disconnected. No target
+producer or physical reset path has been qualified.
+
 #### Remaining M1 subtasks and operator involvement
 
 These are engineering estimates of effort completed within each open
@@ -319,8 +326,8 @@ with the work, including any change in expected operator involvement.
 
 | Parent issue | Blocking Task | Estimate | Evidence and next decision | Cable changes | Power cycles | UAC prompts |
 |---|---|---:|---|---|---|---|
-| [#27](https://github.com/Jaegermeiste/mountweazle-firmware/issues/27) | [#67](https://github.com/Jaegermeiste/mountweazle-firmware/issues/67) · Qualify journal writes and retained crash archive on target | 45% | Independent full-image checks passed for both synthetic pools. Verify physical ownership, write timing and cold archive recovery after approval. | Shared setup | **Likely** | 0 expected |
-| [#28](https://github.com/Jaegermeiste/mountweazle-firmware/issues/28) | [#68](https://github.com/Jaegermeiste/mountweazle-firmware/issues/68) · Qualify durable activation, rollback and interrupted settings recovery | 55% | Independent install, recovery and replacement checks passed in emulation. Bind trusted target requests and verify independent recovery before authorized writes. | Shared setup | **Likely** | 0 expected |
+| [#27](https://github.com/Jaegermeiste/mountweazle-firmware/issues/27) | [#67](https://github.com/Jaegermeiste/mountweazle-firmware/issues/67) · Qualify journal writes and retained crash archive on target | 50% | Boot plan and full-image checks passed for both simulated pools. Verify physical ownership, write timing and cold archive recovery after approval. | Shared setup | **Likely** | 0 expected |
+| [#28](https://github.com/Jaegermeiste/mountweazle-firmware/issues/28) | [#68](https://github.com/Jaegermeiste/mountweazle-firmware/issues/68) · Qualify durable activation, rollback and interrupted settings recovery | 60% | Boot plan and strict recovery baseline passed offline. Qualify the target producer, reset and durable activation. | Shared setup | **Likely** | 0 expected |
 | [#52](https://github.com/Jaegermeiste/mountweazle-firmware/issues/52) | [#69](https://github.com/Jaegermeiste/mountweazle-firmware/issues/69) · Check settings and recovery guide against the supported build | 60% | Local drafts available. Cross-check behavior and obtain publication approval. | None | None | 0 |
 | [#11](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11) | [#70](https://github.com/Jaegermeiste/mountweazle-firmware/issues/70) · Reconcile the exit evidence and limitations | 80% | All 15 test IDs mapped. Add durable results and guide revision. | None planned | None | 0 |
 | [#11](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11) | [#71](https://github.com/Jaegermeiste/mountweazle-firmware/issues/71) · Obtain owner exit decision | 0% | **Owner decision required** after the evidence review. | None | None | 0 |
@@ -338,7 +345,7 @@ scope changes separately before revising this baseline.
 
 No further cable changes or elevation are scheduled for the current
 SRAM plan. The late clock checks passed under #72. Before a physical
-operation, review trusted request admission, the isolation boundary and
+operation, qualify the target request producer, the isolation boundary and
 independent reset recovery. See the [offline readback checks](engineering/M1_BENCH_READINESS.md#offline-comparison-for-one-completed-operation). If a live Flux comparison
 is needed, budget one additional connection and safe eject.
 Two further subtasks (#27 and #28) may require

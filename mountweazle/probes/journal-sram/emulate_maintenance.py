@@ -28,6 +28,9 @@ REFUSED = {
     "dma": (AHB, 1), "dma2": (AHB, 2), "usb": (APB, 1 << 23),
     "divider": (DIV, 2), "sync": (WDT + 12, 1), "reload": (RELOAD, 1),
 }
+PLAN_FIELDS = ("missing-plan", "missing-command", "different-boot", "different-page",
+               "different-generation", "different-expected", "different-length")
+PLAN_REFUSALS = PLAN_FIELDS + ("different-data", "same-region", "oversized", "journal-data")
 CLOCK_GATES = ("usb", "dma", "dma2")
 STORE = 0x08024800
 LOCK = 0x80
@@ -114,12 +117,14 @@ def verify_maintenance(image, linked, profile, siblings):
     source = linked["_journal_load"] - base
     top = linked["_thread_stacktop"]
 
+    plan = linked["mw_boot_plan"]
+    assert linked["_sbss"] <= plan <= linked["_ebss"] - (20 + PAGE)
     offer = linked["boot_command"]
     assert linked["_sbss"] <= offer <= linked["_ebss"] - 4
     snapshots = {}
 
     def trial(command, fault="", grant=None, mhz=216, rotated=False, retained=None, resume=None,
-              gate=None, inject_after=0):
+              gate=None, inject_after=0, reset_flags=SOFTWARE):
         cpu = uc.Uc(uc.UC_ARCH_ARM, uc.UC_MODE_THUMB | uc.UC_MODE_MCLASS)
         cpu.ctl_set_cpu_model(arm.UC_CPU_ARM_CORTEX_M4)
         cpu.mem_map(base, 128 * 1024, uc.UC_PROT_READ | uc.UC_PROT_EXEC)
@@ -169,8 +174,8 @@ def verify_maintenance(image, linked, profile, siblings):
             if grant is None:
                 grant = {2: SETTINGS, 3: JOURNAL, 4: JOURNAL, PROVISION: INITIAL, RECOVER_FIRST: RECOVERY}[command]
             candidate = b"invalid" if fault == "invalid-set" else UFI
-            cpu.mem_write(MAILBOX, struct.pack("<5I", grant, command, boot_id, expected, len(candidate)) + candidate)
-            cpu.mem_write(offer, WORD.pack(4 if fault == "wrong-command" else command))
+            if command in RINGS:
+                candidate, expected = b"", 0
         else:
             pages, mailbox = retained
             start(cpu, 1, pages)
@@ -180,7 +185,31 @@ def verify_maintenance(image, linked, profile, siblings):
         if command in RINGS:
             slot = RINGS[command][0] + advance
         target = NOR + PAGE * slot
-        cpu.mem_write(RESET, WORD.pack(SOFTWARE))
+        if retained is None:
+            # Independent producer fixture, derived from known trial history.
+            # Never use a value computed by the ARM planner as authority.
+            generation = expected + 1
+            if command in RINGS:
+                generation = MAX_GENERATION if last_generation else RINGS[command][1] + 1 + advance
+            length = PAGE + 1 if fault == "oversized" else len(candidate)
+            if fault == "journal-data":
+                # Even a matching grant cannot give a journal command a payload.
+                candidate, length = b"x", 1
+            if fault != "missing-plan":
+                approved = struct.pack("<5I", slot ^ int(fault == "different-page"),
+                                       generation ^ int(fault == "different-generation"),
+                                       boot_id, expected, length)
+                cpu.mem_write(plan, approved + candidate)
+            if fault == "different-data":
+                candidate = candidate.replace(b"ms=12", b"ms=13")
+                assert candidate != UFI and len(candidate) == len(UFI)
+            header = struct.pack("<5I", grant, command, boot_id + int(fault == "different-boot"),
+                                 expected ^ int(fault == "different-expected"),
+                                 length ^ int(fault == "different-length"))
+            cpu.mem_write(MAILBOX, header + candidate)
+            if fault != "missing-command":
+                cpu.mem_write(offer, WORD.pack(4 if fault == "wrong-command" else command))
+        cpu.mem_write(RESET, WORD.pack(reset_flags))
         cpu.mem_write(USD, WORD.pack(0x03FFFFFC))
         cpu.mem_write(EPPS, WORD.pack(0xFFFFFFFF))
         cpu.mem_write(REVISION, struct.pack("<4I", 0x1A if mhz == 144 else 0x25, 0x01FE, 0, 0))
@@ -240,7 +269,9 @@ def verify_maintenance(image, linked, profile, siblings):
                 machine.mem_write(register, WORD.pack(current | mask))
                 return
             # Corrupt ABI arguments after Rust planning, before the SRAM checks.
-            if fault == "wrong-pool":
+            if fault == "same-region":
+                machine.reg_write(arm.UC_ARM_REG_R2, slot ^ 1)
+            elif fault == "wrong-pool":
                 machine.reg_write(arm.UC_ARM_REG_R2, {PROVISION: 1, RECOVER_FIRST: 0}.get(command, 12))
             elif fault == "overflow":
                 machine.reg_write(arm.UC_ARM_REG_R2, 0xFFFFFFFF)
@@ -430,8 +461,8 @@ def verify_maintenance(image, linked, profile, siblings):
 
         cpu.hook_add(uc.UC_HOOK_CODE, step)
         cpu.hook_add(uc.UC_HOOK_MEM_WRITE, clear_token, begin=MAILBOX, end=MAILBOX + 3)
-        if fault in ("late-clock", "wrong-pool", "overflow", "redirect", "late-protection", "reset-after-erase"):
-            entry = linked["mw_maintenance_" + ("begin" if fault in ("wrong-pool", "overflow") else "issue")]
+        if fault in ("late-clock", "same-region", "wrong-pool", "overflow", "redirect", "late-protection", "reset-after-erase"):
+            entry = linked["mw_maintenance_" + ("begin" if fault in ("same-region", "wrong-pool", "overflow") else "issue")]
             cpu.hook_add(uc.UC_HOOK_CODE, redirect, begin=entry, end=entry)
         cpu.hook_add(uc.UC_HOOK_MEM_READ, read, begin=TICK, end=TICK + 3)
         # Limit hooks to device and media traffic. An all-memory read hook
@@ -458,8 +489,9 @@ def verify_maintenance(image, linked, profile, siblings):
             assert not samples and not armed and not keys and not launches
             assert cpu.mem_read(MAILBOX + 4, len(mailbox) - 4) == mailbox[4:]
         if fault == "stale":
-            # Repair the generation and even rewrite the token. Neither
-            # a consumed mailbox nor a new token can restart this boot.
+            # Replace the stale plan with a fully valid one. Only the
+            # per-boot latch should prevent the second complete attempt.
+            cpu.mem_write(plan, struct.pack("<5I", 1, 2, boot_id, 1, len(UFI)) + UFI)
             for token in (0, SETTINGS):
                 cpu.mem_write(MAILBOX, struct.pack("<4I", token, 2, boot_id, 1))
                 cpu.mem_write(offer, WORD.pack(2))
@@ -496,10 +528,20 @@ def verify_maintenance(image, linked, profile, siblings):
             assert not (armed or keys or launches or requested or expired), (command, point)
             assert before == after, (command, point)
             assert cpu.mem_read(CTRL, 4) == WORD.pack(LOCK)
-        if refused_settings or fault in REFUSED or fault in ("history", "retained", "wrong-command", "grant", "stale",
-                                         "density", "geometry", "series", "source",
-                                         "flags", "lock", "overflow", "wrong-pool", "stopped", "deadline",
-                                         "cumulative", "mid-scan"):
+        if fault == "reset-history":
+            # Recovery must preserve the original sticky causes for inspection.
+            assert not samples and not (armed or keys or launches or requested or expired)
+            assert cpu.mem_read(RESET, 4) == WORD.pack(reset_flags)
+            assert cpu.mem_read(CTRL, 4) == WORD.pack(LOCK)
+        if fault in PLAN_REFUSALS:
+            assert not (armed or keys or launches or requested or expired) and before == after, (command, fault)
+            assert cpu.mem_read(CTRL, 4) == WORD.pack(LOCK)
+        refused_start = fault in (
+            "reset-history", "history", "retained", "wrong-command", "grant", "stale",
+            "density", "geometry", "series", "source", "flags", "lock", "overflow",
+            "wrong-pool", "stopped", "deadline", "cumulative", "mid-scan",
+        )
+        if refused_settings or refused_start or fault in PLAN_REFUSALS or fault in REFUSED:
             assert cpu.reg_read(arm.UC_ARM_REG_PC) == base and cpu.reg_read(arm.UC_ARM_REG_R0) == 5
             assert not armed and not keys and before == after
         elif fault == "late-clock":
@@ -593,6 +635,28 @@ def verify_maintenance(image, linked, profile, siblings):
         if point in ("partial", "committed"):
             trial(PROVISION, "no-active-set", resume=(pages, point))
     print("First installation: generation 1, refusal cases and six retained handoffs passed")
+
+    for command in (2, 3, 4, PROVISION, RECOVER_FIRST):
+        for fault in PLAN_FIELDS:
+            trial(command, fault)
+        if command in RINGS:
+            trial(command, "journal-data")
+        else:
+            trial(command, "different-data")
+            trial(command, "oversized")
+        if command in (2, 3, 4):
+            trial(command, "same-region")
+    print("Private boot plan: 46 substitutions refused before arming or unlocking")
+
+    # Every combination of the six CRM reset flags except software alone.
+    # Even a valid new plan cannot override a cold, external or mixed reset.
+    # The ordinary five command controls cover software reset separately.
+    for command in (2, 3, 4, PROVISION, RECOVER_FIRST):
+        for bits in range(64):
+            flags = bits << 26
+            if flags != SOFTWARE:
+                trial(command, "reset-history", reset_flags=flags)
+    print("Reset history: 315 unsafe reset combinations refused with causes preserved")
 
     # Restore each conflicting clock before erase, first program and a subsequent pair.
     for command in (2, 3, 4, PROVISION, RECOVER_FIRST):

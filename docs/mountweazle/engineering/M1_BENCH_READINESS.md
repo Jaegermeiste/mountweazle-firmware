@@ -404,6 +404,62 @@ Keep the stock option-programming branch unreachable. The
 [controller review](M1_FLASH_HEADROOM.md#controller-and-recovery-review)
 still governs erase sequencing, loss of access and restore decisions.
 
+### Private maintenance request admission
+
+2026-12-24 UTC · #67 and #68 · MW-SEC-01, MW-LOG-01/02, MW-CFG-01/02.
+Emulator only, based on `ff8c534`. Physical writes remain blocked.
+
+A matching command word alone could previously select settings from
+the retained mailbox. The private startup fixture now fills a separate
+plan in zero-initialized BSS before publishing the one-use command.
+It supplies boot ID, store-relative page, new generation, expected
+settings generation, length and candidate bytes. The issuer consumes
+the command and grant under interrupt masking and saves the planned
+page. Rust compares the request with the plan and prepares settings
+from the approved copy. Journals take no external payload. The slot or
+ring scan must independently agree on page and successor. The SRAM
+issuer compares the destination again before claiming the controller,
+including changes within a permitted region.
+
+Run the ARM replay above. For each build the negative controls include
+35 missing or mismatched plan fields across five commands, six settings
+substitutions (same-length valid edit or oversized input), two journal
+payloads and three in-region redirects at the C boundary. Each refusal
+requires a locked bank, no watchdog start, no key or launch, no reset
+request and unchanged synthetic storage. The stale retry supplies a
+corrected plan as well as a rewritten grant to exercise the boot latch.
+
+The reset matrix covers CRM bits 31 through 26 on the AT32F403ACCT7
+(RM 2.06 §4.3.10 p. 72). For each command the normal control uses
+software reset alone. The other 63 combinations must preserve the
+original flags and refuse even a matching plan before timed planning.
+Focused production and debug runs each refused 46 substitutions and
+315 reset cases. These are simulated register states. They do not
+establish actual reset behavior, independent reset access or power loss.
+
+The private plan requires exclusive producer ownership through reset.
+It cannot authenticate a faulty producer or prevent a producer from
+reissuing an old request. A real producer must independently establish
+identity, fresh authority and quiescence before publication. No USB
+request, retained buffer or hardware startup path populates this plan.
+
+The final full ARM replay included all 92 substitution and 630 reset
+refusals, the corrected same-boot retry, 90 late clock injections and
+retained recovery. All 18 stack reports matched the first run byte for byte.
+The private store link grew by 212 load bytes and 2,136 static bytes
+including alignment. No new stack page, allocator or USB buffer is used.
+
+| Measured on the private link | Production | Debug | Limit |
+|---|---:|---:|---:|
+| Load bytes | 93,284 | 94,892 | 131,072 |
+| Static bytes | 26,256 | 26,384 | 32,768 |
+| Maintenance stack bytes | 1,256 | 1,256 | 4,096 |
+| Startup instructions | 1,334,385 | 1,334,385 | 1,600,000 |
+| Page scan instructions | 30,973 | 30,973 | 40,000 |
+
+The maintenance peak still passes through settings validation. These
+counts cannot establish hardware latencies or real interrupt headroom.
+
 ### Isolated bench and reset path
 
 **Documented.** The [52Pi EP-0243 manual](https://wiki.52pi.com/products/power-ups/usb-digital-isolation-hub-high-speed-ep-0243/)
@@ -462,6 +518,74 @@ PC ── upstream ── EP-0243 ── downstream ┬── DAP-Link USB
    power and possible backfeed before any power cycle. Prove independent
    reset assertion and release on stock before risking loss of debug
    access. Require separate authorization for every physical write.
+
+### Independent recovery baseline
+
+For the private pre-trial stock baseline, use
+`python3 -B check_stock_backups.py --pristine ARCHIVE READ_A READ_B`.
+Use the pinned stock 1.6 archive and two independently acquired full
+CCT7 main-flash images. This stricter mode also requires all padding
+and unused sectors to be erased. The ordinary comparator allows
+retained bytes after a stock update. Never erase a difference to pass
+this check. Preserve both readings and investigate.
+
+On 2026-12-24 the seven historical manifest entries revalidated and
+both archived reads passed the strict comparison, including the guard
+and all 55 store pages. A host regression rejects matching files with
+one unexpected programmed bit in each sector tested separately and at
+four region boundaries. This verifies the saved recovery material only.
+A fresh read, verified hardware reset and demonstrated reconnect under
+reset remain open. Neither a main-flash comparison nor stock bootloader
+entry verifies option bytes or recovers a lost debug connection.
+
+### Standalone Treedix reset output
+
+2026-12-24 UTC · #67 and #68 · DAP-Link V2, HID firmware 0259.
+The operator safely ejected the G: child then the debugger. Windows
+confirmed the parent held for removal. The externally powered GW was
+switched off and separated from the probe. The EP-0243 stayed unused.
+
+The actual header is right-angled. With the connector facing the viewer,
+notch up and the PCB below it, the measured pin is in the upper row,
+third from the left. Do not transpose a top view of the solder pads
+directly onto the mating face. With power removed the operator verified
+continuity from the orange wire to the pin 15 leg (count 19, 17, 15
+on the PCB), and no continuity to ground. Confirm the physical contact
+on each unit before relying on the row orientation.
+
+Only the probe was USB powered. The meter used the four-wire SWD
+harness ground. The private helper checked a single HID interface,
+product, firmware and report lengths. It selected SWD mode, then used
+[Arm DAP_SWJ_Pins](https://arm-software.github.io/CMSIS-DAP/latest/group__DAP__SWJ__Pins.html)
+with only nRESET selected (bit 7). The pin samples were high, low,
+high. The measured unloaded levels were 3.285 V idle, 0.011 V during
+the ten-second assertion and approximately 3.3 V after release. The
+session closed normally. No target transactions were issued.
+
+**Standalone load check.** The two outer terminals of a potentiometer
+measured approximately 10 kΩ independent of shaft position. The wiper
+remained free. The meter measured pin 15 relative to SWD ground.
+
+| Condition | NRST | Windows or probe observation |
+|---|---:|---|
+| Load to ground present at USB startup | 1.643 V | MAINTENANCE storage only, no CMSIS-DAP interface |
+| Restart with load open | 3.285 V | DAPLINK and CMSIS-DAP returned |
+| Load connected after normal enumeration | ~1.64 V | Normal debugger available |
+| SWD selected, release requested for 15 seconds with load | ~1.64 V throughout | nRESET sampled high, no assertion requested |
+| Load reopened after disconnect in software | ~3.285 V | Voltage recovered |
+
+The equivalent source resistance calculated as
+`R_load × (V_open / V_loaded − 1)` is about 10 kΩ. This is consistent
+with a weak pull-up during release. A digital high alone cannot establish
+voltage. The DC test cannot identify the output circuit or rule out a
+brief transient. Starting under load may have selected maintenance mode,
+consistent with [Arm's description of reset during USB startup](https://github.com/ARMmbed/DAPLink/blob/main/docs/TROUBLESHOOTING.md).
+One observation does not establish a switching threshold. Keep the test
+load off at startup. No firmware update or GW connection was attempted.
+
+Leave NRST separate pending review of the target reset network and
+power sequencing. Actual under-reset attachment, simultaneous target
+traffic and recovery from a failed boot remain unverified.
 
 ### Offline comparison for one completed operation
 
