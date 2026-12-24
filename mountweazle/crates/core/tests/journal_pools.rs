@@ -1303,3 +1303,68 @@ fn readback_failure_leaves_the_other_pool_schedulable() {
         );
     }
 }
+
+#[test]
+fn crash_visibility_and_retirement_require_unambiguous_critical_history() {
+    use mountweazle_core::{
+        journal_pools::Archive,
+        retained::{REPORT_BYTES, Retained},
+        telemetry::ControllerLog,
+    };
+    // Seed the last committed crash directly. A lost acknowledgement can
+    // replay it, but another panic must never replace it at generation MAX.
+    let mut payload = [0; REPORT_BYTES + 4];
+    payload[..4]                    .copy_from_slice(b"MWC1");
+    payload[4..4 + CRASH_TEXT.len()].copy_from_slice(CRASH_TEXT);
+    let other: &[u8] = b"CRITICAL Rust panic later fault\r\nprobe.rs:2:1 in run\r\n";
+
+    for conflict in [false, true] {
+        for incoming in [CRASH_TEXT, other] {
+            let mut nor  = Nor::default();
+            let mut log  = ControllerLog::new(1, pools());
+            let mut copy = [0; REPORT_BYTES];
+            let     slot = Retained::empty();
+            assert!(slot.capture(incoming));
+            let first = if conflict { 1 } else { u32::MAX - 1 };
+            let last  = if conflict { 1 } else { u32::MAX };
+            record::prepare(&mut nor.pages[0], Store::Events, first, &[0; 18]).unwrap();
+            record::prepare(&mut nor.pages[1], Store::Events, last, &payload).unwrap();
+
+            for page in &mut nor.pages[..CRITICAL_PAGES] {
+                page[PAGE_BYTES - MARKER_BYTES..].fill(0);
+            }
+
+            let snapshot = log.pools.crash_snapshot(&nor, &mut copy);
+
+            if conflict {
+                assert_eq!(snapshot, Err(Error::Damaged));
+            } else {
+                assert_eq!(snapshot.unwrap(), CRASH_TEXT);
+            }
+
+            if !conflict && incoming == CRASH_TEXT {
+                assert_eq!(log.archive(&slot, &nor, &mut copy), Ok(Archive::Verified));
+                assert_eq!(log.archive(&slot, &nor, &mut copy), Ok(Archive::Empty));
+                assert_eq!(log.runtime.pop().unwrap().kind,     Kind::CrashArchived);
+                assert_eq!(slot.recover(&mut copy),             Ok(None));
+            } else {
+                let error = if conflict {
+                    Error::Damaged
+                } else {
+                    Error::FullGeneration
+                };
+
+                for _ in 0..2 {
+                    assert_eq!(log.archive(&slot, &nor, &mut copy).unwrap_err(), error);
+                    assert_eq!(slot.recover(&mut copy).unwrap().unwrap().text(), incoming);
+                }
+
+                assert_eq!(log.runtime.pop().unwrap().kind, Kind::JournalUnavailable);
+            }
+
+            assert_eq!(log.runtime.pop(),            None);
+            assert_eq!(log.pools.diagnostic_state(), State::Idle);
+            assert!(nor.starts.is_empty());
+        }
+    }
+}

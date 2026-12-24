@@ -1567,3 +1567,59 @@ The poll and maintenance stack peaks each grew by eight bytes to
 Monitor the hosted ARM step on the next push. The preceding run at
 [fd0bc58](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/51518824387)
 used 9 minutes 11 seconds of the 10-minute allowance before these extra cases.
+
+## Crash reports and settings with a compromised journal
+
+2026-12-24 UTC · #27 and #28 · MW-LOG-02, MW-CFG-01/02.
+Base `2cd44ec2c2bcc67a003e4d885206b4810d89bf66`. Test changes only.
+The firmware under test is unchanged. All pages and resets are simulated.
+
+### Retained report
+
+The ARM fixture reuses each refused history from the isolation tests.
+The damaged case contains a conflicting epoch. The exhausted case has
+already committed generation `0xffffffff`. Each starts from the same
+generation 1 settings. On the second boot the emulator supplies the same
+valid mailbox again to check retry and lost acknowledgement behavior.
+
+| Failed pool | First boot | Replay after settings activation |
+|---|---|---|
+| Critical, either failure | Refuse twice and keep every mailbox byte | Refuse again without changing the store |
+| Routine, either failure | Archive and verify critical generation 5 in slot 8 before retirement | Recognize the matching record and retire without another write |
+
+The host regression seeds an existing crash at the critical generation
+limit. A consistent ring still returns the saved text. A matching report
+can retire, while a different report stays in RAM. A conflicting history
+blocks the diagnostic snapshot and retirement even for a matching report.
+Repeated refusal emits one runtime `JournalUnavailable` and leaves both
+queues idle. No new journal write is scheduled for that warning.
+
+An unsaved report in retained RAM can be lost on power removal. Replaying
+the mailbox tests the recovery decision, not electrical retention.
+
+### Settings ownership
+
+A valid settings request returns busy while a rejected journal event
+remains queued. In a separate startup with the same damaged pages and
+no pending events, the settings writer can reserve the controller.
+Archive attempts return busy during this reservation. Compare every
+byte of the 55-page store against the expected changes to the alternate
+settings slot and, when available, the critical crash slot. Check the
+mailbox again after the settings write.
+
+The running generation remains 1 with the original SCSI settings. A new
+emulated CPU boots from the resulting pages, selects generation 2 with
+the expected UFI settings checksum and serves both synthetic storage
+interfaces. This exercises firmware selection in emulation only.
+
+### Reproduction
+
+Use the host and ARM commands in the preceding section. The host checks
+passed 545 test executions, 271 AddressSanitizer tests and 39 formatting
+tests. Line coverage was 99.68% and branch coverage was 94.14%.
+
+All 18 linked ARM profiles passed. Production and debug each passed
+four degraded startup trials and four activation boots. Both measured
+285,366 of 320,000 Thumb instructions for the longest archive scan in
+the store SCSI profile. The journal turn remained at 37,539 of 40,000.
+No measured stack peak changed from the preceding isolation replay.

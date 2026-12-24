@@ -232,6 +232,11 @@ On a history conflict or exhausted generation, retain the event in RAM
 and give the healthy queue a turn. Controller faults still stop writes.
 The private replay covers both directions with synthetic pages only.
 
+2026-12-24 UTC · #27 and #28 · [Crash reports and settings](engineering/M1_FLASH_HEADROOM.md#crash-reports-and-settings-with-a-compromised-journal).
+An unusable critical journal leaves a new crash in RAM. Routine journal
+failure still permits critical archival. In the emulator, settings can
+commit when the owner is idle and activate on the next boot.
+
 The local #52 drafts cover settings, error recovery and backups with four
 illustrations. Review these against the supported build before publication.
 For #11, reconcile the durable results with #26 and #29 before exit review.
@@ -280,8 +285,8 @@ take longer per task. Issue estimates are independent judgments. Record
 scope changes separately before revising this baseline.
 
 No further cable changes or elevation are scheduled for the current
-SRAM plan. Next, verify retained crash reporting and settings behavior with a
-damaged or exhausted journal pool. If a live Flux comparison
+SRAM plan. Next, reconcile the remaining #27 and #28 durable target checks with
+the #11 exit evidence before authorizing any physical writes. If a live Flux comparison
 is needed, budget one additional connection and safe eject.
 Two further subtasks (#27 and #28) may require
 operator power cycling with USB already disconnected. Any flash work

@@ -62,6 +62,12 @@ def verify_split(build, app, linked, base, capacity, ram, ram_bytes, *, writable
             for blocked, snapshot in siblings:
                 exercise(image, linked, base, capacity, ram, ram_bytes, 0, peaks, profile,
                          False, False, snapshot, restart=(1, crc32(emulate_store.SCSI)), blocked=blocked)
+                updated = exercise(image, linked, base, capacity, ram, ram_bytes, 0, peaks, profile,
+                                   False, False, snapshot, restart=(1, crc32(emulate_store.SCSI)),
+                                   degraded=blocked)
+                exercise(image, linked, base, capacity, ram, ram_bytes, 1, peaks, profile,
+                         False, False, updated, restart=(2, crc32(emulate_store.UFI)), degraded=blocked)
+            print("Degraded journals: four crash and settings trials plus four activation boots passed")
             print("Foreground isolation: four same-boot sibling commits and USB checks passed")
             # Each exercise creates a new CPU and RAM. Include restart stack
             # peaks in the writing scenario and keep its saved NOR untouched.
@@ -88,7 +94,7 @@ def verify_split(build, app, linked, base, capacity, ram, ram_bytes, *, writable
           f"{linked['_thread_stacktop'] - linked['_thread_stackbottom']} B")
 
 
-def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, profile, writable, diagnostic_ram, saved, restart=None, archive=None, reset_flags=0, blocked=None):
+def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, profile, writable, diagnostic_ram, saved, restart=None, archive=None, reset_flags=0, blocked=None, degraded=None):
     ufi = selector == 1
     cpu = uc.Uc(uc.UC_ARCH_ARM, uc.UC_MODE_THUMB | uc.UC_MODE_MCLASS)
     cpu.ctl_set_cpu_model(arm.UC_CPU_ARM_CORTEX_M4)
@@ -623,6 +629,12 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, pro
             assert store_turn(6, emulate_store.MAILBOX, False) == crc
             store_usb()
             assert cpu.mem_read(emulate_store.NOR, len(saved)) == saved
+            if degraded is not None:
+                pages = emulate_store.degraded_replay(cpu, linked["MW_STORE_RETAINED"], store_turn,
+                                                       degraded, saved, generation == 2)
+                store_usb()
+                assert cpu.mem_read(end, 5) == b"GUARD"
+                return pages
             if blocked is not None:
                 emulate_store.sibling_replay(cpu, store_turn, blocked, saved)
                 store_usb()

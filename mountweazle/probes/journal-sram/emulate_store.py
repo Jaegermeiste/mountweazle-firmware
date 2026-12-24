@@ -72,6 +72,10 @@ def sibling_replay(cpu, invoke, blocked, saved):
     until_refusal(blocked)
     assert cpu.mem_read(NOR, len(saved)) == saved
     assert invoke(0, MAILBOX, True) == pending
+    # The rejected queue is still nonempty. A valid request must wait.
+    cpu.mem_write(MAILBOX, struct.pack("<II", 1, len(UFI)) + UFI)
+    assert invoke(2, MAILBOX, False) == 4
+    assert cpu.mem_read(NOR, len(saved)) == saved
     until_refusal(healthy)
     after = cpu.mem_read(NOR, len(saved))
     start = slot * PAGE
@@ -200,12 +204,15 @@ def restart_cases(saved):
 ARCHIVE_LIMIT = 320_000
 
 
+def crash_record(generation):
+    payload = b"MWC1" + b"CRITICAL Rust panic fixture\r\nsynthetic fault\r\n".ljust(192, b"\0")
+    body = b"MWEV" + committed(payload, generation)[4:-6]
+    return payload + struct.pack("<I", zlib.crc32(payload)), body + struct.pack("<IH", zlib.crc32(body), 0)
+
+
 def archive_cases(saved):
     """Reconstruct warm resets in a full critical ring after generation five."""
-    payload = b"MWC1" + b"CRITICAL Rust panic fixture\r\nsynthetic fault\r\n".ljust(192, b"\0")
-    mailbox = payload + struct.pack("<I", zlib.crc32(payload))
-    body = b"MWEV" + committed(payload, 6)[4:-6]
-    target = body + struct.pack("<IH", zlib.crc32(body), 0)
+    mailbox, target = crash_record(6)
     start = 9 * PAGE
     previous = saved[start:start + PAGE]
     assert int.from_bytes(previous[8:12], "little") == 2
@@ -242,3 +249,44 @@ def archive_replay(cpu, address, invoke, case):
     assert cpu.mem_read(address, 4) == bytes(4)
     assert archive() == 1
     assert cpu.mem_read(NOR, len(expected)) == expected
+
+
+def degraded_replay(cpu, address, invoke, blocked, saved, activated):
+    """Exercise independent settings ownership and retained crash recovery."""
+    mailbox, target = crash_record(5)
+    expected = bytearray(saved)
+    cpu.mem_write(address, mailbox)
+
+    if blocked == 3:
+        # There is no safe destination. Repeated discovery cannot retire RAM.
+        for _ in range(2):
+            assert invoke(7, MAILBOX, False) == 5
+            assert cpu.mem_read(address, len(mailbox)) == mailbox
+            assert cpu.mem_read(NOR, len(saved)) == saved
+    else:
+        # Critical slot zero is oldest. On reboot replay the same report
+        # as if its retirement acknowledgement had been lost.
+        if activated:
+            assert expected[8 * PAGE:9 * PAGE] == target
+        expected[8 * PAGE:9 * PAGE] = target
+        archive_replay(cpu, address, invoke, (mailbox, expected, activated))
+
+    retained = cpu.mem_read(address, len(mailbox))
+    if not activated:
+        cpu.mem_write(MAILBOX, struct.pack("<II", 1, len(UFI)) + UFI)
+        assert invoke(2, MAILBOX, False) == 2
+        assert invoke(7, MAILBOX, False) == 4
+        for _ in range(BODY_STEPS + 6):
+            status = invoke(1, MAILBOX, False)
+            if status == 3:
+                break
+            assert status == 2
+        else:
+            raise AssertionError("settings writer did not finish")
+        expected[PAGE:2 * PAGE] = committed(UFI, 2)
+
+    assert cpu.mem_read(address, len(mailbox)) == retained
+    assert cpu.mem_read(NOR, len(saved)) == expected
+    assert invoke(5, MAILBOX, False) == (2 if activated else 1)
+    assert invoke(6, MAILBOX, False) == zlib.crc32(UFI if activated else SCSI)
+    return cpu.mem_read(NOR, len(saved))

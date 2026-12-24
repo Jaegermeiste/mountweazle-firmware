@@ -1,12 +1,12 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-24 · #52 reviewed the hosted ARM emulator timeout. Only runner time changes. No changes to firmware, user procedures or supported hardware.",
+  "review": "2026-12-24 · #52 reviewed crash retention and settings recovery tests against hardware setup and backup guidance. No new user command, physical write support or changes to the local guide drafts.",
   "reviewed": {
     "artwork": "bda08df1d435747f2b2635a0729b49d41055b45b0c28782e94e590afa62bd848",
-    "engineering": "036fe1dcf4021cf2d3e95979a685045c3edb336f853e80a23dae8246dd0fdc2d",
+    "engineering": "05aa88a0456cbfb50720ca51d5b9d947e1020f4ae216518187709aa412b34dd5",
     "firmware": "76819b4792f10f122cfa68aaf6c9d6773dfccd6098a579fdec3a2d7e7760e615",
     "project and support": "8e24b53c2d5697062bad4a3f904adc2f568e03baed5efad50798df6e45d7c149",
-    "tools and delivery": "0d96e53ff81da2b72cf24bc55ba0dacd87bb71765b73f9c37036f2357e2fecb7",
+    "tools and delivery": "8a6ad9517849a2ff76ab166554e39e21408bf043a4a21584d985873db38d3876",
     "wiki": "ded6bc0a3078acd653a69e6ec1d8bc2c94809805"
   },
   "media": {
