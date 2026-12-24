@@ -164,7 +164,7 @@ Follow upstream firmware version, suffix `-mw.N`; prerelease `-dev`, `-alpha.N`,
 
 Track under MW-SEC-01, MW-DIST-01/02/03 and ADR-020 with
 [release engineering](https://github.com/Jaegermeiste/mountweazle-firmware/issues/45)
-and [independent M6 review](https://github.com/Jaegermeiste/mountweazle-firmware/issues/16).
+and [independent M8 review](https://github.com/Jaegermeiste/mountweazle-firmware/issues/16).
 This is a plan. No release SBOM or attestation is claimed.
 
 1. **M1 inventory.** Start from the dependency inventory above, both Cargo
@@ -173,12 +173,12 @@ This is a plan. No release SBOM or attestation is claimed.
    compiled into each image, redistributed host files and build-only inputs.
    Reconcile vendored C and compiler runtime objects against maps and link
    logs. A package-manager list alone misses these inputs.
-2. **M2–M5 changes.** For every dependency or packaging change record
+2. **M2–M7 changes.** For every dependency or packaging change record
    supplier, name, version or source revision, license and notice location,
    digest, identifiers where available, relationships and affected outputs.
    Review advisories, unexpected additions and removed components. Keep
    unresolved origin or licensing questions open. Repeat per variant.
-3. **Before M6 publication.** Generate a machine-readable software bill of
+3. **Before M8 publication.** Generate a machine-readable software bill of
    materials (SBOM) per distributable using a pinned SPDX JSON schema and
    validated generator. Include each image and archive digest, with a separate
    build-input inventory. Reconcile the unpacked archive, actual linked bytes,

@@ -265,7 +265,8 @@ Physical qualification and any decision to reinitialize remain separate.
 A late USB or DMA clock change reached the first simulated key attempt in
 18 cases. Rechecking at issue time stopped all 18 in a temporary build.
 [Bug #72](https://github.com/Jaegermeiste/mountweazle-firmware/issues/72)
-under #67 blocks both tasks pending publication and verification.
+under #67 closed after [hosted verification](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/51653754143)
+at `7cc1b7c`. The hardware checks in #67 and #68 remain open.
 The [integrated probe](engineering/M1_BENCH_READINESS.md#per-operation-ownership-regression)
 passed 90 clock injections and the full ARM replay locally. The original
 issuer failed the same 90 checks.
@@ -276,7 +277,7 @@ and independent reset recovery remain unqualified. No hardware activity.
 
 [M1 acceptance](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11#issuecomment-8013345116)
 closed #24 and #25 for private testing. Production USB identity qualification
-can start upon allocation and blocks release under [M6 #66](https://github.com/Jaegermeiste/mountweazle-firmware/issues/66).
+can start upon allocation and blocks release under [M8 #66](https://github.com/Jaegermeiste/mountweazle-firmware/issues/66).
 The [joint settings and journal simulation](engineering/M1_FLASH_HEADROOM.md#shared-controller-simulation)
 completes the initial load comparison for #27.
 

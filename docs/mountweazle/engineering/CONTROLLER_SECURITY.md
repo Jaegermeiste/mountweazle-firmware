@@ -57,7 +57,7 @@ extend coverage as modules arrive. They do not move the M1 requirement.
 | [M3](https://github.com/Jaegermeiste/mountweazle-firmware/issues/13#issuecomment-7890115293) | Flux, codecs, generation, passive metadata and cache provenance |
 | [M4](https://github.com/Jaegermeiste/mountweazle-firmware/issues/14#issuecomment-7890117298) | Write and format interruption, protection, partial effects and verification |
 | [M5](https://github.com/Jaegermeiste/mountweazle-firmware/issues/15#issuecomment-7890118558) | Release, ownership transfer, maintenance and legacy safety |
-| [M6](https://github.com/Jaegermeiste/mountweazle-firmware/issues/16#issuecomment-7890119550) | All paths, residual findings, update recovery and release artifact integrity |
+| [M8](https://github.com/Jaegermeiste/mountweazle-firmware/issues/16#issuecomment-7890119550) | All paths, residual findings, update recovery and release artifact integrity |
 
 Reapply the review when deferred formats or platforms enter active scope.
 Physical evidence always requires separate authorization.

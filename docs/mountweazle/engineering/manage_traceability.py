@@ -88,7 +88,15 @@ def plan(doc, packages):
                             refs=refs, adrs=[], labels=['type:architecture'], blocks=[])
         objects[f'verify-{mid}'] = dict(title=f'{mid}: verify the documented exit gate',
             milestone=mid, kind='verification', refs=refs, adrs=[], labels=['type:verification'], blocks=[])
-    objects['verify-M6']['refs'].extend(['MW-SYS-01', 'MW-USB-05'])
+    # Rehearsals reference requirements without transferring final acceptance.
+    reviews = {
+        'M6': ['MW-ENG-06', 'MW-ENG-04', 'MW-DIST-02', 'MW-DIST-03'],
+        'M7': ['MW-TST-02', 'MW-DIST-02', 'MW-DIST-03', 'MW-REL-02'],
+        'M8': ['MW-SYS-01', 'MW-USB-05'],
+    }
+    for mid, refs in reviews.items():
+        objects[mid]['refs'].extend(refs)
+        objects['verify-' + mid]['refs'] = objects[mid]['refs'].copy()
     for line in packages.read_text().splitlines():
         mid, slug, title, refs, adrs, labels, blocks = line.split('|')
         if slug in objects:
@@ -102,6 +110,9 @@ def plan(doc, packages):
             actual = requirements[ref]['milestone']
             if actual != mid and (slug, ref) not in {
                     ('production-pid', 'MW-USB-05'), ('windows', 'MW-SYS-01'),
+                    ('profile-tools', 'MW-ENG-06'), ('profile-tools', 'MW-ENG-04'),
+                    ('profiling', 'MW-ENG-06'), ('profiling', 'MW-ENG-04'),
+                    ('alpha-guide', 'MW-DIST-03'), ('beta-guide', 'MW-DIST-03'),
                     ('future-platform', 'MW-SYS-03')}:
                 raise ValueError(f'Inconsistent milestone for {slug} / {ref}')
         objects[slug] = dict(title=f'{mid}: {title}', milestone=mid, kind='work',
@@ -115,8 +126,8 @@ def plan(doc, packages):
         # Registry qualification can start on assignment, independently of M5.
         if item['kind'] == 'work' and mid not in ('M0', 'F1') and key != 'production-pid':
             item['blocks'].append('verify-M'+str(int(mid[1])-1))
-        if key == 'verify-M6':
-            item['blocks'].append('verify-M5')
+        if item['kind'] == 'verification' and mid in reviews:
+            item['blocks'].append(f'verify-M{int(mid[1:])-1}')
     active, visited = set(), set()
     def visit(key):
         if key in active:
@@ -147,7 +158,7 @@ def issue_body(key, item, requirements, roadmap, ids=None):
     mid = item['milestone']
     extra = {
         'stock': f'**Recorded partial evidence:** [stock production/debug build record]({doc_link(EVIDENCE)}), baseline `e6396e9` and upstream sync PR #1. Native build, timing regression and approved recovery remain open.',
-        'native': 'M3 assesses native reads and media changes. Full write/format acceptance for MW-SYS-01 continues in M4 and M6.',
+        'native': 'M3 assesses native reads and media changes. Full write/format acceptance for MW-SYS-01 continues in M4 and M8.',
         'verify-M0': f'**Partial evidence:** [stock build and verified artifacts]({doc_link(EVIDENCE)}). Mixed-link, recovery constraints, resource budgets and the CI skeleton remain open.',
         'verify-M1': 'Complete diagnostic LUN, logs, atomic configuration and fallback before the synthetic identity acceptance experiment.',
         'production-pid': 'Private M1 evidence covers the test identity only. Verify the approved allocation, collision review, serial stability and LUN reattachment before release.',
@@ -207,6 +218,7 @@ def main():
 PROJECT_QUERY = '''query { viewer { id login projectsV2(first:100) { totalCount nodes { id number title url public closed } } }
 repository(owner:"Jaegermeiste",name:"mountweazle-firmware") { id viewerPermission } }'''
 SELECT = {
+    'Priority': ['High','Normal','Low'],
     'Status': ['Backlog','Ready','In Progress','In Review','Verification','Done'],
     'Target release': ['V1','Future'],
     'Verification status': ['Not Started','Planned','In Progress','Passed','Failed','Blocked','Not Applicable'],
@@ -242,18 +254,30 @@ def batch(name, kind, entries, fields, size=20):
         print(f'{name}: {start+len(part)}/{len(entries)}', flush=True)
 
 def project_data(pid):
-    return graph('''query($id:ID!) { node(id:$id) { ... on ProjectV2 {
+    query = '''query($id:ID!, $after:String) { node(id:$id) { ... on ProjectV2 {
       id public url fields(first:100) { nodes { ... on ProjectV2FieldCommon { id name }
               ... on ProjectV2SingleSelectField { options { id name color description } } } }
       views(first:100) { nodes { id name layout filter } }
-      items(first:60) { totalCount nodes { id content { ... on Issue { id } ... on PullRequest { id } }
+      items(first:60, after:$after) { totalCount pageInfo { hasNextPage endCursor } nodes { id content { ... on Issue { id } ... on PullRequest { id } }
         fieldValues(first:30) { nodes {
           ... on ProjectV2ItemFieldSingleSelectValue { field { ... on ProjectV2FieldCommon { id } } }
           ... on ProjectV2ItemFieldTextValue { field { ... on ProjectV2FieldCommon { id } } }
         } }
       } }
       repositories(first:100) { nodes { id nameWithOwner } }
-    } } }''', id=pid)['node']
+    } } }'''
+    project = graph(query, id=pid)['node']
+    items = project['items']
+    while items['pageInfo']['hasNextPage']:
+        cursor = items['pageInfo']['endCursor']
+        page = graph(query, id=pid, after=cursor)['node']['items']
+        if not page['nodes'] or page['pageInfo']['endCursor'] == cursor:
+            raise ValueError('Project pagination did not advance')
+        items['nodes'].extend(page['nodes'])
+        items['pageInfo'] = page['pageInfo']
+    if len({item['id'] for item in items['nodes']}) != items['totalCount']:
+        raise ValueError('Project changed during inventory. Repeat the audit.')
+    return project
 
 def indexed(items, name):
     result = {}
@@ -323,7 +347,7 @@ def operate(doc, requirements, roadmap, objects, mapping_path, apply, repo_only,
             prerequisite = ('V1 sequencing is independent of this deferred backlog. Qualify prerequisites per capability.'
                 if mid=='F1' else 'Pin the fork and establish the stock baseline.' if mid=='M0'
                 else f'Entry requires review of the documented M{int(mid[1])-1} exit evidence. Earlier research remains within the roadmap’s permitted scope.')
-            refs = ', '.join(r['test'] for r in requirements.values() if r['milestone']==mid)
+            refs = ', '.join(requirements[ref]['test'] for ref in objects[mid]['refs'])
             description = (f'{scope}\n\nPrerequisites and entry: {prerequisite}\n\n'
                            f'Applicable verification: {refs}. Review the exit gate and evidence explicitly.\n\n'
                            f'{doc_link("ROADMAP.md")}\n{doc_link("TEST_PLAN.md")}')
@@ -423,8 +447,6 @@ def operate(doc, requirements, roadmap, objects, mapping_path, apply, repo_only,
                 mutation('createProjectV2Field','CreateProjectV2FieldInput',config,'projectV2Field { __typename }')
         data = project_data(pid)
         fields = indexed(data['fields']['nodes'],'name')
-        if len(data['items']['nodes']) != data['items']['totalCount']:
-            raise ValueError('Project item inventory exceeds current audit pagination')
         existing = {i['content']['id']:i['id'] for i in data['items']['nodes'] if i['content'] and 'id' in i['content']}
         pull = api(BASE+'/pulls/1')
         if not pull['merged'] or pull['merge_commit_sha'] != 'e6396e9ca5fa8b58b8bfbb76805443cc215c339c':
@@ -540,6 +562,7 @@ def operate(doc, requirements, roadmap, objects, mapping_path, apply, repo_only,
         raise ValueError(f'Remote coverage or relationship gaps: {missing}')
     print(f'Post-creation audit passed: {len(previous)} issues, {dependency_count} native dependencies, '
           f'{data["items"]["totalCount"]} project items, {len(data["views"]["nodes"])} views.',flush=True)
+    return record
 
 if __name__ == '__main__':
     main()

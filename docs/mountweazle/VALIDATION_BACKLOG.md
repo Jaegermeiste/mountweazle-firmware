@@ -17,8 +17,8 @@
 | EXP-13 | PC codec detection confidence, weak/duplicate ID handling, track buffer size and recovery/host deadline | M3 |
 | EXP-14 | Sector-local magnetic write vs whole-track RMW preservation, independent verify, WP/change race, Windows full/quick formatting | M4 |
 | EXP-15 | Safe host release procedure across affected LUNs; mode transition reenum if needed; raw safety enforcement vs original command coverage | M5 |
-| EXP-16 | Flash batching/wear/erase stall and power-loss journal/config/command commit behavior; crash capture limitations | M1–M6 |
-| EXP-17 | Public VID/PID authorization, project name clearance as needed, exact MIT original-contribution notice/owner, upstream numeric version compatibility | M6 |
+| EXP-16 | Flash batching/wear/erase stall and power-loss journal/config/command commit behavior; crash capture limitations | M1–M8 |
+| EXP-17 | Public VID/PID authorization, project name clearance as needed, exact MIT original-contribution notice/owner, upstream numeric version compatibility | M8 |
 | EXP-18 | Linux/macOS behavior of storage, diagnostics, native mounting and safe release; exploratory only V1 | F1 |
 
 Proposed additions from the [external UFI review](EXTERNAL_UFI_REVIEW.md#test-inventory-and-proposed-regressions):

@@ -100,7 +100,7 @@ Treat exhaustion of the stock application slot by V1 as likely. Even compact
 production uses 40,748 of 49,152 bytes (82.9%), debug 42,356 (86.2%).
 Existing helpers leave only 5,340/3,732 B. Finishing M1, M2 ownership,
 POST and scheduling, M3 codecs and cache, M4 verification and formatting,
-M5 live maintenance and M6 fixes all share the remaining margin. Legacy code
+M5 live maintenance and M8 fixes all share the remaining margin. Legacy code
 already present must not be counted twice. Host tests and documentation add
 no target bytes. The [roadmap](../ROADMAP.md) does not supply linked sizes
 for future modules. F1 is separate. Re-link after each integration and

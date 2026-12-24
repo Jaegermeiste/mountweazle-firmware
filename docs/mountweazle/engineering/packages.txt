@@ -24,9 +24,13 @@ M4|format|Implement bounded physical formatting and defect reporting|SCSI-02 FS-
 M5|ownership|Implement safe host release and legacy personality transitions|LEG-02 LEG-03|001 009|type:feature,area:legacy,data-integrity|write
 M5|legacy|Qualify the preserved Greaseweazle command surface|LEG-01|001 009|type:feature,area:legacy|ownership
 M5|maintenance|Implement committed live maintenance and configuration activation|CFG-03 MNT-01 MNT-02 MNT-03 MNT-04 MNT-05|012 013 014 018|type:feature,area:configuration,data-integrity|atomic diag ownership
-M6|windows|Qualify the full Windows interoperability matrix|TST-02 SYS-01|002 022|type:verification,area:host,hardware-validation|native format legacy maintenance
-M6|production-pid|Qualify the production USB identity before release|USB-05|004|type:verification,area:usb,hardware-validation|cdc
-M6|release|Prepare versioned, attributable release evidence|SYS-04 DIST-02 DIST-03|020 021 022|type:documentation,area:release|windows license production-pid
+M6|profile-tools|Prepare profiler improvements for PGO training|ENG-06 ENG-04|019|type:research,area:build|resources
+M6|profiling|Evaluate firmware profiling and profile-guided optimization|ENG-06 ENG-04|019|type:research,area:build|profile-tools
+M6|alpha-guide|User guide — Explain Alpha limitations and recovery|DIST-03|021|type:documentation,area:release|
+M7|beta-guide|User guide — Rehearse Beta upgrade and rollback|DIST-03|021|type:documentation,area:release|
+M8|windows|Qualify the full Windows interoperability matrix|TST-02 SYS-01|002 022|type:verification,area:host,hardware-validation|native format legacy maintenance
+M8|production-pid|Qualify the production USB identity before release|USB-05|004|type:verification,area:usb,hardware-validation|cdc
+M8|release|Prepare versioned, attributable release evidence|SYS-04 DIST-02 DIST-03|020 021 022|type:documentation,area:release|windows license production-pid
 F1|future-codec|Extend codec registration for non-PC formats|MED-07|005 022|type:feature,area:media|codecs
 F1|future-reconstruct|Explore archival reconstruction with explicit provenance|INT-07|007 022|type:research,area:integrity|cache
 F1|future-fs|Explore read-only foreign translation and authorized offline repair|FS-04 FS-05|010 022|type:research,area:media|metadata

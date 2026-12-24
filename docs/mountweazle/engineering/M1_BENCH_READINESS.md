@@ -30,7 +30,7 @@ authorized by this review.
 | T-USB-01 | #24 closed. [BOT cases and endpoint recovery](M1_SPLIT_USB.md#m1-bot-acceptance-review-and-integrated-timing-method) cover the M1 boundary. |
 | T-USB-02 | #29 experiment accepted. [Windows observations](M1_DIRECT_IDENTITY.md) include occupied letters, sleep and restart. Preserve the 1.2 MB format failure, generic fallback and UFI Code 28. Close after #26. |
 | T-USB-03 | #25 closed for private M1. [Concurrent traffic and Flux separation](M1_SPLIT_USB.md#cdc-fallback-and-flux-protocol-isolation) do not qualify every release command. |
-| T-USB-05 | Private identity only. Production authorization and collision review remain with [M6 #66](https://github.com/Jaegermeiste/mountweazle-firmware/issues/66). |
+| T-USB-05 | Private identity only. Production authorization and collision review remain with [M8 #66](https://github.com/Jaegermeiste/mountweazle-firmware/issues/66). |
 | T-SCSI-01 | #24 closed. Retain the [command matrix](M1_COMMANDS.md) and the distinction between host traces and emulated paths. |
 | T-DIAG-01 | #26 SRAM scope accepted. Carry early status, logs and fallback forward. Do not claim the first identity tests used durable storage. |
 | T-DIAG-02 | Letterless, opt-in and disabled-volume recovery exercised. Check the recovered policy against the selected settings generation after restart. |
