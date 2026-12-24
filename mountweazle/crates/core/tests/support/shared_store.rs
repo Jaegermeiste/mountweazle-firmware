@@ -757,3 +757,85 @@ fn editor_and_rollback_survive_each_shared_controller_cut() {
         Err(ChangeError::Save(Error::Stale))
     );
 }
+
+// Construct both backup envelopes without calling the current exporter.
+fn portable_image(version: u16, payload: &[u8]) -> Vec<u8> {
+    let mut bytes = b"MWBK".to_vec();
+    bytes.extend(version.to_le_bytes());
+    bytes.extend((payload.len() as u16).to_le_bytes());
+    bytes.extend([0x5a; 12]);
+    bytes.extend(42u32.to_le_bytes());
+    bytes.extend(payload);
+    bytes.extend(record::checksum(&bytes).to_le_bytes());
+    bytes
+}
+
+#[test]
+fn portable_upgrade_uses_local_generation_and_preserves_each_source() {
+    for version in [1, 2] {
+        let mut device =  Device::new(4, 41);
+        let     page   = &mut device.nor.pages[0];
+        settings::validate(ORIGINAL, &LIMITS)
+            .unwrap()
+            .prepare(page, 7)
+            .unwrap();
+        page[MARKER..].fill(0);
+        let mut image        = [0; PAGE_BYTES];
+        let mut writer       = Writer::new(&mut image, NonZeroU32::new(3).unwrap());
+        let     source       = portable_image(version, EDITED);
+        let     invalid      = portable_image(version, b"[system]\nschema_version=99\n");
+        let     import_error = |problem| {
+            ChangeError::Backup(snapshot::Error::Invalid(settings::Invalid {
+                line: 2,
+                problem,
+            }))
+        };
+        assert_eq!(
+            writer.prepare_portable(device.slots(), Some(7), &invalid, &LIMITS),
+            Err(import_error(settings::Problem::Unsupported))
+        );
+        assert_eq!(
+            writer.prepare_portable(device.slots(), Some(7), &portable_image(3, EDITED), &LIMITS),
+            Err(ChangeError::Backup(snapshot::Error::Format))
+        );
+        assert!(matches!(
+            writer.prepare_portable(device.slots(), Some(7), &source, &[Some(2..=4), None]),
+            Err(ChangeError::Backup(snapshot::Error::Invalid(_)))
+        ));
+        assert_eq!(
+            writer.prepare_portable(device.slots(), Some(42), &source, &LIMITS),
+            Err(ChangeError::Save(Error::Stale))
+        );
+        assert!(!writer.reserved());
+        let origin = writer
+                         .prepare_portable(device.slots(), Some(7), &source, &LIMITS)
+                         .unwrap();
+        assert_eq!(
+            origin,
+            snapshot::Origin {
+                controller: [0x5a; 12],
+                generation: 42
+            }
+        );
+        assert_eq!(
+            writer.prepare_portable(device.slots(), Some(7), &source, &LIMITS),
+            Err(ChangeError::Save(Error::Busy))
+        );
+        assert!(device.nor.starts.is_empty());
+        complete_change(&mut device, &mut writer, 8, ORIGINAL, EDITED);
+        assert_eq!(source, portable_image(version, EDITED));
+        let mut fresh    = [0; PAGE_BYTES];
+        let     exported = snapshot::export(device.slots(), UID, &LIMITS, &mut fresh).unwrap();
+        assert_eq!(&exported[4..6], &2u16.to_le_bytes());
+        let local = snapshot::import_same_controller(exported, UID, &LIMITS).unwrap();
+        assert_eq!(local.origin.generation, 8);
+        assert_eq!(
+            local.candidate,
+            settings::validate(EDITED, &LIMITS).unwrap()
+        );
+        assert!(snapshot::import_same_controller(&source, UID, &LIMITS).is_err());
+    }
+}
+
+#[path = "schema_review.rs"]
+mod schema_review;

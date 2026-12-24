@@ -1,12 +1,12 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-24 · #52 reviewed explicit editor saves, rollback and interrupted startup simulations. No change to stock firmware, public hardware setup or supported user workflow.",
+  "review": "2026-12-24 · #52 reviewed schema review, portable backups, journal recovery and local settings guide drafts. No change to stock firmware, public hardware setup or supported user workflow.",
   "reviewed": {
     "artwork": "bda08df1d435747f2b2635a0729b49d41055b45b0c28782e94e590afa62bd848",
-    "engineering": "50be3d6ab424a20e4715db418a599fae645d7145cba3fe79038ebfec84d6278e",
-    "firmware": "22d82211d6c5e094174cdb13ffb5be3f95f5bf762b8c1e8e6272da5b13d0dc58",
+    "engineering": "f080c8f4ef16980773ac017b1d75f0375c6fd901523d559cd5aabf65932f6e0a",
+    "firmware": "80e32f3951f92a842ea3e6042cbf844e3605250f317009253aac2f587813390a",
     "project and support": "8e24b53c2d5697062bad4a3f904adc2f568e03baed5efad50798df6e45d7c149",
-    "tools and delivery": "546a38a2fc780b14af7cde680f2f156bdd6ed60341ce57184fe84e82641e8e99",
+    "tools and delivery": "81732c328547e139c6ec66879831a5741dd63d4455c45f4789e410ab1cd4abf8",
     "wiki": "ded6bc0a3078acd653a69e6ec1d8bc2c94809805"
   },
   "media": {

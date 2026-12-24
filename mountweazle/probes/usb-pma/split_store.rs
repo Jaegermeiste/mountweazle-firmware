@@ -9,8 +9,9 @@ use mountweazle_core::{
     events::Kind,
     flash_layout::{JOURNAL_LIMIT, Plan, Region, STORE_BASE, STORE_PAGES},
     flash_service::{Completion, Fault, Flash, Operation, State},
-    journal_pools::JournalFlash,
+    journal_pools::{Archive, JournalFlash},
     record::{MARKER_BYTES, PAGE_BYTES},
+    retained::{REPORT_BYTES, Retained},
     settings::{self, Limits},
     settings_writer::Writer,
 };
@@ -235,6 +236,31 @@ struct Request {
     data    : Page,
 }
 
+// The emulator seeds this mailbox independently of initialized controller RAM.
+// Never issued by a USB request. Archive only during exclusive startup.
+#[unsafe(no_mangle)]
+static MW_STORE_RETAINED: Retained = Retained::empty();
+
+fn startup_archive(store: &mut Owner, log: &mut ControllerLog) -> u32 {
+    if store.quarantined || store.writer.reserved() {
+        return BUSY;
+    }
+
+    let view = View {
+        device  : &mut store.device,
+        settings: false,
+    };
+    let scratch = (&mut store.journal[..REPORT_BYTES]).try_into().unwrap();
+
+    match log.archive(&MW_STORE_RETAINED, &view, scratch) {
+        Ok(Archive::Empty)                              => IDLE,
+        Ok(Archive::Pending)                            => PENDING,
+        Ok(Archive::Verified)                           => COMMITTED,
+        Err(mountweazle_core::persistence::Error::Busy) => BUSY,
+        Err(_)                                          => REJECTED,
+    }
+}
+
 /// Synthetic scheduler entry, called between USB turns with IRQs restored.
 /// Test event injection uses the same log as real USB observations.
 #[unsafe(no_mangle)]
@@ -253,6 +279,7 @@ extern "C" fn mw_store_poll(
         4     => log.emit(Kind::BotReset),
         5     => return store.generation,
         6     => return mountweazle_core::record::checksum(store.active),
+        7     => return startup_archive(store, log),
         _     => return 0,
     }
 

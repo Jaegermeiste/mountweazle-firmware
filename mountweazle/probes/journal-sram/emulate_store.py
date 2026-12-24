@@ -146,3 +146,52 @@ def restart_cases(saved):
             snapshot[start:start + PAGE] = body[:cut] + erased[cut:]
             generation, payload = after if cut == PAGE else prior
             yield snapshot, generation, zlib.crc32(payload)
+
+
+# Exclusive startup scans four critical pages for duplication and destination.
+# The smaller foreground limit still applies to each actual write turn.
+ARCHIVE_LIMIT = 320_000
+
+
+def archive_cases(saved):
+    """Reconstruct warm resets in a full critical ring after generation five."""
+    payload = b"MWC1" + b"CRITICAL Rust panic fixture\r\nsynthetic fault\r\n".ljust(192, b"\0")
+    mailbox = payload + struct.pack("<I", zlib.crc32(payload))
+    body = b"MWEV" + committed(payload, 6)[4:-6]
+    target = body + struct.pack("<IH", zlib.crc32(body), 0)
+    start = 9 * PAGE
+    previous = saved[start:start + PAGE]
+    assert int.from_bytes(previous[8:12], "little") == 2
+    expected = saved.copy()
+    expected[start:start + PAGE] = target
+    for erased in (0, PAGE // 2, PAGE):
+        torn = saved.copy()
+        torn[start:start + erased] = b"\xff" * erased
+        yield torn, (mailbox, expected, False)
+    for written in (PAGE // 2, PAGE - 2, PAGE - 1, PAGE):
+        torn = saved.copy()
+        torn[start:start + PAGE] = target[:written].ljust(PAGE, b"\xff")
+        yield torn, (mailbox, expected, written == PAGE)
+
+
+def archive_replay(cpu, address, invoke, case):
+    mailbox, expected, durable = case
+    cpu.mem_write(address, mailbox)
+
+    def archive():
+        return invoke(7, MAILBOX, False)
+
+    if not durable:
+        status = archive()
+        assert status == 2, status
+        assert invoke(2, MAILBOX, False) == 4  # settings cannot seize the controller
+        for _ in range(6):
+            if invoke(1, MAILBOX, True) == 1:
+                break
+        else:
+            raise AssertionError("critical archive did not complete")
+        assert cpu.mem_read(address, len(mailbox)) == mailbox
+    assert archive() == 3  # verify before retiring, even after a lost callback
+    assert cpu.mem_read(address, 4) == bytes(4)
+    assert archive() == 1
+    assert cpu.mem_read(NOR, len(expected)) == expected

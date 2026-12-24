@@ -51,6 +51,12 @@ def verify_split(build, app, linked, base, capacity, ram, ram_bytes, *, writable
                 exercise(image, linked, base, capacity, ram, ram_bytes, int(generation == 2),
                          peaks, profile, False, False, snapshot, restart=(generation, crc))
             print("Thumb settings: 10 interrupted save and rollback boots passed")
+        if saved is not None and selector == 3:
+            import emulate_store
+            for snapshot, case in emulate_store.archive_cases(saved):
+                exercise(image, linked, base, capacity, ram, ram_bytes, 1, peaks, profile,
+                         False, False, snapshot, archive=case)
+            print("Thumb critical archive restart matrix passed")
         protocol = ("scsi", "ufi", "cdc-only", "full")[selector]
         if saved is not None:
             protocol = "store-" + protocol
@@ -59,7 +65,7 @@ def verify_split(build, app, linked, base, capacity, ram, ram_bytes, *, writable
           f"{linked['_thread_stacktop'] - linked['_thread_stackbottom']} B")
 
 
-def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, profile, writable, diagnostic_ram, saved, restart=None):
+def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, profile, writable, diagnostic_ram, saved, restart=None, archive=None):
     ufi = selector == 1
     cpu = uc.Uc(uc.UC_ARCH_ARM, uc.UC_MODE_THUMB | uc.UC_MODE_MCLASS)
     cpu.ctl_set_cpu_model(arm.UC_CPU_ARM_CORTEX_M4)
@@ -539,8 +545,12 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, pro
 
         def store_turn(command, mailbox, journal):
             role = "journal" if journal else "settings"
+            if command == 7:
+                role = "archive_scan"
             result = call("mw_store_poll", state, log, command, mailbox, workload=role)
-            if journal:
+            if command == 7:
+                limit = emulate_store.ARCHIVE_LIMIT
+            elif journal:
                 limit = emulate_store.JOURNAL_LIMIT
             elif command == 2:
                 limit = emulate_store.SUBMIT_LIMIT
@@ -554,6 +564,11 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, pro
         def advance_clock(seconds):
             assert call("mw_split_tick", state, log, seconds) == 1
 
+        if archive is not None:
+            emulate_store.archive_replay(cpu, linked["MW_STORE_RETAINED"], store_turn, archive)
+            store_usb()
+            assert cpu.mem_read(end, 5) == b"GUARD"
+            return
         if restart:
             generation, crc = restart
             assert store_turn(5, emulate_store.MAILBOX, False) == generation

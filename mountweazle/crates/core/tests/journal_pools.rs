@@ -1055,3 +1055,103 @@ fn late_conflict_discards_scan_without_losing_queue_or_overwriting_history() {
     assert_eq!(nor.reads.get(), 5);
     assert!(nor.starts.is_empty());
 }
+
+// A fresh owner has no queue or scan cursor. The next event must pick
+// its page and generation solely from surviving sealed records.
+#[test]
+fn restart_full_rings_after_each_interrupted_rotation_phase() {
+    const MARKER: usize = PAGE_BYTES - MARKER_BYTES;
+
+    for (start, count, kind) in [
+        (0,              CRITICAL_PAGES, Kind::UsbControllerFault),
+        (CRITICAL_PAGES, ROUTINE_PAGES,  Kind::BotReset),
+    ] {
+        let mut base    = Nor::default();
+        let mut owner   = pools();
+        let mut scratch = [0; PAGE_BYTES];
+        let mut oldest  = [0xff; PAGE_BYTES];
+
+        // Fill the ring, then capture an independently completed rotation.
+        for seq in 1..=count + 1 {
+            assert_eq!(owner.enqueue(event(kind, seq as u32), &FILTER), Some(true));
+
+            for tick in 0..8 {
+                owner.poll(tick, true, &mut base, &mut scratch).unwrap();
+
+                if owner.diagnostic_state() == State::Idle {
+                    break;
+                }
+            }
+
+            assert_eq!(owner.diagnostic_state(), State::Idle);
+
+            if seq == count {
+                // Retain the original oldest page to model a torn erase.
+                oldest.copy_from_slice(&base.pages[start]);
+            }
+        }
+
+        let rotated = base.pages[start];
+        assert_eq!(
+            record::inspect(&oldest, Store::Events)
+                .unwrap()
+                .unwrap()
+                .generation,
+            1
+        );
+
+        for erase in [true, false] {
+            for cut in [
+                0,
+                1,
+                12,
+                MARKER / 2,
+                MARKER - 4,
+                MARKER - 1,
+                MARKER,
+                MARKER + 1,
+                PAGE_BYTES,
+            ] {
+                let mut nor = Nor {
+                    incremental: true,
+                    pages      : base.pages.clone(),
+                    ..Nor::default()
+                };
+                let victim = &mut nor.pages[start];
+
+                if erase {
+                    *victim = oldest;
+                    victim[..cut].fill(0xff);
+                } else {
+                    victim[cut..].fill(0xff);
+                }
+
+                let     durable     = !erase && cut == PAGE_BYTES;
+                let     destination =  start + usize::from(durable);
+                let     before      =  nor.pages.clone();
+                let mut restarted   =  pools();
+                assert_eq!(restarted.enqueue(event(kind, 99), &FILTER), Some(true));
+
+                for tick in 0..count + 8 {
+                    restarted
+                        .poll(tick as u64, true, &mut nor, &mut scratch)
+                        .unwrap();
+
+                    if restarted.diagnostic_state() == State::Idle {
+                        break;
+                    }
+                }
+
+                assert_eq!(restarted.diagnostic_state(), State::Idle);
+                assert!(nor.starts.iter().all(|(index, _)| *index == destination));
+                let batch = record::inspect(&nor.pages[destination], Store::Events)
+                                .unwrap()
+                                .unwrap();
+                assert_eq!(batch.generation, count as u32 + 1 + u32::from(durable));
+                assert_ne!(nor.pages[destination], rotated);
+                nor.pages[destination] = before[destination];
+                assert_eq!(nor.pages, before);
+            }
+        }
+    }
+}
