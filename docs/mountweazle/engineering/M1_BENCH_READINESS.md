@@ -219,6 +219,76 @@ writer. The settings validator already rejects it earlier. The corrected
 suite passed 547 host checks, 272 sanitizer tests and the core coverage
 gates (99.69% lines and 94.18% branches).
 
+### Read-only evidence for two unfinished slots
+
+**Scope.** This private ARM emulator operation preserves both settings
+pages without choosing a winner or authorizing a repair. Two nonblank
+bodies with erased markers may contain unrelated data. They do not
+establish a particular interruption history. Keep raw bytes private.
+There is no USB command, public diagnostic file or target flash access.
+
+The [store entry](../../../mountweazle/probes/usb-pma/split_store.rs)
+runs between turns under the existing exclusive owner. It clears the
+fixed output on refusal. It requires no active generation, no quarantine,
+an unreserved settings writer and two idle journal services. The controller
+returns no page while an operation is pending. Both pages must be full
+length and nonblank with both bytes of each marker still erased.
+
+**Reproduce from the repository root** with the CI emulator environment.
+The optional output directory must already exist. Use a fresh directory
+for each run. An existing evidence file causes a refusal to overwrite.
+
+```sh
+export MW_EVIDENCE_DIR="$(mktemp -d)"
+probe=mountweazle/probes/journal-sram
+python3 -B "$probe/test_settings_evidence.py"
+python3 -Bu "$probe/probe_window.py" --emulate
+cmp "$MW_EVIDENCE_DIR/prod-interrupted.mwte" "$MW_EVIDENCE_DIR/debug-interrupted.mwte"
+python3 -B "$probe/settings_evidence.py" "$MW_EVIDENCE_DIR/prod-interrupted.mwte"
+```
+
+The [reader](../../../mountweazle/probes/journal-sram/settings_evidence.py)
+prints each slot number, length and SHA-256 digest. The 4,108-byte
+container has little-endian fields and never enters the backup importer.
+
+| Offset | Bytes | Field |
+|---:|---:|---|
+| 0 | 4 | ASCII `MWTE` |
+| 4 | 2 | Format version 1 |
+| 6 | 2 | Page size 2,048 |
+| 8 | 2,048 | Slot zero including padding and marker |
+| 2,056 | 2,048 | Slot one including padding and marker |
+| 4,104 | 4 | CRC-32 over all preceding bytes |
+
+CRC detects accidental damage. It cannot authenticate the source.
+The synthetic records captured at the first programmed halfword share
+the same prefix. A separate pair with distinct contents checks slot
+order and full-length copying. A write hook rejects even same-value
+writes to the store during recovery boots. The harness checks both
+mailbox boundaries, every returned byte and the full store after resets.
+Refusal controls include blank pages, either single page, a partly
+programmed marker, a committed generation and watchdog quarantine.
+
+**Regression.** The first replay succeeded before reset but refused
+after reset. The diagnostic status includes queued events. Checking the
+actual journal writers allows a read with queued events and leaves the
+queue untouched. Maintenance and settings write admission are unchanged.
+
+**Measured in ARM emulation for [#68](https://github.com/Jaegermeiste/mountweazle-firmware/issues/68).**
+All 18 profiles passed. Both builds produced identical files. Each
+accepted the captured pair and the distinct pair, before and after
+USB resets. All refusal controls preserved the store and cleared the
+output. Four reader tests covered exact framing, both markers,
+corruption, no overwrite and digest-only output.
+
+Compared with `8696a22`, private store images grew 404 bytes each to
+93,052 production and 94,660 debug bytes of 131,072. Lower SRAM remained
+24,056 and 24,184 bytes. The emulator supplies the existing 6,144-byte
+mailbox outside the target SRAM budget. A physical port would need its
+own reviewed buffer and access design. The export peaked at 116 bytes
+of stack and 46,577 Thumb instructions on these inputs. No previous
+stack peak changed. These measurements do not qualify physical timing.
+
 ### Proposed shared evidence run after separate approvals
 
 Keep drives and physical media out. Group readback and restart evidence

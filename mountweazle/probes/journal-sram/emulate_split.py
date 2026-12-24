@@ -53,14 +53,26 @@ def verify_split(build, app, linked, base, capacity, ram, ram_bytes, *, writable
             from emulate_maintenance import verify_maintenance
             from zlib import crc32
             siblings = []
+            captured = []
             for pages, watchdog, expected in verify_maintenance(image, linked, profile, siblings):
                 # A first installation can also activate UFI at generation 1.
                 generation, payload = expected
                 # A torn page with no committed sibling must boot CDC-only.
                 mode = 2 if payload is None else int(payload == emulate_store.UFI)
-                exercise(image, linked, base, capacity, ram, ram_bytes, mode,
-                         peaks, profile, False, False, pages, restart=(generation, crc32(payload or b"")),
+                pair = exercise(image, linked, base, capacity, ram, ram_bytes, mode,
+                                peaks, profile, False, False, pages, restart=(generation, crc32(payload or b"")),
+                                reset_flags=reset_flags if watchdog else 0)
+                if mode == 2 and pair:
+                    captured.append(pair)
+            assert len(captured) == 1
+            # Give the two slots different contents to detect ordering and
+            # truncation errors even when both real cuts left only "MW".
+            for pages, reason, watchdog in emulate_store.evidence_controls(saved):
+                exercise(image, linked, base, capacity, ram, ram_bytes, 2, peaks, profile,
+                         False, False, pages, restart=(0, 0), evidence=reason,
                          reset_flags=reset_flags if watchdog else 0)
+            from settings_evidence import preserve
+            preserve(build, captured[0])
             assert len(siblings) == 4
             for blocked, snapshot in siblings:
                 exercise(image, linked, base, capacity, ram, ram_bytes, 0, peaks, profile,
@@ -97,7 +109,7 @@ def verify_split(build, app, linked, base, capacity, ram, ram_bytes, *, writable
           f"{linked['_thread_stacktop'] - linked['_thread_stackbottom']} B")
 
 
-def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, profile, writable, diagnostic_ram, saved, restart=None, archive=None, reset_flags=0, blocked=None, degraded=None):
+def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, profile, writable, diagnostic_ram, saved, restart=None, archive=None, reset_flags=0, blocked=None, degraded=None, evidence=None):
     ufi = selector == 1
     cpu = uc.Uc(uc.UC_ARCH_ARM, uc.UC_MODE_THUMB | uc.UC_MODE_MCLASS)
     cpu.ctl_set_cpu_model(arm.UC_CPU_ARM_CORTEX_M4)
@@ -164,7 +176,7 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, pro
         assert len(args) <= len(ARGS)
         for register, value in zip(ARGS, args):
             cpu.reg_write(register, value)
-        steps = STARTUP_STEPS if name in ("mw_split_init", "mw_store_poll") else POLL_STEPS
+        steps = STARTUP_STEPS if name in ("mw_split_init", "mw_store_poll", "mw_store_evidence") else POLL_STEPS
         until = linked["mw_crash_stop"] & ~1 if fatal else base
         cpu.emu_start(linked[name] | 1, until, count=steps)
         if fatal:
@@ -215,9 +227,9 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, pro
         cpu.mem_map(RESET & ~4095, 4096)
         cpu.mem_write(RESET, struct.pack("<I", reset_flags))
         boot = emulate_store.start(cpu, 1 if restart else selector, saved)
-    if reset_flags:
+    if reset_flags or (restart and selector == 2):
         def reject_write(emu, access, address, size, value, data):
-            raise AssertionError(f"watchdog recovery wrote NOR at {address:#x}")
+            raise AssertionError(f"recovery wrote NOR at {address:#x}")
         cpu.hook_add(uc.UC_HOOK_MEM_WRITE, reject_write, begin=emulate_store.NOR,
                      end=emulate_store.MAILBOX - 1)
     assert call("mw_split_init", state, log, boot, linked["mw_split_buffers"]) == 1
@@ -521,7 +533,20 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, pro
 
     send, stall = 0x2230, 0x1210
     turn.sequence = 0
+    def export_pair(allowed):
+        def invoke(address):
+            result = call("mw_store_evidence", state, log, address)
+            assert instructions <= emulate_store.SUBMIT_LIMIT, instructions
+            return result
+
+        return emulate_store.verify_export(cpu, invoke, allowed)
+
     if selector == 2:
+        if restart:
+            if evidence is None:
+                # The two captured first-halfword cuts differ only in slot one.
+                evidence = "both" if saved[emulate_store.PAGE:][:2] == b"MW" else "one"
+            original = export_pair(evidence == "both")
         # Start with unavailable storage. Repeated enumeration must keep both
         # BOT pairs at NAK even with valid stale CBWs in the packet banks.
         for part in (b"RECO", b"RECOVER\n"):
@@ -558,9 +583,11 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, pro
                 assert peripheral[ep(index)] == index | (0x2000 if index % 2 else 0x20)
         turn(BUS_RESET, 1)
         if restart:
+            assert export_pair(evidence == "both") == original
             assert cpu.mem_read(emulate_store.NOR, len(saved)) == saved
+            print("Recovery evidence across resets:", evidence, len(original))
         print("Thumb CDC-only recovery passed")
-        return
+        return original if restart else None
 
     if writable:
         def secondary_halt():
@@ -630,6 +657,7 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, pro
             return
         if restart:
             generation, crc = restart
+            assert not export_pair(False)
             assert store_turn(5, emulate_store.MAILBOX, False) == generation
             assert store_turn(6, emulate_store.MAILBOX, False) == crc
             store_usb()

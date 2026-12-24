@@ -261,6 +261,60 @@ fn startup_archive(store: &mut Owner, log: &mut ControllerLog) -> u32 {
     }
 }
 
+// Private emulator ABI only. Output is a dedicated, disjoint host mailbox.
+// Never expose raw configuration through CDC, a diagnostic file or a save.
+const EVIDENCE_HEADER: usize = 8;
+const EVIDENCE_BODY  : usize = EVIDENCE_HEADER + 2 * PAGE_BYTES;
+const EVIDENCE_BYTES : usize = EVIDENCE_BODY + size_of::<u32>();
+
+/// Copy one coherent pair between turns. Never infer a valid configuration
+/// from a fragment. A refusal invalidates any previous mailbox contents.
+#[unsafe(no_mangle)]
+extern "C" fn mw_store_evidence(
+    state: &mut Fixture,
+    log  : &ControllerLog,
+    out  : &mut [u8; EVIDENCE_BYTES],
+) -> u32 {
+    super::memory::guards();
+    let store = &mut state.store;
+    out.fill(0);
+
+    // USB reset events may be queued without a controller operation.
+    // Inspect both writers directly and never drain the queue for a read.
+    if     store.generation                          != 0
+        || store.quarantined
+        || store.writer.reserved()
+        || log.pools.quarantined().is_some()
+        || log.pools.service(Pool::Critical).state() != State::Idle
+        || log.pools.service(Pool::Routine).state()  != State::Idle
+    {
+        return 0;
+    }
+
+    let view  = store.device.settings();
+    let slots = [view.page(0), view.page(1)];
+
+    // Pending operations return empty views. Require a nonblank body and
+    // an entirely erased marker on each page before copying either one.
+    for slot in slots {
+        if     slot.len()                                != PAGE_BYTES
+            || slot[PAGE_BYTES - record::MARKER_BYTES..] != [0xff; record::MARKER_BYTES]
+            || slot.iter().all(|&byte| byte == 0xff)
+        {
+            return 0;
+        }
+    }
+
+    out[..4] .copy_from_slice(b"MWTE");
+    out[4..6].copy_from_slice(&1u16.to_le_bytes());
+    out[6..8].copy_from_slice(&(PAGE_BYTES as u16).to_le_bytes());
+    out[EVIDENCE_HEADER..EVIDENCE_HEADER + PAGE_BYTES].copy_from_slice(slots[0]);
+    out[EVIDENCE_HEADER + PAGE_BYTES..EVIDENCE_BODY]  .copy_from_slice(slots[1]);
+    let crc = record::checksum(&out[..EVIDENCE_BODY]);
+    out[EVIDENCE_BODY..]                              .copy_from_slice(&crc.to_le_bytes());
+    EVIDENCE_BYTES as u32
+}
+
 /// Synthetic scheduler entry, called between USB turns with IRQs restored.
 /// Test event injection uses the same log as real USB observations.
 #[unsafe(no_mangle)]

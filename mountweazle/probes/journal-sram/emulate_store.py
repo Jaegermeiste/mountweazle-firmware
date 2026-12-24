@@ -290,3 +290,43 @@ def degraded_replay(cpu, address, invoke, blocked, saved, activated):
     assert invoke(5, MAILBOX, False) == (2 if activated else 1)
     assert invoke(6, MAILBOX, False) == zlib.crc32(UFI if activated else SCSI)
     return cpu.mem_read(NOR, len(saved))
+
+
+def evidence_controls(saved):
+    """Exercise refusal boundaries and two distinguishable unfinished pages."""
+    blank = b"\xff" * PAGE
+    first = committed(SCSI, 1)[:-2] + blank[-2:]
+    second = committed(UFI, 1)[:73] + blank[73:]
+    rest = bytes(saved[2 * PAGE:])
+    for pair, reason in (
+        (blank * 2, "blank"),
+        (blank + second, "spare-only"),
+        (first + second, "both"),
+        (first + second[:-1] + b"\x00", "torn-marker"),
+        (first + second, "watchdog"),
+    ):
+        yield pair + rest, reason, reason == "watchdog"
+
+
+def verify_export(cpu, invoke, allowed):
+    """Independent byte oracle. Preserve the boot mailbox and both canaries."""
+    slots = bytes(cpu.mem_read(NOR, 2 * PAGE))
+    body = struct.pack("<4sHH", b"MWTE", 1, PAGE) + slots
+    expected = body + struct.pack("<I", zlib.crc32(body))
+    size = len(expected)
+    previous = bytes(cpu.mem_read(MAILBOX, 3 * PAGE))
+    try:
+        cpu.mem_write(MAILBOX, b"\xa5" * len(previous))
+        count = invoke(MAILBOX + 4)
+        assert count == (size if allowed else 0), (count, allowed)
+        actual = bytes(cpu.mem_read(MAILBOX, len(previous)))
+        assert actual[:4] == b"\xa5" * 4
+        assert actual[4 + size:] == b"\xa5" * (len(previous) - 4 - size)
+        assert actual[4:4 + size] == (expected if allowed else bytes(size))
+        data = actual[4:4 + count]
+        if allowed:
+            from settings_evidence import decode
+            assert decode(data) == (slots[:PAGE], slots[PAGE:])
+        return data
+    finally:
+        cpu.mem_write(MAILBOX, previous)

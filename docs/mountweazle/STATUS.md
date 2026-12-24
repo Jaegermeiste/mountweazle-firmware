@@ -256,6 +256,11 @@ A separate emulator offer can install a newly supplied, validated set in
 the blank spare while preserving the first partial page. Two incomplete
 pages require independent recovery. Neither is erased automatically.
 
+2026-12-24 UTC · #28 · [Read-only recovery evidence](engineering/M1_BENCH_READINESS.md#read-only-evidence-for-two-unfinished-slots).
+The private ARM fixture can export both incomplete settings pages for
+offline inspection without replaying the request or exposing data over USB.
+Physical qualification and any decision to reinitialize remain separate.
+
 ### M1 remaining work and operator time · 2026-12-24 UTC
 
 [M1 acceptance](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11#issuecomment-8013345116)
@@ -265,7 +270,7 @@ The [joint settings and journal simulation](engineering/M1_FLASH_HEADROOM.md#sha
 completes the initial load comparison for #27.
 
 Six open packages plus parent #3. About 95% complete by estimated effort.
-There are 5 remaining subtasks. Each numbered issue below is one package. Bullets separate subtasks.
+There are 5 remaining subtasks. Issue estimates include completed work. The subtask estimates below cover only the remaining packages of work.
 These estimates do not change requirements, gates or issue status.
 
 | Issue | Estimate | Left | Remaining work | Cabling | Required UAC |
@@ -293,6 +298,26 @@ Windows recovered through bus resets. The targeted BOT class reset and
 ordered endpoint clears passed in emulation. The subsequent #24 review and #25 timing trial are recorded above.
 The #29 record retains the 1.2 MB full-format failure and Windows UFI Code 28.
 
+#### Remaining M1 subtasks and operator involvement
+
+These are engineering estimates of effort completed within each open
+subtask. A passing emulator result contributes to preparation. Only a
+qualified target run can complete a hardware subtask. Update these rows
+with the work, including any change in expected operator involvement.
+
+| Parent issue | Blocking Task | Estimate | Evidence and next decision | Cable changes | Power cycles | UAC prompts |
+|---|---|---:|---|---|---|---|
+| [#27](https://github.com/Jaegermeiste/mountweazle-firmware/issues/27) | [#67](https://github.com/Jaegermeiste/mountweazle-firmware/issues/67) · Qualify journal writes and retained crash archive on target | 40% | Both pool and crash paths replayed. Verify physical ownership, write timing and cold archive recovery after approval. | Shared setup | **Likely** | 0 expected |
+| [#28](https://github.com/Jaegermeiste/mountweazle-firmware/issues/28) | [#68](https://github.com/Jaegermeiste/mountweazle-firmware/issues/68) · Qualify durable activation, rollback and interrupted settings recovery | 50% | Synthetic transactions and restart cases covered. Bind trusted target requests and verify independent recovery before authorized writes. | Shared setup | **Likely** | 0 expected |
+| [#52](https://github.com/Jaegermeiste/mountweazle-firmware/issues/52) | [#69](https://github.com/Jaegermeiste/mountweazle-firmware/issues/69) · Check settings and recovery guide against the supported build | 60% | Local drafts available. Cross-check behavior and obtain publication approval. | None | None | 0 |
+| [#11](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11) | [#70](https://github.com/Jaegermeiste/mountweazle-firmware/issues/70) · Reconcile the exit evidence and limitations | 80% | All 15 test IDs mapped. Add durable results and guide revision. | None planned | None | 0 |
+| [#11](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11) | [#71](https://github.com/Jaegermeiste/mountweazle-firmware/issues/71) · Obtain owner exit decision | 0% | **Owner decision required** after the evidence review. | None | None | 0 |
+
+Plan one shared bench setup for #27 and #28 where possible. The new
+isolator and any reset lead require a wiring review before connection.
+The number of power cycles depends on the approved recovery procedure.
+The current work is offline. Neither wiring nor elevation is requested.
+
 For continuity, distribute the remaining 23 percentage points at that
 baseline evenly across its 24 subtasks. With 5 left, 100 − 23 × 5 / 24
 rounds to 95%. This is a planning approximation. Durability work may
@@ -300,8 +325,8 @@ take longer per task. Issue estimates are independent judgments. Record
 scope changes separately before revising this baseline.
 
 No further cable changes or elevation are scheduled for the current
-SRAM plan. Next, define how to export both incomplete pages for review before
-any separately authorized reinitialization. If a live Flux comparison
+SRAM plan. Next, review the target recovery and ownership gates before proposing
+any physical operation. If a live Flux comparison
 is needed, budget one additional connection and safe eject.
 Two further subtasks (#27 and #28) may require
 operator power cycling with USB already disconnected. Any flash work

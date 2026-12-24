@@ -15,6 +15,32 @@ GitHub tracks execution. Requirements Baseline 1.0, its approved ADRs, and any s
 - Reuse GitHub's Milestone, Assignees, Labels, Repository, and Status fields. Status tracks work and runs from Backlog through Ready, In Progress, In Review, Verification and Done. Verification status tracks evidence independently. Use Target release, Requirement references, ADR references, Verification method, Hardware validation, Risk classification and Safety classification. Leave effort, priority, risk, dates and assignees unset unless established. The CSV priority column classifies release scope.
 - Keep issues and milestones open when evidence covers only part of acceptance. Record the scope of any Passed verification in the issue. For example, the stock-build record at `e6396e9` and the [isolated mixed-link result](M0_EXECUTION.md) cover distinct parts of M0. Review the [current evidence ledger](../STATUS.md) for remaining gates.
 
+## Tracking remaining work
+
+Use GitHub's native issue type alongside existing labels. Use **Feature**
+for milestone parents and independently deliverable capabilities, **Task**
+for an action, investigation or review, and **Bug** for a defect in expected
+behavior. Classify by purpose. An issue with several related concepts may
+still need only one acceptance decision.
+
+For a separately verifiable subtask, link a child Task under its immediate
+work package, put it on the same milestone and board, and mark it as
+blocking its parent when the parent cannot close without it. Keep checks
+that share one setup and decision together in the Task checklist. Avoid
+creating issues for individual commands, retries or cable movements.
+
+* Set **Hardware validation** to **Required** when acceptance depends on
+  board evidence, including a gate that requires that evidence. Use **Not
+  required** for independent offline or review work. This field describes
+  the need, even after completion. Verification status tracks the outcome.
+* In progress reports, include the parent number, Task number and name,
+  estimated subtask completion, and remaining evidence. Highlight expected
+  cable changes, power cycles, UAC prompts and owner decisions separately.
+  Group compatible bench actions. Record shared setup once.
+* Keep estimates separate from parent issue progress and acceptance.
+  Update the [M1 ledger](../STATUS.md#remaining-m1-subtasks-and-operator-involvement)
+  as evidence changes. Link existing Tasks before creating new ones.
+
 ## Maintaining the baseline and issues
 
 1. Propose a requirement or ADR through a documented review. Record rationale, impact, proposed acceptance and affected IDs. Obtain owner approval and amend/version the authoritative documents through the repository change process. Never reuse an ID. Report substantive discrepancies before changing GitHub.
