@@ -1,12 +1,12 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-24 · #52 reviewed M2 host-only clock projection and reboot evidence. No change to stock firmware, public hardware setup or supported user workflow.",
+  "review": "2026-12-24 · #52 reviewed M2 clock simulation and dev backup, schema and journal recovery evidence. No change to stock firmware, public hardware setup or supported user workflow.",
   "reviewed": {
     "artwork": "bda08df1d435747f2b2635a0729b49d41055b45b0c28782e94e590afa62bd848",
-    "engineering": "0f6ab790ce03077817d0e6ccec3fee86ad5fc06794b67b87aabaf277b3dd4d7c",
-    "firmware": "1a1807aa8cd0bc97f4afde5d5acf8563de28e501f25e8da1da74a1f86ac57920",
+    "engineering": "8e6c2efae94307f2f584e628b614c57594fdfaa8d60cab86a8a31d1b36b85ce5",
+    "firmware": "f969f4194c3cca83ecb52e50a2c29927b3e4bea76f5e19ca1eea3e69b11a0c20",
     "project and support": "cfb64531bdeb8ede84130c358a847636d824bf3a38a301b14ac9030f26600306",
-    "tools and delivery": "df1a9f461761f1d8771e996ba2f7681b2b5189c1ea857a078b375279c7856918",
+    "tools and delivery": "987636e54b4dbdcde3f60403a160dcbc3c8f269d306068e8398cfa60840eed68",
     "wiki": "ded6bc0a3078acd653a69e6ec1d8bc2c94809805"
   },
   "media": {

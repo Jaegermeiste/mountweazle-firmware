@@ -105,6 +105,26 @@ impl<'a> Writer<'a> {
             .map_err(ChangeError::Save)
     }
 
+    /// Explicit portable import. A source generation is provenance only.
+    /// This path never grants same-controller rollback or commands an erase.
+    /// The caller must approve the source independently before polling.
+    pub fn prepare_portable(
+        &mut self,
+        slots   : [&[u8]; 2],
+        expected: Option<u32>,
+        backup  : &[u8],
+        limits  : &Limits,
+    ) -> Result<snapshot::Origin, ChangeError> {
+        if self.reserved() {
+            return Err(ChangeError::Save(Error::Busy));
+        }
+
+        let imported = snapshot::import(backup, limits).map_err(ChangeError::Backup)?;
+        self.prepare(slots, expected, &imported.candidate, limits)
+            .map_err(ChangeError::Save)?;
+        Ok(imported.origin)
+    }
+
     pub fn prepare(
         &mut self,
         slots    : [&[u8]; 2],

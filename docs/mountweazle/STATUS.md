@@ -158,6 +158,17 @@ The host shared-controller test covers 8,198 simulated interruption points.
 The ARM emulator separately checks startup selection at five boundaries
 in each direction. Physical durability and target integration remain open.
 
+2026-12-24 UTC · #27 and #28 · [Interrupted journal recovery](engineering/M1_FLASH_HEADROOM.md#interrupted-journal-recovery-and-startup-archival)
+covers full rings and retained crash reports in simulation. The
+[Schema 2 proposal](engineering/M1_SCHEMA_2.md) covers migration and both
+portable backup formats across 12,297 simulated interruption points.
+The production reader still expects schema 1. The owner needs to decide
+whether disabling diagnostics may discard the previous letter preference.
+
+The local #52 drafts cover settings, error recovery and backups with four
+illustrations. Review these against the supported build before publication.
+For #11, reconcile the durable results with #26 and #29 before exit review.
+
 ### M1 remaining work and operator time · 2026-12-24 UTC
 
 [M1 acceptance](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11#issuecomment-8013345116)
@@ -166,8 +177,8 @@ can start upon allocation and blocks release under [M6 #66](https://github.com/J
 The [joint settings and journal simulation](engineering/M1_FLASH_HEADROOM.md#shared-controller-simulation)
 completes the initial load comparison for #27.
 
-Six open packages plus parent #3. About 90% complete by estimated effort.
-There are 10 remaining subtasks. Each numbered issue below is one package. Bullets separate subtasks.
+Six open packages plus parent #3. About 94% complete by estimated effort.
+There are 6 remaining subtasks. Each numbered issue below is one package. Bullets separate subtasks.
 These estimates do not change requirements, gates or issue status.
 
 | Issue | Estimate | Left | Remaining work | Cabling | Required UAC |
@@ -175,14 +186,14 @@ These estimates do not change requirements, gates or issue status.
 | #24 | 100% of SRAM scope | 0 | Closed for M1 | 0 | 0 |
 | #25 | 100% of M1 evidence scope | 0 | Closed for M1, production identity tracked by #66 | 0 | 0 |
 | #26 | 100% of SRAM scope | 0 | RAM evidence accepted, awaiting durable #27 and #28 | 0 | 0 |
-| #27 | 78% | 3 | Durable driver • archive critical records • interrupted journal recovery | 0 | 0 |
-| #28 | 86% | 2 | Migration and backup • durable integration and power-loss recovery | 0 | 0 |
+| #27 | 90% | 1 | Qualify durable driver and archive on target | 0 | 0 |
+| #28 | 90% | 2 | Approve and implement production migration • durable integration and power-loss recovery | 0 | 0 |
 | #29 | 100% of SRAM scope | 0 | Experiment accepted with limitations, awaiting #26 | 0 | 0 |
-| #52 | 55% | 3 | Settings walkthrough • errors and restore • verify guide against supported build | 0 | 0 |
+| #52 | 85% | 1 | Verify guide against supported build | 0 | 0 |
 | #11 | 65% | 2 | Reconcile evidence and outstanding limitations • owner exit review | 0 | 0 |
-| Total | ~90% | 10 | | 0 | 0 |
+| Total | ~94% | 6 | | 0 | 0 |
 
-The table at `6be3597` estimated 77% with 24 subtasks left. Fourteen now have
+The table at `6be3597` estimated 77% with 24 subtasks left. Eighteen now have
 private SRAM or offline evidence. [Integrated USB evidence](engineering/M1_SPLIT_USB.md)
 covers #24 EP0 and reset handling, #25 concurrent console and storage,
 and #29 Windows identity on powered reconnect. [Windows staging evidence](engineering/M1_DIAGNOSTIC_INTEGRATION.md#guarded-arm-staging-on-windows)
@@ -196,14 +207,13 @@ ordered endpoint clears passed in emulation. The subsequent #24 review and #25 t
 The #29 record retains the 1.2 MB full-format failure and Windows UFI Code 28.
 
 For continuity, distribute the remaining 23 percentage points at that
-baseline evenly across its 24 subtasks. With 10 left, 100 − 23 × 10 / 24
-rounds to 90%. This is a planning approximation. Durability work may
+baseline evenly across its 24 subtasks. With 6 left, 100 − 23 × 6 / 24
+rounds to 94%. This is a planning approximation. Durability work may
 take longer per task. Issue estimates are independent judgments. Record
 scope changes separately before revising this baseline.
 
 No further cable changes or elevation are scheduled for the current
-SRAM plan. Next, exercise schema migration and backup compatibility
-under #28. If a live Flux comparison
+SRAM plan. Next, review the schema proposal under #28. If a live Flux comparison
 is needed, budget one additional connection and safe eject.
 Two further subtasks (#27 and #28) may require
 operator power cycling with USB already disconnected. Any flash work

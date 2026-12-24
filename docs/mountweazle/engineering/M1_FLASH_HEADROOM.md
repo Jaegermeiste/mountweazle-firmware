@@ -523,3 +523,33 @@ covers recovery from the resulting record format. Wiring an authorized
 maintenance request into the target, budgeting its scratch lifetime and
 measuring its combined validation cost remain part of durable integration.
 No production flash writes, physical power cuts or live activation were tested.
+
+## Interrupted journal recovery and startup archival
+
+Local changes based on `1156848` · #27 · T-LOG-02. The host shared NOR
+test reconstructs a fresh owner after nine erase and nine program prefixes
+in each full ring. Each of the 36 cases checks the next destination and
+generation, including the completed marker before notification. Only the
+selected page may change. Queued RAM events do not survive a cold restart.
+
+The split ARM emulator separately seeds a simulated first-fault mailbox
+and a full four-page critical ring. In each build it restarts after zero,
+half and full erase and after 1,024, 2,046, 2,047 and 2,048 programmed bytes.
+Before the final marker the owner must finish the archive and reject
+competing settings work. After a durable marker it verifies the existing
+copy without writing a duplicate. Only verification permits retirement.
+An independent Python envelope, CRC and full 55-page comparison check the
+result. Both storage interfaces answer afterward.
+
+The exclusive startup scan peaked at 285,481 Thumb instructions with a
+320,000 regression ceiling. It checks all four critical pages for duplicates
+and placement. Keep it outside ordinary foreground polling. The journal
+write turns remained within 40,000. Production and debug store links
+used 88,584 and 90,192 bytes respectively with 22,600 and 22,728 lower
+SRAM bytes. The simulated mailbox adds 200 bytes. The store links use
+the growth allowance. No change to the stock 48 KiB ceiling.
+
+MW-SEC-01 review covered flash ownership, retained evidence and injected
+requests. The test-only command is private to the emulator. Only the
+emulator supplies the retained bytes. This does not qualify reset retention,
+flash-busy execution, endurance, physical timing or hardware write access.
