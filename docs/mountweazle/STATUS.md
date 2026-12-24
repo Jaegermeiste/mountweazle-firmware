@@ -176,6 +176,12 @@ The isolated replay checks interrupt masking, vector relocation, controller
 errors and deadline handling with application flash unmapped. A stuck
 controller still needs independent recovery. The physical driver is disabled.
 
+2026-12-24 UTC · #27 and #28 · [Detached ownership and watchdog recovery](engineering/M1_FLASH_HEADROOM.md#detached-ownership-and-independent-watchdog-recovery).
+The ARM probe checks a single detached owner. A modeled watchdog reset
+leaves stored settings readable and quarantines persistent writes across
+USB resets. The transaction owner, physical watchdog and power-loss
+qualification remain open.
+
 The local #52 drafts cover settings, error recovery and backups with four
 illustrations. Review these against the supported build before publication.
 For #11, reconcile the durable results with #26 and #29 before exit review.
@@ -224,7 +230,7 @@ take longer per task. Issue estimates are independent judgments. Record
 scope changes separately before revising this baseline.
 
 No further cable changes or elevation are scheduled for the current
-SRAM plan. Next, qualify detached ownership and independent recovery for #27 and #28. If a live Flux comparison
+SRAM plan. Next, extend the single-operation trial to a detached transaction for #27 and #28. If a live Flux comparison
 is needed, budget one additional connection and safe eject.
 Two further subtasks (#27 and #28) may require
 operator power cycling with USB already disconnected. Any flash work

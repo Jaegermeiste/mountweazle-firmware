@@ -698,3 +698,97 @@ the intended range before advancing. Never use this masked loop to service
 a mounted disk. Live USB requires a separately qualified service path or
 deferred persistence until detachment. No watchdog, target or USB state
 changes are authorized by this test.
+
+## Detached ownership and independent watchdog recovery
+
+2026-12-24 UTC · #27 and #28 · MW-LOG-02, MW-CFG-01/02 and MW-SEC-01.
+Development base `8a3c74b021475d522b415d5452510f64efe2d74c`, stock
+`e6396e9ca5fa8b58b8bfbb76805443cc215c339c`. Run
+`mountweazle/probes/journal-sram/probe_window.py --emulate` in the
+ARM environment. This supersedes the stuck-trace stopping rule above.
+
+### Admission and fault containment
+
+The private SRAM entry takes one maintenance operation per boot. With
+configurable interrupts masked, it requires an explicit USB detach,
+drained DMA, stopped Flux activity and exactly one settings or journal
+owner. The emulator supplies those facts. USB silence alone cannot grant
+ownership. The entry independently rejects enabled USB or DMA clocks,
+prior watchdog resets, a consumed grant, incomplete watchdog register
+updates or unexpected divider or reload values. Rejection does not
+arm the watchdog. The harness tries all 32 low-bit combinations and a
+reserved high bit under both initial interrupt masks.
+
+For an accepted grant the code installs SRAM vectors and starts WDT
+before reading flash status. The command is confined to the emulated
+store link. No polling path feeds WDT, switches off protection or
+issues a flash command. A stale flash state consumes the attempt.
+Returning to the emulator does not stop WDT or release the grant.
+This experiment cannot be used to program a whole record one reset
+at a time. A real maintenance session needs a transaction owner,
+verified progress before each refresh and an explicit session exit.
+
+### Clock and reset evidence
+
+Checked SHA-256 against [the pinned inventory](reference-manifest.json)
+for the AT32F403ACCT7. Artery RM 2.06 sections 4.3.10 and 16.1–16.5
+cover reset causes, command and status registers, debug pause and WDT
+clocking. DS 2.04 table 30 gives 30–60 kHz by characterization. The
+2.2.3 firmware library CRM and WDT headers corroborate bit positions.
+Reviewed ES0002 2.0.17 for B/C applicability. Confirm the actual silicon
+revision, user system data and debug pause behavior before any board work.
+
+The reset divider of four and reload of 4095 give 16,384 LICK pulses,
+about 273–546 ms over that range. This estimate is for planning only.
+The emulator advances four independent pulses per Thumb instruction
+as a fault injection, without converting instructions to physical time.
+The model assumes the WDT starts as commanded. It checks expiry with
+busy stuck at entry and after launch, with SysTick frozen. Expiry
+stops the virtual CPU and supplies WDTRSTF to a fresh CPU and SRAM
+image using a synthetic interruption snapshot. It does not model reset
+electrical behavior, flash availability during reset or a halted core.
+
+### Recovery policy
+
+The Rust store samples watchdog history at startup. Either watchdog
+cause quarantines writes for this boot. Settings selection remains
+available. Clearing the modeled history and resetting USB cannot
+reenable settings submission, either journal pool or startup archival.
+The emulator traps any write to synthetic NOR during watchdog replay.
+The retained crash report stays pending for a separately authorized
+recovery. No interrupted command is automatically replayed.
+
+Before physical qualification, verify the bootloader preserves reset
+cause and retained evidence, demonstrate a safe reset with the flash
+controller busy, and bound startup, erase, program and readback times.
+A failed watchdog or repeated recovery boot requires an independent
+external recovery path. Keep active USB and physical writes disabled
+in this maintenance experiment.
+
+### Replay results and budgets
+
+Both store links passed the admission and watchdog matrix with PRIMASK
+initially set and clear. The three-sample success case with interrupts
+already masked took 113 Thumb instructions. The separate startup replay
+uses ten settings interruption images and seven critical archive images
+per build, once normally and once with the watchdog cause. It checks
+recovered generation and payload checksum, retained evidence and both
+USB storage responses. The USB check uses the synthetic completion path,
+without mixing in the register-level configuration sequence.
+
+| Store link | Image / 131,072 B | Lower SRAM / 32,768 B |
+|---|---:|---:|
+| Production | 89,712 | 22,864 |
+| Debug | 91,320 | 22,992 |
+| Increase per link | 136 | 72 |
+
+The one-operation trial is separate from the Rust simulated NOR writer.
+Only the reset cause crosses into the startup replay. No hardware,
+physical timing, persistent writes or reset retention are qualified.
+
+All 18 stack profiles passed. In both full-store builds startup grew
+from 2,044 to 2,052 of 4,096 thread stack bytes and from 417,670 to
+417,680 instructions. The storage poll stayed at 944 bytes. Journal
+progress remained at 37,488 instructions against the 40,000 ceiling.
+The archive scan remained at 285,347. No DMA channel, USB endpoint or
+persistent page was added.

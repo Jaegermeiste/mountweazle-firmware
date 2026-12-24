@@ -409,11 +409,6 @@ ASSERT(_thread_stacktop == _sbss, "stack painting overlaps BSS")
         raise RuntimeError(tuned.stderr + (app / "services.map").read_text()[-200:])
     load_headers(app / "services.elf")
     measured = symbols(app / "services.elf")
-    if store:
-        from emulate_busy import verify_busy
-        run("arm-none-eabi-objcopy", "--dump-section", ".window=busy.bin",
-            "services.elf", cwd=app)
-        verify_busy((app / "busy.bin").read_bytes(), measured)
     assert not set(QUEUE_COMPARISONS).intersection(measured)
     assert APP_BASE == measured["vector_table"]
     assert measured["_journal_load"] >= measured["_etext"]

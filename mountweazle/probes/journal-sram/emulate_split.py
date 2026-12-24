@@ -39,6 +39,11 @@ def verify_split(build, app, linked, base, capacity, ram, ram_bytes, *, writable
         assert base < linked[name] < base + len(image)
     peaks = {}
     saved = bytearray() if "mw_store_poll" in linked else None
+    if saved is not None:
+        from emulate_busy import verify_busy
+        run("arm-none-eabi-objcopy", "--dump-section", ".window=busy.bin",
+            "services.elf", cwd=app)
+        reset_flags = verify_busy((app / "busy.bin").read_bytes(), linked)
     selectors = (2, 0, 1, 3) if saved is not None else (2, 0, 1)
     for selector in ((0,) if writable else selectors):
         profile = Profile(linked["_thread_stacktop"], run("arm-none-eabi-nm", "-nC", app / "services.elf"))
@@ -50,13 +55,18 @@ def verify_split(build, app, linked, base, capacity, ram, ram_bytes, *, writable
             for snapshot, generation, crc in emulate_store.restart_cases(saved):
                 exercise(image, linked, base, capacity, ram, ram_bytes, int(generation == 2),
                          peaks, profile, False, False, snapshot, restart=(generation, crc))
-            print("Thumb settings: 10 interrupted save and rollback boots passed")
+                exercise(image, linked, base, capacity, ram, ram_bytes, int(generation == 2),
+                         peaks, profile, False, False, snapshot, restart=(generation, crc),
+                         reset_flags=reset_flags)
+            print("Thumb settings: 10 cold and 10 watchdog recovery boots passed")
         if saved is not None and selector == 3:
             import emulate_store
             for snapshot, case in emulate_store.archive_cases(saved):
                 exercise(image, linked, base, capacity, ram, ram_bytes, 1, peaks, profile,
                          False, False, snapshot, archive=case)
-            print("Thumb critical archive restart matrix passed")
+                exercise(image, linked, base, capacity, ram, ram_bytes, 1, peaks, profile,
+                         False, False, snapshot, archive=case, reset_flags=reset_flags)
+            print("Thumb critical archive: 7 normal and 7 quarantined boots passed")
         protocol = ("scsi", "ufi", "cdc-only", "full")[selector]
         if saved is not None:
             protocol = "store-" + protocol
@@ -65,7 +75,7 @@ def verify_split(build, app, linked, base, capacity, ram, ram_bytes, *, writable
           f"{linked['_thread_stacktop'] - linked['_thread_stackbottom']} B")
 
 
-def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, profile, writable, diagnostic_ram, saved, restart=None, archive=None):
+def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, profile, writable, diagnostic_ram, saved, restart=None, archive=None, reset_flags=0):
     ufi = selector == 1
     cpu = uc.Uc(uc.UC_ARCH_ARM, uc.UC_MODE_THUMB | uc.UC_MODE_MCLASS)
     cpu.ctl_set_cpu_model(arm.UC_CPU_ARM_CORTEX_M4)
@@ -179,7 +189,15 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, pro
     boot = selector
     if saved is not None:
         import emulate_store
+        from emulate_busy import RESET
+        cpu.mem_map(RESET & ~4095, 4096)
+        cpu.mem_write(RESET, struct.pack("<I", reset_flags))
         boot = emulate_store.start(cpu, 1 if restart else selector, saved)
+    if reset_flags:
+        def reject_write(emu, access, address, size, value, data):
+            raise AssertionError(f"watchdog recovery wrote NOR at {address:#x}")
+        cpu.hook_add(uc.UC_HOOK_MEM_WRITE, reject_write, begin=emulate_store.NOR,
+                     end=emulate_store.MAILBOX - 1)
     assert call("mw_split_init", state, log, boot, linked["mw_split_buffers"]) == 1
     assert cpu.mem_read(pma, len(sentinel)) == sentinel
     for index, offset in ((0, 64), (2, 128), (4, 192), (10, 208), (12, 272),
@@ -564,6 +582,23 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, pro
         def advance_clock(seconds):
             assert call("mw_split_tick", state, log, seconds) == 1
 
+        if reset_flags:
+            # Quarantine must outlive both clearing reset history and a USB
+            # bus reset. Keep pending evidence for a later authorized boot.
+            cpu.mem_write(RESET, bytes(4))
+            if archive is not None:
+                cpu.mem_write(linked["MW_STORE_RETAINED"], archive[0])
+            for _ in range(2):
+                for command in (1, 2, 3, 4):
+                    assert store_turn(command, emulate_store.MAILBOX, False) == 0
+                assert store_turn(7, emulate_store.MAILBOX, False) == 4
+                turn(BUS_RESET, 1)
+            assert cpu.mem_read(emulate_store.NOR, len(saved)) == saved
+            if archive is not None:
+                assert cpu.mem_read(linked["MW_STORE_RETAINED"], len(archive[0])) == archive[0]
+                store_usb()
+                assert cpu.mem_read(end, 5) == b"GUARD"
+                return
         if archive is not None:
             emulate_store.archive_replay(cpu, linked["MW_STORE_RETAINED"], store_turn, archive)
             store_usb()

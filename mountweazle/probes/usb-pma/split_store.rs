@@ -67,6 +67,10 @@ pub(super) struct Owner {
     quarantined: bool,
 }
 
+unsafe extern "C" {
+    fn mw_watchdog_reset() -> u32;
+}
+
 impl Owner {
     // A USB bus reset never invokes boot. Only a fresh controller startup may
     // replace the identity, even if the next generation is already durable.
@@ -109,7 +113,9 @@ impl Owner {
                 generation,
                 active,
                 ticks      : 0,
-                quarantined: false,
+                // SAFETY: the store link supplies a no-argument, read-only
+                // reset flag sampler. Keep this decision across USB resets.
+                quarantined: unsafe { mw_watchdog_reset() } != 0,
             },
             attachment,
         ))
