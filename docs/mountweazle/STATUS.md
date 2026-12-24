@@ -222,6 +222,11 @@ boot even if an earlier request left it blank. The emulator checks both
 rings and the first fresh event after each of six interruptions. Physical
 flash and power-loss qualification remain on hold.
 
+2026-12-24 UTC · #27 and #28 · [Journal history and generation limits](engineering/M1_FLASH_HEADROOM.md#journal-history-and-generation-limits).
+Both emulated journal rings accept their final generation and reject
+another append. Ambiguous histories stop before controller unlock.
+The host planner checks every rotation of the two fixture rings.
+
 The local #52 drafts cover settings, error recovery and backups with four
 illustrations. Review these against the supported build before publication.
 For #11, reconcile the durable results with #26 and #29 before exit review.
@@ -270,8 +275,8 @@ take longer per task. Issue estimates are independent judgments. Record
 scope changes separately before revising this baseline.
 
 No further cable changes or elevation are scheduled for the current
-SRAM plan. Next, verify refusal of ambiguous journal histories and exhausted
-generations in the detached ARM entry for #27 and #28. If a live Flux comparison
+SRAM plan. Next, check whether a healthy journal pool can still accept a
+fresh event when the other pool is damaged or exhausted. If a live Flux comparison
 is needed, budget one additional connection and safe eject.
 Two further subtasks (#27 and #28) may require
 operator power cycling with USB already disconnected. Any flash work

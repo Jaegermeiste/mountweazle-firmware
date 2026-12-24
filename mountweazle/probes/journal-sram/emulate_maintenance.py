@@ -38,6 +38,7 @@ WORD = struct.Struct("<I")
 # Command -> first store page, page count, event kind. Independent of the
 # linked destination scan so a wrong pool or generation cannot self-validate.
 RINGS = {3: (8, 4, 3), 4: (12, 41, 2)}
+MAX_GENERATION = 0xFFFFFFFF
 
 
 def journal_page(kind, generation, boot_id, sequence=1):
@@ -59,6 +60,41 @@ def check_history(pages, command, point):
                 elif point == "committed":
                     expected = journal_page(kind, count + 1, 2)
             assert pages[offset:offset + PAGE] == expected, (command, point, pool, slot)
+
+
+def verify_history_limits(trial, command, baseline):
+    """Vary only the selected ring. Each attempt receives fresh authorization."""
+    first, count, kind = RINGS[command]
+    begin, end = first * PAGE, (first + count) * PAGE
+
+    def with_ring(records):
+        ring = b"".join(records)
+        assert len(ring) == count * PAGE
+        return baseline[:begin] + ring + baseline[end:]
+
+    # Keep each page individually valid. Put the conflict at the very end
+    # so accepting an early prefix would overwrite otherwise sound history.
+    prefix = baseline[begin:end - PAGE]
+    for name, last in (
+        ("duplicate", prefix[:PAGE]),
+        ("conflicting-copy", journal_page(kind, 1, 2)),
+        ("wrong-slot", journal_page(kind, count + 1, 1)),
+        # Congruent modulo count, but two epochs cannot coexist in one ring.
+        ("stale-epoch", journal_page(kind, count * 2, 1)),
+    ):
+        trial(command, "history", resume=(with_ring([prefix, last]), name))
+
+    # No committed record and no blank slot. Preserve the torn evidence.
+    torn = b"MW".ljust(PAGE, b"\xff")
+    trial(command, "history", resume=(with_ring([torn] * count), "torn"))
+
+    # Slot zero holds MAX-1. Slot one is oldest and must receive MAX.
+    # Use the actual resulting NOR on the following boot to test overflow.
+    generations = [MAX_GENERATION - 1, *range(MAX_GENERATION - count, MAX_GENERATION - 1)]
+    pages = with_ring(journal_page(kind, number, 1, slot + 1)
+                      for slot, number in enumerate(generations))
+    final = trial(command, resume=(pages, "last-generation"))
+    trial(command, "history", resume=(final, "exhausted"))
 
 
 def verify_maintenance(image, linked, profile):
@@ -99,8 +135,9 @@ def verify_maintenance(image, linked, profile):
         # pages and mailbox survive. Never infer an offer from their bytes.
         assert cpu.mem_read(offer, 4) == bytes(4)
         expected = 0 if fault == "stale" else 1 + int(rotated)
-        boot_id = 2 if resume is None else 3
+        boot_id = 2
         advance = 0
+        last_generation = False
         if retained is None:
             if resume is None:
                 start(cpu, 3, b"")
@@ -109,9 +146,10 @@ def verify_maintenance(image, linked, profile):
                     cpu.mem_write(NOR + PAGE, committed(SCSI, 2))
             else:
                 pages, point = resume
+                boot_id = 4 if point == "exhausted" else 3
                 start(cpu, 1, pages)
-                # Only a durable marker consumes the interrupted generation.
-                advance = int(point == "committed")
+                last_generation = point == "last-generation"
+                advance = int(point == "committed" or last_generation)
             if grant is None:
                 grant = SETTINGS if command == 2 else JOURNAL
             cpu.mem_write(MAILBOX, struct.pack("<5I", grant, command, boot_id, expected, len(UFI)) + UFI)
@@ -416,7 +454,15 @@ def verify_maintenance(image, linked, profile):
         page = after[target - NOR:target - NOR + PAGE]
         assert after[:target - NOR] == before[:target - NOR]
         assert after[target - NOR + PAGE:] == before[target - NOR + PAGE:]
-        if fault in REFUSED or fault in ("retained", "wrong-command", "grant", "stale", "density", "geometry", "series", "source",
+        if fault == "history":
+            # One startup sample and one per page. Reach the decision after
+            # the last page, before watchdog startup or any controller key.
+            assert samples == RINGS[command][1] + 1, (command, point, samples)
+            assert not (armed or keys or launches or requested or expired), (command, point)
+            assert before == after, (command, point)
+            assert cpu.mem_read(CTRL, 4) == WORD.pack(LOCK)
+        if fault in REFUSED or fault in ("history", "retained", "wrong-command", "grant", "stale",
+                                         "density", "geometry", "series", "source",
                                          "flags", "lock", "overflow", "wrong-pool", "stopped", "deadline",
                                          "cumulative", "mid-scan"):
             assert cpu.reg_read(arm.UC_ARM_REG_PC) == base and cpu.reg_read(arm.UC_ARM_REG_R0) == 5
@@ -440,7 +486,8 @@ def verify_maintenance(image, linked, profile):
                 assert page == committed(UFI, expected + 1)
             else:
                 _, count, kind = RINGS[command]
-                assert page == journal_page(kind, count + 1 + advance, boot_id), (command, page[:30])
+                generation = MAX_GENERATION if last_generation else count + 1 + advance
+                assert page == journal_page(kind, generation, boot_id), (command, page[:30])
         return after
 
     trial(3, "wrong-command")
@@ -485,6 +532,9 @@ def verify_maintenance(image, linked, profile):
                 # Issue an independent grant on a new CPU. The trial verifies
                 # the entire new record and every byte outside its one page.
                 trial(command, resume=(pages, point))
+    for command in RINGS:
+        verify_history_limits(trial, command, snapshots[command, "before-clear"][0])
+    print("Journal limits: 10 unsafe histories refused, both final appends passed, both wraps refused")
     print("Journal continuity: 12 fresh appends across six cuts in each ring passed")
     print("Retained handoff: 18 fresh boots refused replay, including three intact grants")
     print("Detached maintenance: settings, critical and routine commits, fault stops and reset passed")

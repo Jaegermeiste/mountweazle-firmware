@@ -1,12 +1,12 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-24 · #52 reviewed detached journal erase and fresh append checks after interruption against hardware setup and backup guidance. No new user command, physical write support or changes to the local guide drafts.",
+  "review": "2026-12-24 · #52 reviewed ambiguous journal histories and generation limit checks against hardware setup and backup guidance. No new user command, physical write support or changes to the local guide drafts.",
   "reviewed": {
     "artwork": "bda08df1d435747f2b2635a0729b49d41055b45b0c28782e94e590afa62bd848",
-    "engineering": "c02a9f97c635674e149bf1ec786633b553a5212f436975c739c8909523f77c47",
+    "engineering": "8f855bf58869800127f9168fd6197a8cc1c0e513fc5217aaf72c23b94fe23b5f",
     "firmware": "b547684c08f07e60429269c0a8e47d116bffc57c922ed2f843f9cf5da9b5add3",
     "project and support": "8e24b53c2d5697062bad4a3f904adc2f568e03baed5efad50798df6e45d7c149",
-    "tools and delivery": "57d8ffa1909fbb2e86ecdf6544d82dffdfbf9353a0d2dc3b8271dd7930bc54d3",
+    "tools and delivery": "9a516620a63981cb1ac1dc40e618c26588bfbfe2c39f5f122e2683578c4a325b",
     "wiki": "ded6bc0a3078acd653a69e6ec1d8bc2c94809805"
   },
   "media": {

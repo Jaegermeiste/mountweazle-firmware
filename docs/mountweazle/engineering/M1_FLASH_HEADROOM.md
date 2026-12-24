@@ -1427,3 +1427,65 @@ startup, 30,967 of 40,000 for one planning page and 37,534 of 40,000
 for a journal poll. The longest successful maintenance run took
 2,998,455 instructions. These counts describe the simulated workload.
 No board, physical drive or persistent flash was accessed.
+
+## Journal history and generation limits
+
+2026-12-24 UTC · #27 and #28 · MW-LOG-02, MW-SEC-01, MW-REL-02.
+Base `3670224f6ade97eddf849ee94fbb74d9850de7c7` and stock
+`e6396e9ca5fa8b58b8bfbb76805443cc215c339c`. These tests exercise
+the existing linked maintenance entry and host planner. No runtime
+code or on-disk format changed.
+
+### Refusal before controller unlock
+
+For each case, boot a new emulated CPU with valid ownership, a fresh
+command and the same settings and sibling journal. Change only the
+selected ring. Use the four critical pages and 41 routine pages in turn.
+For the first four cases, construct committed records with correct CRCs.
+Place the contradiction on the last page to catch premature acceptance.
+
+| Last page or ring condition | Reason to refuse |
+|---|---|
+| Exact copy of the first page | Two slots claim generation one |
+| Generation one with a different boot ID | The copies disagree about the event |
+| Generation one beyond the ring length | The record belongs in slot zero |
+| Generation twice the ring length | Slot alignment agrees, but the surviving generations span more than one ring |
+| All pages contain only the first programmed pair | No valid record or blank page establishes a destination |
+
+Check that planning sampled the clock at startup and once per page.
+Require a consumed offer and grant, a rejected return, no watchdog
+start, no controller key or erase/program launch, a locked controller
+and all 55 simulated NOR pages byte-identical.
+
+### Final legal append and the following boot
+
+Start with a rotated, full ring whose newest generation is
+`0xFFFFFFFE` in slot zero. The linked writer must put `0xFFFFFFFF`
+in slot one. Verify the entire new record and all bytes outside that
+page. Carry the resulting NOR into a fresh CPU with a new boot ID and
+grant. It must refuse the next append under the same checks above.
+This separates accepting the maximum from wrapping through zero.
+
+The ARM entry exposes a common rejection result. Host tests additionally
+check the planner's precise `Damaged` and `FullGeneration` errors at all
+45 rotations across both ring sizes. They cover a blank oldest slot
+before and after the counter reaches its maximum. The compact host pages
+exercise ordering while the linked trials use full 2,048-byte pages.
+
+### Verification
+
+The host quality script passed check, coverage, branches and asan modes
+with 539 test executions, 39 formatting checks, 268 AddressSanitizer
+tests, 99.68% line coverage and 93.95% branch coverage. The 45 rotations
+are cases within one test, run in both host profiles.
+
+The linked replay (`probe_window.py --emulate` with `MW_STACK_REPORT`)
+passed 18 profiles. Each build ran 105 maintenance cases, including
+ten history refusals, two final legal appends and two overflow refusals
+in addition to the previous 91. The private store links used 91,832
+and 93,440 application bytes and 24,056 and 24,184 lower SRAM bytes
+for production and debug respectively. Maintenance stack remained
+1,248 of 4,096 bytes. Startup peaked at 1,334,290 of 1,600,000 Thumb
+instructions and one planning page at 30,967 of 40,000. No board,
+physical flash or media access occurred. These trials do not qualify
+real power loss or establish a field procedure for an exhausted ring.

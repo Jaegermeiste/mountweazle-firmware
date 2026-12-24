@@ -105,14 +105,53 @@ fn balanced_wrap_and_power_cut_keep_last_committed_batch() {
     assert_eq!(writes, [16; 4]);
 }
 
+fn event_page(generation: u32) -> [u8; 64] {
+    let mut image = [0xff; 64];
+    record::prepare(&mut image, Store::Events, generation, &[0; 18]).unwrap();
+    image[62..].fill(0);
+    image
+}
+
+#[test]
+fn journal_limit_is_independent_of_the_oldest_slot() {
+    fn scan(pages: &[[u8; 64]]) -> Result<(usize, u32), Error> {
+        destination(pages.iter().map(|page| page.as_slice()), 64)
+    }
+
+    // The detached ARM entry returns a single refusal code. Check the
+    // precise planner reason at every rotation of both fixture rings.
+    for count in [4usize, 41] {
+        let     oldest         = u32::MAX - count as u32;
+        let mut pages : Vec<_> = (oldest..u32::MAX).map(event_page).collect();
+
+        for slot in 0..count {
+            assert_eq!(scan(&pages), Ok((slot, u32::MAX)));
+
+            // A complete epoch older has the right slot but an impossible age.
+            pages[slot] = event_page(oldest - count as u32);
+            assert_eq!(scan(&pages), Err(Error::Damaged));
+            pages[slot] = pages[(slot + 1) % count];
+            assert_eq!(scan(&pages), Err(Error::Damaged));
+
+            // An erased oldest page is reusable. A committed MAX is terminal
+            // even when the oldest remaining record subsequently disappears.
+            pages[slot] = [0xff; 64];
+            assert_eq!(scan(&pages), Ok((slot, u32::MAX)));
+            pages[slot] = event_page(u32::MAX);
+            assert_eq!(scan(&pages), Err(Error::FullGeneration));
+            let next = (slot + 1) % count;
+            pages[next] = [0xff; 64];
+            assert_eq!(scan(&pages), Err(Error::FullGeneration));
+
+            pages[next] = event_page(oldest + 1);
+            pages[slot] = event_page(oldest);
+            pages.rotate_right(1);
+        }
+    }
+}
+
 #[test]
 fn ring_rejects_duplicate_epochs_and_exhaustion_before_any_write() {
-    fn page(seq: u32) -> [u8; 64] {
-        let mut image = [0xff; 64];
-        record::prepare(&mut image, Store::Events, seq, &[0; 18]).unwrap();
-        image[62..].fill(0);
-        image
-    }
     let mut queue = Queue::<2>::default();
     assert!(queue.push(Event {
         boot_id: 1,
@@ -122,8 +161,8 @@ fn ring_rejects_duplicate_epochs_and_exhaustion_before_any_write() {
     }));
     let mut scratch = [0x55; 64];
     let mut payload = [0; 64];
-    let     older   = page(2);
-    let     newer   = page(3);
+    let     older   = event_page(2);
+    let     newer   = event_page(3);
 
     for layout in [[&older[..], &newer, &older], [&newer, &older, &older]] {
         assert!(matches!(
@@ -134,7 +173,7 @@ fn ring_rejects_duplicate_epochs_and_exhaustion_before_any_write() {
 
     assert!(matches!(
         journal_batch(
-            &[&page(u32::MAX), &[0xff; 64]],
+            &[&event_page(u32::MAX), &[0xff; 64]],
             &queue,
             &mut payload,
             &mut scratch
