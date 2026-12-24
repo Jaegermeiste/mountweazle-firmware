@@ -967,8 +967,9 @@ and size before erase and check the applicable silicon revision.
 4. After any unexpected reset, keep USB detached and writes inhibited.
    Capture reset flags and compare the entire readback against the
    baseline. Accept only a complete previous or new record. On a reset
-   loop halt under reset using SWD. Preserve evidence and require review
-   before clearing quarantine, erasing or restoring anything.
+   loop stop the trial. The three-wire SWD setup cannot assert reset.
+   Follow the [recovery decision](#recovery-decision) below. Preserve
+   evidence before clearing quarantine, erasing or restoring anything.
 
 ### Offline evidence
 
@@ -998,3 +999,119 @@ The longest successful transaction used 1,730,366 Thumb instructions.
 The journal turn stayed at 37,533 of 40,000. Both builds passed ten cold
 and ten watchdog recovery boots each. No extra persistent pages, DMA
 channels or endpoints are needed. Physical testing remains outstanding.
+
+## Controller and recovery review
+
+2026-12-24 UTC · #27 and #28 · MW-SEC-01, MW-LOG-02, MW-CFG-01/02
+and MW-REL-02. Reviewed `d750d6f209846c6df0b17ff20f0e8776537cb2fa`
+against stock `e6396e9ca5fa8b58b8bfbb76805443cc215c339c`.
+**Hold physical writes.** This is a separate source and reference
+review of the emulator design. It supplies neither a second engineer's
+sign-off nor evidence of actual flash behavior.
+
+### Register cross-check
+
+Compared the compiled Cortex-M4 headers with the memory map, register
+descriptions and vendor library independently of the Python controller
+model. Rechecked SHA-256 against the pinned manifest for RM 2.06,
+AT32F403A DS 2.04, ES0002 2.0.17, Cortex-M4 DUI 0553B and Artery
+library 2.2.3. Use RM §§4.3.10, 5.1–5.2, 5.7 and 16.3–16.5,
+the timing and errata sections above, and the library device header,
+flash, watchdog and debug drivers for the AT32F403ACCT7.
+
+| Check | Independent result |
+|---|---|
+| Bank 1 at 0x40022000 | Unlock +04, status +0C, control +10, address +14, USD +1C, EPPS +20 (hex). Lock bit 7, start 6, sector erase 1 and program 0 agree. |
+| Completion | Busy bit 0 must clear. Require done bit 5 without protection bit 4 or program error bit 2. Clear only terminal flags with write-one-to-clear. Address register is write-only. |
+| Watchdog at 0x40003000 | Command, divider, reload and status offsets 0, 4, 8, 12. Divider code 2 selects 16. The command sequence and timeout arithmetic agree. |
+| CRM at 0x40021000 | DMA gates +14, USB gate +1C and reset flags +24 (hex). Bits 29 and 30 retain watchdog history until cleared. Capture the full cause before clearing anything. |
+| Cortex-M4 | SysTick at 0xE000E010. VTOR and AIRCR at 0xE000ED08 and 0xE000ED0C. Reset request 0x05FA0004 matches the stock path. |
+
+The RM permits writing the address then setting both erase bits.
+Artery's `flash_sector_erase` and stock `fpec_page_erase` select erase
+mode first, then write the address and start. The two sequences differ.
+The modeled sequence follows the RM. Before a target build, reconcile
+the sequence and explicit mode clearing against silicon evidence.
+Verify lock and clean idle after the operation. An incorrect unlock key
+can cause a bus fault and lock until reset. The modeled missing unlock
+acknowledgement does not exercise that exception.
+
+### Admission findings
+
+1. **Bind the exact page.** The C probe checks the owner class and
+   monotone offsets. The Rust fixture passes synthetic mutable slices
+   and constant geometry. A physical adapter needs an independently
+   checked page index, actual device geometry and a read-only view for
+   verification. Derive the destination from the validated inactive
+   slot or next ring page before unlock. Refuse an active slot, wrong
+   pool, overflow, an out-of-range address or a second erase. Avoid
+   treating memory-mapped flash as a mutable Rust array. In upstream
+   headers `FLASH_BASE` means controller registers. In the vendor
+   device header it means the start of main flash.
+2. **Check protection without changing it.** RM §5.1 EPP3 bit 7
+   (EPPS bit 31) protects sectors 62 and above as one group. The store
+   starts at sector 73. This group includes application sectors 62–71
+   and guard sector 72. Hardware cannot enforce this boundary alone.
+   Reject protection, USD errors, access protection or an unexpected
+   SRAM option. Never change options to obtain access. Stock
+   `floppy_mcu_init` can program options if SRAM differs from 224 KiB.
+   Keep that branch unreachable during qualification.
+3. **Prove watchdog and isolation state.** Reset-looking divider and
+   reload values cannot prove the watchdog is stopped. Check the
+   automatic-start option, debugger watchdog pause and prior boot
+   ownership. Require a fresh detached boot and measured clock state.
+   Verify the actual interrupt, DMA, USB and drive state independently
+   of the mailbox. Check the linked SRAM exception handlers, literal
+   pools and stacks, including fault during unlock. Sample revision
+   from ES0002 p. 1 before erase, not from DEBUG_IDCODE alone.
+   Keep UID and size reads outside the busy interval. Test reset
+   history through a real boot before allowing subsequent writes.
+
+For the current 4/41 journal split the following end-exclusive ranges
+come from independently counting 128 sectors of 2,048 bytes.
+
+| Use | Sector numbers | Address range |
+|---|---:|---|
+| Settings | 73–74 | 0x08024800–0x08025800 |
+| Excluded staging | 75–80 | 0x08025800–0x08028800 |
+| Critical journal | 81–84 | 0x08028800–0x0802A800 |
+| Routine journal | 85–125 | 0x0802A800–0x0803F000 |
+| Excluded receipts | 126–127 | 0x0803F000–0x08040000 |
+
+### Recovery decision
+
+* **Unexpected outcome with debug access.** Keep drives and GW data
+  disconnected. Stop further maintenance. Preserve reset cause, status
+  and the pre-trial baseline before another reset if possible. Wait for
+  known idle before reading main flash. Compare every byte outside the
+  approved page, then verify generation, checksum and marker. An
+  unexpected difference or indeterminate controller state ends the trial.
+  Do not replay an interrupted command.
+* **Reset loop.** The current ground, clock and data connection cannot
+  drive NRST. A software reset requires working debug access. Do not
+  assume connect-under-reset support. The [forced entry rehearsal](STOCK_BENCH.md#stock-16-forced-recovery-rehearsal-on-v41)
+  established stock TXO–RXI bootloader entry across a power cycle with
+  debugger and drives disconnected. This can bypass a bad application
+  only while the bootloader and its configuration remain intact.
+  Power cycling loses volatile evidence. Plan it separately with the
+  owner. A proven reset-capable recovery path is required before
+  deliberately testing failures that could prevent normal attachment.
+* **Restore decision.** Stock `src/fw_update.c` checks available flash
+  and erases by transfer length. It has no MountWeazle store boundary.
+  Check the [erase envelope](FLASH_UPDATE_ENVELOPE.md) independently.
+  The two historical main-flash backups match official 1.6, but exclude
+  option bytes, system ROM and SRAM. An application-only rollback cannot
+  restore a changed store. A full dump restore would overwrite it.
+  Preserve a fresh pre-trial image and any failure evidence. Require
+  separate approval for any restore, power-cut experiment or programming.
+  If forced entry fails, stop for a separately reviewed recovery plan.
+
+Offline checks used `arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb
+-fsyntax-only` with static assertions on the stock AT32 register headers,
+the three synthetic `test_stock_backups.py` tests, and
+`check_flash_envelope.boundaries()`. All five Rust `flash_layout` tests
+and the independent address check for all 55 pages passed as well.
+No device access,
+physical backup revalidation, restoration or reset occurred. No code,
+memory, stack or user workflow changes from this review. Next exercise
+the admission and reset-fault cases offline before seeking hardware approval.

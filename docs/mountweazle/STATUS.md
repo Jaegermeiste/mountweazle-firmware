@@ -193,6 +193,12 @@ The detached probe now issues commands to a relocated controller in
 emulation. A longer watchdog interval accommodates the specified sector
 erase time. Real hardware timing and power-loss recovery remain open.
 
+2026-12-24 UTC · #27 and #28 · [Controller and recovery review](engineering/M1_FLASH_HEADROOM.md#controller-and-recovery-review).
+Register layout checks passed. Physical writes remain blocked on a
+target adapter with an exact destination check, watchdog and protection
+preflight, and a demonstrated recovery route for the intended failure.
+The three-wire debugger cannot assert hardware reset.
+
 The local #52 drafts cover settings, error recovery and backups with four
 illustrations. Review these against the supported build before publication.
 For #11, reconcile the durable results with #26 and #29 before exit review.
@@ -241,7 +247,7 @@ take longer per task. Issue estimates are independent judgments. Record
 scope changes separately before revising this baseline.
 
 No further cable changes or elevation are scheduled for the current
-SRAM plan. Next, review the target recovery plan and qualify hardware timing for #27 and #28. If a live Flux comparison
+SRAM plan. Next, implement and fault-test the target admission checks offline for #27 and #28. If a live Flux comparison
 is needed, budget one additional connection and safe eject.
 Two further subtasks (#27 and #28) may require
 operator power cycling with USB already disconnected. Any flash work
