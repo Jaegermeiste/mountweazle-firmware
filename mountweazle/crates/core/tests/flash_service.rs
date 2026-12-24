@@ -360,3 +360,17 @@ fn truncated_idle_readback_disables_writes() {
     );
     assert_eq!(service.volatile_event(0), Some(event(7)));
 }
+
+#[test]
+fn reversed_clock_quarantines_before_readback_even_if_idle() {
+    let (mut service, mut flash) = setup(1);
+    service.poll(100, true, &mut flash);
+    let reads = flash.reads.get();
+    flash.result = Some(Ok(true));
+    assert_eq!(
+        service.poll(99, true, &mut flash),
+        State::VolatileOnly(Fault::BusyTimeout)
+    );
+    assert_eq!(flash.reads.get(), reads);
+    assert_eq!(flash.starts,      [Operation::Erase]);
+}

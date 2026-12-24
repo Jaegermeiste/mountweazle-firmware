@@ -9,6 +9,7 @@ JOURNAL_LIMIT = 40_000
 SUBMIT_LIMIT = 350_000
 SETTINGS_LIMIT = 220_000
 PAGE = 2048
+BODY_STEPS = (PAGE - 2) // 2
 NOR = 0x60000000
 MAILBOX = NOR + 55 * PAGE
 SCSI = (b"[system]\nschema_version=1\n[profile.test]\nhead_settle_ms=12\n"
@@ -88,15 +89,25 @@ def replay(cpu, invoke, selector, saved, usb, advance_clock):
     assert poll(0) == pending  # no body launch outside the window
     assert poll(4) == pending  # routine arrival and body launch
     usb()
-    assert poll(0) == pending
+    body = committed(candidate, 2)
+    for step in range(1, BODY_STEPS + 1):
+        assert poll() == pending
+        if step in (1, 512, BODY_STEPS):
+            prefix = body[:2 * step].ljust(PAGE, b"\xff")
+            assert cpu.mem_read(NOR + PAGE, PAGE) == prefix
+            if step == 1:
+                assert poll(0) == pending
+                assert cpu.mem_read(NOR + PAGE, PAGE) == prefix
+            usb()
+    assert cpu.mem_read(NOR + PAGE, PAGE) == body[:-2] + b"\xff\xff"
     assert poll() == pending
-    assert cpu.mem_read(NOR + PAGE, PAGE) == committed(candidate, 2)[:-2] + b"\xff\xff"
+    assert cpu.mem_read(NOR + PAGE, PAGE) == body
     assert poll() == committed_status
     assert poll(5) == 1 and poll(6) == zlib.crc32(original)
     before = cpu.mem_read(NOR, 55 * PAGE)
-    # One scan per page, one batch preparation per ring, and two turns
-    # per operation (optional erase, body and marker).
-    turns = 45 + 2 + (12 if full else 8)
+    # Preserve one scan per page, preparation and the original operation
+    # boundaries. Each body now needs BODY_STEPS separate progress turns.
+    turns = 45 + 2 + (12 if full else 8) + 2 * (BODY_STEPS - 1)
     for index in range(turns):
         # The last slot is reserved for critical faults. Space 30 additional
         # arrivals by synthetic minutes to respect the logger's admission cap.
@@ -111,7 +122,10 @@ def replay(cpu, invoke, selector, saved, usb, advance_clock):
             assert index + 1 == turns
             break
         assert status == pending
-        if full:
+        # Exercise both channels across discovery, erase and marker turns,
+        # plus regularly during both long bodies. The critical ring goes first.
+        if full and (index < 10 or BODY_STEPS <= index < BODY_STEPS + 58
+                     or index >= turns - 4 or index % 128 == 0):
             usb()
     else:
         raise AssertionError("journal never drained")
@@ -188,7 +202,7 @@ def archive_replay(cpu, address, invoke, case):
         status = archive()
         assert status == 2, status
         assert invoke(2, MAILBOX, False) == 4  # settings cannot seize the controller
-        for _ in range(6):
+        for _ in range(6 + BODY_STEPS - 1):
             if invoke(1, MAILBOX, True) == 1:
                 break
         else:

@@ -18,6 +18,12 @@ pub trait JournalFlash: Flash {
 
     /// Number of whole pages in the dedicated journal reservation.
     fn page_count(&self) -> usize;
+
+    /// Flat test arrays have no fixed partition. Mapped stores must also
+    /// enforce the boundary so one ring cannot reclaim the other.
+    fn accepts_partition(&self, critical: usize, routine: usize) -> bool {
+        critical.checked_add(routine) == Some(self.page_count())
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,6 +54,10 @@ impl<Backend: JournalFlash> Flash for Ring<'_, Backend> {
 
         self.backend
             .start(self.first_page + index, operation, prepared)
+    }
+
+    fn progress(&mut self, window: bool) -> Completion {
+        self.backend.progress(window)
     }
 
     fn completion(&mut self) -> Completion {
@@ -113,7 +123,7 @@ impl<
             return Err(Error::Busy);
         }
 
-        if backend.page_count() != CRITICAL_PAGES + ROUTINE_PAGES {
+        if !backend.accepts_partition(CRITICAL_PAGES, ROUTINE_PAGES) {
             return Err(Error::Size);
         }
 
@@ -158,7 +168,7 @@ impl<
             return Err(Error::Busy);
         }
 
-        if backend.page_count() != CRITICAL_PAGES + ROUTINE_PAGES {
+        if !backend.accepts_partition(CRITICAL_PAGES, ROUTINE_PAGES) {
             return Err(Error::Size);
         }
 
@@ -274,7 +284,7 @@ impl<
             return Err(Error::Unavailable);
         }
 
-        if backend.page_count() != CRITICAL_PAGES + ROUTINE_PAGES {
+        if !backend.accepts_partition(CRITICAL_PAGES, ROUTINE_PAGES) {
             return Err(Error::Size);
         }
 

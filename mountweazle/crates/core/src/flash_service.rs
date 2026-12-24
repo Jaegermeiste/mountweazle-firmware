@@ -41,6 +41,13 @@ pub trait Flash {
     /// Report the physical busy flag and latched outcome of the outstanding
     /// operation. An interrupt notification alone cannot establish completion.
     fn completion(&mut self) -> Completion;
+
+    /// Observe completion, optionally advancing one bounded programming step.
+    /// A closed window or expired deadline permits observation only.
+    fn progress(&mut self, _window: bool) -> Completion {
+        self.completion()
+    }
+
     /// Fresh, bounded readback of the selected page while the controller is idle.
     fn page(&self, index: usize) -> &[u8];
     /// Submit at most one operation on an idle controller. An error means
@@ -203,11 +210,13 @@ impl<const QUEUE_DEPTH: usize, const PAGE_BYTES: usize> Service<QUEUE_DEPTH, PAG
         let slot = plan.index;
 
         if let Some((operation, start_ticks)) = self.running {
-            let completion = flash.completion();
+            let expired    = now_ticks < start_ticks
+                || now_ticks.saturating_sub(start_ticks) >= u64::from(self.timeout_ticks.get());
+            let completion = flash.progress(write_window && !expired);
 
             // Completion carries no hardware timestamp. Once the observation
             // deadline expires, even an idle controller cannot prove timeliness.
-            if now_ticks.saturating_sub(start_ticks) >= u64::from(self.timeout_ticks.get()) {
+            if expired {
                 self.failed(Fault::BusyTimeout);
                 return self.state();
             }

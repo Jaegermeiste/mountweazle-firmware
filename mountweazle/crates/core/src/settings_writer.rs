@@ -182,7 +182,7 @@ impl<'a> Writer<'a> {
                 return Err(Error::Unavailable);
             }
 
-            match flash.completion() {
+            match flash.progress(window) {
                 Completion::Busy => {
                     self.failed = false;
                     return Ok(None);

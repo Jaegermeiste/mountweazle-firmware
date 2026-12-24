@@ -1,12 +1,12 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-24 · #52 reviewed the dual INI reader and explicit migration. Local settings guide explains visibility choices, retained schema 1 files and loss of a dormant preference. Publication awaits supported build review.",
+  "review": "2026-12-24 · #52 reviewed shared settings and journal programming in the synthetic ARM fixture. No new user command, physical write support or changes to the local guide drafts.",
   "reviewed": {
     "artwork": "bda08df1d435747f2b2635a0729b49d41055b45b0c28782e94e590afa62bd848",
-    "engineering": "2069f77210bed3aa787488a1e9e62db2174da697d1f6a930f848ebcf73f4fd9a",
-    "firmware": "123dc6f586b0b96bd19aae07e174ad638a5ee71c52e4b473a35de584992811c0",
+    "engineering": "71db1c29031d4bcfa08c66a1593fe22d97cd7d2f94db23f43809942d21189f3a",
+    "firmware": "5c9fc3123d0b21bcfc054e8de003c35af5544c1b42d150732911aa2cd68ed3ae",
     "project and support": "8e24b53c2d5697062bad4a3f904adc2f568e03baed5efad50798df6e45d7c149",
-    "tools and delivery": "a19f5cbd8a8e3d93a39dcd9fd6f4aa5f6c27d4330b450de51c80be49fe86abcd",
+    "tools and delivery": "f09b62b08fce666c4dd4d9f41225f7068a1639daf58a0647f0014c4f6d2b595f",
     "wiki": "ded6bc0a3078acd653a69e6ec1d8bc2c94809805"
   },
   "media": {

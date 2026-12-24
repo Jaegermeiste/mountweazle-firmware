@@ -6,21 +6,22 @@ use super::{Attachment, ControllerLog, Fixture, SPLIT_PMA_BYTES};
 use core::num::NonZeroU32;
 use mountweazle_core::{
     arena::AT32F403A_SERIES,
+    durable::{Controller, Medium},
     events::Kind,
-    flash_layout::{JOURNAL_LIMIT, Plan, Region, STORE_BASE, STORE_PAGES},
-    flash_service::{Completion, Fault, Flash, Operation, State},
-    journal_pools::{Archive, JournalFlash},
-    record::{MARKER_BYTES, PAGE_BYTES},
+    flash_layout::{JOURNAL_LIMIT, Plan, STORE_BASE, STORE_PAGES},
+    flash_service::{Fault, Flash, State},
+    journal_pools::Archive,
+    record::PAGE_BYTES,
     retained::{REPORT_BYTES, Retained},
     settings::{self, Limits},
     settings_writer::Writer,
 };
 
            const LIMITS  : Limits     = [Some(8..=20), Some(8..=20)];
-           const MARKER  : usize      = PAGE_BYTES - MARKER_BYTES;
            const CRITICAL: usize      = 4;
            const ROUTINE : usize      = JOURNAL_LIMIT - CRITICAL;
-           const TIMEOUT : NonZeroU32 = NonZeroU32::new(8).unwrap();
+// One synthetic tick per turn. Allow a full body and one parked turn.
+pub(super) const TIMEOUT : NonZeroU32 = NonZeroU32::new((PAGE_BYTES / 2 + 1) as u32).unwrap();
            type  Page                 = [u8; PAGE_BYTES];
 pub(super) type  Pages                = [Page; STORE_PAGES];
 
@@ -32,80 +33,32 @@ pub(super) struct Memory {
     transfer: Page,
 }
 
-struct Device {
-    layout  : Plan,
-    pages   : &'static mut Pages,
-    transfer: &'static mut Page,
-    pending : Option<(usize, Operation)>,
-}
+struct Nor(&'static mut Pages);
 
-// Translate a logical slot only within the granted owner's address range.
-struct View<'a> {
-    device  : &'a mut Device,
-    settings: bool,
-}
-
-impl View<'_> {
-    fn physical(&self, index: usize) -> Option<usize> {
-        let (region, slot) = if self.settings {
-            (Region::Settings, index)
-        } else if index < CRITICAL {
-            (Region::Critical, index)
-        } else {
-            (Region::Routine, index - CRITICAL)
-        };
-
-        let address = self.device.layout.page(region, slot)?;
-        Some((address - STORE_BASE) / PAGE_BYTES)
-    }
-}
-
-impl Flash for View<'_> {
-    fn page(&self, index: usize) -> &[u8] {
-        assert!(self.device.pending.is_none());
-        &self.device.pages[self.physical(index).unwrap()]
+impl Medium for Nor {
+    fn read(&self, page: usize) -> &Page {
+        &self.0[page]
     }
 
-    fn start(&mut self, index: usize, op: Operation, data: &[u8]) -> Result<(), Fault> {
-        let page = self.physical(index).ok_or(Fault::Protection)?;
-        assert!(self.device.pending.is_none());
-        self.device.transfer.copy_from_slice(data);
-        self.device.pending = Some((page, op));
+    fn erase(&mut self, page: usize) -> Result<(), Fault> {
+        self.0[page].fill(0xff);
         Ok(())
     }
 
-    fn completion(&mut self) -> Completion {
-        let (page, op) =  self.device.pending.take().unwrap();
-        let bytes      = &mut self.device.pages[page];
+    fn program(&mut self, page: usize, offset: usize, value: u16) -> Result<(), Fault> {
+        let pair = &mut self.0[page][offset..offset + 2];
 
-        match op {
-            Operation::Erase => bytes.fill(0xff),
-
-            Operation::ProgramBody => {
-                for (byte, source) in bytes[..MARKER].iter_mut().zip(self.device.transfer.iter()) {
-                    *byte &= source;
-                }
-            }
-
-            Operation::ProgramMarker => bytes[MARKER..].fill(0),
+        if pair != [0xff; 2] {
+            return Err(Fault::Program);
         }
 
-        Completion::Done
-    }
-}
-
-impl JournalFlash for View<'_> {
-    fn yield_after_page(&self) -> bool {
-        true
-    }
-
-    fn page_count(&self) -> usize {
-        JOURNAL_LIMIT
+        pair.copy_from_slice(&value.to_le_bytes());
+        Ok(())
     }
 }
 
 pub(super) struct Owner {
-    device     : Device,
+    device     : Controller<'static, Nor>,
     writer     : Writer<'static>,
     journal    : &'static mut Page,
     generation : u32,
@@ -150,12 +103,7 @@ impl Owner {
                 .or_else(|| Attachment::cdc_only(SPLIT_PMA_BYTES).ok())?;
         Some((
             Self {
-                device: Device {
-                    layout,
-                    pages,
-                    transfer: &mut memory.transfer,
-                    pending : None,
-                },
+                device : Controller::new(layout, Nor(pages), &mut memory.transfer),
                 writer : Writer::new(&mut memory.prepared, TIMEOUT),
                 journal: &mut memory.journal,
                 generation,
@@ -177,10 +125,7 @@ impl Owner {
             return Err(());
         }
 
-        let mut view = View {
-            device  : &mut self.device,
-            settings: true,
-        };
+        let mut view = self.device.settings();
 
         if let Some(input) = request {
             // Reject contention before reading any slot. The caller may retry.
@@ -213,7 +158,7 @@ impl Owner {
                 .map_err(|_| ());
         }
 
-        view.settings = false;
+        let mut view = self.device.journal();
 
         match log.poll(self.ticks, window, &mut view, self.journal) {
             Ok(Some((_, State::VolatileOnly(_)))) | Err(_)   => Err(()),
@@ -246,10 +191,7 @@ fn startup_archive(store: &mut Owner, log: &mut ControllerLog) -> u32 {
         return BUSY;
     }
 
-    let view = View {
-        device  : &mut store.device,
-        settings: false,
-    };
+    let view    = store.device.journal();
     let scratch = (&mut store.journal[..REPORT_BYTES]).try_into().unwrap();
 
     match log.archive(&MW_STORE_RETAINED, &view, scratch) {

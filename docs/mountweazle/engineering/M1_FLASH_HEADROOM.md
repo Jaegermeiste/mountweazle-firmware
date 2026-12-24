@@ -571,3 +571,75 @@ passed. The full store peaked at 2,044 bytes during initialization and
 The images exercise both readers, including changes between schemas
 across simulated resets. These sizes exclude the host-invoked preview
 helper. Measure it separately if linked into an on-device maintenance path.
+
+## Shared halfword programming for settings and both journal rings
+
+2026-12-24 UTC · #27 and #28 · MW-LOG-02, MW-CFG-01/02 and MW-SEC-01.
+Base `19ffb2a`. The [no_std controller](../../../mountweazle/crates/core/src/durable.rs)
+now sits between the existing transaction owners and the storage medium.
+The [split ARM fixture](../../../mountweazle/probes/usb-pma/split_store.rs)
+owns one controller for settings and both log rings. Its medium is synthetic
+NOR in emulator memory. There is no new path to MCU flash registers.
+
+The settings writer and journal scheduler still choose the inactive copy or
+oldest eligible page, verify generations and record integrity, and retain
+exclusive transaction ownership through final readback. A borrowed view
+exposes only its logical pages. The adapter checks the record class,
+length, erased marker and both ring lengths. A 2/3 allocation cannot be
+opened as 3/2. The adapter cannot select staging, receipt or unused pages.
+A pending operation blocks reads and competing launches. No endpoint can
+specify a physical address.
+
+1. Erase one selected page when required and verify the result.
+2. Freeze the prepared image into the existing transfer buffer. Inspect
+   one aligned halfword per granted turn. Skip erased values, park on a
+   closed window and stop before the final two bytes.
+3. Verify the body. Compare the full image again before programming the
+   marker. A completed marker may survive loss of its acknowledgement.
+   Only verified readback acknowledges the generation or retires events.
+
+A deadline or backwards clock allows observation only. The private ARM
+fixture counts one synthetic tick per turn. Its previous eight-tick
+deadline assumed a whole page in one step. The fixture now uses 1,025
+ticks for 1,023 body steps and one possible parked turn before expiration.
+Production timeouts must come from measured elapsed time. The existing
+per-turn instruction ceilings remain in force.
+
+### Recovery and timing evidence
+
+The [host cases](../../../mountweazle/crates/core/tests/durable.rs) reconstruct
+a new owner after an unacknowledged settings marker and each of 1,024
+journal body prefixes. The new settings and prior journal remain readable.
+The uncommitted page stays invisible. Other cases inject failures at the
+first halfword, inside a body and at the marker. They exercise contention,
+wrong record classes, closed windows, quarantine, split mismatch and
+unused-page isolation.
+
+The [ARM replay](../../../mountweazle/probes/journal-sram/emulate_store.py)
+checks independently generated settings bytes after 1, 512 and 1,023
+steps, pauses after the first write, and checks the marker before
+acknowledgement. Journal drain takes 2,099 turns on empty rings and
+2,103 on full rings, including both bodies. In the full run both storage
+interfaces answer during discovery, across operation boundaries and
+periodically during programming. The earlier 55/59-turn comparison used
+whole-page writes. Turn counts are neither milliseconds nor erase counts.
+
+Both full-store builds peaked at 37,488 Thumb instructions per journal
+turn, 302,734 for settings submission, 188,466 for settings progress and
+285,347 for the exclusive archive scan. All 18 stack profiles passed.
+The store poll used 944 thread stack bytes. The integrated growth links
+used 89,404 production and 91,012 debug image bytes (+688 each), with
+22,600 and 22,728 lower SRAM bytes unchanged. The tightest passing 48 KiB
+comparisons have 24 and 12 bytes free. Keep both limits enforced.
+
+### Before hardware qualification
+
+The remaining target work is the SRAM implementation of the medium
+primitives. Each must retain control until the physical busy flag clears,
+including after timeout, and surface latched errors before returning.
+Verify exact board and layout, RAM placement of all busy-window dependencies,
+interrupt ownership, endpoint responsiveness and watchdog behavior.
+Measure the longest erase and halfword program, then budget the complete
+transaction and time spent waiting for safe windows. Keep writes disabled
+until the recovery plan, independent backups and target test are approved.
+No physical retention, endurance or power-loss result is inferred here.
