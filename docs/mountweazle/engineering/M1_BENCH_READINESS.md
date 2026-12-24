@@ -289,6 +289,135 @@ own reviewed buffer and access design. The export peaked at 116 bytes
 of stack and 46,577 Thumb instructions on these inputs. No previous
 stack peak changed. These measurements do not qualify physical timing.
 
+### Controller ownership and recovery review
+
+2026-12-24 UTC · [#67 journal](https://github.com/Jaegermeiste/mountweazle-firmware/issues/67)
+and [#68 settings](https://github.com/Jaegermeiste/mountweazle-firmware/issues/68)
+· [a942fa1](https://github.com/Jaegermeiste/mountweazle-firmware/commit/a942fa155893c7fb66d987c96b8f584f9366e704)
+· GW V4.1, AT32F403ACCT7 · **Physical writes remain blocked.**
+
+**Measured offline.** Rechecked the pinned Artery RM 2.06, DS 2.04,
+ES0002 2.0.17, library 2.2.3, Arm DUI 0553B and V4.1 board package
+against the [reference manifest](reference-manifest.json). Both saved
+256 KiB images passed their private manifest, full comparison and
+[stock 1.6 code check](check_stock_backups.py). All 55 proposed store
+pages were erased in both historical images. A fresh read and an
+independent recovery path remain necessary. Neither image captures option
+bytes or demonstrates restoration.
+
+**Ownership.** The [Rust planner](../../../mountweazle/probes/usb-pma/split_store.rs)
+and [C issuer](../../../mountweazle/probes/journal-sram/busy.c) use a
+relocated synthetic controller. Only the emulator supplies the boot offer.
+The C entry checks the command, grant and region, then binds one index.
+The writer must present that exact page before unlock. The settings
+writer independently selects the inactive slot. First installation and
+spare recovery have separate permissions and fixed destinations. For both
+journals, review the ring scan and selected page against the prior
+generation. Never authorize a region alone.
+
+**[Bug #72](https://github.com/Jaegermeiste/mountweazle-firmware/issues/72).** The detached claim checks both DMA clock gates and the USB
+clock. The per-operation check repeats protection and reset checks but
+omits those gates. A change after claim can pass the first unlock check.
+This simulated fault does not establish that a real clock changes
+spontaneously or explain any previous PC restart.
+
+| Focused Thumb replay, per build | Cases | Published code | Temporary comparison |
+|---|---:|---|---|
+| Redirect destination at admission to the other settings slot or next page in the same ring | 3 | Watchdog, no key | Same |
+| Remove erase permission after admission | 3 | Watchdog, no key | Same |
+| Enable USB, DMA1 or DMA2 after admission for settings, critical or routine | 9 | First key attempted | Watchdog, no key |
+| Software reset plus pin or power flag, or no reset cause | 3 | Refuse before watchdog | Same |
+
+Reproduction method for this independent review. Use the private
+[maintenance harness](../../../mountweazle/probes/journal-sram/emulate_maintenance.py)
+with stock base `e6396e9`. For commands 2, 3 and 4, change R2 at
+`mw_maintenance_begin` to 0, 9 and 13 respectively, leaving the
+writer's intended page unchanged. In separate runs at the first
+`mw_maintenance_issue`, clear EPPS or set APB1 bit 23, AHB bit 0 or
+AHB bit 1. Stop at the first simulated key access or watchdog expiry.
+Check zero launches and identical synthetic store bytes. For the reset
+controls, use command 2 with CRM bits 28+26, 28+27 or none.
+
+Both production and debug gave the results above. The temporary build
+repeated the three clock checks at the start of each issue. It added 20
+load bytes and 64 lower SRAM bytes per private link. The comparison was
+limited to the focused cases. Before target work, integrate the checks,
+test interference before programming as well as erase, and rerun the
+complete replay and stack budgets. Keep an exclusive owner through reset.
+Clock checks alone cannot prove disabled clients or safe drive outputs.
+
+**Remaining blockers.** RM §4.3.10 p. 72 gives power-on defaults of one
+for both PORRSTF and NRSTF. The emulator starts with software reset alone.
+A physical handoff must capture the original history, separate a new boot
+from retained state and demonstrate the actual flags. Do not discard a
+watchdog or mixed cause to make admission pass. RM §5.1 p. 78 groups
+sectors 62 and above under one protection bit. That group includes part
+of the application and the guard before store sector 73. Retain independent
+geometry and destination checks. Prove the real clock, watchdog, IRQ and
+exception paths, device revision, USB/DMA shutdown and drive inhibition.
+Keep the stock option-programming branch unreachable. The
+[controller review](M1_FLASH_HEADROOM.md#controller-and-recovery-review)
+still governs erase sequencing, loss of access and restore decisions.
+
+### Isolated bench and reset path
+
+**Documented.** The [52Pi EP-0243 manual](https://wiki.52pi.com/products/power-ups/usb-digital-isolation-hub-high-speed-ep-0243/)
+(Description and Specifications, retrieved 2026-12-24, SHA-256
+`c26f942f177864b8b6b73ab9010d69a3a18c693e8e97095d28c0e1a3b91f45a6`)
+lists four downstream ports and full-speed USB support. Its 12 V,
+2 A example calculates to 24 W despite the adjacent 48 W claim.
+Verify the actual hub and matched supply labels including polarity.
+Treat the [ADuM3165](https://www.analog.com/en/products/ADUM3165.html)
+as a component. The complete bench isolation, shield connections,
+downstream ground sharing and behavior during sleep remain unverified.
+
+The pinned V4.1 schematic (2023-03-24, sheet 1, J2/J3/J4 and JP1)
+shows JP1 disconnects USB power from +5 V. J3 signal ground stays
+connected to board ground. Shield and ground are distinct, with R3
+and C8 between them. The Treedix DAP-Link V2 manual supplied by the
+owner (English, p. 15, SHA-256
+`f4382368ed39899b902b1f586b10f8f225f93ea4483d8929514560360dc9f083`)
+labels pin 15 on the 20-pin header NRST. GW J2 pin 8 is RST.
+The present SWD lead has no reset signal. Pin names alone do not
+establish voltage, drive mode or connect-under-reset capability.
+Leave NRST unwired until independently qualified. Stock TXO–RXI entry
+depends on a working bootloader and cannot recover every failure.
+
+```text
+Proposed topology after checking the actual isolation boundary
+
+PC ── upstream ── EP-0243 ── downstream ┬── DAP-Link USB
+                                        │      │ GND, SWCLK, SWDIO
+                                        └── GW USB (host checks only)
+                                               │
+                                      separate GW supply
+```
+
+**Proposed shared session, pending owner coordination.**
+
+1. With the bench disconnected and de-energized, check for alternate
+   returns via chassis, mounting, shields, adapter returns, drive cables
+   and other instruments. Check accessible low-voltage ground paths
+   separately from shields. A continuity check may reveal a bypass but
+   cannot certify isolation. Resolve unknown paths before powering up.
+   Never lift protective earth or remove SWD ground during use.
+2. Qualify the empty hub first. Save work because earlier PC resets
+   remain unexplained. Verify one upstream path and the new downstream
+   topology. Keep both USB branches on the isolated side whenever SWD
+   is connected. A debugger directly connected to the PC bypasses the hub.
+3. With drives disconnected, red lead insulated, USB 5V ENABLE and
+   WRITE ENABLE open, qualify the externally powered GW and downstream
+   probe first with GW data disconnected. Require stock identity, fresh
+   read-only baseline and stable probe access. For the separate USB
+   check, identify stock GW and debugger by device and parent chain.
+   Record port path, COM assignment and safe removal. Never reuse
+   the previous hub port numbers. Stop on resets or uncertain identity.
+4. Keep GW USB disconnected during any future detached maintenance.
+   No USB port cycle proves a cold target restart. Account for probe
+   power and possible backfeed before any power cycle. Prove independent
+   reset assertion and release on stock before risking loss of debug
+   access. Require separate authorization for every physical write.
+
 ### Proposed shared evidence run after separate approvals
 
 Keep drives and physical media out. Group readback and restart evidence

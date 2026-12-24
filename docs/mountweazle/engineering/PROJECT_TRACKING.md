@@ -12,7 +12,7 @@ GitHub tracks execution. Requirements Baseline 1.0, its approved ADRs, and any s
   PID cannot satisfy production acceptance.
 - Track V1 and Future separately. M0–M6 are sequenced by documented exit criteria, and F1 remains a separate future backlog without release dates. Research permitted early by the roadmap can be recorded against its planned work without treating research as milestone acceptance. GitHub dependency links express work order and never transfer acceptance status.
 - Preserve repository labels. Use `type:` for work types, `area:` for subsystem, and `scope:` for release or ownership. Keep safety, hardware-validation, data integrity, security and risk labels distinct. Use the risk and safety labels and fields only after an engineering review. Existing bug and documentation labels remain usable.
-- Reuse GitHub's Milestone, Assignees, Labels, Repository, and Status fields. Status tracks work and runs from Backlog through Ready, In Progress, In Review, Verification and Done. Verification status tracks evidence independently. Use Target release, Requirement references, ADR references, Verification method, Hardware validation, Risk classification and Safety classification. Leave effort, priority, risk, dates and assignees unset unless established. The CSV priority column classifies release scope.
+- Reuse GitHub's Milestone, Assignees, Labels, Repository, and Status fields. Status tracks work and runs from Backlog through Ready, In Progress, In Review, Verification and Done. Verification status tracks evidence independently. Use Target release, Requirement references, ADR references, Verification method, Hardware validation, and Risk classification. Leave Safety classification optional and preserve any existing values. Leave effort, priority, dates and assignees unset unless established. The CSV priority column classifies release scope.
 - Keep issues and milestones open when evidence covers only part of acceptance. Record the scope of any Passed verification in the issue. For example, the stock-build record at `e6396e9` and the [isolated mixed-link result](M0_EXECUTION.md) cover distinct parts of M0. Review the [current evidence ledger](../STATUS.md) for remaining gates.
 
 ## Tracking remaining work
@@ -40,6 +40,49 @@ creating issues for individual commands, retries or cable movements.
 * Keep estimates separate from parent issue progress and acceptance.
   Update the [M1 ledger](../STATUS.md#remaining-m1-subtasks-and-operator-involvement)
   as evidence changes. Link existing Tasks before creating new ones.
+
+### Ownership and defects
+
+When work starts, assign the person taking responsibility. Preserve
+existing collaborators and confirm the handoff when ownership changes.
+Leave queued work unassigned until someone takes it.
+
+Open a child **Bug** for a substantial failure such as repeated USB resets,
+a data integrity risk or a defect that blocks qualification. Record the
+expected and observed behavior, reproduction steps and evidence. Link one
+Bug to its closest parent and mark each affected acceptance task as blocked.
+Handle minor development fixes in the existing task. Close the Bug once
+the fix is integrated and verified, with a link to the regression results.
+
+### Field review
+
+When creating work or recording a change in scope, evidence or blockers,
+check the native issue type and these three Project fields. Read back
+the values after updating them. Pull requests have project fields but no
+native issue type. Keep the existing labels for views that filter on them.
+
+| Field | Decision |
+|---|---|
+| Risk classification | Estimate the impact of a mistake in the work as scoped. **High** for loss of data or device access, wrong-device operations, hardware damage, invalid recovery or release clearance. **Medium** for integration, interoperability, reporting, procedural or evidence errors with a bounded recovery path. **Low** for isolated, reversible tooling or informational work. Revisit when the failure consequences change. |
+| Hardware validation | Count required target evidence, including evidence the task consumes. A software-only feasibility gate can pass with later hardware qualification explicitly carried forward. A guide walkthrough can use the supported build record. |
+| Verification status | **Not Started** before verification work, **Planned** for a specified upcoming review, **In Progress** for partial evidence, **Blocked** when a prerequisite prevents the remaining checks, **Failed** for an unmet acceptance test, **Passed** only for the accepted scope and **Not Applicable** when the item has no independent verification gate. |
+
+Risk remains meaningful after a test passes. An owner review can be
+blocked even while evidence gathering continues. Link the dependency
+and record the missing evidence. Keep safety concerns and controls in
+the issue and engineering record even when Safety classification is blank.
+
+On 2026-12-24 the [board](https://github.com/users/Jaegermeiste/projects/1)
+initially contained 62 issues and two merged pull requests. The review
+covered all three fields for every item and native types for all issues.
+The subsequent [#72](https://github.com/Jaegermeiste/mountweazle-firmware/issues/72)
+is a child Bug of #67 and blocks both #67 and #68. M0 acceptance follows [#10](https://github.com/Jaegermeiste/mountweazle-firmware/issues/10#issuecomment-7710516860)
+and excludes deferred physical qualification. #26 awaits durable results
+from #27 and #28. #29 retains its accepted experimental scope.
+M2 simulation evidence at [c6c2afe](https://github.com/Jaegermeiste/mountweazle-firmware/blob/c6c2afe/docs/mountweazle/engineering/M2_SIMULATION.md)
+supports partial verification of #4 and #30 through #33. #66 remains
+blocked on production identity. The upstream synchronization PR #1
+had no separate test gate recorded. PR #50 had successful hosted checks.
 
 ## Maintaining the baseline and issues
 

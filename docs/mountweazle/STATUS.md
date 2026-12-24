@@ -261,6 +261,14 @@ The private ARM fixture can export both incomplete settings pages for
 offline inspection without replaying the request or exposing data over USB.
 Physical qualification and any decision to reinitialize remain separate.
 
+2026-12-24 UTC · #67 and #68 · [Ownership and isolation review](engineering/M1_BENCH_READINESS.md#controller-ownership-and-recovery-review).
+A late USB or DMA clock change reached the first simulated key attempt in
+18 cases. Rechecking at issue time stopped all 18 in a temporary build.
+[Bug #72](https://github.com/Jaegermeiste/mountweazle-firmware/issues/72)
+under #67 blocks both tasks pending integration and regression coverage.
+Both historical stock images revalidated. [Isolated bench setup](engineering/M1_BENCH_READINESS.md#isolated-bench-and-reset-path)
+and independent reset recovery remain unqualified. No hardware activity.
+
 ### M1 remaining work and operator time · 2026-12-24 UTC
 
 [M1 acceptance](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11#issuecomment-8013345116)
@@ -325,8 +333,8 @@ take longer per task. Issue estimates are independent judgments. Record
 scope changes separately before revising this baseline.
 
 No further cable changes or elevation are scheduled for the current
-SRAM plan. Next, review the target recovery and ownership gates before proposing
-any physical operation. If a live Flux comparison
+SRAM plan. Next, add the late clock regression tests and per-operation checks
+to the private emulator probe before proposing any physical operation. If a live Flux comparison
 is needed, budget one additional connection and safe eject.
 Two further subtasks (#27 and #28) may require
 operator power cycling with USB already disconnected. Any flash work

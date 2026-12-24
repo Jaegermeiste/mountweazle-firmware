@@ -1,9 +1,9 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-24 · #52 reviewed private torn-settings evidence export, reader, CI tests and operator estimates against hardware setup and backup guidance. No new user command, physical write support or changes to the local guide drafts.",
+  "review": "2026-12-24 · #52 reviewed the controller ownership, isolated bench and project field reviews against hardware setup and backup guidance. No new user command, physical write support or changes to the local guide drafts.",
   "reviewed": {
     "artwork": "bda08df1d435747f2b2635a0729b49d41055b45b0c28782e94e590afa62bd848",
-    "engineering": "48b28ee4de3c91341402dca6e77336f1922569932df5edb4a7f04014bc1e5499",
+    "engineering": "f81677beeb035cfcf371b69ee42c36618becf8e1d716439a59fc9c92920cb0fa",
     "firmware": "25b1e05909b8935b3c815b738e50537ded0a9dffd028e0649422e3c332fd3eb3",
     "project and support": "8e24b53c2d5697062bad4a3f904adc2f568e03baed5efad50798df6e45d7c149",
     "tools and delivery": "0b694487e87b0a7a79770af1e22e9cee754c81695aea4101f4bf01d9dd6c6def",
