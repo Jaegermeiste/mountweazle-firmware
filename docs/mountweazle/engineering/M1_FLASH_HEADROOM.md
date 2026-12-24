@@ -433,3 +433,42 @@ two full checksums per turn. The fixed turn counts assume open windows,
 the modeled completion schedule and no new critical preemption or retries.
 Sustained critical arrivals can delay routine completion. These measurements
 do not bound hardware busy times, IRQ latency or the entire foreground loop.
+
+## Settings validation and readback
+
+2026-12-24 UTC · #28. The full-ring ARM replay seeds both settings slots
+with identical valid generation-one records. Both the active SCSI settings
+and proposed UFI settings occupy all 2,030 payload bytes with LF padding.
+The emulator checks the unchanged active copy, exact prepared bytes,
+commit marker, generation and CRC. Stale submissions also exercise long
+spaces, short comments, repeated USB section headers and tab-padded CRLF.
+The shorter case retains the reboot and deferred activation checks.
+
+| Executed Thumb instructions | 50fb3d5 production | Revised production and debug |
+|---|---:|---:|
+| Startup with two full settings copies | 2,089,500 | 417,595 |
+| Accepted submission, short input and one copy | 460,646 | 114,668 |
+| Marker completion, short input | 444,884 | 116,438 |
+| Accepted submission, full input and two copies | 2,562,291 | 302,645 |
+| Marker completion, full input | 1,092,005 | 188,384 |
+| Peak full-ring journal turn | 140,894 | 32,618 |
+
+The old code exceeded the two-million-instruction emulator stop on the
+new startup case. A separate archived baseline used an eight-million
+observation window to finish counting. The checked-in stop stays at two
+million. The regression limits are 350,000 for mailbox submission, 220,000
+for other settings turns and 40,000 for journal turns. These limits cover
+the listed workloads. They do not prove worst-case execution time for
+every INI or measure physical flash latency.
+
+The writer validates incoming mailbox bytes once under current board limits.
+The parser checks UTF-8 across the whole bundle before scanning ASCII line
+boundaries. Only substantive lines need a string view. CRC-32 uses a
+64-byte compile-time table. Both slot recovery and independent readback
+checks remain in place. CRC callers still require accessible code and
+constant data, so keep them outside flash-busy execution.
+
+The store links grew by 160 bytes to 87,256 and 88,864 bytes. Lower SRAM
+was unchanged at 22,400 and 22,528 bytes. The observed store poll stack
+fell from 1,064 to 936 bytes. The tightest passing 48 KiB comparison had
+200 bytes free. The integrated store still requires the separate growth link.

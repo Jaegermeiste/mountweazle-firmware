@@ -1633,6 +1633,9 @@ worst-case response and physical drive scheduling separate.
   both floppy drives and true for C: and G:. Explorer listed the two
   floppies under This PC in the main pane. Sidebar presence is a poor
   test of enumeration or readability. No shell settings were changed.
+  In a separate comparison on the same PC, the owner also observed
+  that Explorer omitted an FD-05PU from the navigation tree. The
+  FD-05PU shell properties were not measured.
 
 MW-SEC-01 review covered usb-packet-capacity and usb-lifetime. Replayed
 bounded parsing, rejection before data transfer, reset invalidation and

@@ -148,6 +148,11 @@ The simulated ARM controller checks one page per turn. Both storage
 interfaces progressed between journal turns. The instruction budget covers
 normal foreground journal work. Physical flash timing remains open.
 
+2026-12-24 UTC · #28 · [Settings latency](engineering/M1_FLASH_HEADROOM.md#settings-validation-and-readback).
+The ARM replay now checks maximum-length settings with both copies valid,
+including stale requests and final marker readback. The emulator budgets
+submission, progress and journal work separately.
+
 ### M1 remaining work and operator time · 2026-12-24 UTC
 
 [M1 acceptance](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11#issuecomment-8013345116)
@@ -192,9 +197,9 @@ take longer per task. Issue estimates are independent judgments. Record
 scope changes separately before revising this baseline.
 
 No further cable changes or elevation are scheduled for the current
-SRAM plan. Next, profile settings validation and readback separately.
-If a live Flux
-comparison is needed, budget one additional connection and safe eject.
+SRAM plan. Next, exercise editor activation and rollback across simulated
+interruptions using the shared controller. If a live Flux comparison
+is needed, budget one additional connection and safe eject.
 Two further subtasks (#27 and #28) may require
 operator power cycling with USB already disconnected. Any flash work
 requires separate approval.

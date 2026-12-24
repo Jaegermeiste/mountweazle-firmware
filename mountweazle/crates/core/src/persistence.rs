@@ -116,14 +116,24 @@ pub fn replacement<'a>(
     limits   : &Limits,
     image    : &'a mut [u8],
 ) -> Result<Write<'a>, Error> {
+    replacement_bytes(slots, expected, candidate.bytes, limits, image)
+}
+
+pub(crate) fn replacement_bytes<'a>(
+    slots   : [&[u8]; 2],
+    expected: Option<u32>,
+    bytes   : &[u8],
+    limits  : &Limits,
+    image   : &'a mut [u8],
+) -> Result<Write<'a>, Error> {
     if image.len() != slots[0].len() {
         return Err(Error::Size);
     }
 
-    settings::validate(candidate.bytes, limits).map_err(Error::Candidate)?;
-    let current = settings::recover(slots[0], slots[1], limits)
-                      .map_err(Error::Recovery)?
-                      .map(|(generation, _)| generation);
+    let candidate = settings::validate(bytes, limits).map_err(Error::Candidate)?;
+    let current   = settings::recover(slots[0], slots[1], limits)
+                        .map_err(Error::Recovery)?
+                        .map(|(generation, _)| generation);
 
     if expected != current {
         return Err(Error::Stale);

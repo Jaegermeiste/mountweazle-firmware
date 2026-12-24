@@ -283,8 +283,11 @@ python3 -Bu "$probe/probe_window.py" --emulate
 Retain all 18 JSON reports (nine scenarios per build, including the empty
 and full journal runs). In the store profiles, check the separate journal
 and settings instruction peaks. The [full-ring check](M1_FLASH_HEADROOM.md#full-ring-foreground-latency)
-limits one journal turn to 160,000 emulated Thumb instructions and checks
-that both queues drain. Inspect per-entry
+now limits one journal turn to 40,000 emulated Thumb instructions and
+checks that both queues drain. The [settings replay](M1_FLASH_HEADROOM.md#settings-validation-and-readback)
+allows 350,000 instructions for submission and 220,000 for other settings
+turns. Check the combined `settings` peak and the separate non-submission
+`settings_progress` peak. Inspect per-entry
 peak bytes and compiled-symbol chains, including startup, transfer, monitor
 and injected fault paths. Warn at 70% and fail at 80% inclusive. Out-of-range
 SP fails immediately. A missing profile fails CI. Compare stack usage and

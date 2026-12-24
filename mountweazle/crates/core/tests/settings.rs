@@ -916,3 +916,31 @@ fn split_attachment_uses_one_generation_at_every_interruption() {
         }
     }
 }
+
+#[test]
+fn dense_settings_keep_exact_bytes_and_report_the_original_line() {
+    let     prefix    = format!("# café\r\n{ONE}");
+    let     text      = format!(
+        "{prefix}{}",
+        "\n".repeat(record::MAX_PAYLOAD - prefix.len())
+    );
+    let     candidate = validate(text.as_bytes(), &LIMITS).unwrap();
+    let mut slot      = [0xff; record::PAGE_BYTES];
+    candidate.prepare(&mut slot, 1).unwrap();
+    slot[record::PAGE_BYTES - 2..].fill(0);
+    assert_eq!(
+        record::inspect(&slot, Store::Settings)
+            .unwrap()
+            .unwrap()
+            .payload,
+        text.as_bytes()
+    );
+
+    let invalid = text[..text.len() - 1].to_owned() + "\r";
+    assert_eq!(
+        validate(invalid.as_bytes(), &LIMITS).unwrap_err().line,
+        text.lines().count()
+    );
+    assert_eq!(validate(b"#\xff\n", &LIMITS).unwrap_err().line, 0);
+    assert!(validate(ONE.trim_end().as_bytes(), &LIMITS).is_ok());
+}

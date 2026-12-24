@@ -187,17 +187,14 @@ impl Owner {
                 return Ok(BUSY);
             }
 
-            let Some(bytes)   = input.data.get(..input.length as usize) else {
+            let Some(bytes) = input.data.get(..input.length as usize) else {
                 return Ok(REJECTED);
             };
-            let Ok(candidate) = settings::validate(bytes, &LIMITS) else {
-                return Ok(REJECTED);
-            };
-            let slots         = [view.page(0), view.page(1)];
+            let slots       = [view.page(0), view.page(1)];
 
             if self
                 .writer
-                .prepare(slots, Some(input.expected), &candidate, &LIMITS)
+                .prepare_bytes(slots, Some(input.expected), bytes, &LIMITS)
                 .is_err()
             {
                 return Ok(REJECTED);

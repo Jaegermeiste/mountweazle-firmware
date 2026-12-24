@@ -3,7 +3,7 @@
 //! page until final readback and keeps journal work off this controller.
 use crate::{
     flash_service::{Completion, Flash, Operation},
-    persistence::{Error, Write, replacement},
+    persistence::{Error, Write, replacement_bytes},
     record::PAGE_BYTES,
     settings::{Candidate, Limits},
 };
@@ -46,11 +46,22 @@ impl<'a> Writer<'a> {
         candidate: &Candidate<'_>,
         limits   : &Limits,
     ) -> Result<(), Error> {
+        self.prepare_bytes(slots, expected, candidate.bytes, limits)
+    }
+
+    /// Validate mailbox bytes once under the current board limits.
+    pub fn prepare_bytes(
+        &mut self,
+        slots   : [&[u8]; 2],
+        expected: Option<u32>,
+        bytes   : &[u8],
+        limits  : &Limits,
+    ) -> Result<(), Error> {
         if self.reserved() {
             return Err(Error::Busy);
         }
 
-        let plan = replacement(slots, expected, candidate, limits, self.image)?;
+        let plan = replacement_bytes(slots, expected, bytes, limits, self.image)?;
         self.pending = Some(Save {
                            slot      : plan.index,
                            generation: plan.generation,

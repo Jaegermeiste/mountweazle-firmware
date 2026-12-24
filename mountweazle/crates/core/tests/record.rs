@@ -79,3 +79,20 @@ fn enforce_bounds_identity_version_and_generation_conflicts() {
         );
     }
 }
+
+#[test]
+fn crc_matches_bitwise_reference_at_every_byte_boundary() {
+    let mut crc            = u32::MAX;
+    let     bytes: Vec<u8> = (0..=255).collect();
+    assert_eq!(checksum(&[]), 0);
+
+    for (index, byte) in bytes.iter().enumerate() {
+        crc ^= u32::from(*byte);
+
+        for _ in 0..8 {
+            crc = (crc >> 1) ^ if crc & 1 == 1 { 0xedb88320 } else { 0 };
+        }
+
+        assert_eq!(checksum(&bytes[..=index]), !crc);
+    }
+}

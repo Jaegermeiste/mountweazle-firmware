@@ -296,31 +296,43 @@ pub fn validate<'a>(bytes: &'a [u8], limits: &Limits) -> Result<Candidate<'a>, I
         });
     }
 
-    let text = core::str::from_utf8(bytes).map_err(|_| Invalid {
-                   line   : 0,
-                   problem: Problem::Syntax,
-               })?;
+    // Check the complete bundle, including comments, before reporting line errors.
+    let utf8 = |input| {
+        core::str::from_utf8(input).map_err(|_| Invalid {
+            line   : 0,
+            problem: Problem::Syntax,
+        })
+    };
+    utf8(bytes)?;
     let mut parser  = Parser::default();
     let mut section = None;
 
-    for (index, raw) in text.lines().enumerate() {
-        let line  = index + 1;
-        let error = |problem| Invalid { line, problem };
-        // Strip only ASCII space and tab. Direct prefix and suffix checks
-        // keep the Thumb build within the stock comparison slot.
-        let mut raw = raw;
+    // Split on ASCII LF. Preserve a bare final CR, as str::lines does.
+    let mut remaining = bytes.len();
 
-        while let Some(rest) = raw.strip_prefix(' ').or_else(|| raw.strip_prefix('\t')) {
+    for (index, mut raw) in bytes.split(|&byte| byte == b'\n').enumerate() {
+        let line = index + 1;
+        remaining -= raw.len();
+
+        if remaining > 0 {
+            remaining -= 1;
+            raw = raw.strip_suffix(b"\r").unwrap_or(raw);
+        }
+
+        while let [b' ' | b'\t', rest @ ..] = raw {
             raw = rest;
         }
 
-        while let Some(rest) = raw.strip_suffix(' ').or_else(|| raw.strip_suffix('\t')) {
-            raw = rest;
-        }
-
-        if raw.is_empty() || matches!(raw.as_bytes().first(), Some(b'#' | b';')) {
+        if matches!(raw, [] | [b'#' | b';', ..]) {
             continue;
         }
+
+        while let [rest @ .., b' ' | b'\t'] = raw {
+            raw = rest;
+        }
+
+        let raw   = utf8(raw)?;
+        let error = |problem| Invalid { line, problem };
 
         if raw.starts_with('[') {
             let name = raw

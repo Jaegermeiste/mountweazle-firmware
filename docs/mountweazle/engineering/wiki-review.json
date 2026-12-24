@@ -1,12 +1,12 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-24 · #52 reviewed incremental journal scans, full-ring ARM replay and instruction checks. No change to stock firmware, public hardware setup or supported user workflow.",
+  "review": "2026-12-24 · #52 reviewed settings validation, CRC, ARM instruction budgets and Explorer comparison. No change to stock firmware, public hardware setup or supported user workflow.",
   "reviewed": {
     "artwork": "bda08df1d435747f2b2635a0729b49d41055b45b0c28782e94e590afa62bd848",
-    "engineering": "827e1e541482943d8b9264520552413a28c734a7c7556ecb9111397c114eabb5",
-    "firmware": "12fed112bb81433227b5586247c9c72140733d0335ca21d09a201411e0ea1458",
+    "engineering": "85b508103ea0f9c2674a6a5d0fcaecc1a9d078433c53797053deb8fe95222a7a",
+    "firmware": "bb50220f6117260529c6f4b7d4bfddd05927bdc2577e70d6d7a0afe887c51ee1",
     "project and support": "8e24b53c2d5697062bad4a3f904adc2f568e03baed5efad50798df6e45d7c149",
-    "tools and delivery": "63c291161ed225eee2a30e84bdfc38dc408674730e00d1cf3bf628f2990f2c03",
+    "tools and delivery": "33cf91ec7af74ccdf2b0cf0c1fd1253e1c39a85f41f513f0009d355be1b136d7",
     "wiki": "ded6bc0a3078acd653a69e6ec1d8bc2c94809805"
   },
   "media": {

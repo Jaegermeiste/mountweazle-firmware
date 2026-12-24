@@ -533,7 +533,14 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, pro
             role = "journal" if journal else "settings"
             result = call("mw_store_poll", state, log, command, mailbox, workload=role)
             if journal:
-                assert instructions <= emulate_store.JOURNAL_LIMIT, instructions
+                limit = emulate_store.JOURNAL_LIMIT
+            elif command == 2:
+                limit = emulate_store.SUBMIT_LIMIT
+            else:
+                limit = emulate_store.SETTINGS_LIMIT
+                peaks = profile.instructions
+                peaks["settings_progress"] = max(peaks.get("settings_progress", 0), instructions)
+            assert instructions <= limit, (role, command, result, instructions)
             return result
 
         def advance_clock(seconds):
