@@ -10,7 +10,7 @@ use mountweazle_core::{
     events::Kind,
     flash_layout::{JOURNAL_LIMIT, Plan, STORE_BASE, STORE_PAGES},
     flash_service::{Fault, Flash, State},
-    journal_pools::Archive,
+    journal_pools::{Archive, Pool},
     record::PAGE_BYTES,
     retained::{REPORT_BYTES, Retained},
     settings::{self, Limits},
@@ -33,26 +33,46 @@ pub(super) struct Memory {
     transfer: Page,
 }
 
-struct Nor(&'static mut Pages);
+struct Nor {
+    pages   : &'static mut Pages,
+    // Only the dedicated maintenance entry arms the watchdog.
+    detached: bool,
+}
+
+fn verify_step(bytes: &[u8], value: u16) {
+    // SAFETY: the SRAM routine reads only this live slice synchronously.
+    // The synthetic controller is idle before the routine returns.
+    unsafe { mw_maintenance_check(bytes.as_ptr(), bytes.len(), u32::from(value)) }
+}
 
 impl Medium for Nor {
     fn read(&self, page: usize) -> &Page {
-        &self.0[page]
+        &self.pages[page]
     }
 
     fn erase(&mut self, page: usize) -> Result<(), Fault> {
-        self.0[page].fill(0xff);
+        self.pages[page].fill(0xff);
+
+        if self.detached {
+            verify_step(&self.pages[page], u16::MAX);
+        }
+
         Ok(())
     }
 
     fn program(&mut self, page: usize, offset: usize, value: u16) -> Result<(), Fault> {
-        let pair = &mut self.0[page][offset..offset + 2];
+        let pair = &mut self.pages[page][offset..offset + 2];
 
         if pair != [0xff; 2] {
             return Err(Fault::Program);
         }
 
         pair.copy_from_slice(&value.to_le_bytes());
+
+        if self.detached {
+            verify_step(pair, value);
+        }
+
         Ok(())
     }
 }
@@ -69,6 +89,9 @@ pub(super) struct Owner {
 
 unsafe extern "C" {
     fn mw_watchdog_reset() -> u32;
+    fn mw_maintenance_begin(grant: u32) -> u32;
+    fn mw_maintenance_check(bytes: *const u8, length: usize, value: u32);
+    fn mw_maintenance_exit(verified: u32) -> !;
 }
 
 impl Owner {
@@ -78,6 +101,23 @@ impl Owner {
         pages : &'static mut Pages,
         memory: &'static mut Memory,
     ) -> Option<(Self, Attachment)> {
+        let store      = Self::open(pages, memory, false)?;
+        let attachment =
+            settings::validate(store.active, &LIMITS)
+                .ok()
+                .and_then(|set| {
+                    Attachment::plan(&set, [None; 2], [1; 16], [2; 16], false, SPLIT_PMA_BYTES).ok()
+                })
+                .or_else(|| Attachment::cdc_only(SPLIT_PMA_BYTES).ok())?;
+        Some((store, attachment))
+    }
+
+    #[inline(never)]
+    fn open(
+        pages   : &'static mut Pages,
+        memory  : &'static mut Memory,
+        detached: bool,
+    ) -> Option<Self> {
         let layout = Plan::checked(
                          AT32F403A_SERIES,
                          256,
@@ -98,27 +138,17 @@ impl Owner {
                 _ => (0, &[][..]),
             };
 
-        let attachment =
-            settings::validate(active, &LIMITS)
-                .ok()
-                .and_then(|set| {
-                    Attachment::plan(&set, [None; 2], [1; 16], [2; 16], false, SPLIT_PMA_BYTES).ok()
-                })
-                .or_else(|| Attachment::cdc_only(SPLIT_PMA_BYTES).ok())?;
-        Some((
-            Self {
-                device : Controller::new(layout, Nor(pages), &mut memory.transfer),
-                writer : Writer::new(&mut memory.prepared, TIMEOUT),
-                journal: &mut memory.journal,
-                generation,
-                active,
-                ticks      : 0,
-                // SAFETY: the store link supplies a no-argument, read-only
-                // reset flag sampler. Keep this decision across USB resets.
-                quarantined: unsafe { mw_watchdog_reset() } != 0,
-            },
-            attachment,
-        ))
+        Some(Self {
+            device : Controller::new(layout, Nor { pages, detached }, &mut memory.transfer),
+            writer : Writer::new(&mut memory.prepared, TIMEOUT),
+            journal: &mut memory.journal,
+            generation,
+            active,
+            ticks      : 0,
+            // SAFETY: the store link supplies a no-argument, read-only
+            // reset flag sampler. Keep this decision across USB resets.
+            quarantined: unsafe { mw_watchdog_reset() } != 0,
+        })
     }
 
     fn poll(
@@ -240,4 +270,106 @@ extern "C" fn mw_store_poll(
             0
         }
     }
+}
+
+// Trusted emulator boot mailbox only. The first three bits attest detached
+// USB, drained DMA and stopped Flux. The owner is checked again in SRAM.
+#[repr(C)]
+struct Maintenance {
+    grant  : u32,
+    command: u32,
+    request: Request,
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn mw_store_maintain(
+    pages : &'static mut Pages,
+    memory: &'static mut Memory,
+    log   : &mut core::mem::MaybeUninit<ControllerLog>,
+    task  : &Maintenance,
+) -> u32 {
+    const SETTINGS : u32   =  8;
+    const JOURNAL  : u32   = 16;
+    const QUIET    : u32   =  7;
+    // One complete ring search, one body and the launch/verify turns.
+    const MAX_TURNS: usize = JOURNAL_LIMIT + PAGE_BYTES / 2 + 16;
+
+    let owner = match task.command {
+        2     => SETTINGS,
+        3 | 4 => JOURNAL,
+        _     => return REJECTED,
+    };
+
+    if task.grant != (QUIET | owner) || !super::start_log(log) {
+        return REJECTED;
+    }
+
+    // SAFETY: start_log initialized this exclusive slot on success.
+    let log             = unsafe { log.assume_init_mut() };
+    let Some(mut store) = Owner::open(pages, memory, true) else {
+        return REJECTED;
+    };
+
+    if store.quarantined {
+        return REJECTED;
+    }
+
+    if owner == SETTINGS {
+        let input       = &task.request;
+        let Some(bytes) =  input.data.get(..input.length as usize) else {
+            return REJECTED;
+        };
+        let slots       =  store.device.settings();
+
+        if store
+            .writer
+            .prepare_bytes(
+                [slots.page(0), slots.page(1)],
+                Some(input.expected),
+                bytes,
+                &LIMITS,
+            )
+            .is_err()
+        {
+            return REJECTED;
+        }
+    } else {
+        log.emit(if task.command == 3 {
+            Kind::UsbControllerFault
+        } else {
+            Kind::BotReset
+        });
+    }
+
+    // SAFETY: this dedicated entry never attaches USB. A successful
+    // claim owns the controller and IRQ mask through the terminal reset.
+    if unsafe { mw_maintenance_begin(task.grant) } != 0 {
+        return REJECTED;
+    }
+
+    let mut verified = false;
+
+    for _ in 0..MAX_TURNS {
+        match store.poll(log, true, None) {
+            Ok(PENDING)                        => continue,
+            Ok(COMMITTED) if owner == SETTINGS => verified = true,
+
+            Ok(IDLE) if owner == JOURNAL => {
+                let pool = if task.command == 3 {
+                    Pool::Critical
+                } else {
+                    Pool::Routine
+                };
+
+                verified = log.pools.service(pool).workload().committed_events == 1;
+            }
+
+            _ => {}
+        }
+
+        break;
+    }
+
+    // SAFETY: never return to a caller with the watchdog armed.
+    unsafe { mw_maintenance_exit(u32::from(verified)) }
 }

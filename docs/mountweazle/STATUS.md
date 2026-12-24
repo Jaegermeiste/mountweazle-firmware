@@ -182,6 +182,12 @@ leaves stored settings readable and quarantines persistent writes across
 USB resets. The transaction owner, physical watchdog and power-loss
 qualification remain open.
 
+2026-12-24 UTC · #27 and #28 · [Detached maintenance transaction](engineering/M1_FLASH_HEADROOM.md#detached-maintenance-transaction).
+A single maintenance session now carries a settings or journal record
+through verification and controlled reset in emulation. Readback gates
+watchdog refresh. Faults retain write quarantine on watchdog startup.
+Physical timing, reset behavior and durable power loss remain open.
+
 The local #52 drafts cover settings, error recovery and backups with four
 illustrations. Review these against the supported build before publication.
 For #11, reconcile the durable results with #26 and #29 before exit review.
@@ -230,7 +236,7 @@ take longer per task. Issue estimates are independent judgments. Record
 scope changes separately before revising this baseline.
 
 No further cable changes or elevation are scheduled for the current
-SRAM plan. Next, extend the single-operation trial to a detached transaction for #27 and #28. If a live Flux comparison
+SRAM plan. Next, qualify maintenance timing and the hardware recovery boundary for #27 and #28. If a live Flux comparison
 is needed, budget one additional connection and safe eject.
 Two further subtasks (#27 and #28) may require
 operator power cycling with USB already disconnected. Any flash work

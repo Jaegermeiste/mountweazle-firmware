@@ -277,7 +277,7 @@ def measure_services(root, app, make, profile, compare, emulate):
                     build_busy = make.copy()
                     build_busy[build_busy.index("window.elf")] = "busy.o"
                     run(*build_busy, cwd=app)
-                    extra[-1] += " -Wl,-u,mw_store_poll busy.o"
+                    extra[-1] += " -Wl,-u,mw_store_poll,-u,mw_store_maintain busy.o"
                 script.write_text(template)
                 link_services(app, extra, profile, split_roots, accounted, upper, opt, "s",
                               helpers, writable=writable, diagnostic_ram=diagnostic_ram, store=store)

@@ -792,3 +792,104 @@ from 2,044 to 2,052 of 4,096 thread stack bytes and from 417,670 to
 progress remained at 37,488 instructions against the 40,000 ceiling.
 The archive scan remained at 285,347. No DMA channel, USB endpoint or
 persistent page was added.
+
+## Detached maintenance transaction
+
+2026-12-24 UTC · #27 and #28 · MW-LOG-02, MW-CFG-01/02 and MW-SEC-01.
+Base `d24feab02d8507c8808dad22a4b809859fd5276a`, pinned stock
+`e6396e9ca5fa8b58b8bfbb76805443cc215c339c`. Reproduce with
+`mountweazle/probes/journal-sram/probe_window.py --emulate` in the
+ARM test environment. Only the synthetic store links retain this entry.
+This extends the single-operation test above. The ordinary split USB
+fixture keeps its original simulated medium and does not arm WDT.
+
+### Transaction boundary
+
+1. The private boot entry receives disjoint synthetic pages, permanent
+   buffers, a logger slot and a trusted task mailbox. It opens the Rust
+   store without attaching USB. It checks the task against the exclusive
+   grant and rejects prior watchdog history. Settings must pass parsing
+   and generation checks before arming. Journal tasks inject one critical
+   or routine test event. No host command selects a physical address.
+2. The SRAM claim masks interrupts, rechecks clock gates and WDT state,
+   installs the vector table and starts the independent watchdog once.
+   A refused claim returns without mutation. Once armed, only a reset
+   terminates the session. The earlier single-operation control still
+   exercises restoration of PRIMASK and VTOR separately.
+3. The settings writer and journal pools select their destination through
+   the shared controller. One owner holds the grant across discovery,
+   erase, body, commit marker and final verification. The turn ceiling
+   includes a complete journal scan and a full page of programming.
+   A synthetic mutation precedes the emulated busy period. A real issuer
+   would need to launch the operation from SRAM.
+4. Only a completed, error-free operation with fresh volatile readback
+   earns a WDT reload. Check every byte after erase and both bytes after
+   each programmed halfword. Skipped erased pairs, polling, ring scans
+   and a stuck wait never refresh WDT. The emulator models acknowledgement
+   of completion. The Rust writer separately checks the whole body before
+   committing and verifies the record after the marker.
+5. Settings require confirmed commit. A journal must drain and report
+   one committed event in its requested pool. The SRAM exit checks idle
+   status and requests a system reset with barriers. Failure, turn
+   exhaustion or a lost reset request leaves interrupts masked and stops
+   servicing WDT. Neither path returns to the original USB foreground.
+
+Verified the pinned Arm Cortex-M4 Devices Generic User Guide DUI 0553B,
+page 4-16 and table 4-17, against the [reference inventory](reference-manifest.json).
+The AIRCR write follows the pinned stock `src/cortex.c` reset request
+without console output. WDT setup and refresh follow the AT32F403ACCT7
+references in the preceding section. Actual reset routing and watchdog
+timing remain unqualified.
+
+### Interruption replay
+
+The harness runs on a new CPU per case. It checks that only the selected
+synthetic page changes, the program offsets advance, and every refresh
+follows the expected readback. While busy, execution stays inside the
+copied window. The independent clock model advances one pulse per 128
+instructions and accelerates during terminal waits. Those test ratios
+do not establish a hardware timing margin. Unicorn 2.1.4 looped in the
+journal iterator with a global memory-read hook. Restricting read hooks
+to the controller status and destination page let the same binary finish.
+Keep instruction, destination and non-target page checks independent.
+
+| Injected condition | Expected result |
+|---|---|
+| Wrong owner, stale generation or prior WDT cause | Refuse before arming |
+| Clean settings save, critical append or routine append | Verify destination and request reset |
+| Erase mismatch, program error, stuck busy, wrong halfword or missing marker | No credit for the failed step, watchdog recovery |
+| Body damaged during marker programming | Marker alone cannot authorize reset, recover prior settings |
+| Verified save but software reset ignored | WDT expires, new settings remain valid and writes stay quarantined |
+
+Fresh boot checks use the actual resulting settings pages, including
+the previous copy. Watchdog boots exercise the write trap and repeated
+USB resets. Success and lost-reset cases must both select generation two.
+A rejected or torn replacement cannot displace generation one.
+
+### Transaction measurements
+
+Production and debug each passed 16 detached cases and eight fresh
+settings boots from the resulting images. The program-error flag case
+injects the status on the first operation. Separate corruption cases
+cover the programmed body and marker. The existing interruption matrix
+still runs independently.
+
+| Store fixture | Production | Debug | Increase per build |
+|---|---:|---:|---:|
+| Application load / 131,072 B | 90,636 | 92,244 | 924 |
+| Lower SRAM / 32,768 B | 23,128 | 23,256 | 264 |
+| Split startup stack / 4,096 B | 2,108 | 2,108 | 56 |
+| Store poll stack / 4,096 B | 1,000 | 1,000 | 56 |
+| Detached transaction stack / 4,096 B | 1,232 | 1,232 | New entry |
+
+The longest successful transaction used 1,729,202 emulated Thumb
+instructions across all its turns. The ordinary journal turn peaked at
+37,533 of 40,000 instructions, up 45. The private growth link retains
+the new code. The pinned 48 KiB comparisons still have minimum margins
+of 24 production and 12 debug bytes. No extra persistent page, endpoint
+or DMA channel is reserved.
+
+The next gate is an independently reviewed target issuer, including
+status acknowledgement, startup reset cause, erase and program timing
+and a recovery plan. No target flash writes, physical watchdog reset or
+power interruption were performed.

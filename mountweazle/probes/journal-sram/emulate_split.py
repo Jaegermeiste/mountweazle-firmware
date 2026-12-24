@@ -50,6 +50,13 @@ def verify_split(build, app, linked, base, capacity, ram, ram_bytes, *, writable
         exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, profile, writable, diagnostic_ram, saved)
         if saved is not None and selector == 0:
             import emulate_store
+            from emulate_maintenance import verify_maintenance
+            from zlib import crc32
+            for pages, watchdog, committed in verify_maintenance(image, linked, profile):
+                payload = emulate_store.UFI if committed else emulate_store.SCSI
+                exercise(image, linked, base, capacity, ram, ram_bytes, int(committed),
+                         peaks, profile, False, False, pages, restart=(1 + int(committed), crc32(payload)),
+                         reset_flags=reset_flags if watchdog else 0)
             # Each exercise creates a new CPU and RAM. Include restart stack
             # peaks in the writing scenario and keep its saved NOR untouched.
             for snapshot, generation, crc in emulate_store.restart_cases(saved):
