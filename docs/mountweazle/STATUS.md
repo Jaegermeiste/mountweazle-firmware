@@ -241,10 +241,15 @@ The local #52 drafts cover settings, error recovery and backups with four
 illustrations. Review these against the supported build before publication.
 
 2026-12-24 UTC · [#11 exit review for #27 and #28](engineering/M1_BENCH_READINESS.md#m1-exit-review-for-durable-storage).
-All 15 M1 tests are mapped. The detached adapter can replace an active
-settings set but cannot provision blank slots. Target persistence,
+All 15 M1 tests are mapped. At `8e43e16` the detached adapter could
+replace an active settings set but could not provision blank slots. Target persistence,
 integrated #26 recovery and owner review remain open. Keep #29 pending
 #26 and verify the guide against the supported build before M1 exit.
+
+2026-12-24 UTC · #28 · [First installation in emulation](engineering/M1_BENCH_READINESS.md#provisioning-in-emulation).
+The private detached adapter now accepts a separate one-use grant for
+generation 1 only when both settings slots are erased. Ordinary replacement
+still requires an active set. No board code issues the grant.
 
 ### M1 remaining work and operator time · 2026-12-24 UTC
 
@@ -290,8 +295,8 @@ take longer per task. Issue estimates are independent judgments. Record
 scope changes separately before revising this baseline.
 
 No further cable changes or elevation are scheduled for the current
-SRAM plan. Next, define and test first installation in emulation, keeping damaged
-settings separate from an erased store. If a live Flux comparison
+SRAM plan. Next, verify the recovery path for a torn first installation without
+reusing the initial grant or automatically erasing evidence. If a live Flux comparison
 is needed, budget one additional connection and safe eject.
 Two further subtasks (#27 and #28) may require
 operator power cycling with USB already disconnected. Any flash work

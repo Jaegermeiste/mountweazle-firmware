@@ -45,13 +45,14 @@ authorized by this review.
 
 ### What still prevents a board trial
 
-1. **First settings record.** The [core replacement planner](../../../mountweazle/crates/core/src/persistence.rs)
+1. **First settings record on target.** The [core replacement planner](../../../mountweazle/crates/core/src/persistence.rs)
    distinguishes no generation from a stale generation. It checks that
    both slots are erased before accepting a first record. The private
    [detached adapter](../../../mountweazle/probes/usb-pma/split_store.rs)
-   requires a current record in `destination` and supplies `Some(expected)`.
-   A request for generation zero cannot provision empty slots. Define an
-   explicit first-install or verified import path. Keep a torn record,
+   requires a current record for ordinary replacement. The
+   [explicit first-install command](#provisioning-in-emulation) is confined
+   to the emulator. A target still needs a trusted producer and a verified
+   recovery plan. Keep a torn record,
    conflicting generations and unknown contents distinct from a blank
    device. Never infer permission to erase from failed recovery.
 2. **Physical ownership.** The detached fixture supplies synthetic pages,
@@ -107,6 +108,62 @@ controller locked and all 55 simulated pages unchanged. The positive
 control wrote only the inactive slot. Look for `Settings entry` once
 per build in the emulator output. The extra cases are local additions
 to the reviewed revision. No target operation took place.
+
+### Provisioning in emulation
+
+2026-12-24 UTC · #28, #11 · T-CFG-01, T-CFG-02, T-SEC-01 · ADR-012.
+Local follow-up to `8e43e161c8dc31627b2d02d8891d95554af32d7c`.
+The preceding four replacement controls remain in the suite.
+Run the same [offline replay](#first-installation-evidence).
+No USB, INI or production startup entry can request this operation.
+
+* In the [detached boot fixture](../../../mountweazle/probes/journal-sram/busy.c),
+  private command 5 needs a matching one-use boot offer and the exact
+  grant `0x2f` (quiet state, settings owner and first-install permission).
+  The grant is consumed before planning. The controller checks command,
+  grant and slot zero again before sharing the settings write path.
+* In the [Rust owner](../../../mountweazle/probes/usb-pma/split_store.rs),
+  zero means no prior generation only for this command. Require all
+  4,096 bytes of both settings slots to be erased. The common writer
+  independently validates the entire candidate and the absent generation
+  before selecting slot zero and generation 1. Other store regions
+  need not be blank and must remain byte-identical.
+* A valid schema 2 candidate selects UFI in this test to distinguish
+  it from the SCSI baseline. The new CPU must recover generation 1,
+  the candidate checksum and the expected attachment. This does not
+  change the default USB subclass or qualify UFI on Windows.
+
+| Additional detached trials per build | Count | Pass condition |
+|---|---:|---|
+| Incorrect authorization, mismatched offer, malformed candidate, nonzero predecessor, redirected slot or expired deadline | 9 | Refuse before arming the watchdog or unlocking |
+| Occupied first or second slot, conflicting pair or one programmed byte at either extreme | 5 | Preserve the complete store |
+| Successful first installation | 1 | Exact page and marker, no changes elsewhere, reset and fresh activation |
+| Retained boot at six transaction boundaries | 6 | Consume stale input without replay, even with an intact old grant |
+| New permission after partial programming or commit | 2 | Refuse both without erasing evidence |
+
+**Observed in emulation.** Production and debug each passed these 23
+cases and the preceding 113 detached cases. A fresh CPU selected the
+expected generation 1 checksum and UFI attachment. All 18 ARM profiles
+passed. The private store builds grew by 192 bytes to 92,304 production
+and 93,912 debug bytes of 131,072. Lower SRAM was unchanged at 24,056
+and 24,184 bytes. Maintenance stack peaked at 1,264 of 4,096 bytes,
+up eight. The longest startup in the suite measured 1,334,298 of
+1,600,000 Thumb instructions. These are emulator counts only.
+
+The first run caught an outdated boolean return from the final ordinary
+replacement control. The harness now supplies the expected generation
+and payload independently for every restart. A complete rerun passed,
+as did 545 host checks, 271 AddressSanitizer tests and both coverage
+gates (99.68% lines and 94.14% branches in the core).
+
+An interruption before programming can leave both slots erased. A
+subsequent attempt still needs a new trusted offer and grant. A partially
+programmed first record cannot be repaired with this command. Preserve
+the evidence for an independent recovery decision. An already committed
+record can only be changed by a separately authorized replacement.
+The replay models interruption between operations, not a physical
+brownout. The [physical write hold](M1_FLASH_HEADROOM.md#controller-and-recovery-review)
+remains in force.
 
 ### Proposed shared evidence run after separate approvals
 

@@ -53,10 +53,12 @@ def verify_split(build, app, linked, base, capacity, ram, ram_bytes, *, writable
             from emulate_maintenance import verify_maintenance
             from zlib import crc32
             siblings = []
-            for pages, watchdog, committed in verify_maintenance(image, linked, profile, siblings):
-                payload = emulate_store.UFI if committed else emulate_store.SCSI
-                exercise(image, linked, base, capacity, ram, ram_bytes, int(committed),
-                         peaks, profile, False, False, pages, restart=(1 + int(committed), crc32(payload)),
+            for pages, watchdog, expected in verify_maintenance(image, linked, profile, siblings):
+                # A first installation can also activate UFI at generation 1.
+                generation, payload = expected
+                ufi = payload == emulate_store.UFI
+                exercise(image, linked, base, capacity, ram, ram_bytes, int(ufi),
+                         peaks, profile, False, False, pages, restart=(generation, crc32(payload)),
                          reset_flags=reset_flags if watchdog else 0)
             assert len(siblings) == 4
             for blocked, snapshot in siblings:

@@ -10,6 +10,7 @@ enum grant {
     flux_stopped =  4,
     settings     =  8,
     journal      = 16,
+    initial      = 32,
     quiet        = detached | dma_drained | flux_stopped,
 };
 
@@ -215,7 +216,7 @@ static uint32_t          startup_clock;
 static uint32_t          startup_last;
 static uint32_t          startup_left;
 
-enum { startup_us = 100000 };
+enum { startup_us = 100000, provision = 5 };
 
 static WINDOW unsigned int ready_to_plan(void)
 {
@@ -242,6 +243,7 @@ WINDOW unsigned int mw_maintenance_take(volatile uint32_t *token, uint32_t comma
 
     if (attempted || offered != command || !ready_to_plan()
         || !((command == 2 && grant == (quiet | settings))
+             || (command == provision && grant == (quiet | settings | initial))
              || ((command == 3 || command == 4) && grant == (quiet | journal)))) {
         grant = 0;
     }
@@ -284,6 +286,8 @@ WINDOW unsigned int mw_maintenance_begin(uint32_t grant, uint32_t command,
     IRQ_global_save(flags);
     // Check the index before multiplication or any key write.
     if (!(command == 2 && grant == (quiet | settings) && destination < settings_end)
+        && !(command == provision && grant == (quiet | settings | initial)
+             && destination == 0)
         && !(command == 3 && grant == (quiet | journal)
              && destination >= journal_first && destination < routine_first)
         && !(command == 4 && grant == (quiet | journal)
@@ -292,7 +296,9 @@ WINDOW unsigned int mw_maintenance_begin(uint32_t grant, uint32_t command,
         IRQ_global_restore(flags);
         return rejected;
     }
-    if (command != pending_command || mw_maintenance_progress() || claim(grant)) {
+    // Only after matching the one-shot offer and slot zero may initial
+    // setup share the ordinary settings controller and readback checks.
+    if (command != pending_command || mw_maintenance_progress() || claim(grant & ~(uint32_t)initial)) {
         pending_command = 0;
         IRQ_global_restore(flags);
         return rejected;

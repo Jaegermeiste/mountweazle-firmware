@@ -304,10 +304,23 @@ struct Maintenance {
     request: Request,
 }
 
+// Private boot command only. Never infer permission from generation zero.
+const PROVISION: u32 = 5;
+
 // Bind one destination before the backend can issue commands. The ordinary
 // writer still selects its own page and must agree with this immutable scan.
 // Detached journal startup may scan a complete ring before arming WDT.
 fn destination(pages: &Pages, command: u32) -> Option<usize> {
+    if command == PROVISION {
+        // Independent of the writer's erased-slot check. A torn first
+        // commit is recovery evidence and cannot authorize another erase.
+        return pages[..2]
+            .iter()
+            .flatten()
+            .all(|&byte| byte == 0xff)
+            .then_some(0);
+    }
+
     if command == 2 {
         let active = record::latest_settings(&pages[0], &pages[1]).ok()??;
         let first  = record::inspect(&pages[0], Store::Settings).ok()?;
@@ -359,6 +372,7 @@ extern "C" fn mw_store_maintain(
 ) -> u32 {
     const SETTINGS : u32   =  8;
     const JOURNAL  : u32   = 16;
+    const INITIAL  : u32   = 32;
     const QUIET    : u32   =  7;
     // One complete ring search, one body and the launch/verify turns.
     const MAX_TURNS: usize = JOURNAL_LIMIT + PAGE_BYTES / 2 + 16;
@@ -368,9 +382,10 @@ extern "C" fn mw_store_maintain(
     let grant = unsafe { mw_maintenance_take(&mut task.grant, task.command) };
 
     let owner = match task.command {
-        2     => SETTINGS,
-        3 | 4 => JOURNAL,
-        _     => return REJECTED,
+        2         => SETTINGS,
+        PROVISION => SETTINGS | INITIAL,
+        3 | 4     => JOURNAL,
+        _         => return REJECTED,
     };
 
     if grant != (QUIET | owner) || !super::start_log(log, task.boot_id) {
@@ -391,21 +406,29 @@ extern "C" fn mw_store_maintain(
         return REJECTED;
     }
 
-    if owner == SETTINGS {
+    let settings = owner & SETTINGS != 0;
+
+    if settings {
         let input       = &task.request;
         let Some(bytes) =  input.data.get(..input.length as usize) else {
             return REJECTED;
         };
-        let slots       =  store.device.settings();
+
+        let expected = if task.command == PROVISION {
+            if input.expected != 0 {
+                return REJECTED;
+            }
+
+            None
+        } else {
+            Some(input.expected)
+        };
+
+        let slots = store.device.settings();
 
         if store
             .writer
-            .prepare_bytes(
-                [slots.page(0), slots.page(1)],
-                Some(input.expected),
-                bytes,
-                &LIMITS,
-            )
+            .prepare_bytes([slots.page(0), slots.page(1)], expected, bytes, &LIMITS)
             .is_err()
         {
             return REJECTED;
@@ -428,8 +451,8 @@ extern "C" fn mw_store_maintain(
 
     for _ in 0..MAX_TURNS {
         match store.poll(log, true, None) {
-            Ok(PENDING)                        => continue,
-            Ok(COMMITTED) if owner == SETTINGS => verified = true,
+            Ok(PENDING)               => continue,
+            Ok(COMMITTED) if settings => verified = true,
 
             Ok(IDLE) if owner == JOURNAL => {
                 let pool = if task.command == 3 {

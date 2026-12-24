@@ -39,6 +39,8 @@ WORD = struct.Struct("<I")
 # linked destination scan so a wrong pool or generation cannot self-validate.
 RINGS = {3: (8, 4, 3), 4: (12, 41, 2)}
 MAX_GENERATION = 0xFFFFFFFF
+PROVISION = 5
+INITIAL = SETTINGS | 32
 
 
 def journal_page(kind, generation, boot_id, sequence=1):
@@ -138,13 +140,16 @@ def verify_maintenance(image, linked, profile, siblings):
         # pages and mailbox survive. Never infer an offer from their bytes.
         assert cpu.mem_read(offer, 4) == bytes(4)
         expected = 0 if fault == "stale" else 1 + int(rotated)
+        if command == PROVISION:
+            expected = 1 if fault == "unexpected-generation" else 0
         boot_id = 2
         advance = 0
         last_generation = False
         if retained is None:
             if resume is None:
                 start(cpu, 3, b"")
-                cpu.mem_write(NOR, committed(SCSI, 1) * 2)
+                settings = bytes([255]) * (2 * PAGE) if command == PROVISION else committed(SCSI, 1) * 2
+                cpu.mem_write(NOR, settings)
                 if rotated:
                     cpu.mem_write(NOR + PAGE, committed(SCSI, 2))
             else:
@@ -156,15 +161,18 @@ def verify_maintenance(image, linked, profile, siblings):
                 last_generation = point == "last-generation"
                 advance = int(point == "committed" or last_generation)
             if grant is None:
-                grant = SETTINGS if command == 2 else JOURNAL
-            cpu.mem_write(MAILBOX, struct.pack("<5I", grant, command, boot_id, expected, len(UFI)) + UFI)
+                grant = {2: SETTINGS, 3: JOURNAL, 4: JOURNAL, PROVISION: INITIAL}[command]
+            candidate = b"invalid" if fault == "invalid-set" else UFI
+            cpu.mem_write(MAILBOX, struct.pack("<5I", grant, command, boot_id, expected, len(candidate)) + candidate)
             cpu.mem_write(offer, WORD.pack(4 if fault == "wrong-command" else command))
         else:
             pages, mailbox = retained
             start(cpu, 1, pages)
             cpu.mem_write(MAILBOX, mailbox)
         before = cpu.mem_read(NOR, MAILBOX - NOR)
-        slot = int(not rotated) if command == 2 else RINGS[command][0] + advance
+        slot = 0 if command == PROVISION else int(not rotated)
+        if command in RINGS:
+            slot = RINGS[command][0] + advance
         target = NOR + PAGE * slot
         cpu.mem_write(RESET, WORD.pack(SOFTWARE))
         cpu.mem_write(USD, WORD.pack(0x03FFFFFC))
@@ -216,7 +224,7 @@ def verify_maintenance(image, linked, profile, siblings):
         def redirect(machine, address, length, data):
             # Corrupt ABI arguments after Rust planning, before the SRAM checks.
             if fault == "wrong-pool":
-                machine.reg_write(arm.UC_ARM_REG_R2, 12)
+                machine.reg_write(arm.UC_ARM_REG_R2, 1 if command == PROVISION else 12)
             elif fault == "overflow":
                 machine.reg_write(arm.UC_ARM_REG_R2, 0xFFFFFFFF)
             elif fault == "redirect":
@@ -280,7 +288,7 @@ def verify_maintenance(image, linked, profile, siblings):
                         elif fault == "just-inside":
                             elapsed = 100000 * (mhz // 8) - 1
                         tick = (tick - elapsed) & 0xFFFFFF
-                    if 2 < samples <= {2: 2, 3: 6, 4: 43}[command]:
+                    if 2 < samples <= {2: 2, 3: 6, 4: 43, PROVISION: 2}[command]:
                         longest_page = max(longest_page, instructions - previous)
                     previous = instructions
                     if samples == 3 and fault == "mid-scan":
@@ -335,7 +343,7 @@ def verify_maintenance(image, linked, profile, siblings):
                 assert not armed
                 capture("before-watchdog")
                 startup = instructions
-                assert samples == {2: 2, 3: 7, 4: 44}[command]
+                assert samples == {2: 2, 3: 7, 4: 44, PROVISION: 2}[command]
                 armed = True
             elif address == WDT and value == 0x5555:
                 assert armed and not unlocked and not configured
@@ -459,7 +467,8 @@ def verify_maintenance(image, linked, profile, siblings):
         page = after[target - NOR:target - NOR + PAGE]
         assert after[:target - NOR] == before[:target - NOR]
         assert after[target - NOR + PAGE:] == before[target - NOR + PAGE:]
-        if fault == "no-active-set":
+        refused_settings = fault in ("no-active-set", "invalid-set", "unexpected-generation")
+        if refused_settings:
             # A fresh grant cannot choose a destination without a trusted slot.
             assert samples == 1 and not (launches or requested or expired), point
             assert cpu.mem_read(CTRL, 4) == WORD.pack(LOCK)
@@ -470,7 +479,7 @@ def verify_maintenance(image, linked, profile, siblings):
             assert not (armed or keys or launches or requested or expired), (command, point)
             assert before == after, (command, point)
             assert cpu.mem_read(CTRL, 4) == WORD.pack(LOCK)
-        if fault in REFUSED or fault in ("no-active-set", "history", "retained", "wrong-command", "grant", "stale",
+        if refused_settings or fault in REFUSED or fault in ("history", "retained", "wrong-command", "grant", "stale",
                                          "density", "geometry", "series", "source",
                                          "flags", "lock", "overflow", "wrong-pool", "stopped", "deadline",
                                          "cumulative", "mid-scan"):
@@ -491,7 +500,7 @@ def verify_maintenance(image, linked, profile, siblings):
             assert page[-2:] != bytes(2)
         else:
             assert requested and expired == (fault == "lost-reset"), (command, fault, launches, feeds)
-            if command == 2:
+            if command in (2, PROVISION):
                 assert page == committed(UFI, expected + 1)
             else:
                 _, count, kind = RINGS[command]
@@ -523,7 +532,7 @@ def verify_maintenance(image, linked, profile, siblings):
     trial(2, "reset-after-erase")
     for fault in ("blank", "program", "body", "stuck", "marker", "late-body", "lost-reset"):
         snapshot = trial(2, fault)
-        yield snapshot, True, fault == "lost-reset"
+        yield snapshot, True, (2, UFI) if fault == "lost-reset" else (1, SCSI)
     for command in (3, 4):
         trial(command)
         trial(command, "program")
@@ -542,13 +551,33 @@ def verify_maintenance(image, linked, profile, siblings):
     trial(2, resume=(first + blank + rest, "single-active"))
     print("Settings entry: three unsafe starts refused, one valid replacement passed")
     points = ("before-clear", "planning", "before-watchdog", "erased", "partial", "committed")
+    # Provisioning needs a distinct grant and offer, a valid candidate
+    # and two fully erased slots. Neither recovery nor replacement implies it.
+    for grant in (SETTINGS, JOURNAL, INITIAL & ~1):
+        trial(PROVISION, "grant", grant)
+    trial(2, "grant", INITIAL, resume=(blank * 2 + rest, "blank"))
+    for fault in ("wrong-command", "invalid-set", "unexpected-generation", "wrong-pool", "deadline"):
+        trial(PROVISION, fault)
+    for slots in (first + blank, blank + first, first + committed(UFI, 1),
+                  blank + blank[:-1] + b"\x00", b"\x00" + blank[1:] + blank):
+        trial(PROVISION, "no-active-set", resume=(slots + rest, "occupied"))
+    installed = trial(PROVISION)
+    assert installed[:2 * PAGE] == committed(UFI, 1) + blank
+    yield installed, False, (1, UFI)
+    for point in points:
+        retained = snapshots[PROVISION, point]
+        pages = trial(PROVISION, "retained", retained=retained)
+        assert pages == retained[0]
+        if point in ("partial", "committed"):
+            trial(PROVISION, "no-active-set", resume=(pages, point))
+    print("First installation: generation 1, refusal cases and six retained handoffs passed")
     for command in (2, 3, 4):
         for point in points:
             retained = snapshots[command, point]
             pages = trial(command, "retained", retained=retained)
             assert pages == retained[0]
             if command == 2:
-                yield pages, False, point == "committed"
+                yield pages, False, (2, UFI) if point == "committed" else (1, SCSI)
             else:
                 check_history(pages, command, point)
                 # Issue an independent grant on a new CPU. The trial verifies
@@ -567,4 +596,4 @@ def verify_maintenance(image, linked, profile, siblings):
     print("Journal continuity: 12 fresh appends across six cuts in each ring passed")
     print("Retained handoff: 18 fresh boots refused replay, including three intact grants")
     print("Detached maintenance: settings, critical and routine commits, fault stops and reset passed")
-    yield saved, False, True
+    yield saved, False, (2, UFI)
