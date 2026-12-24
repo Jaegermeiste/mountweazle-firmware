@@ -1095,3 +1095,631 @@ second without a programming window. Live filtering admits 80 configuration
 events before queue limits. Two routine records and one independent critical
 record commit once the simulated backend can run. Actual event rates,
 persistent ring sizing, physical power cuts and flash operation remain open.
+
+## Instrumented Windows reset investigation
+
+2026-12-23 UTC · #24/#25/#29 · MW-USB-01/02/03, MW-SEC-01 · dc5ce06.
+The paused 85,708 B control still had an advancing heartbeat, matching
+image samples and intact guards before attachment. Windows showed A: and
+B: after a visible delay. The composite parent and USB serial binding
+appeared but the diagnostic disk query failed. The control reached 218
+reset indications and stopped at its breakpoint with error 7 during
+endpoint 6 service (ISTR 8306 hex). Fault status registers were clear.
+This is a controller stop, distinct from a PC restart.
+
+Of the final 64 retained records, 32 ended with GET_DESCRIPTOR and
+32 with endpoint CLEAR_FEATURE and a floppy REQUEST SENSE header declaring
+12 bytes. Those 32 included 31 for LUN 1 and one for LUN 0. Only ten also
+had diagnostic READ(10) metadata. The samples are last observations per
+interface, not a total ordering. The endpoint at the final stop alone
+does not identify the cause. IRQ20 was masked by the failed handoff.
+After cable removal the stopped image matched in full. Reset restored
+the stock vectors and running core with debug disabled. Independent
+stock preflight passed. No flash writes or physical drives.
+
+The older successful split fixture matched a REQUEST SENSE prefix. The
+integrated transparent planner demanded an exact six-byte CDB. The same
+linked Thumb test on both LUNs succeeded with six bytes and stalled IN
+with six trailing zeros. Compare BOT 1.0 §5.1, UFI 1.0 §§3 and 4.11
+and the SCSI reference limits in REFERENCES.md. Transport length, CDB
+width and data allocation are independent. Keep diagnostics and UFI
+separate from any transparent floppy compatibility handling.
+
+A second 86,764 B comparison used warm reset handling and the original
+parser. The longest measured reset service fell from 404,100 to 738
+ticks at 27 MHz (14.97 ms to 27.33 µs), yet the device stopped after
+108 indications. Windows cleared endpoint 84h after a 12-byte REQUEST
+SENSE with six trailing zeros and allocation 18. The original parser
+rejected it before serializing any reply. See [command limits](M1_COMMANDS.md#windows-floppy-sense-compatibility).
+ISTR moved from 8317h to 8300h during the failing service. Both runs
+lost the Windows storage interfaces. Stock checks passed between images.
+
+There was also a second endpoint selection in the C acknowledgment path.
+In emulation a priority change after Rust selected the endpoint let C
+acknowledge its peer. Use the original snapshot and recheck transfer,
+fault and bank state before acknowledging. The injected test preserves
+the pending peer. The physical trace alone cannot prove that interleaving.
+
+The 86,968 B intermediate image applied the snapshot fix and allowed
+the exact padded 18-byte allocation on floppies only. A: and B: appeared
+sooner by operator observation. The count reached 44 and stayed there.
+21 of the retained resets had diagnostic opcode 03h with declared length
+12. Windows verified both floppy geometries, COM5, GPT attributes and
+13 files on letterless MOUNTWEAZLE. The concurrent run failed at the
+idle poll (stop 4, ISTR 8306h, CDC count 171, BOT count 13,365).
+Heartbeat stopped with both guards intact. Windows dropped the nodes.
+The complete stopped image matched and stock preflight passed after reset.
+
+The diagnostic regression failed with the floppy-only exception. Moving
+the exception to the transparent split boundary passed both interfaces.
+Independently the wider offline policy tested all 16 declared lengths
+for REQUEST SENSE. Production and debug Thumb runs check full fixed replies,
+failed command status and retrieval after unsupported 7Fh and 88h.
+Growth links use 84,320/85,928 B and static RAM 27,296/27,424 B
+respectively (+176 B code, unchanged static RAM from dc5ce06).
+
+The 87,196 B comparison accepted the 18-byte padded request on both
+interfaces. A: and B: appeared almost immediately by operator observation.
+Four reset indications, both floppies and all 13 diagnostic files verified.
+The diagnostic device received a second form, 03 00 00 00 20 00 followed
+by six zeros with host length 32. This image still rejected it. The wider
+Thumb regression expects 18 bytes of data and residue 14 on that request.
+
+Under concurrency the count held at four, but idle polling stopped again
+at CDC 588 and BOT 14,027. The last Rust ISTR sample selected EP0
+(8300h), the stop recorded 8304h. The board subsequently lost its Windows
+nodes. Full image, reset and independent stock checks passed. Replaying
+an EP0 selection without an EP0 completion and a pending bulk transfer
+failed the old Thumb loop. The revised path samples ISTR once more when
+EP0 lacks both completion flags. Existing validation still owns the new
+sample. No retry loop or unconditional acknowledgment. This is a model
+of the observed transition, not a silicon erratum determination.
+
+### Revised poll and command envelope
+
+Reproduction on dc5ce06 plus the local changes uses the split path of
+`mountweazle/probes/journal-sram/probe_window.py --emulate`. Exercise
+both endpoint orders through status ACK, interrupt arrival after ISTR
+selection, and a transient EP0 selection before each storage completion.
+Inject a vanished interrupt, persistent empty EP0 hint, reset and overrun
+on resample. All four must stop without changing any endpoint. Production
+and debug pass. Final growth links use 84,360/85,968 B (+216 B each from
+dc5ce06), leaving 46,712/45,104 B. Static SRAM remains 27,296/27,424 B.
+Emulated initialization peaks at 1,776 B and foreground at 888 B of the
+4,096 B thread budget. These are observed test paths only.
+
+MW-SEC-01 boundary review covers the declared CBW length before slicing,
+zero-only extension with an opcode allowlist, independent transfer phase,
+failed CSW recovery and no additional writable command. Host checks
+include 4,822 of 4,843 measured lines, 1,223 of 1,314 measured branches,
+Clippy, ASan and Valgrind. Host and Thumb tests do not establish macOS
+behavior, actual interrupt nesting or writable media safety.
+
+Private comparison image 87,004 B, SHA-256
+`7dd345646d93f7239442b8d4aa6af3872da42954929431032b984ca73ecddb3a`.
+Private telemetry counts resamples and records the last replacement
+status. Replay of the exact image checked the three roles at four
+declared widths against independent 18-byte no-error replies. All 12
+passed. The separate reset sequence exercised 75 resets and guard checks.
+
+Windows 11 build 26300, private 1209:0001, externally powered V4.1,
+SWD connected and drives isolated. On both attachments Windows presented
+A: (1.44 MB), B: (720 KB), USB serial and the fixed letterless diagnostic
+volume. All 13 file hashes matched on each attachment. Initial and warm
+attachments each produced two reset indications about 106 ms apart within
+each pair. Neither workload added any. No later reset loop or stop.
+
+| Read-only workload | Initial | After safe eject and physical reconnect |
+|---|---:|---:|
+| Reset counter before → after | 2 → 2 | 4 → 4 |
+| Bytes per floppy, two matching prefix reads combined | 393,216 | 1,441,792 |
+| Unbuffered STATUS.TXT hash matches | 128 | 512 |
+| CDC STATUS replies matching the pending journal message | 512 | 2,048 |
+| Diagnostic / console completions before first worker finished | 79 / 511 | 342 / 2,047 |
+| Additional ISTR samples | 0 | 1 |
+
+The two disk workers used independent device paths and checked boot
+signatures and sector counts before comparing copies. A barrier started
+all four workers together. The final sample showed replacement ISTR
+8304h (floppy IN), continued heartbeat, intact guards and no error.
+Worst reset service was 735 ticks at 27 MHz (27.22 µs). Both normal
+parent ejections returned zero without veto. Windows held the composite
+parent for removal until unplug. The post-eject absence check therefore
+passed only after unplug. No UAC, driver changes or forced dismount.
+
+This qualifies one synthetic read-only Windows sequence, including
+warm reset and concurrent traffic. Several changes and live timing
+vary between runs. Do not infer a single cause for every reset or
+generalize to PC restarts, physical media, full write traffic, UFI,
+other hosts or release firmware. No automatic reconnect was added.
+
+After the final unplug the counter still read four. The full SRAM
+comparison passed before guarded reset. Stock vectors, running CPU,
+debug disabled and independent preflight verified. GW data cable out,
+drives disconnected, no firmware flashed.
+
+## Status acknowledgement and disposable writes
+
+2026-12-23 UTC · #24/#25/#29 · MW-USB-01/02/03 · MW-SEC-01
+
+The ARM regression reproduced stale ILLEGAL REQUEST after a successful
+transparent command. The split owner now retires the saved error only
+on the matching successful CSW completion. Tests interrupt the data
+and status stages separately, replay late completions and distinguish
+transparent TEST UNIT READY from the attached UFI failure state.
+See [command policy](M1_COMMANDS.md) for the exceptions.
+
+The emulator additionally links a private `split_ram` variant. It
+accepts exact WRITE(10) commands on the two synthetic SCSI floppies.
+The normal fixture, UFI and diagnostics retain their write restrictions.
+Each drive has 24 slots of 512 bytes plus one 32-bit key per slot.
+Admission counts missing sectors before receiving data. A full overlay
+can replace its own entries. It cannot evict another sector. A USB
+reset discards a partial sector and preserves complete sectors, even
+if their command status was interrupted. Cold initialization requires
+zeroed buffers. This provides neither whole-command atomicity nor
+persistence through power loss.
+
+Run `python3 mountweazle/probes/journal-sram/probe_window.py --emulate`
+in the ARM emulator environment. Both production and debug passed
+same-LBA isolation, interruption at 64-byte boundaries, multi-sector
+cancellation, loss of status, bounds, size and exhaustion checks.
+The production comparison grew from 84,208 to 85,216 linked bytes.
+The owner grew from 928 to 936 bytes. Moving the 6,176-byte buffers
+and adding 24,768 bytes of overlays consumes 30,944 bytes in the last
+32 KiB of extended SRAM. This separate link leaves the dormant upper
+service outside that region. Peak observed thread usage was 1,776
+bytes on initialization and 788 bytes in the writable poll workload
+against 4,096 bytes. These are observed paths, not a worst-case proof.
+
+### Integrated writable Windows trial
+
+The private 87,924-byte SRAM image passed full SWD readback and idle
+checks. With physical drives disconnected, Windows bound the two
+synthetic floppies to A: and B: and mounted MOUNTWEAZLE read-only
+without a letter. The host checked the private parent, child devices,
+driver, geometry, boot signatures and letter mappings before exclusive
+file creation. Each drive received a distinct 1,196-byte file. Both
+flushed and read back correctly. All 13 diagnostic hashes matched
+before and after the writes. The two initial USB reset indications
+remained at two, the heartbeat advanced and both stack and buffer
+guards passed. Normal parent eject returned 23, then succeeded on
+retry without a forced dismount or service change.
+
+After a five-second physical USB disconnect with external power
+maintained, the observer saw A: appear before B:. No per-volume
+mount timestamps were collected. Both original test files matched
+byte for byte without recreation. All 13 hashes matched again with
+diagnostics still letterless. The guard checks passed and the reset
+count reached four, two per attachment. The second safe eject also
+returned 23 then zero. This tests retention across a powered USB
+reconnect only. It does not establish power-loss persistence or
+predict the order in which Explorer displays drive letters.
+
+### Interpreting the attachment reset pair
+
+Both second resets occurred at address zero, with GET_DESCRIPTOR
+(80h/06h) as the last setup and no intervening BOT header on either
+interface. The measured intervals were 106.003 ms on initial attach
+and 105.002 ms on reconnect, modulo the 24-bit 27 MHz timer period
+(621.378 ms). These are lower bounds between indications. The largest
+observed reset service time was 728 ticks (26.96 µs). The first reset
+on reconnect still sampled the previous session's address and history.
+
+This matches the [Microsoft USB team's enumeration sequence](https://techcommunity.microsoft.com/blog/microsoftusbblog/how-does-usb-stack-enumerate-a-device/270685/)
+for Windows 7. The trace records only the first setup word and does
+not establish the descriptor type, host timing policy or reason for
+each Windows 11 reset. Treat this pair as a baseline on this host.
+Keep handling both resets and investigate renewed resets during steady
+traffic separately. The count remained four through final disconnect.
+Full image comparison, reset to stock and independent SWD preflight
+passed. No flashing or physical media access.
+
+### Writable BOT phase recovery
+
+2026-12-23 UTC · #24 · MW-USB-01, MW-SCSI-01, MW-SEC-01 · T-USB-01,
+T-SCSI-01 · ADR-002/004 · development baseline `37742a9`.
+
+The initial writable test checked the OUT halt and immediately reset
+the bus. Clearing the halt exposed a missed error in the status wrapper.
+For a one-sector WRITE(10) with a 64-byte host transfer, the planner
+had converted the disagreement into BAD FIELD. The resulting CSW
+reported 01h (command failed). The transport needs the intended
+512-byte length to report 02h (phase error).
+
+[USB-IF BOT 1.0](https://www.usb.org/sites/default/files/usbmassbulk_10.pdf)
+§§5–6, table 6.1 and §§6.7.1–6.7.3 cover the host and device expectations.
+The local bot.pdf digest matched the reference manifest. In the private
+split_ram link the new checks cover otherwise admissible WRITE(10)
+commands. Only an exact OUT can publish data.
+
+| Host wrapper or transfer | Recovery observed in the ARM model |
+|---|---|
+| Missing data (case 3) | Phase error directly |
+| IN for a write (case 8) | Halt IN, clear IN, phase error |
+| 64-byte OUT for one sector (case 13) | Halt OUT, clear OUT, phase error |
+| Excess OUT, invalid LBA or over-budget request | Rejected before receiving data, failed CSW with full residue after clear |
+| Short packet during an admitted write | Failed CSW after clear, residue counts the uncommitted sector |
+
+For all three phase errors the test verifies both halts after CSW
+acknowledgement, performs floppy class reset and endpoint recovery,
+then reads both drives at the same LBA. For a short second sector
+the first sector remains complete and the old second sector survives
+without resetting the bus. Host software must ignore phase-error
+residue. The emulator checks its encoding for regression purposes.
+
+Reproduce with the ARM command above. The production and debug
+writable links shrink by 24 bytes each to 85,192 and 86,800 bytes
+respectively. Lower SRAM stays at 21,128 and 21,256 bytes, the upper
+buffers at 30,944 bytes. Peak initialization and writable poll stack
+remain 1,776 and 788 bytes out of 4,096. No new allocation, endpoint,
+IRQ or flash operation. These recovery paths were exercised in
+emulation only. The earlier Windows trial covered ordinary writes.
+
+### Writable storage under CDC backpressure
+
+2026-12-23 UTC · #24/#25 · MW-USB-01/03, MW-SEC-01 · T-USB-01/03 ·
+ADR-002/004 · development baseline `a071fd5`.
+
+Run the ARM emulation command under [status acknowledgement](#status-acknowledgement-and-disposable-writes).
+The writable exercise in [emulate_split.py](../../../mountweazle/probes/journal-sram/emulate_split.py)
+supplies STOP, HELP and STOP in one CDC OUT packet. The host model
+withholds the first CDC IN completion through a floppy WRITE(10) and
+a simultaneous diagnostic boot-sector read, including both status
+acknowledgements. Each foreground turn checks that the parked reply
+stays unchanged and the parser cannot accept a new OUT over the
+retained commands. Both status wrappers must have their own tag,
+success and zero residue. Releasing IN must deliver the three replies
+in order and rearm reception. Repeat on drive B at the same LBA with
+a different pattern, then verify both drives independently.
+
+The reset variants interrupt A before each of the eight 64-byte
+packets while all three channels are active. Each checks the first
+fresh HELP response and both previous sectors. Production and debug
+passed. The test adds no firmware code. Observed writable poll and
+initialization peaks stayed at 788 and 1,776 bytes of 4,096 respectively.
+The private 87,896-byte SRAM image also passed register emulation
+with delayed CDC IN, both writable drives, matching diagnostic boot
+sectors, write protection on diagnostics and intact guards.
+
+A Windows application delaying reads can leave capacity in the host
+driver. Only the controlled emulator establishes the exact interval
+without a USB acknowledgement. This exercise covers Mount mode on
+synthetic storage. Flux protocol compatibility needs independent evidence.
+
+#### Windows slow-reader trial
+
+On the externally powered V4.1 with physical drives disconnected,
+Windows 11 saw A: (1.44 MB), B: (720 KB), a serial port and read-only
+letterless MOUNTWEAZLE under the private test identity. Check the
+composite parent, interface ancestry, driver, capacities, boot sectors
+and device-to-letter mappings before creating files. The four workers
+started at a barrier. Each storage worker waited for the first CDC
+batch before proceeding.
+
+* The serial worker sent 64 batches of eight STATUS lines. It delayed
+  reading for 500 ms on the first batch and 15 ms on each later batch.
+  All 512 replies matched. Device counters advanced by 64 CDC OUT
+  and 512 CDC IN completions.
+* Each floppy worker exclusively created a new 1,196-byte test file,
+  changed its sequence number 24 times, flushed each version and read
+  it back. All 48 comparisons passed. During the measured pauses the
+  host completed 23 checks on A: and 24 on B:.
+* All 128 unbuffered STATUS.TXT reads matched the expected digest and
+  completed during the pauses. All 13 diagnostic hashes matched before
+  and after the workload and again after reconnect.
+
+The reset counter held at two during the workload. With external
+power maintained, a physical USB reconnect returned A: and B: with
+both final sequence numbers and file contents intact. The counter
+reached four, consistent with two attachment pairs roughly 106 ms
+apart within each pair. SRAM guards and heartbeat passed. Both normal
+parent ejects returned 23 then zero on retry, without elevation,
+forced dismount or Windows service changes. The [Windows event review](#windows-safe-eject-investigation)
+identified the process behind both refusals. This test measured a slow
+application reader. USB driver queue depth was unmeasured.
+
+After final data cable removal, the reset counter was still four.
+Full SRAM image comparison passed before reset. Stock vectors, running
+core, debug disable and a separate stock preflight passed. No firmware
+was flashed and no physical drives were attached.
+
+### Windows safe eject investigation
+
+On 2026-12-23, Windows named `SearchIndexer.exe` in all four
+first-attempt refusals during the writable split trials. Each System
+log event listed both synthetic floppy children (1.44 MB and 720 KB).
+None listed diagnostics or CDC. The pattern occurred with ordinary
+and delayed console reads. Both earlier read-only ejects succeeded
+on the first attempt.
+
+| Writable run | Kernel-PnP 225 UTC | Normal retry succeeded after |
+| --- | --- | ---: |
+| Ordinary, first attachment | 17:02:48.906 | 28.2 s |
+| Ordinary, reconnect | 17:05:16.857 | 28.8 s |
+| Slow reader, first attachment | 17:28:19.090 | 27.4 s |
+| Slow reader, reconnect | 17:30:39.517 | 28.5 s |
+
+The parent [eject request](https://learn.microsoft.com/en-us/windows/win32/api/cfgmgr32/nf-cfgmgr32-cm_request_device_ejectw)
+returned 23 with [veto type zero](https://learn.microsoft.com/en-us/windows/win32/api/cfg/ne-cfg-pnp_veto_type)
+(unknown). The process attribution comes from the event log.
+The retry intervals measure time between helper log writes. They
+cannot establish how long a handle remained open or which file
+Windows accessed.
+
+To reproduce the correlation, select single-attempt helper logs with
+one verified private parent. Match the complete parent instance to
+System provider `Microsoft-Windows-Kernel-PnP`, event 225, XML field
+`DeviceInstance`. Compare event UTC with log modification time within
+one second either side and inspect `ProcessName` and `VetoingDevices`.
+Keep device identifiers and full paths private.
+
+Across 78 eligible attempts on December 22–23, 22 of 23 refusals
+matched a unique SearchIndexer event. None of 55 successes matched.
+The result held with 250 ms and five-second windows. The December 22
+05:51:23 UTC refusal remains unexplained even with a one-minute
+search either side for any System event 225.
+
+For the next bench run, close test handles and request normal parent
+eject. On refusal, leave USB connected, capture the event, wait about
+30 seconds, revalidate the controller and retry once. If refused again,
+stop and report the veto. Verify successful removal before unplugging.
+All four recent retries succeeded with Windows Search running. No
+service change, forced dismount or firmware workaround is indicated.
+
+### BOT case 2 through EP0 with both storage interfaces active
+
+M1 #24/#25/#29, MW-USB-01/03, MW-SCSI-01, MW-SEC-01. Development base
+`22a58fa`. The pinned USB-IF MSC BOT 1.0 digest matched the reference
+manifest. See §§5–6, table 6.1 and Reset Recovery in §5.3.4.
+
+The new Thumb regression presents a no-data CBW for INQUIRY on each
+interface in turn. It checks the tag, zero residue and phase-error CSW,
+both halts, the addressed class reset, IN and OUT clears and the status
+ACKs through EP0. An independent CDC reply and sibling boot-sector read
+must survive unchanged. Both interfaces then complete TEST UNIT READY.
+Both SCSI and UFI emulator profiles passed in production and debug.
+Peak IRQ plus service was 5,453 model instructions in these read-only
+profiles. No firmware or memory layout change is required by this test.
+
+A separate 87,252-byte private V4.1 image leaves 11,052 bytes of the
+96 KiB window free. For one successful no-data drive A readiness command
+only, the device planner supplied a one-byte IN intent. The normal BOT
+implementation produced the phase error. The test hook is absent from
+repository builds. It has no host configuration command or write path.
+The local replay verified recovery, repeated readiness, read-only storage
+and guard checks across 75 bus resets. See the [loader incident and
+verification procedure](STOCK_BENCH.md#launch-address-verification-after-relinking).
+
+After the corrected release Windows 11 build 26300 enumerated the
+read-only split controller using the private test PID. Two reset
+indications preceded the injected readiness phase disagreement. The
+trace saw exactly one phase-error CSW completion, clear-feature requests,
+zero Bulk-Only Mass Storage Reset requests and two more bus reset
+indications. Both LUNs then served commands. This establishes recovery
+via a bus reset on this host. It does not establish that Windows followed
+the targeted §5.3.4 sequence. Targeted ordered clears with both sibling
+interfaces active remain emulator evidence.
+
+Before and after Windows sleep, the composite, both USBSTOR interfaces,
+floppy children, diagnostic volume and COM5 retained their identities.
+The storage device names obtained from the interfaces mapped A: to
+1.44 MB and B: to 720 KB. The fixed diagnostic partition stayed letterless
+and all 13 reference files matched. Each pass compared two complete
+reads per floppy and 512 concurrent CDC STATUS replies. Windows recorded
+Kernel-Power events 42 and 107 six seconds apart. The board remained
+externally powered, its heartbeat advanced and the reset count stayed
+at four. This is a functional resume check only. It does not qualify
+suspend current, independent USB power loss or remote wake.
+
+The Windows boot time advanced on restart with external GW power
+maintained. The same identities, A: and B: mapping, letterless volume,
+COM5 and all 13 diagnostic files matched again. Both complete reads of
+each floppy matched the earlier disk hashes. Across the three passes,
+1,536 concurrent CDC STATUS replies passed. The reset count rose from
+four to seven during restart and stayed at seven during verification.
+The phase error occurred only once across the entire attachment.
+Windows accepted the first safe eject request.
+
+After disconnection the first recovery process ended without a result.
+A fresh observation confirmed the running SRAM fixture and advancing
+heartbeat. The complete 87,252-byte image then matched before reset.
+Stock preflight passed with the core running and debugging disabled.
+All 262,144 flash bytes matched both independent stock 1.6 backups.
+
+### M1 BOT acceptance review and integrated timing method
+
+2026-12-23 UTC · #24 and #25 · review base `21507df`. The target
+is the Greaseweazle V4.1 AT32F403A with private read-only SRAM media.
+Verified cached digests with `reference_cache.py arm.pdf rm.pdf bot.pdf usb2.zip`.
+References are BOT 1.0 §§5–6, USB 2.0 §§9.2.6.2–9.2.6.5, Arm DUI
+0553B §4.4 and Artery RM 2.06 §4.3.15 and system timer description.
+
+| Criterion | Evidence and scope |
+|---|---|
+| T-USB-01 | Rust wrapper tests cover signature, size, flags, LUN and CDB lengths. The independent thirteen-case table checks direction, data, halt, residue and CSW. Thumb replay exercises both storage interfaces, GET MAX LUN, reset and ordered endpoint clears while other transfers are pending. The preceding Windows trial covers bus recovery. Accept the M1 protocol test scope. A particular host need not issue both recovery sequences. |
+| T-SCSI-01 | [Command matrix](M1_COMMANDS.md), golden CDBs and negative vectors cover the planners. [Dual capacity trace](M1_DIRECT_IDENTITY.md#dual-capacity-trace-and-corrected-replay) records Windows formatting and capacity behavior on the earlier synthetic control. Keep control and integrated coverage separate. |
+| T-SEC-01 | Reproducible mutation campaign in `phase_order.rs` uses seed 0x24501398, all 256 opcodes, 16 lengths and eight variants each. Each of 24,576 invalid wrappers halts before planning. Each of 8,192 valid wrappers reaches both read-only planners. Check reply bounds, read extents, absence of write plans and reset recovery. No physical drive backend is reachable. This covers the M1 BOT boundary only. |
+
+Run `cargo test --locked --manifest-path mountweazle/crates/core/Cargo.toml`,
+`bash mountweazle/quality/host.sh check` and the ARM emulator
+`probe_window.py --emulate` with the documented environments. Four
+production/debug SCSI/UFI recovery replays passed. Keep asynchronous
+backend cancellation, physical writes and release qualification separate.
+
+The private timing build removes the one-shot phase error. Its 87,376
+bytes leave 10,928 bytes in the qualified 96 KiB window. SHA-256
+`03a84009c0f7f1228a5ff8b9075b8139a9a3d4a463ed058d9fb3acf808647b6d`.
+The 24-bit SysTick downcounter runs at the assumed HCLK/8 (27 MHz).
+Sample before stack painting, after memory and peripheral preparation,
+and after Rust initialization and attachment. Keep DADDR disabled until
+the clock and elapsed-time checks pass. The 50 ms regression budget is
+local to this probe. It is independent of USB request deadlines. The
+post-return check cannot interrupt a hung constructor. The emulator
+instruction cap and external idle check remain necessary. Multiple
+counter wraps are ambiguous.
+
+The exact-image replay rejected zero elapsed time and 1,350,001 ticks
+before enabling the device. It accepted 1,350,000 ticks and a single
+wrap. It also exercised 75 resets, storage overlap, CDC and write
+refusals. The first instrumentation build misread the direction byte as
+the LUN. A three-way INQUIRY check caught this before upload. Decode
+the high byte of PMA word six and keep separate opcode bitmaps per LUN.
+A set bit records receipt only. No payload or LBA is logged.
+
+The mailbox keeps 16 logarithmic bins per timing series. Bucket zero
+covers 0–1 ticks, buckets 1–14 cover [2^n, 2^(n+1)) and the final bucket
+includes all larger samples. Capture IRQ body through publication,
+foreground pickup, reset, EP0, other transfers and idle poll under
+PRIMASK separately. The service samples start in the handler and end
+after the Rust call returns. They include instrumentation and can include
+preemption. They exclude wire-to-IRQ delay. Idle poll samples exclude
+the final bookkeeping and unmask. These are internal latency samples.
+A bus trace would be needed to measure complete host request timing.
+
+### Integrated timing and host command observations
+
+Windows 11 build 26300, one powered V4.1 attachment, external supply,
+drive ribbon disconnected, no raw media or firmware writes. Private
+artifacts under `.session/split1077/split-adapter/phase1176/integrate1212/optionA/timing1398`.
+The private startup and IRQ wrappers use the shared
+[time checks](../../../mountweazle/probes/journal-sram/split_timing.h).
+The Rust service and command paths are unchanged from the review base.
+The measurement code is absent from the shipping build.
+
+Startup took 428,617 ticks (15.875 ms) through the attach check, with
+24,376 ticks (0.903 ms) before cold Rust initialization. Two adjacent
+counter reads differed by zero ticks at startup. This sets no bound on
+instrumentation overhead. Full upload readback, guards, an advancing
+heartbeat and zero idle USB activity preceded the cable connection.
+
+| Interval through safe removal | Samples | 99th percentile upper bound (µs) | Maximum ticks | Maximum (µs) |
+|---|---:|---:|---:|---:|
+| Handler body to token publication | 83,685 | 0.593 | 15 | 0.556 |
+| Handler sample to foreground pickup | 83,685 | 4.741 | 146 | 5.407 |
+| Bus reset | 2 | — | 772 | 28.593 |
+| EP0 | 1,116 | 37.926 | 2,552 | 94.519 |
+| Other endpoints | 82,567 | 75.852 | 4,622 | 171.185 |
+| Masked foreground poll | 82,529 | 37.926 | 1,812 | 67.111 |
+
+The two resets occurred during enumeration. No further reset occurred
+through concurrent traffic or ejection. Per-endpoint maxima in descriptor
+order EP0–7 were 2552, 309, 1070, 944, 1305, 2302, 3994 and 4622 ticks.
+The longest interval was diagnostic OUT. The final count was 1,317
+re-pends and 85 empty entries, including 76 empty entries before the
+host workload. No fixture fault or guard failure occurred. Treat empty
+entries as residual overhead. Endpoint samples record the selected
+endpoint at dispatch and cannot count completed host transfers.
+
+The reset sample is below USB 2.0 §9.2.6.2's 10 ms recovery interval.
+EP0 service intervals are short compared with the 50 ms SetAddress
+status limit in §9.2.6.3. Neither comparison proves an entire control
+transfer deadline. There was no independent bus analyzer, clock
+calibration or nesting measurement. Use these observations for the
+integrated M1 timing baseline only. Keep cold boot, power compliance,
+worst-case response and physical drive scheduling separate.
+
+* The host verified two complete matching reads each of A: (1.44 MB)
+  and B: (720 KB). Both disk hashes and the composite identity matched
+  the previous restart control. All 13 letterless diagnostic files
+  matched. All 512 COM5 STATUS replies arrived before either disk
+  worker finished. Normal safe eject succeeded on the first request.
+* Both floppy LUNs received opcodes 00, 03, 12, 1A, 23, 25 and 28 hex.
+  Diagnostics received 03, 12, 1A, 23, 25, 28 and 85 hex. Receipt of
+  85h does not establish support for it. See the [command matrix](command-compliance.csv).
+  Write and format evidence comes from separate disposable RAM tests.
+  Windows did not exercise every optional command in this run.
+* Windows Shell reported System.IsPinnedToNameSpaceTree false for
+  both floppy drives and true for C: and G:. Explorer listed the two
+  floppies under This PC in the main pane. Sidebar presence is a poor
+  test of enumeration or readability. No shell settings were changed.
+  In a separate comparison on the same PC, the owner also observed
+  that Explorer omitted an FD-05PU from the navigation tree. The
+  FD-05PU shell properties were not measured.
+
+MW-SEC-01 review covered usb-packet-capacity and usb-lifetime. Replayed
+bounded parsing, rejection before data transfer, reset invalidation and
+ordered rearming. The probe stores only timing and command metadata.
+No flash, physical media, host policy or service changes were needed.
+
+After safe eject and confirmed disconnection the complete SRAM image
+matched. The guarded reset restored the stock vector table, running core
+and disabled debug state. Preflight passed and the read-only comparison
+of all 262,144 flash bytes matched both independent stock 1.6 backups.
+Local checks passed 239 Rust tests, Clippy with warnings denied, the
+readability pass, GCC and Clang checks, sanitizers and 100,000 PMA
+fuzzer runs. LLVM coverage reached all 18 branches in the timing helper.
+The host tests and private timing code add no release image bytes.
+
+## CDC fallback and Flux protocol isolation
+
+2026-12-23 UTC · #25 · MW-USB-03, MW-DIAG-01, T-USB-03, ADR-004 and
+MW-SEC-01. Development base `c743880`. These are offline tests. The
+Windows timing measurements above used the earlier integrated image.
+
+### Mount with storage unavailable
+
+The split adapter validates settings before enumeration. Read-only
+fixture selector 2 provides a malformed schema version to the same
+validator used for the SCSI and UFI fixtures. A validation or storage
+planning failure selects the Mount recovery console. It cannot select
+Flux. The console still requires working USB hardware and a logger.
+A fault after configuration cannot silently change the host's interface
+list. A different plan requires a completed bus drain.
+
+The CDC descriptor is 75 bytes with two interfaces. The minimum packet
+memory plan is 336 bytes (64 for the table, 16 for notifications and
+four 64-byte banks). The host test rejects 335. The ARM harness keeps
+its full 592-byte table and synthetic workspace for this comparison.
+Both production and debug Thumb replays leave EP4–7 at NAK with old
+command packets in RAM. Requests for absent endpoints and BOT class
+requests stall. CDC endpoint status and the console still work.
+
+The replay interrupts `RECO` with a reset, then sends a whole `RECOVER`.
+Only completion of the reply followed by a bus reset makes recovery due.
+Repeated CDC-only attachment preserves the request. A frozen letterless
+diagnostic plan can satisfy it on the next reset. A disabled or automatic
+letter plan needs a fresh recovery layout. Tests cover stale receive
+tickets, missing acknowledgements and the return to both storage pairs.
+Storage remains unavailable while the underlying failure persists.
+
+### Independent Flux check
+
+`emulate_flux.py` runs the pinned 1.8 stock ARM application's
+`floppy_configure` and `floppy_process` before linking the Mount probe.
+Unicorn substitutes the USB packet boundary, time and board helpers.
+V4.1 fields and a 128 KiB buffer are synthetic. The stock parser handles
+GET_INFO (`00 03 00`) whole and split at either byte boundary, and
+discards an interrupted command on reconfiguration. Each complete
+command returns exactly one 34-byte reply. Idle calls emit nothing.
+The Mount console sends no binary response to these bytes and rejects
+the line when terminated.
+
+With the emulator environment active, capture the complete log. Run
+the second command using a Python installation containing Greaseweazle
+1.23. Its USB module must match the SHA-256 in the reference manifest.
+
+```sh
+probe=mountweazle/probes/journal-sram
+python3 -Bu "$probe/probe_window.py" --emulate > replay.log &&
+    /usr/bin/python3 -I -B "$probe/flux_client.py" < replay.log
+```
+
+The unmodified [client parser](https://github.com/keirf/greaseweazle/blob/623f6d369904c60b3ba61ca9a90934d77723bfa4/src/greaseweazle/usb.py)
+accepted both captured replies over an in-memory serial adapter. A
+negative control prepending a console line failed as expected. CI runs
+the stock byte checks and requires a CDC-only stack report for each
+build. Client replay is an additional local check.
+
+The read-only split link grew from 84,688 to 85,272 bytes in production
+and from 86,296 to 86,880 in debug. Accounted SRAM stayed at 27,296 and
+27,424 bytes respectively. All ten stack profiles passed. The highest
+observed thread use was 1,912 of 4,096 bytes at initialization. The
+CDC-only register turn used 704 bytes. These observations bound only the
+exercised paths.
+
+This completes the proposed M1 evidence for review alongside concurrent
+Windows traffic. It does not exercise a live mode transition, magnetic
+media, a real serial port or the installed 1.6 firmware. M5 retains mode
+handoff and broader client qualification. Public USB identity and final
+release approval remain separate.

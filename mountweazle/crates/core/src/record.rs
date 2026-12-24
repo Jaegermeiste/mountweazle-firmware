@@ -41,13 +41,32 @@ pub fn checksum(bytes: &[u8]) -> u32 {
     !crc32_update(u32::MAX, bytes)
 }
 
+// Four reflected bits per lookup. The 64-byte table is built at compile time.
+const NIBBLES: [u32; 16] = {
+    let mut table = [0; 16];
+    let mut index = 0;
+
+    while index < table.len() {
+        let mut crc = index as u32;
+        let mut bit = 0;
+
+        while bit < 4 {
+            crc = (crc >> 1) ^ (0xedb88320 & 0u32.wrapping_sub(crc & 1));
+            bit += 1;
+        }
+
+        table[index] = crc;
+        index += 1;
+    }
+
+    table
+};
+
 pub(crate) fn crc32_update(mut crc: u32, bytes: &[u8]) -> u32 {
     for &byte in bytes {
         crc ^= u32::from(byte);
-
-        for _ in 0..8 {
-            crc = (crc >> 1) ^ (0xedb88320 & 0u32.wrapping_sub(crc & 1));
-        }
+        crc = (crc >> 4) ^ NIBBLES[(crc & 15) as usize];
+        crc = (crc >> 4) ^ NIBBLES[(crc & 15) as usize];
     }
 
     crc

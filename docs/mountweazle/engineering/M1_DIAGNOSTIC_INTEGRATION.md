@@ -242,3 +242,205 @@ Collect disposable captures before adding rules for Thumbs.db,
 [desktop trash](https://specifications.freedesktop.org/trash/latest/).
 Do not silently discard unknown user files or generalize this behavior
 to floppy data.
+
+## Protected multi-sector writes in RAM
+
+2026-12-23 UTC · #24/#26 · MW-DIAG-03, ADR-004/011 · local work on
+`081e1de6bfaafe4d050a26333036f77a7689205e`. Partial T-DIAG-03 evidence.
+
+The shared [disk adapter](../../../mountweazle/crates/core/src/diagnostic_disk.rs)
+accepts absolute disk byte offsets. Before arming a nonempty data phase,
+`Layout::write_start` checks sector alignment, arithmetic and both ends
+of the GPT partition range. The host BOT harness keeps the original
+offset until the complete payload arrives. `Layout::write_ram` then
+borrows that payload, validates every sector under exclusive volume
+ownership and applies the batch without allocating a second buffer.
+Callers must still bound their receive buffer and verify the durable
+checkpoint before reporting persistent success.
+
+The [disk tests](../../../mountweazle/crates/core/tests/diagnostic_disk.rs)
+cover a protected report after a writable sector, truncated input,
+overflow, both partition edges and a valid two-sector replacement.
+The [BOT replay](../../../mountweazle/crates/core/tests/synthetic_scsi.rs)
+resets before each of 16 packets in a two-sector replacement. At every
+cut the mounted data and both simulated banks matched the previous
+commit. A fresh complete write then replaced both sectors.
+
+Run `bash mountweazle/quality/rust.sh check` with the project formatter
+environment. This is host evidence. The split ARM diagnostic interface
+remains read-only. A bounded receive buffer, reset handling in the ARM
+adapter and live editor qualification remain open. No new static buffer,
+flash operation or physical disk access is required by this change.
+
+## Bounded ARM diagnostic staging
+
+2026-12-23 UTC · #24/#25/#26 · MW-DIAG-03, MW-USB-03, ADR-004/011.
+Partial T-DIAG-03 evidence on development base
+`ac6ad1d076f163f572d141b587f4795eb2663d09`. Synthetic Thumb execution only.
+
+The [link matrix](../../../mountweazle/probes/journal-sram/probe_window.py)
+adds a separate SCSI build with `split_probe`, `split_ram` and `split_diag`.
+The existing read-only builds and writable-floppy control keep diagnostics
+write-protected. In the new build, MODE SENSE(6/10) advertises writable
+diagnostics. Only a complete, validated WRITE(10) of one or two sectors
+can change RAM. Larger requests fail before data OUT. A host may submit
+larger writes, so this limit needs live qualification before deployment.
+
+The [adapter](../../../mountweazle/probes/usb-pma/split_scratch.rs)
+uses a 1,024-byte payload, disk offset and alignment padding in upper SRAM.
+Each admitted transfer starts at byte zero. Class and bus resets retire
+the transport, so residual bytes cannot be published by the next command.
+A protected tail fails the entire request with full residue. A complete
+RAM change survives loss of its status acknowledgement. This says nothing
+about flash durability, power loss or activation of settings.
+
+### Emulator results
+
+Run `python3 -Bu mountweazle/probes/journal-sram/probe_window.py --emulate`
+in the pinned emulator environment with `MW_STACK_REPORT` set to a fresh
+output directory. The [replay](../../../mountweazle/probes/journal-sram/emulate_split.py)
+passed on production and debug links.
+
+- The foreground replay rejected GPT and partition crossings, excessive
+  lengths and direction mismatches. It checked 0-, 1- and 63-byte short
+  final packets, sense, residue and rejection of a protected second sector.
+- Sixteen bus and sixteen diagnostic class resets coincident with OUT
+  preserved the previous two sectors. Concurrent floppy and diagnostic
+  writes retained distinct data across a reset before status acknowledgement
+  while the host held a CDC reply.
+- Modeled IRQ20 and endpoint registers drove a two-sector file write,
+  FAT12 allocation, temporary file save, rename to CONFIG.INI and readback.
+  Generated report access dates were accepted and discarded. These
+  synthetic file bytes exercise storage only. No settings were applied.
+
+| Measurement in bytes | Production | Debug |
+|---|---:|---:|
+| Published writable floppy link at ac6ad1d | 85,184 | 86,792 |
+| Writable floppy control with shared changes | 86,008 | 87,616 |
+| Diagnostic RAM link | 87,056 | 88,664 |
+| Free in 128 KiB growth link | 44,016 | 42,408 |
+| Lower static RAM | 21,128 | 21,256 |
+| Upper buffer use of 32,768 | 31,976 | 31,976 |
+| Startup stack peak of 4,096 | 1,776 | 1,776 |
+| Integrated service stack peak of 4,096 | 1,012 | 1,012 |
+
+The initial report-directory echo required 18,438 modeled instructions.
+Validate the whole batch once under an exclusive borrow, preserve fixed
+directory bounds through inlining and normalize permitted access dates
+only in scratch entries. The measured maximum across the final IRQ and
+service replay was 7,985 of 8,192 instructions in both builds. The 207
+instruction margin applies only to the exercised inputs. The emulator
+measured eight bytes of handler stack excluding hardware exception frames.
+No elapsed hardware timing or worst-case execution bound is implied.
+
+The rebuilt baseline used the same compiler, stock input and link options.
+The diagnostic build adds 1,872 linked bytes over the published writable
+floppy link, including 1,048 beyond the new control. Upper SRAM increases
+by 1,032 bytes, leaving 792. Lower static RAM is unchanged. The dormant
+8 KiB service stays separate. No additional heap, PMA, endpoints, IRQs,
+DMA channels, timers or persistent pages are allocated. The independent
+48 KiB debug PMA comparison has only 80 bytes free, down from 224.
+A local comparison using fixed-size slot parameters without forced
+inlining left 168 bytes but required 9,522 instructions on the production
+report echo and failed the service gate. Keep the passing implementation.
+
+## Guarded ARM staging on Windows
+
+Private SRAM build from `718115f` for #24, #25 and #26, with the test
+USB identity and instrumentation. The 89,756-byte image left 8,548 bytes
+in the 96 KiB loader window. The upper buffer occupied 31,976 bytes of
+32 KiB before guards. The 21 loader checks and an emulated two-sector
+create, rename, reset and readback passed before SWD upload. Full image
+readback matched and the idle heartbeat advanced with no USB events.
+
+Windows saw A: and B:, COM5 and a separate fixed 4 MiB GPT device
+with a letterless 26-sector MOUNTWEAZLE FAT12 partition. All 13 generated
+files matched. The host created EDIT.TMP by volume GUID, flushed 598 bytes,
+read them back and renamed the file BENCH.INI. The trace included a
+1,024-byte WRITE(10). The host rechecked the file and original hashes
+before exposing only this volume through a temporary session mapping.
+
+Notepad changed only `head_settle_ms=4` to `head_settle_ms=5`. All 598
+bytes matched the expected result. The host removed the session mapping
+before safe eject. After a five-second USB disconnect with the board
+externally powered, both floppy letters, COM5 and the letterless volume
+returned. The edited file and all 13 originals matched by volume GUID.
+Reset indications advanced from two to four across the two connections.
+The heartbeat advanced and stack and buffer guards remained intact.
+
+Each first eject returned 23. Windows logged SearchIndexer.exe and each
+normal retry succeeded with Search still running. No elevation, forced
+dismount or repair was needed. This proves retention across a powered
+USB reconnect only. No settings were activated. Corruption and
+regeneration on the integrated build still need a fresh RAM fixture.
+
+The running image matched in full before reset. Stock vectors, running
+core, disabled debug and a separate stock preflight passed. Physical drives
+remained disconnected and no flash was written.
+
+## Integrated FAT repair on USB reset
+
+MW-DIAG-04 / T-DIAG-04, #26, ADR-004 and ADR-011. Development base
+`4985ec8`. Only the writable diagnostic probe invokes this check after
+both transports drain and before reconfiguration. It reconstructs the
+FAT12 header and the links for status, active settings and generated
+reports from immutable snapshot lengths. A changed table triggers
+`DiagnosticRestored`. The repair and full rebuild share one definition
+of the generated links.
+
+MW-SEC-01 boundary review. The caller supplies no address, path or
+replacement link. Packed writes preserve adjacent staging nibbles.
+A bus reset can arrive between directory and allocation writes. Preserve
+the editor's eight clusters and directory, even if temporarily incomplete.
+Reject invalid chains during candidate validation. Destructive regeneration
+remains a separate decision at recovery of a frozen bank. This check
+does not validate arbitrary directory damage or restore overwritten
+editor data. No new commands, stored pages, heap, endpoints or interrupts.
+
+* Host unit test flipped all 12 bits individually in each of 17 protected
+  entries. All 204 cases restored the table, preserved staging and had
+  no work on the next check. Existing cold recovery and interrupted
+  publication tests remain distinct.
+* `probe_window.py --emulate` ran the production and debug Thumb links.
+  The emulator located the unique FAT in the split RAM reservation,
+  changed four bytes and read the damage through BOT before reset.
+  After reset the FAT, root and two staged sectors matched. The measured
+  peak remained 7,985 instructions including IRQ service against 8,192.
+  Stack peaks were 1,776 bytes at startup and 1,012 in service against
+  4,096. The 31,976-byte upper buffer did not grow.
+* Production and debug diagnostic growth links used 87,228 and 88,836
+  bytes respectively. The separate 48 KiB debug PMA comparison has
+  20 bytes free. This is a comparison link, not release headroom.
+* The private guarded V4.1 build used 90,168 of 98,304 bytes. A local
+  fault hook ran only in this test image after drain. It changed the
+  media descriptor and cleared links 2, 3, 6, 15 and 22. Each reset had
+  to report a repair followed by a clean second check before serving
+  USB. The host cannot invoke the hook in repository builds. A separate
+  clean control supplied all 26 reference sectors. The private emulator
+  replay matched these sectors, passed 73 resets and retained the renamed
+  two-sector file in a separate editor replay.
+  A further replay interrupted a two-sector metadata write before each
+  of the 16 OUT packets. Every reset injected the same damage. The
+  previous complete 26-sector image survived every cut.
+
+On Windows 11, the isolated board reported two resets on first connection
+and four total after a powered physical USB reconnect. The fixture could
+only enumerate after the repair and clean second pass on every reset.
+Windows returned A:, B:, COM5 and the fixed letterless diagnostic volume.
+All 13 reference hashes matched, including a 35-byte synthetic ACTIVE.INI
+and a 33-byte synthetic EVENTS.LOG. Creating, flushing and renaming a
+598-byte file by volume GUID added BENCH.INI. Host verification output
+for all 14 files was identical before and after reconnect. Both initial
+ejects returned 23 with SearchIndexer.exe events. Both normal retries
+succeeded with no elevation or service change.
+
+This covers the SRAM recovery subtask. The active settings and log are
+independent test snapshots. Proving flash retention, activation and
+power-fail behavior still depends on #27 and #28. The event is emitted to
+the runtime logger, separate from the frozen EVENTS.LOG. This run did
+not verify durable event delivery.
+
+The running SRAM image matched in full before reset. Stock vectors,
+running core, disabled debug and a second stock preflight passed.
+No flash writes or physical drive access occurred. The private USB
+identity remained confined to the isolated trial.

@@ -232,7 +232,7 @@ and annotated listing together. The branch option is for host tests only.
 Inspect the failed artifact even if the overall percentage rose.
 
 [coverage_gate.py](../../../mountweazle/quality/coverage_gate.py) checks the
-27 measured core modules. The crate root declares modules only. A newly
+32 measured core modules. The crate root declares modules only. A newly
 executable root needs explicit review. Stable and nightly reject unreviewed
 zero-count listing lines by module, number and text. A covered or relocated
 exception also prompts review. Check the source diff, add a test where
@@ -246,9 +246,10 @@ true/false outcomes at changes to reset, ownership, write and recovery paths.
 The 2026-12-21 [M1 measurements](M1_IRQ_COVERAGE.md) included 22 missed
 LLVM lines. The [shared command refactor](M1_COMMANDS.md#local-verification)
 covers the rejected medium through the shared profile check and retires
-the old SCSI exception. Of 21 remaining missed lines, six appear in the merged
-listing. The additional summary counts are in device_recovery (1),
-flash_service (2), journal_pools (1), persistence (5), settings (2) and
+the old SCSI exception. The incremental journal scan refactor reduced the
+LLVM total to 18 missed lines. Six appear in the merged listing.
+The additional summary counts are in device_recovery (1),
+flash_service (2), journal_pools (1), persistence (2), settings (2) and
 telemetry (4). Keep those counts open. A merged listing can combine
 multiple functions and generic instances. It cannot establish execution
 of each instance. The following are reasons for retaining the guards,
@@ -258,8 +259,8 @@ not proofs of unreachability.
 | --- | --- |
 | bulk_io 280 | The IN completion path checks packet direction before dispatch. |
 | composite 246 | Reset starts cancellation before the all-idle drain. Revisit if cancellation can race a producer. |
-| diagnostic_fat 499 | Directory validation rejects duplicate names before the second matching lookup. |
-| flash_service 240 | Acknowledgement rechecks the page just verified through the same immutable borrow. |
+| diagnostic_fat 529 | Directory validation rejects duplicate names before the second matching lookup. |
+| flash_service 250 | Acknowledgement rechecks the page just verified through the same immutable borrow. |
 | foreground 85 | The serialized turn validates the ticket before retiring it. Revisit if IRQs can mutate the port mid-turn. |
 | transport 203 | Expected endpoint and phase are checked before clearing a halt. |
 
@@ -279,7 +280,14 @@ python3 -B "$probe/test_stack_profile.py"
 python3 -Bu "$probe/probe_window.py" --emulate
 ```
 
-Retain all four JSON reports (prod/debug × SCSI/UFI). Inspect per-entry
+Retain all 18 JSON reports (nine scenarios per build, including the empty
+and full journal runs). In the store profiles, check the separate journal
+and settings instruction peaks. The [full-ring check](M1_FLASH_HEADROOM.md#full-ring-foreground-latency)
+now limits one journal turn to 40,000 emulated Thumb instructions and
+checks that both queues drain. The [settings replay](M1_FLASH_HEADROOM.md#settings-validation-and-readback)
+allows 350,000 instructions for submission and 220,000 for other settings
+turns. Check the combined `settings` peak and the separate non-submission
+`settings_progress` peak. Inspect per-entry
 peak bytes and compiled-symbol chains, including startup, transfer, monitor
 and injected fault paths. Warn at 70% and fail at 80% inclusive. Out-of-range
 SP fails immediately. A missing profile fails CI. Compare stack usage and

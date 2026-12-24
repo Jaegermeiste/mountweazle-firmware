@@ -547,7 +547,9 @@ mod fatal {
     }
 }
 
-#[cfg(crash_probe)]
+#[cfg(split_store)]
+type ControllerLog = mountweazle_core::telemetry::ControllerLog<4, 41, 32, PAGE_BYTES>;
+#[cfg(all(crash_probe, not(split_store)))]
 type ControllerLog = mountweazle_core::telemetry::ControllerLog<
     CRITICAL_PAGES,
     ROUTINE_PAGES,

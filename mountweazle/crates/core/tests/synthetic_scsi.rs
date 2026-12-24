@@ -1869,3 +1869,45 @@ fn read_only_pc_geometry_probes_agree_across_fat_and_scsi() {
         }
     }
 }
+
+#[test]
+fn diagnostic_reset_before_final_packet_preserves_both_banks_and_live_data() {
+    let mut workspace   = mountweazle_core::diagnostic_fat::Workspace::empty();
+    let mut device      = Device::diagnostic(b"status", b"active", &mut workspace);
+    let     first       = START + 8;
+    let     command     = cbw(&rw(true, first, 2), 1024, false);
+    let     original    = [0x35; 2 * BLOCK];
+    let     replacement = [0x49; 2 * BLOCK];
+    device.bulk_out(&command).unwrap();
+
+    for packet in original.as_chunks::<PACKET>().0 {
+        device.bulk_out(packet).unwrap();
+    }
+
+    status(&mut device, 0, 0);
+    let saved = device.committed_banks().map(|bank| *bank);
+
+    for cut in 0..replacement.len() / PACKET {
+        device.bulk_out(&command).unwrap();
+
+        for packet in replacement.as_chunks::<PACKET>().0.iter().take(cut) {
+            device.bulk_out(packet).unwrap();
+        }
+
+        device.reset();
+        device.clear_halt(Pipe::In).unwrap();
+        device.clear_halt(Pipe::Out).unwrap();
+        assert_eq!(device.committed_banks(),           saved.each_ref());
+        assert_eq!(read_blocks(&mut device, first, 2), original);
+    }
+
+    // Only a fresh, complete command can replace the original pair.
+    device.bulk_out(&command).unwrap();
+
+    for packet in replacement.as_chunks::<PACKET>().0 {
+        device.bulk_out(packet).unwrap();
+    }
+
+    status(&mut device, 0, 0);
+    assert_eq!(read_blocks(&mut device, first, 2), replacement);
+}

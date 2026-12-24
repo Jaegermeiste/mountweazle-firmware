@@ -25,26 +25,32 @@ pub(super) const FILTER        : Filter = Filter {
 };
 
 pub(super) struct Nor {
-    pub(super) pages  : Vec<[u8; PAGE_BYTES]>,
-    pub(super) pending: Option<(usize, Operation, [u8; PAGE_BYTES])>,
-    pub(super) starts : Vec<(usize, Operation)>,
-    pub(super) reads  : Cell<usize>,
-    pub(super) stuck  : bool,
+    pub(super) incremental: bool,
+    pub(super) pages      : Vec<[u8; PAGE_BYTES]>,
+    pub(super) pending    : Option<(usize, Operation, [u8; PAGE_BYTES])>,
+    pub(super) starts     : Vec<(usize, Operation)>,
+    pub(super) reads      : Cell<usize>,
+    pub(super) stuck      : bool,
 }
 
 impl Default for Nor {
     fn default() -> Self {
         Self {
-            pages  : vec![[0xff; PAGE_BYTES]; CRITICAL_PAGES + ROUTINE_PAGES],
-            pending: None,
-            starts : vec![],
-            reads  : Cell::new(0),
-            stuck  : false,
+            incremental: false,
+            pages      : vec![[0xff; PAGE_BYTES]; CRITICAL_PAGES + ROUTINE_PAGES],
+            pending    : None,
+            starts     : vec![],
+            reads      : Cell::new(0),
+            stuck      : false,
         }
     }
 }
 
 impl JournalFlash for Nor {
+    fn yield_after_page(&self) -> bool {
+        self.incremental
+    }
+
     fn page_count(&self) -> usize {
         self.pages.len()
     }

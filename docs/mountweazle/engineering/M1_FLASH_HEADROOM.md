@@ -278,3 +278,248 @@ Compact production/debug SHA-256 values were
 `a164b1d297866fda256ddf2db5540209f71b59ed3466ff601e81324f3769886d`
 and `cc346b34a70d7c3c9da6c0d2c2954c84f0954839be3940d93676aab1529f668d`.
 No hardware, firmware update, physical media or Windows binding test ran.
+
+## Shared controller simulation
+
+2026-12-23 UTC · #27 and #28 · Host simulation on the V4.1 page map.
+Reproduce from the repository root with the following command.
+
+```sh
+cargo test --frozen --manifest-path mountweazle/crates/core/Cargo.toml \
+  --test journal_pools --test persistence -- --nocapture
+```
+
+One simulated NOR device serves two settings pages and 45 journal pages.
+Canaries cover six staging and two receipt pages. The test saves an edit
+at round 24 and restores a same-controller backup at round 72 as a new
+generation. Each of 96 rounds starts with one routine event and drains
+before the next round. Twelve critical faults arrive over the run, two
+immediately after settings erase starts. One extra routine event arrives
+per tick during erase, body and marker operations.
+
+| Queue entries per ring | Thumb pool bytes | Routine drops at 1 tick per operation | 3 ticks | 6 ticks |
+|---:|---:|---:|---:|---:|
+| 8 | 4,648 | 0 | 6 | 24 |
+| 16 | 5,032 | 0 | 0 | 8 |
+| 32 | 5,800 | 0 | 0 | 0 |
+
+Each row ran at each delay with critical/routine splits of 2/43, 4/41
+and 8/37. All 12 critical events committed in every run. Maximum critical
+wait was 9, 15 and 24 simulation ticks respectively across the three
+delays. The split affected retention and wear. It did not change drops.
+Erase counts differed by at most one within each ring.
+
+For the next replay use 4/41 with depth 32. For 12 critical batches and
+96 routine batches this keeps four critical batches and 41 routine batches
+with at most two erases per page starting from blank NOR. The 2/43 split
+requires five on critical pages. The 8/37 split trades four more routine
+pages for critical history. Field rates and sustained backlog still need
+evaluation. Thumb sizes measure only
+`size_of::<JournalPools<4, 41, DEPTH, 2048>>()` on thumbv7em-none-eabi.
+The application must budget active settings bytes and scratch space separately.
+
+At 4/41, depth 16 and delay 3, recovery checks every byte prefix of each
+settings operation for both saves, including completion before callback.
+That gives 2 × (2,049 + 2,047 + 3) = 8,198 checks. The previous generation
+wins until the complete marker is present. Generation four restores the
+original values. The RAM snapshot API checks the committed pair and
+reparses a caller-owned copy so later flash reuse cannot change the active
+profile. Foreground integration, actual flash timing and physical power
+interruption remain open.
+
+## ARM foreground settings and journal ownership
+
+2026-12-24 UTC · #27 and #28 · MW-LOG-02, MW-CFG-01/02, ADR-012/015.
+Local emulator work on `1c9db61`. Reproduce with the host tests above and
+`python3 -Bu mountweazle/probes/journal-sram/probe_window.py --emulate`
+in the emulator environment. Set `MW_STACK_REPORT` to retain the stack profiles.
+
+The extra `split_store` Thumb link gives the split USB foreground one
+controller and the actual CDC logger with 4 critical pages, 41 routine
+pages and 32 queue entries per ring. One scheduler call can launch at
+most one operation or observe a completion. A settings transaction
+reserves the device through the final slot check. New events can still
+queue. Writes pause between commands when the window closes. A terminal
+failure quarantines the controller for this boot. No hard IRQ polls NOR.
+
+The emulator supplies 55 simulated storage pages outside the RAM budget
+and submits an INI for revalidation through a private mailbox. The test starts
+with SCSI generation 1, rejects bad and stale input and queues a critical
+fault and a routine reset during a save. Both USB storage channels answer
+INQUIRY while the body is outstanding. The second slot stays uncommitted
+until the marker lands. A competing save is refused while the journal
+owns the device. Independent Python checks cover both settings images,
+journal signatures, checksums and markers at pages 8 and 12, and all
+untouched pages. The RAM settings checksum and generation remain unchanged.
+
+A new CPU instance with only the saved NOR bytes loads UFI generation 2
+into RAM and exercises the UFI path. Empty storage exercises CDC fallback.
+UFI is an emulator comparison. The Windows default remains SCSI.
+Host tests cover repeated saves, busy and closed windows, plus refusal,
+terminal failure, corruption, timeout, clock reversal and short readback
+at each of the three phases. The second save targets the alternate slot.
+
+| Retained ARM profile | Image bytes / 131,072 | Lower RAM bytes / 32,768 | Upper split buffers / 32,768 | Peak thread / 4,096 |
+|---|---:|---:|---:|---:|
+| Production | 86,992 | 22,376 | 14,368 | 2,052 |
+| Debug | 88,600 | 22,504 | 14,368 | 2,052 |
+
+Both profiles retain the separate 8,192-byte upper arena lease and the
+128 KiB stream reservation. Compared with the read-only split control
+the production image grew by 1,720 bytes. The split buffers moved to upper SRAM
+and include four 2,048-byte pages for the active copy, prepared write,
+journal scratch and simulated transfer. The largest observed storage
+turn used 1,112 stack bytes and 460,644 Thumb instructions. Instructions
+are not elapsed time. This fixture begins with erased rings. Measure
+full-ring scans and bound maintenance latency before enabling writes
+alongside live USB. The writable diagnostic editor fixture is separate.
+Real controller access, editor submission, rollback and physical
+power-loss qualification remain open.
+
+## Full-ring foreground latency
+
+2026-12-24 UTC · #27 · MW-LOG-02 · ADR-015. Use the same emulator command
+as above. The workflow retains `prod-store-full.json` and
+`debug-store-full.json` alongside the empty-ring runs.
+
+On `6ccbf41` the foreground validated the entire ring, prepared a new
+image and submitted the first operation before returning to USB.
+An instrumented production replay with valid 2,048-byte pages took
+697,104 Thumb instructions for the four-page critical ring and 5,843,882
+for the 41-page routine ring. The previous empty-ring maximum of 460,644
+was a settings measurement. It did not exercise this cost.
+
+The split controller keeps ownership across turns. Discovery now reads
+at most one page per turn. Only the cursor and generation checks persist.
+Batch preparation gets a separate turn after every page passes. Existing
+launch and completion turns then advance the controller. A closed window
+pauses discovery. A critical arrival can interrupt routine discovery.
+Routine discovery starts again from page zero after the critical batch.
+Once preparation completes, the chosen batch owns the controller through
+readback. Snapshot callers without a stable cross-turn lease still scan
+synchronously. Crash archival and snapshot export are outside this budget.
+
+The full-ring fixture seeds generations 1–4 and 1–41 and checks that
+rotation replaces only the oldest pages with generations 5 and 42.
+The logger admits one critical and 31 routine events, including 30
+additional arrivals one synthetic minute apart. A 32-entry queue reserves
+one place for a critical fault. The replay checks both payload lengths,
+checksums, markers and every other page. Both USB storage channels must
+answer INQUIRY between successive journal turns. Host tests also cover
+a late conflicting generation, critical preemption and closed windows.
+
+| Work | Empty rings | Full rings |
+|---|---:|---:|
+| Page inspections | 45 | 45 |
+| Batch preparations | 2 | 2 |
+| Launch and completion turns | 8 | 12 |
+| Total journal turns | 55 | 59 |
+| Peak Thumb instructions per journal turn | 140,206 | 140,894 |
+
+With one event in each queue, the full-ring replay peaked at 140,192
+instructions. With the routine queue at its admission limit the maximum
+rose to 140,894, still 97.6% below the original single-event routine peak.
+These comparisons measure the longest individual turn. The foreground
+still performs all 45 page checks. Settings peaked separately at 460,646
+instructions. The storage entry used at most 1,064 thread stack bytes.
+The production and debug store links used 87,096 and 88,704 image bytes
+and 22,400 and 22,528 lower SRAM bytes respectively, an increase of
+104 image bytes and 24 lower SRAM bytes each over the prior store links.
+The smallest passing 48 KiB debug comparison retained 84 bytes of headroom.
+
+The regression ceiling of 160,000 Thumb instructions per journal turn
+allows one page checksum plus bookkeeping. It would catch a return to
+two full checksums per turn. The fixed turn counts assume open windows,
+the modeled completion schedule and no new critical preemption or retries.
+Sustained critical arrivals can delay routine completion. These measurements
+do not bound hardware busy times, IRQ latency or the entire foreground loop.
+
+## Settings validation and readback
+
+2026-12-24 UTC · #28. The full-ring ARM replay seeds both settings slots
+with identical valid generation-one records. Both the active SCSI settings
+and proposed UFI settings occupy all 2,030 payload bytes with LF padding.
+The emulator checks the unchanged active copy, exact prepared bytes,
+commit marker, generation and CRC. Stale submissions also exercise long
+spaces, short comments, repeated USB section headers and tab-padded CRLF.
+The shorter case retains the reboot and deferred activation checks.
+
+| Executed Thumb instructions | 50fb3d5 production | Revised production and debug |
+|---|---:|---:|
+| Startup with two full settings copies | 2,089,500 | 417,595 |
+| Accepted submission, short input and one copy | 460,646 | 114,668 |
+| Marker completion, short input | 444,884 | 116,438 |
+| Accepted submission, full input and two copies | 2,562,291 | 302,645 |
+| Marker completion, full input | 1,092,005 | 188,384 |
+| Peak full-ring journal turn | 140,894 | 32,618 |
+
+The old code exceeded the two-million-instruction emulator stop on the
+new startup case. A separate archived baseline used an eight-million
+observation window to finish counting. The checked-in stop stays at two
+million. The regression limits are 350,000 for mailbox submission, 220,000
+for other settings turns and 40,000 for journal turns. These limits cover
+the listed workloads. They do not prove worst-case execution time for
+every INI or measure physical flash latency.
+
+The writer validates incoming mailbox bytes once under current board limits.
+The parser checks UTF-8 across the whole bundle before scanning ASCII line
+boundaries. Only substantive lines need a string view. CRC-32 uses a
+64-byte compile-time table. Both slot recovery and independent readback
+checks remain in place. CRC callers still require accessible code and
+constant data, so keep them outside flash-busy execution.
+
+The store links grew by 160 bytes to 87,256 and 88,864 bytes. Lower SRAM
+was unchanged at 22,400 and 22,528 bytes. The observed store poll stack
+fell from 1,064 to 936 bytes. The tightest passing 48 KiB comparison had
+200 bytes free. The integrated store still requires the separate growth link.
+
+## Editor activation and rollback under interruption
+
+2026-12-24 UTC · #28 · T-CFG-01 and part of T-CFG-02. Local work based on
+`1f4cdac`. [Writer::prepare_change](../../../mountweazle/crates/core/src/settings_writer.rs)
+takes an explicit request and the expected active generation. Staging a
+file, reconnecting USB or recovering a bank never invokes this entry point.
+The caller must hold exclusive access and supply idle workspace. Preparation
+copies the accepted set into the writer's reserved page. The caller can
+then release all editor buffers before the first erase. Keep the current
+attachment frozen until a fresh startup chooses a committed set.
+
+The [shared NOR test](../../../mountweazle/crates/core/tests/support/shared_store.rs)
+writes CONFIG.INI and a temporary profile on the synthetic FAT12 volume,
+renames the profile to P.INI and checkpoints the directory. Both banks,
+both settings slots, receipts and journal pages use one checked layout.
+The editor changes head settling from 4 to 5 ms. An independent copy of
+the original same-controller backup supplies the rollback bytes even if
+the inactive settings page has already been erased.
+
+| Request | Before complete marker | After complete marker, including a lost callback |
+|---|---|---|
+| Accept directory revision 2 | Generation 17, 4 ms | Generation 18, 5 ms |
+| Restore generation 17 backup | Generation 18, 5 ms | Generation 19, 4 ms |
+
+Each direction reconstructs the complete configuration at 2,049 erase
+prefixes, 2,047 body prefixes and three marker prefixes. These 8,198
+observations include both ends of each operation. The prefix model does
+not predict arbitrary cell damage. Unrelated pages must remain identical.
+
+MW-SEC-01 review covered untrusted files, backup identity and write
+ownership. Malformed profiles, missing dependencies, partial seals, stale
+directory revisions and stale active generations fail before launch.
+A second request cannot displace pending work. A damaged backup or one
+from a different controller cannot authorize rollback. CRC detects corruption
+and the controller identifier checks provenance. Neither authenticates the
+operator. The trusted caller must authorize each request.
+
+The [ARM replay](../../../mountweazle/probes/journal-sram/emulate_store.py)
+separately tests startup selection. It takes the short SCSI and UFI records
+from the ARM writer, then models a generation-three SCSI rollback with an
+independent Python encoder. For each direction a fresh CPU boots after
+0, 1,024, 2,046, 2,047 and 2,048 bytes. It checks the selected generation,
+payload checksum, both storage interfaces, intact guards and unchanged NOR.
+These ten boots per build share the store-scsi stack report.
+
+The host test covers the editor request and backup parser. The ARM test
+covers recovery from the resulting record format. Wiring an authorized
+maintenance request into the target, budgeting its scratch lifetime and
+measuring its combined validation cost remain part of durable integration.
+No production flash writes, physical power cuts or live activation were tested.

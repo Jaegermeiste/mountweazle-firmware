@@ -333,7 +333,12 @@ impl Composite {
             return self.activate_storage(0, attachment.recovered);
         }
 
-        if !matches!(self.state, State::Offline) || self.recovery_due {
+        !self.recovery_due && self.activate_cdc_only()
+    }
+
+    /// Preserve an acknowledged RECOVER until storage can honor it.
+    pub(crate) fn activate_cdc_only(&mut self) -> bool {
+        if !matches!(self.state, State::Offline) {
             return false;
         }
 

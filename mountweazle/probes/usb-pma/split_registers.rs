@@ -8,6 +8,7 @@ use super::{
     DTOG_TX, Fixture, Image, Interrupts, RX_NAK, TX_NAK, dispatch,
 };
 use mountweazle_core::native_usb::{CDC_IN, CDC_OUT};
+use mountweazle_core::split_usb::{DIAGNOSTICS, FLOPPY};
 
 const CONSOLE_RX   : u16   = CDC_OUT as u16;
 const CONSOLE_TX   : u16   = (CDC_IN & ADDRESS_MASK) as u16;
@@ -29,7 +30,7 @@ const TABLE_STRIDE : usize = 4;
 const RX_COUNT     : usize = 3;
 
 unsafe extern "C" {
-    fn mw_split_capture(usbd: *mut u32) -> u32;
+    fn mw_split_capture(usbd: *mut u32, status: u32) -> u32;
 }
 
 pub(super) struct Registers(pub(super) *mut u32);
@@ -152,8 +153,23 @@ unsafe extern "C" fn mw_split_turn(
         return 0;
     }
 
-    let registers = Registers(usbd);
-    let status    = registers.read(ISTR);
+    let     registers = Registers(usbd);
+    let mut status    = registers.read(ISTR);
+
+    // A completion arriving during the idle poll can briefly select EP0
+    // without a control completion. Resample once before touching any bank.
+    // A real EP0 event keeps priority. Never discard reset or overrun.
+    if     status & (CTR | FAULT | u16::from(ADDRESS_MASK)) == CTR
+        && registers.endpoint(0) & PRESERVE                 == 0
+    {
+        status = registers.read(ISTR);
+
+        if status & CTR == 0 {
+            state.stopped = true;
+            return 0;
+        }
+    }
+
     *frame = Interrupts::default();
     let first = !state.ports.registers_armed;
 
@@ -196,7 +212,7 @@ unsafe extern "C" fn mw_split_turn(
         }
 
         // SAFETY: the caller serializes access to this USBD instance.
-        let pair    = unsafe { mw_split_capture(usbd) };
+        let pair    = unsafe { mw_split_capture(usbd, u32::from(status)) };
         let capture = Capture {
             pending: pair as u16,
             stopped: (pair >> 16) as u16,
@@ -267,7 +283,13 @@ fn service(
 
     super::memory::guards();
 
-    if !publish_all(registers, words, frame, plans, first) {
+    let interfaces = if first {
+        state.attachment.descriptor()[4]
+    } else {
+        0
+    };
+
+    if !publish_all(registers, words, frame, plans, interfaces) {
         state.stopped = true;
         return 0;
     }
@@ -279,14 +301,14 @@ fn service(
 // Keep the plan array out of the deeper dispatch call chain.
 #[inline(never)]
 fn publish_all(
-    registers: &Registers,
-    words    : &mut Image,
-    frame    : &Interrupts,
-    plans    : u32,
-    first    : bool,
+    registers : &Registers,
+    words     : &mut Image,
+    frame     : &Interrupts,
+    plans     : u32,
+    interfaces: u8,
 ) -> bool {
-    let initial = |address: u8| {
-        if first {
+    let initial = |address: u8, interface: u8| {
+        if interface < interfaces {
             PRESERVE | ARM_RX | u16::from(address)
         } else {
             0
@@ -300,8 +322,8 @@ fn publish_all(
         frame.diagnostic_second,
         frame.rx_plan,
         frame.tx_plan,
-        initial(BOT_OUT),
-        initial(DIAGNOSTIC_OUT),
+        initial(BOT_OUT, FLOPPY),
+        initial(DIAGNOSTIC_OUT, DIAGNOSTICS),
     ] {
         if !registers.publish(words, write) {
             return false;

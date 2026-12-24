@@ -1,0 +1,148 @@
+# SPDX-License-Identifier: MIT
+"""Independent NOR contents for the split ARM emulator. No hardware paths."""
+import struct
+import zlib
+
+# Thumb instructions for a single journal turn, independent of ring length.
+JOURNAL_LIMIT = 40_000
+# Separate mailbox validation from completion, including final readback.
+SUBMIT_LIMIT = 350_000
+SETTINGS_LIMIT = 220_000
+PAGE = 2048
+NOR = 0x60000000
+MAILBOX = NOR + 55 * PAGE
+SCSI = (b"[system]\nschema_version=1\n[profile.test]\nhead_settle_ms=12\n"
+        b"[drive_a]\nphysical_unit=0\ninstance_id=a\nprofile=test\n"
+        b"[drive_b]\nphysical_unit=1\ninstance_id=b\nprofile=test\n")
+UFI = SCSI + b"[usb]\nfloppy_subclass=UFI\n"
+
+
+# Exercise both maximum-length copies, including the equal-generation tie.
+MAX_PAYLOAD = PAGE - 18
+DENSE = SCSI.ljust(MAX_PAYLOAD, b"\n")
+
+
+def committed(data, generation):
+    header = struct.pack("<4sHHI", b"MWCF", 1, len(data), generation)
+    body = (header + data).ljust(PAGE - 6, b"\xff")
+    return body + struct.pack("<IH", zlib.crc32(body), 0)
+
+
+def full_ring(cpu, first, count, kind):
+    for index in range(count):
+        generation = index + 1
+        event = struct.pack("<HIIQ", kind, 1, generation, 0)
+        body = b"MWEV" + committed(event, generation)[4:-6]
+        page = body + struct.pack("<IH", zlib.crc32(body), 0)
+        cpu.mem_write(NOR + (first + index) * PAGE, page)
+
+
+def start(cpu, selector, saved):
+    cpu.mem_map(NOR, 58 * PAGE)
+    cpu.mem_write(NOR, b"\xff" * (55 * PAGE))
+    if selector == 0:
+        cpu.mem_write(NOR, committed(SCSI, 1))
+    elif selector == 1:
+        assert len(saved) == 55 * PAGE
+        cpu.mem_write(NOR, bytes(saved))
+    if selector == 3:
+        cpu.mem_write(NOR, committed(DENSE, 1) * 2)
+        full_ring(cpu, 8, 4, 3)
+        full_ring(cpu, 12, 41, 2)
+    return NOR
+
+
+def replay(cpu, invoke, selector, saved, usb, advance_clock):
+    idle, pending, committed_status, busy, rejected = range(1, 6)
+
+    def poll(command=1, *, journal=False):
+        return invoke(command, MAILBOX, journal)
+
+    def submit(expected, data):
+        cpu.mem_write(MAILBOX, struct.pack("<II", expected, len(data)) + data)
+        return poll(2)
+
+    if selector == 1:
+        assert poll(5) == 2 and poll(6) == zlib.crc32(UFI)
+        return
+
+    full = selector == 3
+    original = DENSE if full else SCSI
+    candidate = UFI.ljust(MAX_PAYLOAD, b"\n") if full else UFI
+    if full:
+        # Stale requests still parse both the request and active settings.
+        for padding in (b" ", b"#\n", b"[usb]\n", b" \t\r\n"):
+            count = (MAX_PAYLOAD - len(UFI)) // len(padding)
+            data = (UFI + padding * count).ljust(MAX_PAYLOAD, b" ")
+            assert submit(2, data) == rejected
+        assert cpu.mem_read(NOR, 2 * PAGE) == committed(original, 1) * 2
+    assert poll(5) == 1 and poll(6) == zlib.crc32(original)
+    assert submit(1, b"invalid") == rejected
+    assert submit(2, candidate) == rejected
+    assert submit(1, candidate) == pending
+    assert poll(2) == busy
+    assert poll(3) == pending  # critical arrival and erase completion
+    assert poll(0) == pending  # no body launch outside the window
+    assert poll(4) == pending  # routine arrival and body launch
+    usb()
+    assert poll(0) == pending
+    assert poll() == pending
+    assert cpu.mem_read(NOR + PAGE, PAGE) == committed(candidate, 2)[:-2] + b"\xff\xff"
+    assert poll() == committed_status
+    assert poll(5) == 1 and poll(6) == zlib.crc32(original)
+    before = cpu.mem_read(NOR, 55 * PAGE)
+    # One scan per page, one batch preparation per ring, and two turns
+    # per operation (optional erase, body and marker).
+    turns = 45 + 2 + (12 if full else 8)
+    for index in range(turns):
+        # The last slot is reserved for critical faults. Space 30 additional
+        # arrivals by synthetic minutes to respect the logger's admission cap.
+        if full and index < 30:
+            advance_clock(60 * (index + 1))
+            status = poll(4, journal=True)
+        else:
+            status = poll(journal=True)
+        if index == 0:
+            assert poll(2) == busy
+        if status == idle:
+            assert index + 1 == turns
+            break
+        assert status == pending
+        if full:
+            usb()
+    else:
+        raise AssertionError("journal never drained")
+    saved[:] = cpu.mem_read(NOR, 55 * PAGE)
+    assert saved[:2 * PAGE] == committed(original, 1) + committed(candidate, 2)
+    for index in range(2, 55):
+        page = saved[index * PAGE:(index + 1) * PAGE]
+        if index in (8, 12):
+            expected = {8: 5, 12: 42}[index] if full else 1
+            assert int.from_bytes(page[8:12], "little") == expected
+            events = 31 if full and index == 12 else 1
+            assert int.from_bytes(page[6:8], "little") == events * 18, (index, page[:12])
+            assert page[:4] == b"MWEV" and page[-2:] == bytes(2)
+            assert zlib.crc32(page[:-6]) == int.from_bytes(page[-6:-2], "little")
+        else:
+            assert page == before[index * PAGE:(index + 1) * PAGE], index
+    print(f"Journal turns {turns}, full={full}")
+    print("Thumb shared store: settings, both rings, deferred activation and USB passed")
+
+
+def restart_cases(saved):
+    """Cold boots from the shared writer's output and an independent rollback image."""
+    first = committed(SCSI, 1)
+    second = committed(UFI, 2)
+    assert saved[:2 * PAGE] == first + second
+    erased = b"\xff" * PAGE
+    # Model a fresh destination generation even when restoring older values.
+    for index, body, prior, after in (
+        (1, second, (1, SCSI), (2, UFI)),
+        (0, committed(SCSI, 3), (2, UFI), (3, SCSI)),
+    ):
+        for cut in (0, PAGE // 2, PAGE - 2, PAGE - 1, PAGE):
+            snapshot = saved.copy()
+            start = index * PAGE
+            snapshot[start:start + PAGE] = body[:cut] + erased[cut:]
+            generation, payload = after if cut == PAGE else prior
+            yield snapshot, generation, zlib.crc32(payload)

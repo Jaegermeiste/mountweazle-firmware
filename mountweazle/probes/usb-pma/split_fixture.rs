@@ -2,7 +2,7 @@
 //! Emulator ABI only. No physical addresses or interrupt vector installation.
 //! Each emulator instance starts with fresh, disjoint, aligned storage.
 use super::{
-    ControllerLog, Pools,
+    ControllerLog,
     foreground::{Bank, Snapshot},
     split_banks::{Image, plan},
     split_loop::{Batch, Event, Observation, Submit, poll},
@@ -15,13 +15,16 @@ use mountweazle_core::{
     foreground::{Rx, Stopped, Tx},
     native_usb::{BOT_IN, BOT_OUT},
     scsi::Sense,
-    settings::validate,
     split_usb::{
         Attachment, DIAGNOSTIC_IN, DIAGNOSTIC_OUT, DIAGNOSTICS, DiagnosticIdle, FLOPPY,
         SPLIT_PMA_BYTES, Split,
     },
     transport::Transport,
 };
+
+#[cfg(split_store)]
+#[path = "split_store.rs"]
+mod store;
 
 const CTR_TX : u16 = 0x0080;
 const CTR_RX : u16 = 0x8000;
@@ -171,6 +174,12 @@ struct Ports {
 // the log, fixture and stacks. Freeze content before the first USB turn.
 #[repr(C)]
 pub(super) struct Buffers {
+    #[cfg(split_store)]
+    storage: store::Memory,
+    #[cfg(split_diag)]
+    stage: super::split_loop::scratch::Stage,
+    #[cfg(split_ram)]
+    scratch: [super::split_loop::scratch::Overlay; 2],
     sectors: [super::split_loop::Sector; 2],
     memory : MaybeUninit<super::Workspace>,
 }
@@ -178,16 +187,22 @@ pub(super) struct Buffers {
 // Retain one frame outside the recurrent thread stack. The layout probe
 // charges its full size to static SRAM. It never aliases a USB bank.
 pub(super) struct Fixture {
+    #[cfg(split_store)]
+    store  : store::Owner,
     monitor: memory::Monitor,
     runtime: Runtime,
     frame  : Interrupts,
 }
 
 struct Runtime {
-    link      : registers::ep0::Link,
-    notify    : Option<Ticket<{ mountweazle_core::native_usb::CDC_NOTIFY }>>,
-    ep0       : registers::ep0::Phase,
-    control   : control::Control,
+    #[cfg(split_diag)]
+    stage  : &'static mut super::split_loop::scratch::Stage,
+    link   : registers::ep0::Link,
+    notify : Option<Ticket<{ mountweazle_core::native_usb::CDC_NOTIFY }>>,
+    ep0    : registers::ep0::Phase,
+    control: control::Control,
+    #[cfg(split_ram)]
+    scratch   : &'static mut [super::split_loop::scratch::Overlay; 2],
     sectors   : &'static mut [super::split_loop::Sector; 2],
     volume    : super::Volume<'static>,
     senses    : [Sense; 3],
@@ -202,18 +217,29 @@ struct Runtime {
 /// The harness only passes a live Fixture and ControllerLog after success.
 #[unsafe(no_mangle)]
 extern "C" fn mw_split_init(
-    state  : &mut MaybeUninit<Fixture>,
-    log    : &mut MaybeUninit<ControllerLog>,
-    ufi    : u32,
+    state: &mut MaybeUninit<Fixture>,
+    log  : &mut MaybeUninit<ControllerLog>,
+    #[cfg(not(split_store))] profile: u32,
+    #[cfg(split_store)] pages: &'static mut store::Pages,
     buffers: &'static mut Buffers,
 ) -> u32 {
     memory::guards();
+
+    #[cfg(split_ram)]
+    if profile != 0 {
+        return 0;
+    }
 
     if !start_log(log) {
         return 0;
     }
 
-    let Some(attachment) = attachment_for(ufi) else {
+    #[cfg(split_store)]
+    let Some((storage, attachment)) = store::Owner::boot(pages, &mut buffers.storage) else {
+        return 0;
+    };
+    #[cfg(not(split_store))]
+    let Some(attachment) = attachment_for(profile) else {
         return 0;
     };
 
@@ -221,29 +247,53 @@ extern "C" fn mw_split_init(
     let Ok(volume) = super::Volume::new(b"synthetic", b"", memory) else {
         return 0;
     };
-    start_ports(state, attachment, &mut buffers.sectors, volume)
+    start_ports(
+        state,
+        #[cfg(split_store)]
+        storage,
+        attachment,
+        #[cfg(split_ram)]
+        &mut buffers.scratch,
+        #[cfg(split_diag)]
+        &mut buffers.stage,
+        &mut buffers.sectors,
+        volume,
+    )
 }
 
 // Keep startup phases out of one oversized stack frame under Thumb LTO.
 #[inline(never)]
 fn start_log(log: &mut MaybeUninit<ControllerLog>) -> bool {
-    let Ok(pools) = Pools::new(NonZeroU32::MIN, 1) else {
+    let timeout = if cfg!(split_store) {
+        NonZeroU32::new(8).unwrap()
+    } else {
+        NonZeroU32::MIN
+    };
+
+    let Ok(pools) = mountweazle_core::journal_pools::JournalPools::new(timeout, 1) else {
         return false;
     };
     log.write(ControllerLog::new(1, pools));
     true
 }
 
+#[cfg(not(split_store))]
 #[inline(never)]
-fn attachment_for(ufi: u32) -> Option<Attachment> {
-    let config: &[u8] = if ufi == 0 {
+fn attachment_for(profile: u32) -> Option<Attachment> {
+    let config: &[u8] = if profile == 0 {
         b"[system]\nschema_version=1\n[profile.test]\nhead_settle_ms=12\n[drive_a]\nphysical_unit=0\ninstance_id=a\nprofile=test\n[drive_b]\nphysical_unit=1\ninstance_id=b\nprofile=test\n"
-    } else {
+    } else if profile == 1 {
         b"[system]\nschema_version=1\n[profile.test]\nhead_settle_ms=12\n[drive_a]\nphysical_unit=0\ninstance_id=a\nprofile=test\n[drive_b]\nphysical_unit=1\ninstance_id=b\nprofile=test\n[usb]\nfloppy_subclass=UFI\n"
+    } else if profile == 2 {
+        // Corrupt synthetic settings exercise the real validation failure path.
+        b"[system]\nschema_version=invalid\n"
+    } else {
+        return None;
     };
 
-    let Ok(settings) = validate(config, &[Some(8..=20), Some(8..=20)]) else {
-        return None;
+    let Ok(settings) = mountweazle_core::settings::validate(config, &[Some(8..=20), Some(8..=20)])
+    else {
+        return Attachment::cdc_only(SPLIT_PMA_BYTES).ok();
     };
     Attachment::plan(
         &settings,
@@ -253,15 +303,19 @@ fn attachment_for(ufi: u32) -> Option<Attachment> {
         false,
         SPLIT_PMA_BYTES,
     )
+    .or_else(|_| Attachment::cdc_only(SPLIT_PMA_BYTES))
     .ok()
 }
 
 #[inline(never)]
 fn start_ports(
-    state     : &mut MaybeUninit<Fixture>,
+    state: &mut MaybeUninit<Fixture>,
+    #[cfg(split_store)] storage: store::Owner,
     attachment: Attachment,
-    sectors   : &'static mut [super::split_loop::Sector; 2],
-    volume    : super::Volume<'static>,
+    #[cfg(split_ram)] scratch: &'static mut [super::split_loop::scratch::Overlay; 2],
+    #[cfg(split_diag)] stage: &'static mut super::split_loop::scratch::Stage,
+    sectors: &'static mut [super::split_loop::Sector; 2],
+    volume : super::Volume<'static>,
 ) -> u32 {
     let mut owner = Split::default();
 
@@ -270,6 +324,8 @@ fn start_ports(
     }
 
     state.write(Fixture {
+        #[cfg(split_store)]
+        store: storage,
         monitor: memory::Monitor::default(),
         frame  : Interrupts::default(),
         runtime: Runtime {
@@ -277,6 +333,10 @@ fn start_ports(
             notify : None,
             ep0    : registers::ep0::Phase::default(),
             control: control::Control::default(),
+            #[cfg(split_ram)]
+            scratch,
+            #[cfg(split_diag)]
+            stage,
             sectors,
             volume,
             senses: [Sense::default(); 3],
@@ -344,6 +404,13 @@ fn dispatch(
             return 0;
         };
         log.record_drain(&Drained::Unconfigured);
+
+        // Both storage transports are drained. Repair before accepting any CBW.
+        #[cfg(split_diag)]
+        if state.volume.repair_generated_fat() {
+            log.emit(mountweazle_core::events::Kind::DiagnosticRestored);
+        }
+
         state.stopped = !owner.configure(&state.attachment);
         return u32::from(!state.stopped);
     }
@@ -425,9 +492,13 @@ fn dispatch(
         batch,
         state.sectors,
         &mut super::split_loop::Source {
+            #[cfg(split_ram)]
+            scratch: state.scratch,
             senses    : &mut state.senses,
             attachment: &state.attachment,
-            volume    : &state.volume,
+            #[cfg(split_diag)]
+            stage: state.stage,
+            volume: &mut state.volume,
         },
     ) else {
         return 0;

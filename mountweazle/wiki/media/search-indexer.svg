@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="268" viewBox="0 0 960 268" role="img" aria-labelledby="title desc">
+  <title id="title">How your computer finds a file</title>
+  <desc id="desc">A disk contains Cats.txt. The computer lists its name and location in a search index. Searching for Cats brings up the file.</desc>
+  <rect width="960" height="268" rx="18" fill="#f7f5ef"/>
+  <g font-family="Segoe UI, DejaVu Sans, sans-serif" fill="#23383d">
+    <g text-anchor="middle" font-weight="bold" font-size="23">
+      <text x="143" y="43">On your disk</text>
+      <text x="474" y="43">On your computer</text>
+      <text x="802" y="43">When you search</text>
+    </g>
+    <path d="M81 67h105l20 20v108H81z" fill="#23383d"/>
+    <path d="M106 67h72v41h-72z" fill="#9bb7b6"/>
+    <path d="M151 72h17v29h-17z" fill="#23383d"/>
+    <rect x="97" y="119" width="93" height="70" rx="3" fill="#fff"/>
+    <path d="M97 176h93v13H97z" fill="#ef913d"/>
+    <text x="143" y="154" text-anchor="middle" font-size="20" font-weight="bold">Cats.txt</text>
+    <path d="M236 132h76m-13-13 13 13-13 13m331-13h44m-13-13 13 13-13 13" fill="none" stroke="#08766e" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="344" y="78" width="263" height="117" rx="9" fill="#23383d"/>
+    <rect x="337" y="69" width="263" height="117" rx="9" fill="#fff" stroke="#23383d" stroke-width="3"/>
+    <rect x="342" y="109" width="253" height="39" fill="#c6e4e1"/>
+    <g font-size="18">
+      <text x="355" y="97">File name</text><text x="475" y="97">Location</text>
+      <text x="355" y="135" font-weight="bold">Cats.txt</text><text x="475" y="135">Floppy disk</text>
+    </g>
+    <path d="M355 166h73m48 0h91" stroke="#9bb7b6" stroke-width="6" stroke-linecap="round"/>
+    <rect x="695" y="81" width="215" height="50" rx="24" fill="#fff" stroke="#23383d" stroke-width="4"/>
+    <circle cx="724" cy="103" r="10" fill="none" stroke="#08766e" stroke-width="4"/>
+    <path d="M732 111l10 10" stroke="#08766e" stroke-width="4"/>
+    <text x="756" y="114" font-size="22">Cats</text>
+    <path d="M733 145h21l11 11v29h-32z" fill="#fff" stroke="#23383d" stroke-width="3"/>
+    <path d="M739 164h19m-19 8h13" stroke="#08766e" stroke-width="3"/>
+    <text x="782" y="175" font-weight="bold" font-size="22">Cats.txt</text>
+    <g text-anchor="middle" font-size="20">
+      <text x="143" y="238">You save a file.</text>
+      <text x="474" y="238">The indexer lists it.</text>
+      <text x="802" y="238">You find it quickly.</text>
+    </g>
+  </g>
+</svg>

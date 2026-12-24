@@ -5,7 +5,8 @@ use super::Sense;
 
 pub(super) const CDB_6                 : usize =  6;
 pub(super) const CDB_10                : usize = 10;
-           const CDB_12                : usize = 12;
+pub(super) const CDB_12                : usize = 12;
+pub(super) const CDB_16                : usize = 16;
 pub(super) const UFI_BYTES             : usize = 12;
 
 pub(super) const TEST_UNIT_READY       : u8    = 0x00;

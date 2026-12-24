@@ -5,6 +5,11 @@ GitHub tracks execution. Requirements Baseline 1.0, its approved ADRs, and any s
 ## Proposed operating model
 
 - Use milestone parent issues for M0–M6 and F1. Their sub-issues cover independently actionable work packages and a separate exit-gate review. The package manifest holds stable keys, requirement links, ADRs and prerequisites. Some requirements span milestone gates. In particular, MW-SYS-01 remains assigned to M3, with writes and format covered later and full Windows acceptance revisited in M6. MW-SYS-03 remains V1 in M2 while later OS qualification stays in F1. These cross-references leave the normative milestones intact.
+- MW-USB-05 spans private M1 operation (#25) and production qualification
+  ([#66](https://github.com/Jaegermeiste/mountweazle-firmware/issues/66)).
+  Start qualification when the allocation arrives. It can proceed before M5
+  completes. Both #45 and the M6 exit gate #16 require it. The private test
+  PID cannot satisfy production acceptance.
 - Track V1 and Future separately. M0–M6 are sequenced by documented exit criteria, and F1 remains a separate future backlog without release dates. Research permitted early by the roadmap can be recorded against its planned work without treating research as milestone acceptance. GitHub dependency links express work order and never transfer acceptance status.
 - Preserve repository labels. Use `type:` for work types, `area:` for subsystem, and `scope:` for release or ownership. Keep safety, hardware-validation, data integrity, security and risk labels distinct. Use the risk and safety labels and fields only after an engineering review. Existing bug and documentation labels remain usable.
 - Reuse GitHub's Milestone, Assignees, Labels, Repository, and Status fields. Status tracks work and runs from Backlog through Ready, In Progress, In Review, Verification and Done. Verification status tracks evidence independently. Use Target release, Requirement references, ADR references, Verification method, Hardware validation, Risk classification and Safety classification. Leave effort, priority, risk, dates and assignees unset unless established. The CSV priority column classifies release scope.
@@ -74,6 +79,12 @@ observed limitation and keep unverified instructions out of the guide.
    effect, activation, confirmation, undo and recovery. Put warnings before
    risky steps. Explain delays, invisible devices, unexpected prompts and
    safe stopping points. Use synthetic examples without private user data.
+   Start with the reader’s question. Explain unfamiliar terms at first use
+   and illustrate steps or decisions that are easier to see than describe.
+   Keep safety and undo instructions visible. Use expandable details for
+   optional technical material. Keep test history, coverage and gaps in
+   engineering records. Link to the relevant engineering section for readers
+   who want more depth. The guide must make sense without following the link.
 4. Review the staged change and run the check below. Inspect wiki edits in
    the separate wiki checkout. Store guide originals in [the media library](../../../mountweazle/wiki/README.md)
    and preserve shared brand artwork and notices in the kit. The online check

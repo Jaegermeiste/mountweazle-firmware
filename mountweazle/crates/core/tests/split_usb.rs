@@ -258,6 +258,10 @@ fn planner_uses_frozen_command_set_and_logical_role() {
 
     for (value, len, expected) in [
         ("SCSI",  6, Ok(())),
+        ("SCSI", 10, Ok(())),
+        ("SCSI", 12, Ok(())),
+        ("SCSI", 16, Ok(())),
+        ("UFI",  16, Err(Sense::BAD_FIELD)),
         ("UFI",  12, Ok(())),
         ("UFI",   6, Err(Sense::BAD_FIELD)),
     ] {
@@ -416,4 +420,224 @@ fn split_scsi_advertises_protection_and_rejects_writes_before_data() {
         let (result, _) = command(&[0x2a, 0, 0, 0, 0, 0, 0, 0, 1, 0], 512, 0);
         assert!(matches!(result, Err(Sense::PROTECTED)));
     }
+}
+
+#[test]
+fn padded_request_sense_is_limited_to_exact_transparent_requests() {
+    use mountweazle_core::scsi::{Medium::*, Operation, REPLY_BYTES, Sense};
+    const PADDED: [u8; 12] = [3, 0, 0, 0, 18, 0, 0, 0, 0, 0, 0, 0];
+
+    for lun in [0, 1] {
+        let check = |interface, cdb: &[u8], flags, requested: u32| {
+            let mut split = Split::default();
+            assert!(split.configure(&two()));
+            let mut packet = wrapper(lun);
+            packet[8..12].copy_from_slice(&requested.to_le_bytes());
+            packet[12] = flags;
+            packet[14] = cdb.len() as u8;
+            packet[15..15 + cdb.len()].copy_from_slice(cdb);
+            let mut reply       = [0; REPLY_BYTES];
+            let     (_, result) = split
+                                      .prepare(
+                                          interface,
+                                          &packet,
+                                          [Synthetic1440, Synthetic720],
+                                          [Sense::BAD_FIELD, Sense::PROTECTED, Sense::default()],
+                                          &mut reply,
+                                      )
+                                      .unwrap();
+            (result, reply)
+        };
+        let (result, reply) = check(FLOPPY, &PADDED, 128, 18);
+        assert!(matches!(result, Ok(Operation::Sense(18))));
+
+        let expected = if lun == 0 {
+            Sense::BAD_FIELD
+        } else {
+            Sense::PROTECTED
+        };
+
+        assert_eq!(reply[..18], expected.fixed());
+
+        for width in 1..=16 {
+            let mut cdb = [0; 16];
+            cdb[..6].copy_from_slice(&PADDED[..6]);
+            let supported   = matches!(width, 6 | 10 | 12 | 16);
+            let (result, _) = check(FLOPPY, &cdb[..width], 128, 18);
+            assert_eq!(result.is_ok(), supported);
+
+            if lun == 0 {
+                assert_eq!(
+                    check(DIAGNOSTICS, &cdb[..width], 128, 18).0.is_ok(),
+                    supported
+                );
+            }
+
+            if !supported {
+                continue;
+            }
+
+            for index in 0..width {
+                if index == 4 {
+                    continue;
+                }
+
+                let mut changed = cdb;
+                changed[index] ^= 1;
+                assert!(check(FLOPPY, &changed[..width], 128, 18).0.is_err());
+            }
+
+            for allocation in [0, 1, 17, 18, 32, 252, 255] {
+                cdb[4] = allocation;
+                let (result, _) = check(FLOPPY, &cdb[..width], 128, u32::from(allocation));
+                assert!(
+                    matches!(result, Ok(Operation::Sense(bytes)) if bytes == usize::from(allocation.min(18)))
+                );
+            }
+        }
+
+        for width in [10, 12, 16] {
+            let mut capacity = [0; 16];
+            capacity[0] = 0x25;
+            assert!(matches!(
+                check(FLOPPY, &capacity[..width], 128, 8).0,
+                Ok(Operation::Reply(8))
+            ));
+            capacity[width - 1] = 1;
+            assert!(check(FLOPPY, &capacity[..width], 128, 8).0.is_err());
+        }
+
+        for opcode in [0x7f, 0x88, 0x8a, 0xff] {
+            let mut unknown = [0; 16];
+            unknown[0] = opcode;
+            assert!(matches!(
+                check(FLOPPY, &unknown, 128, 512).0,
+                Err(Sense::BAD_OPCODE)
+            ));
+        }
+    }
+}
+
+#[test]
+fn pending_sense_belongs_to_the_attached_drive() {
+    use mountweazle_core::scsi::{Medium::*, Operation, REPLY_BYTES, Sense};
+
+    assert!(!Operation::Sense(0).retires_sense(3));
+    assert!(Operation::Sense(18).retires_sense(3));
+    assert!(!Operation::Reply(36).retires_sense(0x12));
+    assert!(Operation::Ready.retires_sense(0));
+
+    for opcode in [0, 3, 0x12] {
+        let mut split  = Split::default();
+        let     config = format!("{SECOND}[usb]\nfloppy_subclass=UFI\n");
+        assert!(split.configure(&plan(&config, 768, false).unwrap()));
+        let mut packet = wrapper(0);
+        packet[14] = 12;
+        packet[15] = opcode;
+        packet[19] = if opcode == 0 { 0 } else { 18 };
+        let mut reply          = [0; REPLY_BYTES];
+        let     (role, result) = split
+                                     .prepare(
+                                         FLOPPY,
+                                         &packet,
+                                         [Synthetic1440, Synthetic720],
+                                         [Sense::default(), Sense::BAD_ADDRESS, Sense::default()],
+                                         &mut reply,
+                                     )
+                                     .unwrap();
+        assert_eq!(role, Role::DriveB);
+
+        match opcode {
+            0 => assert!(matches!(result, Err(Sense::BAD_ADDRESS))),
+            3 => assert_eq!(reply[..18], Sense::BAD_ADDRESS.fixed()),
+            _ => assert!(matches!(result, Ok(Operation::Reply(18)))),
+        }
+    }
+}
+
+#[test]
+fn unavailable_storage_leaves_only_the_mount_console() {
+    use mountweazle_core::native_usb::CDC_ONLY_CONFIG;
+    assert_eq!(CDC_PMA_BYTES, 336);
+    assert!(matches!(
+        Attachment::cdc_only(335),
+        Err(PlanError::PacketMemory)
+    ));
+    let fallback = Attachment::cdc_only(336).unwrap();
+    assert_eq!(fallback.descriptor(), CDC_ONLY_CONFIG);
+    assert!(fallback.layout().is_none());
+    let mut owner = Split::default();
+    assert!(owner.configure(&two()));
+    assert!(!owner.configure(&fallback));
+    let old = owner.console().unwrap().arm_out().unwrap();
+    owner.bus_reset();
+    assert!(!owner.configure(&fallback));
+    assert_eq!(
+        owner.drain_primary(IDLE, EXTRA),
+        Some(Drained::Unconfigured)
+    );
+    assert!(owner.configure(&fallback));
+    assert!(owner.floppy_io().is_none());
+    assert!(owner.diagnostic_io().is_none());
+
+    for interface in [FLOPPY, DIAGNOSTICS] {
+        assert_eq!(owner.setup(maximum(interface)), Reply::Stall);
+        assert_eq!(owner.setup(reset(interface)),   Reply::Stall);
+        assert!(owner.command(interface, &wrapper(0)).is_err());
+    }
+
+    let port   = owner.console().unwrap();
+    let ticket = port.arm_out().unwrap();
+    assert_eq!(port.received(old, b"RECOVER\n", State::Idle), None);
+    // Stock GET_INFO must never trigger a binary reply or a mode change.
+    assert_eq!(port.received(ticket, &[0, 3, 0], State::Idle), Some(3));
+    assert!(port.send().is_none());
+    let ticket = port.arm_out().unwrap();
+    assert_eq!(port.received(ticket, b"\n", State::Idle), Some(1));
+    let (out, reply) = port.send().unwrap();
+    assert_eq!(reply, b"ERROR unknown command\r\n");
+    assert!(port.sent(out));
+    assert!(!owner.recovery_due());
+}
+
+#[test]
+fn only_acknowledged_recovery_survives_repeated_storage_failure() {
+    let     fallback = Attachment::cdc_only(CDC_PMA_BYTES).unwrap();
+    let mut owner    = Split::default();
+
+    for ack in [false, true] {
+        assert!(owner.configure(&fallback));
+        let port  = owner.console().unwrap();
+        let input = port.arm_out().unwrap();
+        assert_eq!(port.received(input, b"recover\n", State::Idle), Some(8));
+        let (output, _) = port.send().unwrap();
+
+        if ack {
+            assert!(port.sent(output));
+        }
+
+        owner.bus_reset();
+        assert_eq!(
+            owner.drain_primary(IDLE, EXTRA),
+            Some(Drained::Unconfigured)
+        );
+        assert_eq!(owner.recovery_due(), ack);
+    }
+
+    assert!(owner.configure(&fallback));
+    owner.bus_reset();
+    assert_eq!(
+        owner.drain_primary(IDLE, EXTRA),
+        Some(Drained::Unconfigured)
+    );
+
+    for policy in ["enabled=false", "auto_assign_drive_letter=true"] {
+        let config = format!("{SINGLE}[diagnostics]\n{policy}\n");
+        assert!(!owner.configure(&plan(&config, SPLIT_PMA_BYTES, false).unwrap()));
+        assert!(owner.recovery_due());
+    }
+
+    assert!(owner.configure(&two()));
+    assert_eq!(owner.setup(maximum(DIAGNOSTICS)), Reply::MaxLun(0));
+    assert!(!owner.recovery_due());
 }

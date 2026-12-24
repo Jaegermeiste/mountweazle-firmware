@@ -237,9 +237,10 @@ uint16_t mw_split_plan(const volatile uint32_t *pma, unsigned logical_bytes,
 }
 
 // Single-bank bulk endpoints only. EP0 and notification belong to the
-// control owner. Read ISTR first, then verify the actual EPR direction.
+// control owner. Keep the dispatcher's endpoint even if a new CTR wins
+// priority. Recheck faults and verify the selected EPR before clearing it.
 // The next endpoint may become pending as soon as the selected CTR clears.
-uint32_t mw_split_capture(volatile uint32_t *usbd)
+uint32_t mw_split_capture(volatile uint32_t *usbd, uint32_t status)
 {
     enum {
         ISTR             = 0x44 / sizeof(uint32_t),
@@ -253,10 +254,10 @@ uint32_t mw_split_capture(volatile uint32_t *usbd)
     };
     if (!usbd)
         return 0;
-    unsigned status = usbd[ISTR];
     unsigned index = status & ADDRESS;
     bool     receive = (status & RX) != 0;
-    if ((status & (CTR | RESET_OR_OVERRUN)) != CTR)
+    if ((status & (CTR | RESET_OR_OVERRUN)) != CTR
+        || (usbd[ISTR] & (CTR | RESET_OR_OVERRUN)) != CTR)
         return 0;
     if (receive ? (index != CONSOLE_RX && index != BOT_OUT && index != DIAG_OUT)
                 : (index != CONSOLE_TX && index != (BOT_IN & ADDRESS)

@@ -269,12 +269,20 @@ def measure_services(root, app, make, profile, compare, emulate):
             extra[-1] += " -Wl,-u,mw_measure_split,-u,mw_split_init,-u,mw_split_capture,-u,mw_split_turn,-u,mw_split_tick,-u,mw_split_paint,-u,mw_split_setup,-u,mw_split_status,-u,mw_split_attach,-u,mw_split_bus_reset,-u,mw_split_irq,-u,mw_split_resume,-u,mw_split_resume_quiet,-u,mw_split_service"
             split_roots = roots + ("device_recovery", "validation", "crash",
                                    "archive", "telemetry", "split")
-            link_services(app, extra, profile, split_roots, accounted, upper, opt, "s", helpers)
-            verify_split(profile, app, symbols(app / "services.elf"), APP_BASE, GROWTH_BYTES,
-                         SRAM_BASE, STATIC_BYTES)
+            script = app / "services.ld"
+            template = script.read_text()
+            for writable, diagnostic_ram, store in ((False, False, False), (True, False, False),
+                                                    (True, True, False), (False, False, True)):
+                if store:
+                    extra[-1] += " -Wl,-u,mw_store_poll"
+                script.write_text(template)
+                link_services(app, extra, profile, split_roots, accounted, upper, opt, "s",
+                              helpers, writable=writable, diagnostic_ram=diagnostic_ram, store=store)
+                verify_split(profile, app, symbols(app / "services.elf"), APP_BASE, GROWTH_BYTES,
+                             SRAM_BASE, STATIC_BYTES, writable=writable, diagnostic_ram=diagnostic_ram)
 
 
-def link_services(app, extra, profile, roots, accounted, upper, opt, level, helpers):
+def link_services(app, extra, profile, roots, accounted, upper, opt, level, helpers, *, writable=False, diagnostic_ram=False, store=False):
     crate = REPO / "mountweazle/crates/core"
     footprint = HERE.parent / "diagnostic-volume/footprint.rs"
     archive = app / "footprint.a"
@@ -286,6 +294,14 @@ def link_services(app, extra, profile, roots, accounted, upper, opt, level, help
         capacity = GROWTH_BYTES
     if "split" in roots:
         options.extend(["--cfg", "split_probe"])
+    if store:
+        options.extend(["--cfg", "split_store"])
+    if writable:
+        assert "split" in roots
+        options.extend(["--cfg", "split_ram"])
+    if diagnostic_ram:
+        assert writable
+        options.extend(["--cfg", "split_diag"])
     limit = APP_BASE + capacity
     run("rustc", *options, "--edition=2024", "--target", "thumbv7em-none-eabi", "--crate-type=staticlib",
         f"-Copt-level={level}", "-Clto=fat", "-Ccodegen-units=1", "-Cpanic=abort", footprint,
@@ -311,8 +327,20 @@ def link_services(app, extra, profile, roots, accounted, upper, opt, level, help
                 log_bytes = symbol_size("mw_size_controller_log")
                 buffers = symbol_size("mw_size_split_buffers")
                 assert split % 8 == log_bytes % 8 == buffers % 8 == 0
+                buffer_region = f"mw_split_buffers = .; . += {buffers}; "
+                if writable or store:
+                    # Private SRAM experiment only. Reserve the final 32 KiB
+                    # independently of the dormant upper-bank service.
+                    window = 32 * KIB
+                    start = SRAM_END - window
+                    assert UPPER_BASE + upper <= start and buffers < window
+                    buffer_region = (f"mw_split_buffers = ABSOLUTE({start:#x}); "
+                                     f"mw_split_buffer_end = ABSOLUTE({start + buffers:#x}); ")
+                    print(f"Writable split upper buffers {buffers} B at {start:#x}")
+                    buffers = 0
+                else:
+                    print(f"Frozen sectors and cursors {buffers - symbol_size('mw_size_fat')} B")
                 accounted += buffers - symbol_size("mw_size_fat")
-                print(f"Frozen sectors and cursors {buffers - symbol_size('mw_size_fat')} B")
                 accounted += split - shared
                 print(f"Split owner, attachment and tickets {split} B vs {shared} B shared")
             print(f"Controller logging adds {growth} B including runtime queue")
@@ -323,7 +351,7 @@ def link_services(app, extra, profile, roots, accounted, upper, opt, level, help
             other = accounted - split - log_bytes - buffers
             assert other >= 0
             reservation = (f". += {other}; . = ALIGN(8); "
-                           f"mw_split_buffers = .; . += {buffers}; "
+                           f"{buffer_region}"
                            f"mw_split_storage = .; . += {split}; "
                            f"mw_log_storage = .; . += {log_bytes};")
         script.write_text(replace_once(script.read_text(), f". += {prior};", reservation))
@@ -410,8 +438,11 @@ ASSERT(_thread_stacktop == _sbss, "stack painting overlaps BSS")
 def build(root, profile, compare, emulate):
     run("make", "-s", "-j4", profile + "-at32f4", cwd=root)
     app = root / "out/at32f4" / profile / "greaseweazle"
-    compile_control(root, app, host=False)
     baseline = symbols(app / "target.elf")
+    if emulate:
+        import emulate_flux
+        emulate_flux.verify(app, baseline)
+    compile_control(root, app, host=False)
     (app / "window.ld").write_text(window_script((app / "target.ld").read_text()))
     make = ["make", "-s", "-f", str(root / "Rules.mk"), "window.elf",
             f"ROOT={root}", "mcu=at32f4", "at32f4=y", f"{profile}=y",

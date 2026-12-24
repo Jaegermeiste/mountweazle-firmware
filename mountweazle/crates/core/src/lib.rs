@@ -30,6 +30,7 @@ pub mod retained;
 pub mod scsi;
 pub mod sense;
 pub mod settings;
+pub mod settings_writer;
 pub mod snapshot;
 pub mod split_usb;
 pub mod status_submission;

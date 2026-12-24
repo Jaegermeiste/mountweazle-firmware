@@ -9,9 +9,9 @@ use crate::{
     composite::{Composite, Drained, Idle, Reply},
     control::{self, Action},
     diagnostic_disk::Layout,
-    native_usb::{BULK_PACKET, DIAGNOSTIC_CONFIG, MASS_STORAGE},
+    native_usb::{BULK_PACKET, CDC_ONLY_CONFIG, DIAGNOSTIC_CONFIG, MASS_STORAGE},
     scsi::{self, DriveAttachment, Medium, Operation, REPLY_BYTES, Sense},
-    settings::{Candidate, FloppySubclass},
+    settings::{Candidate, Diagnostics, FloppySubclass},
     transport::{Error, Transport},
 };
 
@@ -34,6 +34,7 @@ pub type  DiagnosticBulk            = Channel<DIAGNOSTIC_IN, DIAGNOSTIC_OUT>;
 // EP0 RX/TX, CDC RX/TX and one pair for each BOT function.
 pub const SPLIT_PMA_BYTES   : usize = BTABLE_BYTES + NOTIFICATION_BYTES + 8 * BULK_PACKET as usize;
 pub const FLOPPY_PMA_BYTES  : usize = SPLIT_PMA_BYTES - 2 * BULK_PACKET as usize;
+pub const CDC_PMA_BYTES     : usize = FLOPPY_PMA_BYTES - 2 * BULK_PACKET as usize;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum PlanError {
@@ -46,15 +47,37 @@ pub enum PlanError {
 /// Composite::plan_diagnostics, including its CDC-only recovery path.
 pub struct Attachment {
     descriptor: [u8; CONFIG_BYTES],
-    first     : Role,
+    first     : Option<Role>,
     subclass  : FloppySubclass,
     drives    : [Option<DriveAttachment>; 2],
     max_lun   : u8,
     layout    : Option<Layout>,
     recovered : bool,
+    letterless: bool,
 }
 
 impl Attachment {
+    /// Mount recovery before enumeration when neither storage channel is usable.
+    /// No media, identity or validated settings are required for the console.
+    pub fn cdc_only(pma_bytes: usize) -> Result<Self, PlanError> {
+        if pma_bytes < CDC_PMA_BYTES {
+            return Err(PlanError::PacketMemory);
+        }
+
+        let mut descriptor = [0; CONFIG_BYTES];
+        descriptor[..CDC_ONLY_CONFIG.len()].copy_from_slice(&CDC_ONLY_CONFIG);
+        Ok(Self {
+            descriptor,
+            first     : None,
+            subclass  : FloppySubclass::Scsi,
+            drives    : [None; 2],
+            max_lun   : 0,
+            layout    : None,
+            recovered : false,
+            letterless: false,
+        })
+    }
+
     /// Freeze the logical drive order and reserve packet memory before enumeration.
     /// The diagnostic interface has its own bulk endpoints and LUN namespace.
     pub fn plan(
@@ -109,12 +132,13 @@ impl Attachment {
         descriptor[FLOPPY_OFFSET + SUBCLASS] = candidate.floppy_subclass() as u8;
         Ok(Self {
             descriptor,
-            first,
+            first: Some(first),
             drives,
             subclass: candidate.floppy_subclass(),
             max_lun,
             layout,
             recovered,
+            letterless: candidate.diagnostics == Diagnostics::Letterless,
         })
     }
 
@@ -151,11 +175,20 @@ pub struct Split {
 
 impl Split {
     pub fn configure(&mut self, plan: &Attachment) -> bool {
-        if !self.primary.activate_storage(plan.max_lun, plan.recovered) {
+        if plan.first.is_none() {
+            return self.primary.activate_cdc_only();
+        }
+
+        // A bus reset can reuse a frozen plan only if it already provides
+        // the requested letterless diagnostics. Hidden and opt-in layouts
+        // need a fresh plan before the one-shot request can be consumed.
+        let recovered = plan.recovered || (plan.letterless && self.recovery_due());
+
+        if !self.primary.activate_storage(plan.max_lun, recovered) {
             return false;
         }
 
-        self.first    = Some(plan.first);
+        self.first    = plan.first;
         self.drives   = plan.drives;
         self.subclass = plan.subclass;
         self.enabled  = plan.layout.is_some();
@@ -223,7 +256,11 @@ impl Split {
         reply    : &mut [u8; REPLY_BYTES],
     ) -> Result<(Role, Result<Operation, Sense>), Error> {
         reply.fill(0);
-        let (role, command) = self.command(interface, wrapper)?;
+        let (role, mut command) = self.command(interface, wrapper)?;
+
+        if role == Role::Diagnostics || self.subclass == FloppySubclass::Scsi {
+            command.cdb = scsi::transparent_cdb(command.cdb);
+        }
 
         if role == Role::Diagnostics {
             return Ok((
@@ -241,7 +278,7 @@ impl Split {
                 .prepare(&command, sense[index], media[index], reply),
 
             FloppySubclass::Ufi => {
-                scsi::prepare_ufi_read(command.cdb, sense[index], media[index], reply)
+                scsi::prepare_attached_ufi(command.cdb, sense[index], media[index], reply)
             }
         };
 
@@ -369,11 +406,11 @@ impl Attachment {
         protected: bool,
         slots    : &'a mut [scsi::floppy::Sector],
     ) -> Result<scsi::floppy::RamFloppy<'a>, Sense> {
-        if lun > self.max_lun {
+        if self.first.is_none() || lun > self.max_lun {
             return Err(Sense::BAD_FIELD);
         }
 
-        let drive = usize::from(self.first == Role::DriveB) + usize::from(lun);
+        let drive = usize::from(self.first == Some(Role::DriveB)) + usize::from(lun);
         scsi::floppy::RamFloppy::new(
             self.subclass,
             self.drives[drive].ok_or(Sense::BAD_FIELD)?,

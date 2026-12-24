@@ -8,6 +8,7 @@ use super::{
 };
 use mountweazle_core::{
     backup_identity::Role,
+    bot::CDB_OFFSET,
     bulk_io::{Channel, PACKET},
     completion::Ticket,
     foreground::Error,
@@ -16,6 +17,10 @@ use mountweazle_core::{
     split_usb::{DIAGNOSTIC_IN, DIAGNOSTIC_OUT, DIAGNOSTICS, FLOPPY, Split},
     transport::{Phase, Pipe, Transport},
 };
+
+#[cfg(split_ram)]
+#[path = "split_scratch.rs"]
+pub(super) mod scratch;
 
 const HALT: u32 = 1;
 const ARM : u32 = 3;
@@ -45,9 +50,13 @@ type Access<const TX: u8, const RX: u8> =
 
 /// Frozen media and independent pending sense for each logical role.
 pub struct Source<'a> {
+    #[cfg(split_ram)]
+    pub scratch   : &'a mut [scratch::Overlay; 2],
     pub senses    : &'a mut [Sense; 3],
     pub attachment: &'a mountweazle_core::split_usb::Attachment,
-    pub volume    : &'a super::Volume<'a>,
+    #[cfg(split_diag)]
+    pub stage : &'a mut scratch::Stage,
+    pub volume: &'a mut super::Volume<'static>,
 }
 
 // Reply cursors stay below the first block boundary. Reads end on block boundaries.
@@ -85,6 +94,8 @@ impl Sector {
                     .ok_or(Error::Bank)?
                     .synthetic_sector(lba, &mut self.data)
                     .map_err(|_| Error::Bank)?;
+                #[cfg(split_ram)]
+                source.scratch[self.drive_b].read(lba, &mut self.data);
             }
         }
 
@@ -122,6 +133,33 @@ fn advance<const TX: u8, const RX: u8>(
     let (channel, transport) = access(owner).ok_or(Error::Offline)?;
 
     let payload: &[u8] = match observed.event {
+        #[cfg(split_ram)]
+        Event::Command if transport.phase() == Phase::Transfer(Pipe::Out) => {
+            let (packet, size) = split_banks::receive(words, observed.output, channel, transport)?;
+
+            let more = match interface {
+                FLOPPY => scratch::accept(source, sector, transport, &packet[..size])?,
+
+                #[cfg(split_diag)]
+                DIAGNOSTICS => {
+                    scratch::accept_diagnostic(source, sector, transport, &packet[..size])?
+                }
+
+                _ => return Err(Error::Bank),
+            };
+
+            if more {
+                return Ok(Submit::Output(split_banks::plan(
+                    words,
+                    observed.output,
+                    RX,
+                    ARM,
+                )?));
+            }
+
+            &[]
+        }
+
         Event::Command => {
             sector.next = 0;
             sector.end  = 0;
@@ -145,6 +183,19 @@ fn advance<const TX: u8, const RX: u8>(
                 Role::Diagnostics => 2,
             };
 
+            #[cfg(split_ram)]
+            let result = if interface == FLOPPY {
+                source.scratch.get(index).ok_or(Error::Bank)?.prepare(
+                    &packet[..size],
+                    result,
+                    reply,
+                )
+            } else {
+                #[cfg(split_diag)]
+                let result = scratch::prepare_diagnostic(&packet[..size], result, reply);
+                result
+            };
+
             let pipe = access(owner).ok_or(Error::Offline)?.1;
 
             // A rejected no-data command still earns a failed CSW. Never
@@ -158,7 +209,7 @@ fn advance<const TX: u8, const RX: u8>(
                 }
             };
 
-            sector.clear_after_status = if matches!(operation, Operation::Sense(1..)) {
+            sector.clear_after_status = if success && operation.retires_sense(packet[CDB_OFFSET]) {
                 index
             } else {
                 source.senses.len()
@@ -188,6 +239,36 @@ fn advance<const TX: u8, const RX: u8>(
 
                         sector.end = length;
                         &sector.data[..length.min(PACKET)]
+                    }
+
+                    #[cfg(split_ram)]
+                    Operation::Write { start, bytes }
+                        if pipe.phase() == Phase::Transfer(Pipe::Out) =>
+                    {
+                        match interface {
+                            FLOPPY => {
+                                sector.next    = start;
+                                sector.end     = start.checked_add(bytes).ok_or(Error::Bank)?;
+                                sector.drive_b = index;
+                            }
+
+                            #[cfg(split_diag)]
+                            DIAGNOSTICS => {
+                                // A fresh OUT always overwrites from byte zero, even after reset.
+                                source.stage.offset = start;
+                                sector.next         = 0;
+                                sector.end          = bytes;
+                            }
+
+                            _ => return Err(Error::Bank),
+                        }
+
+                        return Ok(Submit::Output(split_banks::plan(
+                            words,
+                            observed.output,
+                            RX,
+                            ARM,
+                        )?));
                     }
 
                     Operation::Read { start, bytes }

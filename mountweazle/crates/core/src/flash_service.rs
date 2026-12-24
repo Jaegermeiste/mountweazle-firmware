@@ -127,6 +127,16 @@ impl<const QUEUE_DEPTH: usize, const PAGE_BYTES: usize> Service<QUEUE_DEPTH, PAG
         Ok(())
     }
 
+    pub(crate) fn begin_at(
+        &mut self,
+        target : (usize, u32),
+        scratch: &mut [u8],
+    ) -> Result<(), persistence::Error> {
+        self.writer.begin_at(target, scratch)?;
+        self.remaining = self.retry_limit;
+        Ok(())
+    }
+
     pub(crate) fn begin_crash<'p>(
         &mut self,
         pages : impl ExactSizeIterator<Item = &'p [u8]>,

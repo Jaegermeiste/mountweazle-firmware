@@ -193,3 +193,78 @@ fn reset_cancels_every_active_stage_and_requires_ordered_clears() {
         assert_eq!(&transport.take_status().unwrap()[4..], b"new!\0\0\0\0\0");
     }
 }
+
+#[test]
+fn seeded_wrapper_mutations_cannot_bypass_recovery_or_read_only_planners() {
+    use mountweazle_core::scsi::{self, Medium, Operation, REPLY_BYTES, Sense};
+
+    // Reproducible byte mutations. Preserve enough wrappers to reach both
+    // planners for every opcode and declared length, including padding.
+    let mut seed      = 0x2450_1398u32;
+    let mut transport = Transport::default();
+    let mut reply     = [0; REPLY_BYTES];
+
+    for opcode in 0..=u8::MAX {
+        for width in 1..=16 {
+            for mutation in 0..8 {
+                let mut wire = wrapper(In(u32::MAX));
+
+                for byte in &mut wire[16..] {
+                    seed ^= seed << 13;
+                    seed ^= seed >> 17;
+                    seed ^= seed << 5;
+                    *byte = seed as u8;
+                }
+
+                wire[14] = width;
+                wire[15] = opcode;
+                let mut length = wire.len();
+
+                match mutation {
+                    0 => wire[16..].fill(0),
+                    1 => {}
+                    2 => wire[0] ^= 1,
+                    3 => wire[12] |= 1 << (seed % 7),
+                    4 => wire[13] = 2 + (seed % 254) as u8,
+                    5 => wire[14] = 0,
+                    6 => wire[14] = 17 + (seed % 239) as u8,
+                    _ => length = seed as usize % 31,
+                }
+
+                let decoded = transport.command(&wire[..length], 1);
+
+                if mutation < 2 {
+                    let command = decoded.unwrap();
+                    assert_eq!(command.cdb.len(), usize::from(width));
+
+                    for prepare in [scsi::prepare, scsi::prepare_ufi_read] {
+                        let medium = Medium::Synthetic1440;
+
+                        match prepare(command.cdb, Sense::default(), medium, &mut reply) {
+                            Ok(Operation::Write { .. }) => panic!("write on read-only media"),
+
+                            Ok(Operation::Read { start, bytes }) => {
+                                assert!(start + bytes <= medium.blocks() as usize * scsi::BLOCK);
+                            }
+
+                            Ok(Operation::Reply(bytes) | Operation::Sense(bytes)) => {
+                                assert!(bytes <= reply.len());
+                            }
+
+                            Ok(Operation::Ready) | Err(_) => {}
+                        }
+                    }
+                } else {
+                    assert!(matches!(decoded, Err(Error::Wrapper(_))));
+                    assert_eq!(transport.phase(),      Phase::HaltBoth);
+                    assert_eq!(transport.plan(NoData), Err(Error::WrongPhase));
+                }
+
+                transport.bulk_reset();
+                transport.clear_halt(Pipe::In).unwrap();
+                transport.clear_halt(Pipe::Out).unwrap();
+                assert_eq!(transport.phase(), Phase::AwaitCommand);
+            }
+        }
+    }
+}

@@ -12,6 +12,70 @@ The installed MCU marking establishes 256 KiB nominal flash. The owner approved 
 
 ## M1 — Transport and early observability
 
+2026-12-23 UTC · #26 · [Integrated FAT repair on USB reset](engineering/M1_DIAGNOSTIC_INTEGRATION.md#integrated-fat-repair-on-usb-reset).
+The protected FAT repair trial passed across four live resets. The
+synthetic settings and log snapshots and a staged edit survived.
+All planned #26 SRAM subtasks are complete. Issue acceptance and
+durable configuration and journal evidence remain separate.
+
+2026-12-23 UTC · #26 · [Guarded ARM staging on Windows](engineering/M1_DIAGNOSTIC_INTEGRATION.md#guarded-arm-staging-on-windows).
+Protected staging and the Notepad save and remount passed together.
+All 13 generated files and the edited file matched after USB reconnect.
+The temporary session letter was removed before eject. Both normal
+retries succeeded. Integrated corruption recovery remains open.
+
+2026-12-23 UTC · #24/#25/#26 · [Bounded ARM diagnostic staging](engineering/M1_DIAGNOSTIC_INTEGRATION.md#bounded-arm-diagnostic-staging).
+Both Thumb links passed a RAM-only two-sector editor replay, 32 reset
+cuts and concurrent writes with a held CDC reply. The peak modeled IRQ
+and service turn used 7,985 of 8,192 instructions. Live qualification
+and durable settings remain open.
+
+2026-12-23 UTC · #24/#26 · [Protected diagnostic writes](engineering/M1_DIAGNOSTIC_INTEGRATION.md#protected-multi-sector-writes-in-ram).
+The host BOT harness now uses the shared Rust disk adapter. All 16
+interrupted two-sector transfers preserved live data and both simulated
+banks. The integrated ARM diagnostic interface remains read-only.
+
+2026-12-23 UTC · #24/#25/#26 · [FAT12 metadata and eject trials](engineering/M1_OS_METADATA.md#windows-writable-pair-results).
+All four writable cases matched SearchIndexer vetoes and ejected on
+normal retry. Write-protected disks ejected on the first request. Keep
+FAT12. Hidden marker experiments are diagnostic-only and opt-in.
+
+2026-12-23 UTC · #24/#25 · [Windows safe eject investigation](engineering/M1_SPLIT_USB.md#windows-safe-eject-investigation).
+Windows identified SearchIndexer on both synthetic floppy children for
+all four recent refusals. Normal retries succeeded with Search running.
+
+2026-12-23 UTC · #24/#25 · [Writable storage under CDC backpressure](engineering/M1_SPLIT_USB.md#writable-storage-under-cdc-backpressure).
+The ARM model held the console reply through concurrent floppy writes
+and diagnostic reads. Both builds passed ordered reply recovery and
+eight reset cuts without publishing partial sectors.
+Windows completed 48 synthetic write checks, 128 diagnostic reads and
+512 CDC replies. Both final files survived a powered reconnect. The
+host trial delayed application reads. The emulator held USB acknowledgements.
+
+2026-12-23 UTC · #24 · [Writable BOT recovery](engineering/M1_SPLIT_USB.md#writable-bot-phase-recovery).
+The private SRAM planner now preserves device intent for short, reversed
+and missing transfers. ARM tests check CSW status, dual halt, reset
+recovery, retained data and partial-sector residue. Live recovery and
+physical-media handling remain unverified.
+
+2026-12-23 UTC · #24/#25/#29 · [Status acknowledgement and disposable writes](engineering/M1_SPLIT_USB.md#status-acknowledgement-and-disposable-writes).
+The ARM emulator checks pending errors across interrupted status,
+late completions and independent synthetic floppy writes. The writable
+variant is confined to private SRAM tests. On Windows, both 1,196-byte
+files survived a powered reconnect and all 13 diagnostic hashes matched.
+The board returned to stock. Production behavior, physical
+media and persistence through power loss remain unqualified.
+
+2026-12-23 UTC · #24/#25/#29 · [Instrumented reset investigation](engineering/M1_SPLIT_USB.md#instrumented-windows-reset-investigation).
+Windows sent padded REQUEST SENSE on both transparent interfaces.
+Narrow compatibility changes reduced observed reset counts from 218
+and 108 in stopped runs to 44 then four. Concurrent reads exposed a
+separate foreground endpoint selection failure. With the revised poll and
+wider read-only CDB handling, two indications per attachment and none
+under load. One live resample selected floppy IN. Both workloads passed
+(2,560 CDC replies, 640 diagnostic hashes and 3.5 MiB of repeated floppy
+reads). Private SRAM only. No flash writes or physical media.
+
 2026-12-23 UTC · #24–29 · [Offline reset and persistence checks](engineering/M1_SPLIT_USB.md#reset-recovery-and-offline-observation).
 ARM replay passed with a separate 368 B reset path, preserved log history
 and scheduler-based time. Settings rollback and stale completion checks
@@ -61,41 +125,92 @@ ARM replay. Those are three steps within the first #25 subtask. The
 remaining acceptance check requires bounded startup and measured timing
 on the integrated image. Repeating the smaller control cannot close it.
 
-### M1 remaining work and operator time · 2026-12-23 UTC
+2026-12-23 UTC · #24/#25 · [Protocol review](engineering/M1_SPLIT_USB.md#m1-bot-acceptance-review-and-integrated-timing-method)
+and [integrated timing](engineering/M1_SPLIT_USB.md#integrated-timing-and-host-command-observations).
+The M1 BOT evidence is ready for gate review. The guarded private image
+enabled USB after 15.875 ms of startup work. Two bus resets occurred
+during enumeration and none during concurrent reads, CDC or safe eject.
+The first #25 subtask now has a measured SRAM baseline. This does not
+qualify production startup or certify worst-case timing.
 
-Eight open packages plus parent #3. About 77% complete by estimated effort.
-There are 24 remaining subtasks. Each numbered issue below is one package. Bullets separate subtasks.
+2026-12-23 UTC · #25 · [CDC fallback and Flux protocol isolation](engineering/M1_SPLIT_USB.md#cdc-fallback-and-flux-protocol-isolation).
+Both Thumb builds retained a working Mount console after invalid settings.
+The pinned Greaseweazle client parsed both stock GET_INFO replies offline.
+Live mode handoff remains M5 work.
+
+2026-12-24 UTC · #27 and #28 · [ARM foreground settings and journal ownership](engineering/M1_FLASH_HEADROOM.md#arm-foreground-settings-and-journal-ownership).
+Both Thumb profiles retained the current settings while saving and activated
+the new generation on a fresh simulated boot. The simulated controller
+serialized both rings and settings. No hardware was involved.
+
+2026-12-24 UTC · #27 · [Full-ring journal latency](engineering/M1_FLASH_HEADROOM.md#full-ring-foreground-latency).
+The simulated ARM controller checks one page per turn. Both storage
+interfaces progressed between journal turns. The instruction budget covers
+normal foreground journal work. Physical flash timing remains open.
+
+2026-12-24 UTC · #28 · [Settings latency](engineering/M1_FLASH_HEADROOM.md#settings-validation-and-readback).
+The ARM replay now checks maximum-length settings with both copies valid,
+including stale requests and final marker readback. The emulator budgets
+submission, progress and journal work separately.
+
+2026-12-24 UTC · #28 · [Editor activation and rollback](engineering/M1_FLASH_HEADROOM.md#editor-activation-and-rollback-under-interruption).
+The host shared-controller test covers 8,198 simulated interruption points.
+The ARM emulator separately checks startup selection at five boundaries
+in each direction. Physical durability and target integration remain open.
+
+### M1 remaining work and operator time · 2026-12-24 UTC
+
+[M1 acceptance](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11#issuecomment-8013345116)
+closed #24 and #25 for private testing. Production USB identity qualification
+can start upon allocation and blocks release under [M6 #66](https://github.com/Jaegermeiste/mountweazle-firmware/issues/66).
+The [joint settings and journal simulation](engineering/M1_FLASH_HEADROOM.md#shared-controller-simulation)
+completes the initial load comparison for #27.
+
+Six open packages plus parent #3. About 90% complete by estimated effort.
+There are 10 remaining subtasks. Each numbered issue below is one package. Bullets separate subtasks.
 These estimates do not change requirements, gates or issue status.
 
 | Issue | Estimate | Left | Remaining work | Cabling | Required UAC |
 |---|---:|---:|---|---:|---:|
-| #24 | 92% | 2 | Physical EP0, reset and drain integration • integrated BOT acceptance | 1 | 0 |
-| #25 | 83% | 4 | Bounded startup and physical Rust timing • fallback path • live console under dual storage traffic • reset and resume | 2 | 0 |
-| #26 | 85% | 3 | Connect protected staging • GUI saves and remount • corruption and regeneration trial | 2 | 0 |
-| #27 | 70% | 4 | Size rings under load • durable driver • archive critical records • interrupted journal recovery | 0 | 0 |
-| #28 | 70% | 4 | Publish snapshots • activation and rollback • migration and backup • power-loss recovery | 0 | 0 |
-| #29 | 90% | 2 | Integrated identity and reconnect • integrated sleep and restart | 2 | 0 |
+| #24 | 100% of SRAM scope | 0 | Closed for M1 | 0 | 0 |
+| #25 | 100% of M1 evidence scope | 0 | Closed for M1, production identity tracked by #66 | 0 | 0 |
+| #26 | 100% of SRAM scope | 0 | RAM evidence accepted, awaiting durable #27 and #28 | 0 | 0 |
+| #27 | 78% | 3 | Durable driver • archive critical records • interrupted journal recovery | 0 | 0 |
+| #28 | 86% | 2 | Migration and backup • durable integration and power-loss recovery | 0 | 0 |
+| #29 | 100% of SRAM scope | 0 | Experiment accepted with limitations, awaiting #26 | 0 | 0 |
 | #52 | 55% | 3 | Settings walkthrough • errors and restore • verify guide against supported build | 0 | 0 |
 | #11 | 65% | 2 | Reconcile evidence and outstanding limitations • owner exit review | 0 | 0 |
-| Total | ~77% | 24 | | 7 | 0 |
+| Total | ~90% | 10 | | 0 | 0 |
 
-Cabling counts subtasks needing a connection, including shared setups.
-Plan to combine #24, #25 and #29 on one read-only image and both #26
-trials on disposable staging where feasible. Allow roughly 2–4 sessions
-with one connect and disconnect per session, plus reconnects. Budget
-0–2 optional elevated port cycles if selected. Unexpected eject vetoes may
-need separate approval. Sleep and restart overlap #29. Two further
-subtasks (#27 and #28) may require operator power cycling with USB already
-disconnected. Any flash work requires separate approval. No live action
-is needed for the offline adapter.
+The table at `6be3597` estimated 77% with 24 subtasks left. Fourteen now have
+private SRAM or offline evidence. [Integrated USB evidence](engineering/M1_SPLIT_USB.md)
+covers #24 EP0 and reset handling, #25 concurrent console and storage,
+and #29 Windows identity on powered reconnect. [Windows staging evidence](engineering/M1_DIAGNOSTIC_INTEGRATION.md#guarded-arm-staging-on-windows)
+covers #26 protected staging and the GUI save and remount. The final #26
+[RAM repair trial](engineering/M1_DIAGNOSTIC_INTEGRATION.md#integrated-fat-repair-on-usb-reset)
+verified generated links across reset. The grouped
+[BOT recovery and Windows identity trial](engineering/M1_SPLIT_USB.md#bot-case-2-through-ep0-with-both-storage-interfaces-active)
+covered #25 functional reset and resume and #29 powered sleep and restart.
+Windows recovered through bus resets. The targeted BOT class reset and
+ordered endpoint clears passed in emulation. The subsequent #24 review and #25 timing trial are recorded above.
+The #29 record retains the 1.2 MB full-format failure and Windows UFI Code 28.
 
-Group compatible trials by default. Prepare all images and checks offline
-before asking for the first connection. On the read-only attachment,
-collect identity, BOT and concurrent console evidence together, then
-reuse the reconnect for reset and identity checks. Capture sleep and
-restart results last. Keep writable staging separate, save the GUI
-evidence before fault injection and start corruption tests from a clean
-fixture. Combine independent power-loss cases only after each has a
+For continuity, distribute the remaining 23 percentage points at that
+baseline evenly across its 24 subtasks. With 10 left, 100 − 23 × 10 / 24
+rounds to 90%. This is a planning approximation. Durability work may
+take longer per task. Issue estimates are independent judgments. Record
+scope changes separately before revising this baseline.
+
+No further cable changes or elevation are scheduled for the current
+SRAM plan. Next, exercise schema migration and backup compatibility
+under #28. If a live Flux comparison
+is needed, budget one additional connection and safe eject.
+Two further subtasks (#27 and #28) may require
+operator power cycling with USB already disconnected. Any flash work
+requires separate approval.
+
+Prepare all images and checks offline before requesting a connection.
+Combine independent power-loss cases only after each has a
 verified recovery checkpoint. Preserve safe eject and stock reset between
 images even when that costs another cable change.
 

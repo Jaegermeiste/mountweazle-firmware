@@ -209,6 +209,12 @@ pub enum Operation {
 }
 
 impl Operation {
+    /// Apply only on successful status delivery to the originating LUN.
+    /// INQUIRY and zero-length sense retrieval preserve a pending error.
+    pub fn retires_sense(&self, opcode: u8) -> bool {
+        opcode != INQUIRY && !matches!(self, Self::Sense(0))
+    }
+
     pub fn transfer(&self) -> HostTransfer {
         match *self {
             Self::Ready => HostTransfer::None,
@@ -447,6 +453,21 @@ fn mode_sense(
     Ok(Operation::Reply(used.min(usize::from(allocation))))
 }
 
+/// UFI §3.5 failure state belongs to the attached LUN. The raw
+/// planner remains usable for stateless command validation.
+pub(crate) fn prepare_attached_ufi(
+    cdb   : &[u8],
+    sense : Sense,
+    medium: Medium,
+    reply : &mut [u8; REPLY_BYTES],
+) -> Result<Operation, Sense> {
+    if sense != Sense::default() && !matches!(cdb.first(), Some(&INQUIRY | &REQUEST_SENSE)) {
+        return Err(sense);
+    }
+
+    prepare_ufi_read(cdb, sense, medium, reply)
+}
+
 /// Isolated UFI 1.0 identity, sense and read experiment for a single synthetic LUN.
 /// Dispatch by subclass, never by guessing from the CDB length. No formatting,
 /// alternate geometries, or writable media. See §§4.2, 4.4–5, 4.7–11, 4.16, 4.18–19 and §5.
@@ -624,6 +645,27 @@ fn format_capacities(
 #[derive(Clone, Copy)]
 pub struct DriveAttachment {
     report_formats: bool,
+}
+
+/// Transparent read-only compatibility. A host may declare a larger fixed
+/// envelope. Preserve meaningful fields, including the control byte. Never
+/// shorten an unknown opcode, a write, a variable command or nonzero padding.
+/// Allocation length and BOT phase checks remain with their respective owners.
+pub(crate) fn transparent_cdb(cdb: &[u8]) -> &[u8] {
+    let width = match cdb.first() {
+        Some(&TEST_UNIT_READY | &REQUEST_SENSE | &INQUIRY | &MODE_SENSE_6)            => CDB_6,
+        Some(&READ_FORMAT_CAPACITIES | &READ_CAPACITY_10 | &READ_10 | &MODE_SENSE_10) => CDB_10,
+        _                                                                             => return cdb,
+    };
+
+    if     matches!(cdb.len(), CDB_10 | CDB_12 | CDB_16)
+        && cdb.len() > width
+        && cdb[width..].iter().all(|&byte| byte == 0)
+    {
+        &cdb[..width]
+    } else {
+        cdb
+    }
 }
 
 impl DriveAttachment {

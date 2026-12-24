@@ -930,3 +930,29 @@ heartbeat, expanded PMA and IRQ20 alone before host attachment. Stop on
 mismatch. For normal return require safe eject and confirmed cable removal,
 image and guard verification, then stock reset, debug release and a fresh
 stock check. Never blindly retry an interrupted loader.
+
+### Launch address verification after relinking
+
+During the #24 read-only BOT trial on the V4.1, the local loader
+verified the new image but wrote the previous build's PC, 0x2000EA98.
+The new Thumb vector was 0x2000EA55. Execution therefore began inside
+the stack painting routine, skipping startup. The idle check stopped
+the trial with no mailbox signature or heartbeat. The GW USB data cable
+and all drives remained disconnected. After a cold restart, the stock
+preflight passed and all 262,144 flash bytes matched both independent
+stock 1.6 backups. This comparison cannot establish what ran before the
+cold restart.
+
+For every relink, compare the ELF launch symbol against the pinned
+image's reset vector with its Thumb bit removed. Derive register 15
+from that vector. After complete readback, independently compare VTOR,
+the vector word read from SRAM and the halted PC immediately before
+release. A comparison with the register assignment table alone cannot
+detect a stale entry in that table. Reject any mismatch before release.
+Apply this rule when generating a private loader. Do not reuse an older
+adapter with a hand-entered PC.
+
+The offline transfer now returns the derived PC. Window tests exercise
+both addresses, the missing Thumb bit and stale readback. The private
+adapter also rejected a simulated stale PC before release in its 22-case
+suite. Public payload hashes and allowed memory ranges are unchanged.

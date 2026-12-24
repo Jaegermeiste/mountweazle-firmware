@@ -221,3 +221,40 @@ to defaults, host authorization, physical ownership or media policy.
 
 These checks cover synthetic host fixtures and emulated links. Windows
 1.2 MB formatting, live USB behavior and physical operation remain open.
+
+### Windows floppy sense compatibility
+
+[UFI 1.0 table 50](https://usb.org/sites/default/files/usbmass-ufi10.pdf#page=49)
+and the [T10 registry](https://www.t10.org/lists/2sensekey.htm) agree on all
+six active keys (00h, 03h, 05h, 07h, 0Bh, 0Eh) and vendor-specific 09h.
+UFI reserves 0Ah and 0Fh where SCSI defines COPY ABORTED and COMPLETED.
+Both remain unused. Check command-specific ASC/ASCQ and error lifetime
+separately from the four-bit key. The split probe keeps errors per LUN.
+A failed command records the error. Successful transparent commands
+retire it on acknowledgement of the matching command status wrapper
+(CSW), except INQUIRY and zero-allocation REQUEST SENSE. Reading data
+alone does not acknowledge status. The attached UFI path holds a
+failed LUN until REQUEST SENSE succeeds, while allowing INQUIRY.
+The stateless planner cannot enforce that attachment rule. See the
+[interruption tests](M1_SPLIT_USB.md#status-acknowledgement-and-disposable-writes).
+
+[BOT §5.1](https://www.usb.org/sites/default/files/usbmassbulk_10.pdf#page=14)
+provides a 16-byte CBWCB field with 1–16 declared bytes. Ignore the unused
+tail outside the declared length. Inside that length, the read-only split
+transparent paths accept a larger fixed envelope (10, 12 or 16) only with
+zero extension of an allowed six- or ten-byte command. This covers TEST
+UNIT READY, REQUEST SENSE, INQUIRY, MODE SENSE(6/10), READ FORMAT
+CAPACITIES, READ CAPACITY(10) and READ(10). Existing command, profile,
+role and BOT phase checks still apply. UFI keeps its twelve-byte packet.
+This is host compatibility, not a new normative CDB size. Do not extend
+this rule to writes, format or unrecognized opcodes.
+
+Windows sent 03 00 00 00 12 00 followed by six zeros on the floppy
+interface. The allocation byte requests 18 bytes independently of CDB
+width. [Windows SRBs](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/srb/ns-srb-_scsi_request_block)
+carry a separate CdbLength. [Apple REQUEST_SENSE](https://developer.apple.com/documentation/scsiperipheralsdriverkit/request_sense)
+describes filling a 16-byte CDB. Verify declared lengths on each host.
+No macOS capture yet. READ(16) and variable opcode 7Fh remain unsupported.
+A valid wrapper with either opcode returns command failure with invalid
+opcode sense. BOT cannot carry a CDB longer than 16 bytes. Never assemble
+one from later packets. See the [reset investigation](M1_SPLIT_USB.md#instrumented-windows-reset-investigation).

@@ -181,6 +181,9 @@ fn set_link(table: &mut Sector, cluster: usize, value: u16) {
     );
 }
 
+// All callers supply fixed-size directory slots. Keep those bounds visible
+// when regenerating the report directory on the last USB packet.
+#[inline(always)]
 fn entry(
     directory_entry: &mut [u8],
     name           : &[u8; 11],
@@ -198,15 +201,26 @@ fn entry(
 // read timestamps and an editor save in the same sector. Accept and discard
 // those timestamps only for existing generated regular files.
 fn generated_matches(
-    expected: &[u8; DIRECTORY_ENTRY_BYTES],
+    expected: &mut [u8; DIRECTORY_ENTRY_BYTES],
     proposed: &[u8; DIRECTORY_ENTRY_BYTES],
 ) -> bool {
     const ACCESS_DATE   : usize = 18;
     const READ_ONLY_FILE: u8    =  1;
-    expected == proposed
-        || (expected[11] == READ_ONLY_FILE
-            && expected[..ACCESS_DATE] == proposed[..ACCESS_DATE]
-            && expected[ACCESS_DATE + 2..] == proposed[ACCESS_DATE + 2..])
+
+    // Normalize only the access date in the scratch copy of each entry.
+    // Word loads use byte arrays so callers need no alignment guarantee.
+
+    if expected[11] == READ_ONLY_FILE {
+        expected[ACCESS_DATE..ACCESS_DATE + 2]
+            .copy_from_slice(&proposed[ACCESS_DATE..ACCESS_DATE + 2]);
+    }
+
+    expected
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(proposed.as_chunks::<4>().0)
+        .all(|(left, right)| u32::from_le_bytes(*left) == u32::from_le_bytes(*right))
 }
 
 impl<'a> Volume<'a> {
@@ -383,7 +397,10 @@ impl<'a> Volume<'a> {
                     .0
                     .iter()
                     .zip(input.as_chunks::<DIRECTORY_ENTRY_BYTES>().0.iter())
-                    .all(|(expected, proposed)| generated_matches(expected, proposed))
+                    .all(|(expected, proposed)| {
+                        let mut copy = *expected;
+                        generated_matches(&mut copy, proposed)
+                    })
                     || has_extra_label(&input[FIXED_ROOT..])
                 {
                     return Err(Error::Protected);
@@ -400,7 +417,7 @@ impl<'a> Volume<'a> {
                     let mut expected = [0; DIRECTORY_ENTRY_BYTES];
                     self.report_entry(index, &mut expected);
 
-                    if !generated_matches(&expected, proposed) {
+                    if !generated_matches(&mut expected, proposed) {
                         return Err(Error::Protected);
                     }
                 }
@@ -415,13 +432,26 @@ impl<'a> Volume<'a> {
     }
 
     pub fn write(&mut self, lba: u32, input: &Sector) -> Result<(), Error> {
-        self.check_write(lba, input)?;
+        self.write_batch(lba, core::slice::from_ref(input))
+    }
 
-        match lba {
-            1          => self.memory.fat = *input,
-            2          => self.memory.root[FIXED_ROOT..].copy_from_slice(&input[FIXED_ROOT..]),
-            REPORT_LBA => {} // No host metadata is retained for generated files.
-            _          => self.memory.staging[(lba - STAGING_LBA) as usize] = *input,
+    /// Validate the entire batch under one exclusive borrow. A protected
+    /// tail rejects the request before any copy. Rebuilding and comparing
+    /// the generated directory twice would exceed the USB service budget.
+    pub(crate) fn write_batch(&mut self, first: u32, sectors: &[Sector]) -> Result<(), Error> {
+        for (index, sector) in sectors.iter().enumerate() {
+            self.check_write(first + index as u32, sector)?;
+        }
+
+        for (index, input) in sectors.iter().enumerate() {
+            let lba = first + index as u32;
+
+            match lba {
+                1          => self.memory.fat = *input,
+                2          => self.memory.root[FIXED_ROOT..].copy_from_slice(&input[FIXED_ROOT..]),
+                REPORT_LBA => {} // No host metadata is retained for generated files.
+                _          => self.memory.staging[(lba - STAGING_LBA) as usize] = *input,
+            }
         }
 
         Ok(())
@@ -524,17 +554,20 @@ impl<'a> Volume<'a> {
         Ok(found)
     }
 
-    /// Rebuild from independent snapshots after detected damage. Discards RAM
-    /// staging. A caller must report this loss and invalidate pending imports.
-    pub fn regenerate(&mut self) {
-        self.memory.fat.fill(0);
-        self.memory.root[FIXED_ROOT..].fill(0);
-        self.memory.fat[..3].copy_from_slice(&[0xf8, 0xff, 0xff]);
-        set_link(
-            &mut self.memory.fat,
-            2,
-            if self.status.is_empty() { 0xff7 } else { 0xfff },
-        );
+    /// Reconstruct only firmware-owned FAT12 links while the host is quiescent.
+    /// A USB reset can interrupt an editor between directory and FAT writes.
+    /// Never infer staging loss from a temporary mismatch. Return true on repair.
+    pub fn repair_generated_fat(&mut self) -> bool {
+        let     header   = [0xf8, 0xff, 0xff];
+        let mut repaired = self.memory.fat[..3] != header;
+        self.memory.fat[..3].copy_from_slice(&header);
+        let mut restore = |cluster: usize, expected: u16| {
+            if link(&self.memory.fat, cluster) != usize::from(expected) {
+                set_link(&mut self.memory.fat, cluster, expected);
+                repaired = true;
+            }
+        };
+        restore(2, if self.status.is_empty() { 0xff7 } else { 0xfff });
         let used = self.active.len().div_ceil(SECTOR_BYTES);
 
         for cluster_index in 0..4 {
@@ -546,9 +579,28 @@ impl<'a> Volume<'a> {
                 4 + cluster_index as u16
             };
 
-            set_link(&mut self.memory.fat, 3 + cluster_index, next);
+            restore(3 + cluster_index, next);
         }
 
+        restore(REPORT_DIR,     0xfff);
+        restore(REPORT_DIR + 1, 0xfff);
+
+        for (i, file) in self.reports.files.iter().enumerate() {
+            restore(
+                REPORT_DIR + 2 + i,
+                if file.is_empty() { 0xff7 } else { 0xfff },
+            );
+        }
+
+        repaired
+    }
+
+    /// Rebuild from independent snapshots after detected damage. Discards RAM
+    /// staging. A caller must report this loss and invalidate pending imports.
+    pub fn regenerate(&mut self) {
+        self.memory.fat.fill(0);
+        self.memory.root[FIXED_ROOT..].fill(0);
+        self.repair_generated_fat();
         entry(
             &mut self.memory.root[FIXED_ROOT..],
             b"CONFIG  INI",
@@ -563,17 +615,6 @@ impl<'a> Volume<'a> {
             0,
             0,
         );
-        set_link(&mut self.memory.fat, REPORT_DIR,     0xfff);
-        set_link(&mut self.memory.fat, REPORT_DIR + 1, 0xfff);
-
-        for (i, file) in self.reports.files.iter().enumerate() {
-            set_link(
-                &mut self.memory.fat,
-                REPORT_DIR + 2 + i,
-                if file.is_empty() { 0xff7 } else { 0xfff },
-            );
-        }
-
         self.memory.staging.fill([0; SECTOR_BYTES]);
     }
 }
@@ -838,5 +879,39 @@ impl Volume<'_> {
         self.memory.root[start..].fill(0);
 
         Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod recovery_tests {
+    use super::*;
+
+    #[test]
+    fn reset_repairs_protected_links_without_discarding_partial_editor_writes() {
+        let mut memory = Workspace::empty();
+        let     active = [0x51; SECTOR_BYTES + 1];
+        let mut volume = Volume::new(b"ready", &active, &mut memory).unwrap();
+        assert!(!volume.repair_generated_fat());
+
+        // Both edges share FAT12 bytes with generated entries.
+        set_link(&mut volume.memory.fat, FIRST_WRITABLE, 0xabc);
+        set_link(&mut volume.memory.fat, LAST,           0xdef);
+        volume.memory.staging[0].fill(0x55);
+        let expected = volume.memory.fat;
+        let root     = volume.memory.root;
+
+        for cluster in (0..FIRST_WRITABLE).chain(REPORT_DIR..REPORT_DIR + 10) {
+            for bit in 0..12 {
+                let broken = link(&expected, cluster) as u16 ^ (1 << bit);
+                set_link(&mut volume.memory.fat, cluster, broken);
+                assert!(volume.repair_generated_fat());
+                assert_eq!(volume.memory.fat, expected);
+                assert!(!volume.repair_generated_fat());
+            }
+        }
+
+        assert_eq!(volume.memory.root,       root);
+        assert_eq!(volume.memory.staging[0], [0x55; SECTOR_BYTES]);
+        assert_eq!(volume.active,            active);
     }
 }
