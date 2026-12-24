@@ -6,7 +6,7 @@ import zlib
 import unicorn as uc
 from unicorn import arm_const as arm
 
-from emulate_busy import (BUSY, DIV, DONE, JOURNAL, PROGRAM, PROTECT, RELOAD, RESET,
+from emulate_busy import (AHB, APB, BUSY, DIV, DONE, JOURNAL, PROGRAM, PROTECT, RELOAD, RESET,
                           SETTINGS, TICK, VTOR, WDT, WDT_RESET)
 from emulate_store import MAILBOX, NOR, PAGE, SCSI, UFI, committed, start
 
@@ -24,6 +24,8 @@ REFUSED = {
     "auto-wdt": (USD, 0), "fap": (USD, 6), "usd-error": (USD, 5),
     "protected": (EPPS, 0x7FFFFFFF), "mask": (REVISION, 0),
     "sram": (EXTENDED, 0xFF), "paused": (DEBUG, 1 << 8), "owned": (OWNED, 1),
+    "mixed": (RESET, SOFTWARE | (1 << 26)), "bad-inverse": (EXTENDED, 0xFE),
+    "dma": (AHB, 1), "usb": (APB, 1 << 23),
     "divider": (DIV, 2), "sync": (WDT + 12, 1), "reload": (RELOAD, 1),
 }
 STORE = 0x08024800
@@ -76,7 +78,7 @@ def verify_maintenance(image, linked, profile):
         cpu.mem_write(RESET, WORD.pack(SOFTWARE))
         cpu.mem_write(USD, WORD.pack(0x03FFFFFC))
         cpu.mem_write(EPPS, WORD.pack(0xFFFFFFFF))
-        cpu.mem_write(REVISION, struct.pack("<4I", 1 if mhz == 144 else 2, 0xFE, 0, 0))
+        cpu.mem_write(REVISION, struct.pack("<4I", 0x1A if mhz == 144 else 0x25, 0x01FE, 0, 0))
         if fault in REFUSED:
             register, number = REFUSED[fault]
             cpu.mem_write(register, WORD.pack(number))
@@ -97,6 +99,10 @@ def verify_maintenance(image, linked, profile):
         tick = 2  # Cross the downcounter wrap on the very first erase.
         keys = 0
         in_fault = False
+        samples = 0
+        startup = 0
+        previous = 0
+        longest_page = 0
         profile.begin()
 
         def redirect(machine, address, length, data):
@@ -148,7 +154,27 @@ def verify_maintenance(image, linked, profile):
 
         def read(machine, access, address, length, value, data):
             nonlocal polls, active, completed, checked, status, tick, clock
+            nonlocal samples, previous, longest_page
             if address == TICK:
+                if not armed:
+                    assert machine.mem_read(MAILBOX, 4) == bytes(4)
+                    samples += 1
+                    if samples > 1:
+                        elapsed = 1000
+                        if fault == "stopped":
+                            elapsed = 0
+                        elif fault == "deadline":
+                            elapsed = 100000 * (mhz // 8)
+                        elif fault == "cumulative":
+                            elapsed = 25000 * (mhz // 8)
+                        elif fault == "just-inside":
+                            elapsed = 100000 * (mhz // 8) - 1
+                        tick = (tick - elapsed) & 0xFFFFFF
+                    if 2 < samples <= {2: 2, 3: 6, 4: 43}[command]:
+                        longest_page = max(longest_page, instructions - previous)
+                    previous = instructions
+                    if samples == 3 and fault == "mid-scan":
+                        machine.mem_write(APB, WORD.pack(1 << 23))
                 # Model the design maximum in two samples at SYSCLK/8.
                 # Charge the watchdog at the fastest specified oscillator.
                 if polls in (1, 2):
@@ -182,7 +208,7 @@ def verify_maintenance(image, linked, profile):
                 checked += length
 
         def write(machine, access, address, length, value, data):
-            nonlocal armed, feeds, clock, requested, completed, offset, last
+            nonlocal armed, feeds, clock, requested, completed, offset, last, startup
             nonlocal configured, unlocked, first_key, status, polls, keys
             if NOR <= address < MAILBOX:
                 assert launches and length == 2 and not address % 2 and value != 0xFFFF
@@ -197,6 +223,8 @@ def verify_maintenance(image, linked, profile):
                 assert value == window and not armed
             elif address == WDT and value == 0xCCCC:
                 assert not armed
+                startup = instructions
+                assert samples == {2: 2, 3: 7, 4: 44}[command]
                 armed = True
             elif address == WDT and value == 0x5555:
                 assert armed and not unlocked and not configured
@@ -279,6 +307,25 @@ def verify_maintenance(image, linked, profile):
             assert vector == window and handler == (linked["unexpected_vector"] | 1)
             in_fault = True
             cpu.emu_start(handler, base, count=70_000)
+        assert cpu.mem_read(MAILBOX, 4) == bytes(4)
+        if fault == "stale":
+            # Repair the generation and even rewrite the token. Neither
+            # a consumed mailbox nor a new token can restart this boot.
+            for token in (0, SETTINGS):
+                cpu.mem_write(MAILBOX, struct.pack("<3I", token, 2, 1))
+                for index, value in enumerate((NOR, buffers, linked["mw_log_storage"], MAILBOX)):
+                    cpu.reg_write(arm.UC_ARM_REG_R0 + index, value)
+                cpu.reg_write(arm.UC_ARM_REG_LR, base | 1)
+                cpu.emu_start(linked["mw_store_maintain"] | 1, base, count=10_000)
+                assert cpu.mem_read(MAILBOX, 4) == bytes(4)
+                assert cpu.reg_read(arm.UC_ARM_REG_R0) == 5 and not armed and not keys
+        if fault == "cumulative":
+            assert samples == 5
+        if fault == "mid-scan":
+            assert samples == 3, samples
+        assert startup <= 1_600_000 and longest_page <= 40_000, (startup, longest_page)
+        for name, count in (("maintenance_startup", startup), ("maintenance_page", longest_page)):
+            profile.instructions[name] = max(profile.instructions.get(name, 0), count)
         profile.finish("mw_store_maintain")
         key = "maintenance_fault" if fault else "maintenance_commit"
         profile.instructions[key] = max(profile.instructions.get(key, 0), instructions)
@@ -287,7 +334,8 @@ def verify_maintenance(image, linked, profile):
         assert after[:target - NOR] == before[:target - NOR]
         assert after[target - NOR + PAGE:] == before[target - NOR + PAGE:]
         if fault in REFUSED or fault in ("grant", "stale", "density", "geometry", "series", "source",
-                                         "flags", "lock", "overflow", "wrong-pool"):
+                                         "flags", "lock", "overflow", "wrong-pool", "stopped", "deadline",
+                                         "cumulative", "mid-scan"):
             assert cpu.reg_read(arm.UC_ARM_REG_PC) == base and cpu.reg_read(arm.UC_ARM_REG_R0) == 5
             assert not armed and not keys and before == after
         elif fault in ("redirect", "late-protection"):
@@ -300,7 +348,7 @@ def verify_maintenance(image, linked, profile):
         elif fault == "late-body":
             assert expired and not requested and feeds == launches
             assert page[-2:] == bytes(2) and page[0] == 0
-        elif fault and fault != "lost-reset":
+        elif fault and fault not in ("lost-reset", "just-inside"):
             assert expired and not requested and launches == feeds + 1, (fault, launches, feeds)
             assert page[-2:] != bytes(2)
         else:
@@ -318,6 +366,11 @@ def verify_maintenance(image, linked, profile):
     trial(2, "stale")
     for fault in REFUSED:
         trial(2, fault)
+    trial(2, "stopped")
+    trial(2, "deadline", mhz=144)
+    trial(2, "just-inside", mhz=144)
+    trial(4, "cumulative")
+    trial(4, "mid-scan")
     trial(3, "wrong-pool")
     trial(4, "overflow")
     for command in (2, 3, 4):

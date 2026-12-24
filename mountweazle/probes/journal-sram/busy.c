@@ -172,8 +172,8 @@ enum timing {
 // These model evidence from a trusted startup, never a USB request.
 // A physical adapter must acquire these facts before any busy interval.
 struct boot_evidence {
-    uint32_t revision;
-    uint32_t extended;
+    uint32_t revision_byte;
+    uint32_t eopb0;
     uint32_t debug;
     uint32_t watchdog_owned;
 };
@@ -190,7 +190,7 @@ enum admission {
 
 static WINDOW unsigned int safe_boot(void)
 {
-    uint32_t revision = BOOT->revision;
+    uint32_t revision = (BOOT->revision_byte >> 4) & 7;
 
     // Only a clean software reset into the private fixture is eligible.
     // Reject mixed causes including NRSTF. Never clear sticky history.
@@ -198,9 +198,72 @@ static WINDOW unsigned int safe_boot(void)
         && (BANK->obr & usd_mask) == manual_wdt
         && (BANK->wrpr & upper_writes)
         && (revision == 1 || revision == 2)
-        && BOOT->extended == 0xfe
+        && BOOT->eopb0 == 0x01fe
         && !(BOOT->debug & pause_wdt)
         && BOOT->watchdog_owned == 0;
+}
+
+// One private attempt per boot. The retained mailbox grant is consumed
+// before any fallible planning. Rewriting it cannot rearm the BSS latch.
+static uint32_t attempted;
+static uint32_t pending_command;
+static uint32_t startup_clock;
+static uint32_t startup_last;
+static uint32_t startup_left;
+
+enum { startup_us = 100000 };
+
+static WINDOW unsigned int ready_to_plan(void)
+{
+    return safe_boot() && !claimed && at32f4_series == AT32F403A
+        && flash_kb == density_kib && FLASH_PAGE_SIZE == page_bytes
+        && (SYSCLK_MHZ == 144 || SYSCLK_MHZ == 216)
+        && (stk->ctrl & (STK_CTRL_CLKSOURCE | STK_CTRL_ENABLE)) == STK_CTRL_ENABLE
+        && stk->load == STK_MASK && BANK->cr == FLASH_CR_LOCK && !BANK->sr
+        && !(rcc->ahbenr & (RCC_AHBENR_DMA1EN | RCC_AHBENR_DMA2EN))
+        && !(rcc->apb1enr & RCC_APB1ENR_USBEN)
+        && !iwdg->sr && !iwdg->pr && iwdg->rlr == max_count;
+}
+
+WINDOW unsigned int mw_maintenance_take(volatile uint32_t *token, uint32_t command)
+{
+    uint32_t flags, grant;
+    IRQ_global_save(flags);
+    grant  = *token;
+    *token = 0;
+    cpu_sync();
+
+    if (attempted || !ready_to_plan()
+        || !((command == 2 && grant == (quiet | settings))
+             || ((command == 3 || command == 4) && grant == (quiet | journal)))) {
+        grant = 0;
+    }
+    attempted       = 1;
+    pending_command = grant ? command : 0;
+    if (grant) {
+        startup_clock = SYSCLK_MHZ;
+        startup_left  = stk_us(startup_us);
+        startup_last  = stk_now();
+    }
+    IRQ_global_restore(flags);
+    return grant;
+}
+
+// Account for wrap at each page boundary. An unchanged counter also
+// invalidates the attempt. No busy wait and no WDT refresh during planning.
+WINDOW unsigned int mw_maintenance_progress(void)
+{
+    uint32_t now = stk_now();
+    uint32_t elapsed = stk_diff(startup_last, now);
+
+    if (!pending_command || !elapsed || elapsed >= startup_left
+        || SYSCLK_MHZ != startup_clock || !ready_to_plan()) {
+        pending_command = 0;
+        return rejected;
+    }
+    startup_last  = now;
+    startup_left -= elapsed;
+    return 0;
 }
 
 static uint32_t admitted_page;
@@ -218,20 +281,17 @@ WINDOW unsigned int mw_maintenance_begin(uint32_t grant, uint32_t command,
              && destination >= journal_first && destination < routine_first)
         && !(command == 4 && grant == (quiet | journal)
              && destination >= routine_first && destination < journal_end)) {
+        pending_command = 0;
         IRQ_global_restore(flags);
         return rejected;
     }
-    if (!safe_boot() || at32f4_series != AT32F403A || flash_kb != density_kib
-        || FLASH_PAGE_SIZE != page_bytes
-        || (SYSCLK_MHZ != 144 && SYSCLK_MHZ != 216)
-        || (stk->ctrl & (STK_CTRL_CLKSOURCE | STK_CTRL_ENABLE)) != STK_CTRL_ENABLE
-        || stk->load != STK_MASK || BANK->cr != FLASH_CR_LOCK || BANK->sr
-        || claim(grant)) {
+    if (command != pending_command || mw_maintenance_progress() || claim(grant)) {
+        pending_command = 0;
         IRQ_global_restore(flags);
         return rejected;
     }
-
-    admitted_page = destination;
+    pending_command = 0;
+    admitted_page   = destination;
     // Start under the reset watchdog first. Never wait indefinitely for
     // prescaler synchronization with the controller unlocked.
     iwdg->kr = unlock_wdt;

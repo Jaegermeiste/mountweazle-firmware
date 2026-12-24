@@ -1189,3 +1189,80 @@ physical timing or a worst-case bound for every possible payload.
 Bound the preflight scan separately before relying on it in a live
 startup path. Keep the physical write hold until startup evidence,
 single-use handoff, independent recovery and hardware timing are proven.
+
+## Single-use maintenance startup
+
+2026-12-24 UTC · #27 and #28 · MW-SEC-01, MW-LOG-02, MW-CFG-01/02
+and MW-REL-02. Base `6f658cfc324c4041eb4f11f470b50e375b745bd1`
+and stock `e6396e9ca5fa8b58b8bfbb76805443cc215c339c`. The
+[controller review](#controller-and-recovery-review) covers the pinned
+AT32F403ACCT7 references. The changes affect the detached emulator only.
+
+### Handoff and clock limits
+
+* An exclusive caller supplies the mutable mailbox. SRAM code masks
+  interrupts, reads and clears the grant with a barrier and records
+  the attempt in zero-initialized state. Even a rejected command spends
+  this boot's opportunity. Replacing the token after a stale generation
+  fails. The token is a scheduling guard, not authentication.
+* Decode revision bits 6:4 from a simulated revision byte, including
+  unrelated bits on both supported masks, and require EOPB0 with its
+  inverse byte. Check watchdog ownership and configuration, clean
+  software reset, stopped DMA and USB clocks, protection, geometry,
+  SysTick and idle controller state before planning. Recheck at journal
+  page boundaries and under the interrupt mask before arming. Retain
+  the existing checks before every unlock. No reads from device UID
+  addresses or real flash-control writes are introduced.
+* The synthetic startup budget is 100 ms from acceptance through the
+  final planning sample. This engineering limit fits inside one 24-bit
+  SYSCLK/8 wrap at 144 and 216 MHz. It is independent of the operation
+  deadlines and watchdog interval. Subtract elapsed ticks across wrap.
+  A stopped counter, missed deadline or clock change invalidates planning.
+  The reader rejects a failed checkpoint before decoding another page.
+  A complete scan visits at most four critical or 41 routine pages.
+  Settings inspect two slots and sample again before watchdog startup.
+* Finite page counts bound the amount of work even with a broken
+  timer. A counter cannot detect a stall spanning an exact full wrap.
+  No watchdog is active during this scan. Reconcile sticky reset flags,
+  ownership and real startup timing before using a physical adapter.
+  Do not assume the per-boot latch or an unverified mailbox survives
+  reset. Exercise interruption on both sides of consumption separately.
+
+### Replay checks
+
+The journal replay checks one tick inside and exactly at the deadline,
+four cumulative 25 ms intervals, a stopped downcounter and USB clock
+activation during a scan. The USB change is rejected at sample three
+where it is injected. Initial DMA, USB, mixed reset flags and an invalid
+option inverse are also denied. After a stale request the same CPU
+retries with corrected data first without and then with a rewritten
+grant. Both attempts return rejected with no key, watchdog or media
+activity. The ordinary attached store retains its existing path.
+
+Use `bash mountweazle/quality/rust.sh check` and `probe_window.py
+--emulate` with `MW_STACK_REPORT`. The host gate passed 533 test
+executions and 39 formatting checks. Two additional instruction limits
+apply to the linked fixture. They are regression checks over the tested
+inputs, independent of injected elapsed time or oscillator accuracy.
+
+| Maximum measured Thumb instructions | Both builds | Regression limit |
+|---|---:|---:|
+| Entry through watchdog start | 1,334,236 | 1,600,000 |
+| One planning page | 30,966 | 40,000 |
+| Normal journal turn | 37,533 | 40,000 |
+
+| Private store link | Production | Debug | Change per build |
+|---|---:|---:|---:|
+| Application load / 131,072 B | 91,856 | 93,464 | +324 |
+| Lower SRAM / 32,768 B | 24,056 | 24,184 | +344 |
+| Maintenance stack / 4,096 B | 1,248 | 1,248 | −8 |
+
+All 18 ARM profiles passed, including 60 detached cases per build and
+ten cold and ten watchdog recovery boots per build. The largest complete
+successful transaction reached 3,000,475 instructions. Startup and poll
+stack peaks remain 2,108 and 1,000 bytes with a separate 1,024-byte
+handler reservation. No additional persistent page, endpoint or DMA
+channel is required. An extra production replay checked missing grants
+for all three commands, the 216 MHz deadline and a simulated clock
+change on sample three. The simulated clock source and watchdog ownership
+remain unverified on hardware. No physical operation was performed.

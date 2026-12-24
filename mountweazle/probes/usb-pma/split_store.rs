@@ -89,6 +89,8 @@ pub(super) struct Owner {
 
 unsafe extern "C" {
     fn mw_watchdog_reset() -> u32;
+    fn mw_maintenance_take(token: *mut u32, command: u32) -> u32;
+    fn mw_maintenance_progress() -> u32;
     fn mw_maintenance_begin(grant: u32, command: u32, destination: usize) -> u32;
     fn mw_maintenance_issue(bytes: *mut u8, length: usize, value: u32);
     fn mw_maintenance_exit(verified: u32) -> !;
@@ -311,11 +313,20 @@ fn destination(pages: &Pages, command: u32) -> Option<usize> {
     let start      = (layout.page(region, 0)? - STORE_BASE) / PAGE_BYTES;
     let ring       = pages.get(start..start + count)?;
     let (index, _) = mountweazle_core::persistence::destination(
-                         ring.iter().map(|page| page.as_slice()),
+                         ring.iter().map(|page| {
+                             // SAFETY: this private entry owns the scan counter. An empty
+                             // slice ends the scan with Error::Size before decoding a page.
+                             if unsafe { mw_maintenance_progress() } == 0 {
+                                 page.as_slice()
+                             } else {
+                                 &[]
+                             }
+                         }),
                          PAGE_BYTES,
                      )
                      .ok()?;
-    Some(start + index)
+    // SAFETY: close the final page interval before opening the store.
+    (unsafe { mw_maintenance_progress() } == 0).then_some(start + index)
 }
 
 #[unsafe(no_mangle)]
@@ -323,7 +334,7 @@ extern "C" fn mw_store_maintain(
     pages : &'static mut Pages,
     memory: &'static mut Memory,
     log   : &mut core::mem::MaybeUninit<ControllerLog>,
-    task  : &Maintenance,
+    task  : &mut Maintenance,
 ) -> u32 {
     const SETTINGS : u32   =  8;
     const JOURNAL  : u32   = 16;
@@ -331,13 +342,17 @@ extern "C" fn mw_store_maintain(
     // One complete ring search, one body and the launch/verify turns.
     const MAX_TURNS: usize = JOURNAL_LIMIT + PAGE_BYTES / 2 + 16;
 
+    // SAFETY: private startup owns the mailbox exclusively. The SRAM
+    // routine clears the grant synchronously and retains no pointer.
+    let grant = unsafe { mw_maintenance_take(&mut task.grant, task.command) };
+
     let owner = match task.command {
         2     => SETTINGS,
         3 | 4 => JOURNAL,
         _     => return REJECTED,
     };
 
-    if task.grant != (QUIET | owner) || !super::start_log(log) {
+    if grant != (QUIET | owner) || !super::start_log(log) {
         return REJECTED;
     }
 
@@ -384,7 +399,7 @@ extern "C" fn mw_store_maintain(
 
     // SAFETY: this dedicated entry never attaches USB. A successful
     // claim owns the controller and IRQ mask through the terminal reset.
-    if unsafe { mw_maintenance_begin(task.grant, task.command, target) } != 0 {
+    if unsafe { mw_maintenance_begin(grant, task.command, target) } != 0 {
         return REJECTED;
     }
 

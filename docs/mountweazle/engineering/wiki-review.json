@@ -1,12 +1,12 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-24 · #52 reviewed detached admission, protected pages and simulated reset faults against hardware setup and backup guidance. No new user command, physical write support or changes to the local guide drafts.",
+  "review": "2026-12-24 · #52 reviewed single-use handoff and bounded startup replay against hardware setup and backup guidance. No new user command, physical write support or changes to the local guide drafts.",
   "reviewed": {
     "artwork": "bda08df1d435747f2b2635a0729b49d41055b45b0c28782e94e590afa62bd848",
-    "engineering": "75e0e67fc878bfc2d866d005bbe1e97e82f3ebe03b28d16fd40030493e6b1b7b",
+    "engineering": "3907e0bec4a6f768fef3454edbd5c20b68cae2f267cc909f43da662236c35c55",
     "firmware": "8e9ec95c96e9a4956cb7196c875cf98ed0cde067c64c8347e4243157625d6944",
     "project and support": "8e24b53c2d5697062bad4a3f904adc2f568e03baed5efad50798df6e45d7c149",
-    "tools and delivery": "1a705c2932228e428266552b04dae571c539a486e6cd3dc20c62c3e595eae879",
+    "tools and delivery": "2c6332fb8f3cf38a49c055a5ee24d81a6f7cec55d5770e7620aa335535bf1444",
     "wiki": "ded6bc0a3078acd653a69e6ec1d8bc2c94809805"
   },
   "media": {
