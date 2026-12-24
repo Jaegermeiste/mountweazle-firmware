@@ -960,3 +960,98 @@ fn repeated_usb_reconfiguration_keeps_history_and_limits_journal_pressure() {
 
 #[path = "support/shared_store.rs"]
 mod shared_store;
+
+#[test]
+fn discovery_yields_with_no_launch_and_critical_preempts_before_freeze() {
+    use mountweazle_core::retained::{REPORT_BYTES, Retained};
+    let mut owner = pools();
+    let mut nor   = Nor {
+        incremental: true,
+        ..Nor::default()
+    };
+    let mut scratch = [0; PAGE_BYTES];
+    let mut report  = [0; REPORT_BYTES];
+    assert_eq!(owner.enqueue(event(Kind::BotReset, 1), &FILTER), Some(true));
+    assert_eq!(
+        owner.poll(0, true, &mut nor, &mut scratch),
+        Ok(Some((Pool::Routine, State::Pending)))
+    );
+    assert_eq!(owner.poll(1, false, &mut nor, &mut scratch), Ok(None));
+    assert_eq!(nor.reads.get(),                              1);
+    assert_eq!(owner.crash_snapshot(&nor, &mut report),      Err(Error::Busy));
+    assert_eq!(
+        owner.archive_crash(&Retained::empty(), &nor, &mut report),
+        Err(Error::Busy)
+    );
+    assert_eq!(
+        owner.enqueue(event(Kind::UsbControllerFault, 2), &FILTER),
+        Some(true)
+    );
+
+    // Two critical pages, then a separate batch preparation turn.
+    for tick in 2..5 {
+        assert_eq!(
+            owner.poll(tick, true, &mut nor, &mut scratch),
+            Ok(Some((Pool::Critical, State::Pending)))
+        );
+        assert!(nor.starts.is_empty());
+    }
+
+    assert_eq!(nor.reads.get(), 3);
+
+    for tick in 5..9 {
+        owner.poll(tick, true, &mut nor, &mut scratch).unwrap();
+    }
+
+    assert_eq!(nor.starts[0], (0, Operation::ProgramBody));
+    let reads = nor.reads.get();
+
+    for tick in 9..13 {
+        assert_eq!(
+            owner.poll(tick, true, &mut nor, &mut scratch),
+            Ok(Some((Pool::Routine, State::Pending)))
+        );
+        assert_eq!(nor.reads.get(), reads + tick as usize - 8);
+    }
+
+    for tick in 13..18 {
+        owner.poll(tick, true, &mut nor, &mut scratch).unwrap();
+    }
+
+    assert_eq!(owner.diagnostic_state(), State::Idle);
+    assert_eq!(nor.starts[2],            (CRITICAL_PAGES, Operation::ProgramBody));
+}
+
+#[test]
+fn late_conflict_discards_scan_without_losing_queue_or_overwriting_history() {
+    let mut owner = pools();
+    let mut nor   = Nor {
+        incremental: true,
+        ..Nor::default()
+    };
+    let mut scratch = [0; PAGE_BYTES];
+    owner.enqueue(event(Kind::BotReset, 1), &FILTER);
+
+    for page in &mut nor.pages[CRITICAL_PAGES..] {
+        record::prepare(page, Store::Events, 1, &[]).unwrap();
+        page[PAGE_BYTES - MARKER_BYTES..].fill(0);
+    }
+
+    nor.pages[3].fill(0xff);
+    nor.pages[4].fill(0xff);
+
+    for tick in 0..3 {
+        owner.poll(tick, true, &mut nor, &mut scratch).unwrap();
+    }
+
+    assert_eq!(
+        owner.poll(3, true, &mut nor, &mut scratch),
+        Err(Error::Damaged)
+    );
+    assert!(nor.starts.is_empty());
+    assert_eq!(owner.diagnostic_state(), State::Pending);
+    nor.pages[5].fill(0xff);
+    owner.poll(4, true, &mut nor, &mut scratch).unwrap();
+    assert_eq!(nor.reads.get(), 5);
+    assert!(nor.starts.is_empty());
+}

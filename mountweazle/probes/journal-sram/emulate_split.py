@@ -39,10 +39,11 @@ def verify_split(build, app, linked, base, capacity, ram, ram_bytes, *, writable
         assert base < linked[name] < base + len(image)
     peaks = {}
     saved = bytearray() if "mw_store_poll" in linked else None
-    for selector in ((0,) if writable else (2, 0, 1)):
+    selectors = (2, 0, 1, 3) if saved is not None else (2, 0, 1)
+    for selector in ((0,) if writable else selectors):
         profile = Profile(linked["_thread_stacktop"], run("arm-none-eabi-nm", "-nC", app / "services.elf"))
         exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, profile, writable, diagnostic_ram, saved)
-        protocol = ("scsi", "ufi", "cdc-only")[selector]
+        protocol = ("scsi", "ufi", "cdc-only", "full")[selector]
         if saved is not None:
             protocol = "store-" + protocol
         profile.report(build, "diagnostic-ram" if diagnostic_ram else "scsi-ram" if writable else protocol)
@@ -528,8 +529,17 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, pro
             turn(BOTH, FIRST_IN | SECOND_IN)
             turn(BOTH, FIRST_OUT | SECOND_OUT)
 
-        emulate_store.replay(cpu, lambda *args: call("mw_store_poll", state, log, *args),
-                             selector, saved, store_usb)
+        def store_turn(command, mailbox, journal):
+            role = "journal" if journal else "settings"
+            result = call("mw_store_poll", state, log, command, mailbox, workload=role)
+            if journal:
+                assert instructions <= emulate_store.JOURNAL_LIMIT, instructions
+            return result
+
+        def advance_clock(seconds):
+            assert call("mw_split_tick", state, log, seconds) == 1
+
+        emulate_store.replay(cpu, store_turn, selector, saved, store_usb, advance_clock)
         assert cpu.mem_read(end, 5) == b"GUARD"
         if not ufi:
             return

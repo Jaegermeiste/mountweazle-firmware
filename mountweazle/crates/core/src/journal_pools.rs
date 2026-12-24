@@ -5,11 +5,17 @@ use crate::{
     events::{Event, Filter, Severity},
     flash_layout::rings_fit,
     flash_service::{Completion, Fault, Flash, Operation, Service, State},
-    persistence::Error,
+    persistence::{Error, RingScan},
 };
 use core::num::NonZeroU32;
 
 pub trait JournalFlash: Flash {
+    /// Foreground adapters with exclusive page ownership across turns can
+    /// yield after each page. Snapshot-only adapters finish in one borrow.
+    fn yield_after_page(&self) -> bool {
+        false
+    }
+
     /// Number of whole pages in the dedicated journal reservation.
     fn page_count(&self) -> usize;
 }
@@ -61,6 +67,7 @@ pub struct JournalPools<
     critical   : Service<QUEUE_DEPTH, PAGE_BYTES>,
     routine    : Service<QUEUE_DEPTH, PAGE_BYTES>,
     active     : Option<Pool>,
+    scan       : Option<(Pool, RingScan)>,
     quarantined: Option<Fault>,
 }
 
@@ -84,6 +91,7 @@ impl<
             critical   : Service::new(timeout_ticks, retry_limit),
             routine    : Service::new(timeout_ticks, retry_limit),
             active     : None,
+            scan       : None,
             quarantined: None,
         })
     }
@@ -101,7 +109,7 @@ impl<
             return Err(Error::Unavailable);
         }
 
-        if self.active.is_some() {
+        if self.active.is_some() || self.scan.is_some() {
             return Err(Error::Busy);
         }
 
@@ -146,7 +154,7 @@ impl<
             return Err(Error::Unavailable);
         }
 
-        if self.active.is_some() {
+        if self.active.is_some() || self.scan.is_some() {
             return Err(Error::Busy);
         }
 
@@ -285,9 +293,6 @@ impl<
                     return Ok(None);
                 };
 
-                // Keep the idle backend borrowed across one scan. Avoid a
-                // stack table of two machine words per page and share the
-                // same scan for both pools regardless of their lengths.
                 let (service, page_range) = match pool {
                     Pool::Critical => (&mut self.critical, 0..CRITICAL_PAGES),
 
@@ -297,6 +302,28 @@ impl<
                     ),
                 };
 
+                if backend.yield_after_page() {
+                    // A newly arrived critical batch preempts routine discovery.
+                    // Restart the discarded scan after the critical write.
+                    let mut scan = self
+                                       .scan
+                                       .take()
+                                       .filter(|(owner, _)| *owner == pool)
+                                       .map_or_else(RingScan::new, |(_, cursor)| cursor);
+
+                    if scan.index < page_range.len() {
+                        let page = backend.page(page_range.start + scan.index);
+                        scan.observe(page, page_range.len(), PAGE_BYTES)?;
+                        self.scan = Some((pool, scan));
+                    } else {
+                        service.begin_at(scan.finish(page_range.len())?, scratch)?;
+                        self.active = Some(pool);
+                    }
+
+                    return Ok(Some((pool, State::Pending)));
+                }
+
+                self.scan = None;
                 service.begin_iter(
                     page_range.map(|page_index| backend.page(page_index)),
                     scratch,

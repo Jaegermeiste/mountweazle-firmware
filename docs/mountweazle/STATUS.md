@@ -143,6 +143,11 @@ Both Thumb profiles retained the current settings while saving and activated
 the new generation on a fresh simulated boot. The simulated controller
 serialized both rings and settings. No hardware was involved.
 
+2026-12-24 UTC · #27 · [Full-ring journal latency](engineering/M1_FLASH_HEADROOM.md#full-ring-foreground-latency).
+The simulated ARM controller checks one page per turn. Both storage
+interfaces progressed between journal turns. The instruction budget covers
+normal foreground journal work. Physical flash timing remains open.
+
 ### M1 remaining work and operator time · 2026-12-24 UTC
 
 [M1 acceptance](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11#issuecomment-8013345116)
@@ -187,7 +192,8 @@ take longer per task. Issue estimates are independent judgments. Record
 scope changes separately before revising this baseline.
 
 No further cable changes or elevation are scheduled for the current
-SRAM plan. Next, measure full-ring scans and bound storage work per turn. If a live Flux
+SRAM plan. Next, profile settings validation and readback separately.
+If a live Flux
 comparison is needed, budget one additional connection and safe eject.
 Two further subtasks (#27 and #28) may require
 operator power cycling with USB already disconnected. Any flash work

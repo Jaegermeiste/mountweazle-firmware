@@ -94,6 +94,10 @@ impl Flash for View<'_> {
 }
 
 impl JournalFlash for View<'_> {
+    fn yield_after_page(&self) -> bool {
+        true
+    }
+
     fn page_count(&self) -> usize {
         JOURNAL_LIMIT
     }

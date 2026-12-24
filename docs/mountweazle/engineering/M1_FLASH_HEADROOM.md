@@ -375,3 +375,61 @@ full-ring scans and bound maintenance latency before enabling writes
 alongside live USB. The writable diagnostic editor fixture is separate.
 Real controller access, editor submission, rollback and physical
 power-loss qualification remain open.
+
+## Full-ring foreground latency
+
+2026-12-24 UTC · #27 · MW-LOG-02 · ADR-015. Use the same emulator command
+as above. The workflow retains `prod-store-full.json` and
+`debug-store-full.json` alongside the empty-ring runs.
+
+On `6ccbf41` the foreground validated the entire ring, prepared a new
+image and submitted the first operation before returning to USB.
+An instrumented production replay with valid 2,048-byte pages took
+697,104 Thumb instructions for the four-page critical ring and 5,843,882
+for the 41-page routine ring. The previous empty-ring maximum of 460,644
+was a settings measurement. It did not exercise this cost.
+
+The split controller keeps ownership across turns. Discovery now reads
+at most one page per turn. Only the cursor and generation checks persist.
+Batch preparation gets a separate turn after every page passes. Existing
+launch and completion turns then advance the controller. A closed window
+pauses discovery. A critical arrival can interrupt routine discovery.
+Routine discovery starts again from page zero after the critical batch.
+Once preparation completes, the chosen batch owns the controller through
+readback. Snapshot callers without a stable cross-turn lease still scan
+synchronously. Crash archival and snapshot export are outside this budget.
+
+The full-ring fixture seeds generations 1–4 and 1–41 and checks that
+rotation replaces only the oldest pages with generations 5 and 42.
+The logger admits one critical and 31 routine events, including 30
+additional arrivals one synthetic minute apart. A 32-entry queue reserves
+one place for a critical fault. The replay checks both payload lengths,
+checksums, markers and every other page. Both USB storage channels must
+answer INQUIRY between successive journal turns. Host tests also cover
+a late conflicting generation, critical preemption and closed windows.
+
+| Work | Empty rings | Full rings |
+|---|---:|---:|
+| Page inspections | 45 | 45 |
+| Batch preparations | 2 | 2 |
+| Launch and completion turns | 8 | 12 |
+| Total journal turns | 55 | 59 |
+| Peak Thumb instructions per journal turn | 140,206 | 140,894 |
+
+With one event in each queue, the full-ring replay peaked at 140,192
+instructions. With the routine queue at its admission limit the maximum
+rose to 140,894, still 97.6% below the original single-event routine peak.
+These comparisons measure the longest individual turn. The foreground
+still performs all 45 page checks. Settings peaked separately at 460,646
+instructions. The storage entry used at most 1,064 thread stack bytes.
+The production and debug store links used 87,096 and 88,704 image bytes
+and 22,400 and 22,528 lower SRAM bytes respectively, an increase of
+104 image bytes and 24 lower SRAM bytes each over the prior store links.
+The smallest passing 48 KiB debug comparison retained 84 bytes of headroom.
+
+The regression ceiling of 160,000 Thumb instructions per journal turn
+allows one page checksum plus bookkeeping. It would catch a return to
+two full checksums per turn. The fixed turn counts assume open windows,
+the modeled completion schedule and no new critical preemption or retries.
+Sustained critical arrivals can delay routine completion. These measurements
+do not bound hardware busy times, IRQ latency or the entire foreground loop.

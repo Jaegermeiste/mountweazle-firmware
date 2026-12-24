@@ -181,13 +181,42 @@ pub(crate) fn destination<'p>(
         return Err(Error::Size);
     }
 
-    let mut oldest_generation = u32::MAX;
-    let mut ring_origin       = None;
-    let mut newest_generation = 0;
-    let mut next_page         = 0;
-    let mut first_erased_page = None;
+    let mut scan = RingScan::new();
 
-    for (index, page) in pages.enumerate() {
+    for page in pages {
+        scan.observe(page, page_count, page_bytes)?;
+    }
+
+    scan.finish(page_count)
+}
+
+/// Only generation metadata survives a yield. Never retain a borrowed page.
+pub(crate) struct RingScan {
+    pub(crate) index            : usize,
+               oldest_generation: u32,
+               newest_generation: u32,
+               ring_origin      : usize,
+    // First erased page until a valid record defines the successor.
+               next_page        : Option<usize>,
+}
+
+impl RingScan {
+    pub(crate) fn new() -> Self {
+        Self {
+            index            : 0,
+            oldest_generation: u32::MAX,
+            newest_generation: 0,
+            ring_origin      : 0,
+            next_page        : None,
+        }
+    }
+
+    pub(crate) fn observe(
+        &mut self,
+        page      : &[u8],
+        page_count: usize,
+        page_bytes: usize,
+    ) -> Result<(), Error> {
         if page.len() != page_bytes {
             return Err(Error::Size);
         }
@@ -196,39 +225,40 @@ pub(crate) fn destination<'p>(
             // Every surviving generation must map to one distinct position
             // in the same circular sequence, including after a torn erase.
             let generation_offset =
-                (index + page_count - record.generation as usize % page_count) % page_count;
+                (self.index + page_count - record.generation as usize % page_count) % page_count;
 
-            if ring_origin.is_some_and(|first| first != generation_offset) {
+            if self.newest_generation != 0 && self.ring_origin != generation_offset {
                 return Err(Error::Damaged);
             }
 
-            ring_origin       = Some(generation_offset);
-            oldest_generation = oldest_generation.min(record.generation);
+            self.ring_origin       = generation_offset;
+            self.oldest_generation = self.oldest_generation.min(record.generation);
 
-            if record.generation > newest_generation {
-                newest_generation = record.generation;
-                next_page         = (index + 1) % page_count;
+            if record.generation > self.newest_generation {
+                self.newest_generation = record.generation;
+                self.next_page         = Some((self.index + 1) % page_count);
             }
-        } else if newest_generation == 0
-            && first_erased_page.is_none()
-            && page.iter().all(|&byte| byte == 0xff)
-        {
-            first_erased_page = Some(index);
+        } else if self.next_page.is_none() && page.iter().all(|&byte| byte == 0xff) {
+            self.next_page = Some(self.index);
         }
+
+        self.index += 1;
+        Ok(())
     }
 
-    if newest_generation != 0 && (newest_generation - oldest_generation) as usize >= page_count {
-        return Err(Error::Damaged);
-    }
+    pub(crate) fn finish(self, page_count: usize) -> Result<(usize, u32), Error> {
+        if     self.newest_generation                                     != 0
+            && (self.newest_generation - self.oldest_generation) as usize >= page_count
+        {
+            return Err(Error::Damaged);
+        }
 
-    if newest_generation == 0 {
-        next_page = first_erased_page.ok_or(Error::Damaged)?;
+        let generation = self
+                             .newest_generation
+                             .checked_add(1)
+                             .ok_or(Error::FullGeneration)?;
+        Ok((self.next_page.ok_or(Error::Damaged)?, generation))
     }
-
-    let generation = newest_generation
-                         .checked_add(1)
-                         .ok_or(Error::FullGeneration)?;
-    Ok((next_page, generation))
 }
 
 fn scan<'a, 'p, const QUEUE_DEPTH: usize>(
@@ -237,11 +267,19 @@ fn scan<'a, 'p, const QUEUE_DEPTH: usize>(
     payload: &mut [u8],
     image  : &'a mut [u8],
 ) -> Result<(Write<'a>, usize), Error> {
-    let (next, generation) = destination(pages, image.len())?;
-    let capacity           = payload
-                                 .len()
-                                 .min(image.len() - (record::PAGE_BYTES - record::MAX_PAYLOAD));
-    let count              = encode_batch(queue, &mut payload[..capacity]);
+    encode_at(destination(pages, image.len())?, queue, payload, image)
+}
+
+fn encode_at<'a, const QUEUE_DEPTH: usize>(
+    (next, generation): (usize, u32),
+    queue             : &Queue<QUEUE_DEPTH>,
+    payload           : &mut [u8],
+    image             : &'a mut [u8],
+) -> Result<(Write<'a>, usize), Error> {
+    let capacity = payload
+                       .len()
+                       .min(image.len() - (record::PAGE_BYTES - record::MAX_PAYLOAD));
+    let count    = encode_batch(queue, &mut payload[..capacity]);
 
     if count == 0 {
         return Err(Error::Empty);
@@ -322,7 +360,16 @@ impl<const QUEUE_DEPTH: usize, const PAGE_BYTES: usize> JournalWriter<QUEUE_DEPT
             return Err(Error::Busy);
         }
 
-        let (write, count) = scan(pages, &self.queue, scratch, &mut self.image)?;
+        self.begin_at(destination(pages, PAGE_BYTES)?, scratch)
+    }
+
+    // Called only for an idle writer after every page has been inspected.
+    pub(crate) fn begin_at(
+        &mut self,
+        target : (usize, u32),
+        scratch: &mut [u8],
+    ) -> Result<(), Error> {
+        let (write, count) = encode_at(target, &self.queue, scratch, &mut self.image)?;
         self.pending = Some(Pending {
                            index     : write.index,
                            generation: write.generation,

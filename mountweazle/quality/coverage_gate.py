@@ -20,7 +20,7 @@ LIMITS = {
     "foreground.rs": (1, 1),
     "journal_pools.rs": (1, 7),
     "native_usb.rs": (0, 10),
-    "persistence.rs": (5, 10),
+    "persistence.rs": (2, 5),
     "record.rs": (0, 2),
     "retained.rs": (0, 7),
     "settings.rs": (2, 2),
@@ -35,7 +35,7 @@ REVIEWED = {
     ("bulk_io.rs", 280, "Kind::Out => Err(Error::WrongPhase),"),
     ("composite.rs", 246, "return None;"),
     ("diagnostic_fat.rs", 529, "return Err(Error::Corrupt);"),
-    ("flash_service.rs", 240, "self.failed(Fault::Readback);"),
+    ("flash_service.rs", 250, "self.failed(Fault::Readback);"),
     ("foreground.rs", 85, "return Err(Error::Stale);"),
     ("transport.rs", 203, "_                         => return Err(Error::WrongPhase),"),
 }

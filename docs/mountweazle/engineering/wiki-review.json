@@ -1,12 +1,12 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-24 · #52 reviewed the ARM emulator integration of settings activation and serialized journal writes. No change to stock firmware, public hardware setup or supported user workflow.",
+  "review": "2026-12-24 · #52 reviewed incremental journal scans, full-ring ARM replay and instruction checks. No change to stock firmware, public hardware setup or supported user workflow.",
   "reviewed": {
     "artwork": "bda08df1d435747f2b2635a0729b49d41055b45b0c28782e94e590afa62bd848",
-    "engineering": "03420e0baf307f0b98f6a9f40022baec3c5dffbdec13e0ae1d7492631795513f",
-    "firmware": "179afcfe35f4a32ef3ce4bad3e9154508b186f7f31ee13e61915151bcc3f7a50",
+    "engineering": "827e1e541482943d8b9264520552413a28c734a7c7556ecb9111397c114eabb5",
+    "firmware": "12fed112bb81433227b5586247c9c72140733d0335ca21d09a201411e0ea1458",
     "project and support": "8e24b53c2d5697062bad4a3f904adc2f568e03baed5efad50798df6e45d7c149",
-    "tools and delivery": "babc9dc831300852009859a24055384771a9606a2e1ec2cbbed7c06138e31eb5",
+    "tools and delivery": "63c291161ed225eee2a30e84bdfc38dc408674730e00d1cf3bf628f2990f2c03",
     "wiki": "ded6bc0a3078acd653a69e6ec1d8bc2c94809805"
   },
   "media": {

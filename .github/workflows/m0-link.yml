@@ -71,7 +71,7 @@ jobs:
           export MW_STACK_REPORT="$RUNNER_TEMP/m1-stacks"
           "$emu/bin/python" -Bu "$probe/probe_window.py" --emulate 2>&1 | tee "$RUNNER_TEMP/m1-thumb.log"
           for profile in prod debug; do
-            for protocol in cdc-only scsi ufi scsi-ram diagnostic-ram store-scsi store-ufi store-cdc-only; do
+            for protocol in cdc-only scsi ufi scsi-ram diagnostic-ram store-scsi store-ufi store-cdc-only store-full; do
               test -s "$MW_STACK_REPORT/$profile-$protocol.json"
             done
           done
