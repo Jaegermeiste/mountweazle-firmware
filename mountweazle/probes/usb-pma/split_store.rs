@@ -491,8 +491,9 @@ extern "C" fn mw_store_maintain(
 
     // SAFETY: the emulator writes this initialized C object before issuing
     // the one-shot offer. The issuer and planner only read it until reset.
-    let plan     = unsafe { &*(&raw const mw_boot_plan) };
-    let settings = owner & SETTINGS != 0;
+    let raw_plan = &raw const mw_boot_plan;
+    let plan     =  unsafe { &*raw_plan };
+    let settings =  owner & SETTINGS != 0;
 
     if !plan.matches(task, settings) || !super::start_log(log, plan.boot_id) {
         return REJECTED;
