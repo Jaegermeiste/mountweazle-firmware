@@ -1,6 +1,6 @@
 # Status and evidence ledger
 
-Updated 2026-12-23. Requirements Baseline 1.0 was approved 2026-12-10. The owner accepted the M0 software feasibility gate. M1 host-side transport work has started. The GitHub M0 milestone is closed with all eight items complete. Thirteen open destination issues retain the outstanding qualification work. [Closeout and verification checklists](https://github.com/Jaegermeiste/mountweazle-firmware/issues/2#issuecomment-7712565279) User-reported stock flux reads on GW A/B remain preliminary.
+Updated 2026-12-24. Requirements Baseline 1.0 was approved 2026-12-10. The owner accepted the M0 software feasibility gate. M1 is in durable storage qualification. The GitHub M0 milestone is closed with all eight items complete. Thirteen open destination issues retain the outstanding qualification work. [Closeout and verification checklists](https://github.com/Jaegermeiste/mountweazle-firmware/issues/2#issuecomment-7712565279) User-reported stock flux reads on GW A/B remain preliminary.
 
 ## M0 — Baseline and feasibility
 
@@ -239,7 +239,12 @@ commit when the owner is idle and activate on the next boot.
 
 The local #52 drafts cover settings, error recovery and backups with four
 illustrations. Review these against the supported build before publication.
-For #11, reconcile the durable results with #26 and #29 before exit review.
+
+2026-12-24 UTC · [#11 exit review for #27 and #28](engineering/M1_BENCH_READINESS.md#m1-exit-review-for-durable-storage).
+All 15 M1 tests are mapped. The detached adapter can replace an active
+settings set but cannot provision blank slots. Target persistence,
+integrated #26 recovery and owner review remain open. Keep #29 pending
+#26 and verify the guide against the supported build before M1 exit.
 
 ### M1 remaining work and operator time · 2026-12-24 UTC
 
@@ -285,8 +290,8 @@ take longer per task. Issue estimates are independent judgments. Record
 scope changes separately before revising this baseline.
 
 No further cable changes or elevation are scheduled for the current
-SRAM plan. Next, reconcile the remaining #27 and #28 durable target checks with
-the #11 exit evidence before authorizing any physical writes. If a live Flux comparison
+SRAM plan. Next, define and test first installation in emulation, keeping damaged
+settings separate from an erased store. If a live Flux comparison
 is needed, budget one additional connection and safe eject.
 Two further subtasks (#27 and #28) may require
 operator power cycling with USB already disconnected. Any flash work

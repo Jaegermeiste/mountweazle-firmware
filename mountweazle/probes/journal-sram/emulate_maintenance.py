@@ -149,6 +149,8 @@ def verify_maintenance(image, linked, profile, siblings):
                     cpu.mem_write(NOR + PAGE, committed(SCSI, 2))
             else:
                 pages, point = resume
+                if point in ("blank", "uncommitted"):
+                    expected = 0
                 boot_id = 4 if point == "exhausted" else 3
                 start(cpu, 1, pages)
                 last_generation = point == "last-generation"
@@ -457,6 +459,10 @@ def verify_maintenance(image, linked, profile, siblings):
         page = after[target - NOR:target - NOR + PAGE]
         assert after[:target - NOR] == before[:target - NOR]
         assert after[target - NOR + PAGE:] == before[target - NOR + PAGE:]
+        if fault == "no-active-set":
+            # A fresh grant cannot choose a destination without a trusted slot.
+            assert samples == 1 and not (launches or requested or expired), point
+            assert cpu.mem_read(CTRL, 4) == WORD.pack(LOCK)
         if fault == "history":
             # One startup sample and one per page. Reach the decision after
             # the last page, before watchdog startup or any controller key.
@@ -464,7 +470,7 @@ def verify_maintenance(image, linked, profile, siblings):
             assert not (armed or keys or launches or requested or expired), (command, point)
             assert before == after, (command, point)
             assert cpu.mem_read(CTRL, 4) == WORD.pack(LOCK)
-        if fault in REFUSED or fault in ("history", "retained", "wrong-command", "grant", "stale",
+        if fault in REFUSED or fault in ("no-active-set", "history", "retained", "wrong-command", "grant", "stale",
                                          "density", "geometry", "series", "source",
                                          "flags", "lock", "overflow", "wrong-pool", "stopped", "deadline",
                                          "cumulative", "mid-scan"):
@@ -522,6 +528,19 @@ def verify_maintenance(image, linked, profile, siblings):
         trial(command)
         trial(command, "program")
     saved = trial(2)
+    # Hold the journal, staging and receipts constant. Compare a first
+    # installation with ordinary replacement and a conflicting pair.
+    blank = b"\xff" * PAGE
+    first = committed(SCSI, 1)
+    rest = saved[2 * PAGE:]
+    for name, slots in (
+        ("blank", blank * 2),
+        ("uncommitted", first[:-2] + b"\xff\xff" + blank),
+        ("conflict", first + committed(UFI, 1)),
+    ):
+        trial(2, "no-active-set", resume=(slots + rest, name))
+    trial(2, resume=(first + blank + rest, "single-active"))
+    print("Settings entry: three unsafe starts refused, one valid replacement passed")
     points = ("before-clear", "planning", "before-watchdog", "erased", "partial", "committed")
     for command in (2, 3, 4):
         for point in points:

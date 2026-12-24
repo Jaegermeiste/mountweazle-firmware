@@ -1,5 +1,156 @@
 # M1 bench readiness and remaining evidence
 
+## M1 exit review for durable storage
+
+2026-12-24 UTC · [#11](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11) ·
+[reviewed revision](https://github.com/Jaegermeiste/mountweazle-firmware/commit/06b4b1d8040929fc8418dc044d2b9645a5e50781)
+· ADR-011, ADR-012 and ADR-015.
+
+**Keep #11 open.** Windows classification has an accepted experimental
+result. The missing evidence is that the same device can recover its
+committed settings and journal, then rebuild diagnostics from those
+records. The Windows SRAM tests and the separate flash emulator each
+establish part of that behavior. Neither ran the combined path on
+persistent storage on the board.
+
+The [roadmap](../ROADMAP.md) requires no real floppy media for M1.
+The [test matrix](../TRACEABILITY.csv) explicitly calls for simulated
+power cuts in T-LOG-02. T-CFG-01 requires recovery and T-CFG-02 includes
+torn commits and restore. Neither specifies a number of physical cuts.
+The [owner review](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11#issuecomment-8013345116)
+keeps actual store integration open. A clean cold boot tests persistence.
+A deliberate interruption during programming tests a different failure
+and needs a separate decision. No write, restore or interruption is
+authorized by this review.
+
+### Evidence against the 15 M1 tests
+
+| Test | Evidence and disposition |
+|---|---|
+| T-USB-01 | #24 closed. [BOT cases and endpoint recovery](M1_SPLIT_USB.md#m1-bot-acceptance-review-and-integrated-timing-method) cover the M1 boundary. |
+| T-USB-02 | #29 experiment accepted. [Windows observations](M1_DIRECT_IDENTITY.md) include occupied letters, sleep and restart. Preserve the 1.2 MB format failure, generic fallback and UFI Code 28. Close after #26. |
+| T-USB-03 | #25 closed for private M1. [Concurrent traffic and Flux separation](M1_SPLIT_USB.md#cdc-fallback-and-flux-protocol-isolation) do not qualify every release command. |
+| T-USB-05 | Private identity only. Production authorization and collision review remain with [M6 #66](https://github.com/Jaegermeiste/mountweazle-firmware/issues/66). |
+| T-SCSI-01 | #24 closed. Retain the [command matrix](M1_COMMANDS.md) and the distinction between host traces and emulated paths. |
+| T-DIAG-01 | #26 SRAM scope accepted. Carry early status, logs and fallback forward. Do not claim the first identity tests used durable storage. |
+| T-DIAG-02 | Letterless, opt-in and disabled-volume recovery exercised. Check the recovered policy against the selected settings generation after restart. |
+| T-DIAG-03 | [Editor and staging](M1_DIAGNOSTIC_INTEGRATION.md#guarded-arm-staging-on-windows) passed in RAM. Check protected and mixed writes against the actual stores. |
+| T-DIAG-04 | [FAT regeneration](M1_DIAGNOSTIC_INTEGRATION.md#integrated-fat-repair-on-usb-reset) passed with synthetic snapshots. Repeat using recovered stores, including interruption and a recorded repair. |
+| T-DIAG-05 | Check generated files, errors, version and provenance against a single recovered snapshot. Distinguish later live CDC events. |
+| T-LOG-01 | #27 [registry, filtering and counters](M1_RETAINED_LOGGING.md) have software evidence. Compare known admitted and dropped events with the recovered record and displayed counters. |
+| T-LOG-02 | #27 [full rings](M1_FLASH_HEADROOM.md#full-ring-foreground-latency), [cuts](M1_FLASH_HEADROOM.md#journal-continuity-after-interruption) and [isolation](M1_FLASH_HEADROOM.md#journal-pool-isolation) passed offline. Target programming, readback and restart remain open. |
+| T-CFG-01 | #28 [editor activation and rollback](M1_FLASH_HEADROOM.md#editor-activation-and-rollback-under-interruption) passed in simulation. Verify last known-good behavior and reported validation errors through the target path. |
+| T-CFG-02 | #28 [schema conversion](M1_SCHEMA_2.md), [backup provenance](../../../mountweazle/crates/core/tests/snapshot.rs) and torn writes have offline evidence. Resolve first installation and verify recovery from an independently validated backup. |
+| T-SEC-01 | M1 input and ownership checks include malformed BOT traffic, invalid candidates and refused maintenance. Confirm target isolation and absence of unintended writes. Keep later media and Flux tests in their respective milestones. |
+
+### What still prevents a board trial
+
+1. **First settings record.** The [core replacement planner](../../../mountweazle/crates/core/src/persistence.rs)
+   distinguishes no generation from a stale generation. It checks that
+   both slots are erased before accepting a first record. The private
+   [detached adapter](../../../mountweazle/probes/usb-pma/split_store.rs)
+   requires a current record in `destination` and supplies `Some(expected)`.
+   A request for generation zero cannot provision empty slots. Define an
+   explicit first-install or verified import path. Keep a torn record,
+   conflicting generations and unknown contents distinct from a blank
+   device. Never infer permission to erase from failed recovery.
+2. **Physical ownership.** The detached fixture supplies synthetic pages,
+   clock samples and a trusted grant. Bind the one intended page to
+   independently read geometry and controller state. The detached commands
+   currently select settings or one of two synthetic journal events.
+   Foreground retained crash archival has separate coverage. Verify its
+   real path to a safe write window before crediting it as durable.
+3. **Recovery and timing.** Follow the [controller review](M1_FLASH_HEADROOM.md#controller-and-recovery-review)
+   and [recovery gate](M1_FLASH_HEADROOM.md#recovery-gate-before-any-physical-experiment).
+   Verify the actual SRAM call graph, stack and exception paths, clock,
+   watchdog ownership, reset flags, quiescent USB, DMA and drive outputs.
+   Check the pre-trial image and independently recoverable backups. The
+   shared protection group spans application and store pages. The current
+   three-wire debugger cannot assert reset. A stock bootloader entry
+   rehearsal does not prove restoration after damage to the boot path.
+   Stop on a mismatch or an unknown controller state.
+
+### First-installation evidence
+
+The local [detached ARM test](../../../mountweazle/probes/journal-sram/emulate_maintenance.py)
+uses the linked firmware from the reviewed revision. In the repository
+root with the CI emulator dependencies installed, run
+
+```sh
+export MW_STACK_REPORT="$(mktemp -d)"
+python3 -Bu mountweazle/probes/journal-sram/probe_window.py --emulate
+```
+
+Hold both rings, staging and receipts fixed and use the same valid schema 2
+candidate on four fresh CPUs per build. The table compares initial slot
+contents and expected outcomes. Generation zero is the caller's attempted
+empty-store value, not a valid committed generation.
+
+| Slot pair | Expected generation supplied | Expected result |
+|---|---:|---|
+| Both erased | 0 | Reject |
+| Complete body without a commit marker, second erased | 0 | Reject |
+| Different valid payloads at generation 1 | 1 | Reject |
+| Committed generation 1, second erased | 1 | Commit generation 2 to the second slot |
+
+Every rejection must return before watchdog arming or controller unlock
+with no erase, program or reset request. Compare all 55 pages. On success,
+compare the complete replacement page including CRC and marker and every
+byte outside it. This verifies the boundary of the existing replacement
+operation. It does not implement provisioning or assume that a stock
+board has an erased store.
+
+**Observed on 2026-12-24 UTC.** Codex ran this offline on Ubuntu 26.04.1
+LTS with Python 3.14.4, Unicorn 2.1.4, Rust 1.100.1 and Arm GCC 14.2.1.
+Production and debug matched all four rows. Each rejection left the
+controller locked and all 55 simulated pages unchanged. The positive
+control wrote only the inactive slot. Look for `Settings entry` once
+per build in the emulator output. The extra cases are local additions
+to the reviewed revision. No target operation took place.
+
+### Proposed shared evidence run after separate approvals
+
+Keep drives and physical media out. Group readback and restart evidence
+for [#27](https://github.com/Jaegermeiste/mountweazle-firmware/issues/27)
+and [#28](https://github.com/Jaegermeiste/mountweazle-firmware/issues/28).
+Keep each write independently authorized and bounded. Do not reconnect
+USB during detached maintenance. The following are pass conditions,
+not instructions to start a trial.
+
+| Evidence | Required observation |
+|---|---|
+| Before and after each authorized operation | Record board, build, exact page, reset cause, protection, old generation and full private readback digest. Once idle, compare every byte outside that page, verify body, CRC and final marker independently, and record busy intervals and watchdog outcome. No unexpected change, automatic replay or unlock on rejection. |
+| Journal and retained fault | Recover known critical and routine records in order. Check batching, priority, counters and archive retirement only after verified persistence. Distinguish a warm retained report from a cold read of an archived record. RAM alone is lost on power removal. |
+| Configuration | Reject malformed, incomplete and stale sets without changing active settings. Check a valid replacement stays inactive until startup. Verify restored values at a new local generation. A queued rejected event must return busy without taking ownership. |
+| Shared restart | Independently recover both settings slots and both rings from the same baseline. Verify the expected complete settings set and journal history. A watchdog or uncertain reset must inhibit a subsequent write. Retain old and new hashes and cause flags before any retry. |
+| Diagnostic integration | Compare active settings, event and crash snapshots with the recovered records. Exercise safe FAT corruption and interrupted regeneration on disposable staging. Verify the repair event, protected files, errors, provenance and CDC fallback. Account for intentional new events separately from preserved history. |
+
+Use the [test plan record](../TEST_PLAN.md) for each row, including
+test IDs, operator, exact SHA, toolchain, OS, expected and observed
+results, redacted logs and disposition. Keep dumps outside Git. A
+failure or unexplained delta stops the run. No speculative recovery
+write or automatic retry is part of this plan.
+
+### Closure order
+
+* Record separate outcomes for #27 and #28 from the same evidence set.
+  If an actual power interruption remains untested, list that limitation
+  for explicit owner review. Do not sign off on physical brownout behavior
+  from a prefix simulation or a clean power cycle.
+* Complete [#26 integration](https://github.com/Jaegermeiste/mountweazle-firmware/issues/26#issuecomment-8013327114),
+  then apply the [#29 disposition](https://github.com/Jaegermeiste/mountweazle-firmware/issues/29#issuecomment-8013328426).
+  Reopen identity testing only where the integrated behavior changes.
+* Walk through [#52](https://github.com/Jaegermeiste/mountweazle-firmware/issues/52)
+  against the supported build. Record settings, defaults, errors,
+  activation, rollback, recovery and wiki revision. Keep drafts local
+  pending approval. This is a companion review, not a sixth storage test.
+* Attach the final evidence and remaining limitations to #11 for owner
+  disposition before closing parent #3. The [five-subtask estimate](../STATUS.md#m1-remaining-work-and-operator-time--2026-12-24-utc)
+  includes integrated diagnostics in the evidence review. The checks
+  above break down that work without claiming additional completed gates.
+
+## Historical bench plan
+
 2026-12-20 · local changes to development base `67436f6f94fe144ba897999955704bb81d75b38b`.
 [Parent #3](https://github.com/Jaegermeiste/mountweazle-firmware/issues/3) ·
 [verification #11](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11) ·
