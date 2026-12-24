@@ -274,7 +274,10 @@ def measure_services(root, app, make, profile, compare, emulate):
             for writable, diagnostic_ram, store in ((False, False, False), (True, False, False),
                                                     (True, True, False), (False, False, True)):
                 if store:
-                    extra[-1] += " -Wl,-u,mw_store_poll"
+                    build_busy = make.copy()
+                    build_busy[build_busy.index("window.elf")] = "busy.o"
+                    run(*build_busy, cwd=app)
+                    extra[-1] += " -Wl,-u,mw_store_poll busy.o"
                 script.write_text(template)
                 link_services(app, extra, profile, split_roots, accounted, upper, opt, "s",
                               helpers, writable=writable, diagnostic_ram=diagnostic_ram, store=store)
@@ -406,6 +409,11 @@ ASSERT(_thread_stacktop == _sbss, "stack painting overlaps BSS")
         raise RuntimeError(tuned.stderr + (app / "services.map").read_text()[-200:])
     load_headers(app / "services.elf")
     measured = symbols(app / "services.elf")
+    if store:
+        from emulate_busy import verify_busy
+        run("arm-none-eabi-objcopy", "--dump-section", ".window=busy.bin",
+            "services.elf", cwd=app)
+        verify_busy((app / "busy.bin").read_bytes(), measured)
     assert not set(QUEUE_COMPARISONS).intersection(measured)
     assert APP_BASE == measured["vector_table"]
     assert measured["_journal_load"] >= measured["_etext"]
@@ -578,7 +586,7 @@ if __name__ == "__main__":
         run("git", "archive", "-o", archive, STOCK, "--", "Makefile",
             "Rules.mk", "scripts", "inc", "src", cwd=REPO)
         run("tar", "-xf", archive, cwd=root)
-        for name in ("window.c", "adapter.c", "adapter.h", "pma_ep0.c"):
+        for name in ("window.c", "busy.c", "adapter.c", "adapter.h", "pma_ep0.c"):
             shutil.copyfile(HERE / name, root / "src" / name)
         run("cc", "-std=c99", "-Wall", "-Wextra", "-Werror", HERE / "upper_test.c",
             "-o", root / "upper-test")

@@ -1,12 +1,12 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-24 · #52 reviewed shared settings and journal programming in the synthetic ARM fixture. No new user command, physical write support or changes to the local guide drafts.",
+  "review": "2026-12-24 · #52 reviewed isolated SRAM busy-window timing and interrupt checks. No new user command, physical write support or changes to the local guide drafts.",
   "reviewed": {
     "artwork": "bda08df1d435747f2b2635a0729b49d41055b45b0c28782e94e590afa62bd848",
-    "engineering": "71db1c29031d4bcfa08c66a1593fe22d97cd7d2f94db23f43809942d21189f3a",
+    "engineering": "c64db04f298e6fed0ba99b633e3f1461c4508a3d2cd1dc578404d5e06508fe1d",
     "firmware": "5c9fc3123d0b21bcfc054e8de003c35af5544c1b42d150732911aa2cd68ed3ae",
     "project and support": "8e24b53c2d5697062bad4a3f904adc2f568e03baed5efad50798df6e45d7c149",
-    "tools and delivery": "f09b62b08fce666c4dd4d9f41225f7068a1639daf58a0647f0014c4f6d2b595f",
+    "tools and delivery": "c541948c6ee9f349e48347fcead7382b94128c383f9f0e328be7a16824a6bc2b",
     "wiki": "ded6bc0a3078acd653a69e6ec1d8bc2c94809805"
   },
   "media": {

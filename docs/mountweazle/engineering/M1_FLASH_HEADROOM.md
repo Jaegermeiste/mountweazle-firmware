@@ -643,3 +643,58 @@ Measure the longest erase and halfword program, then budget the complete
 transaction and time spent waiting for safe windows. Keep writes disabled
 until the recovery plan, independent backups and target test are approved.
 No physical retention, endurance or power-loss result is inferred here.
+
+## Detached SRAM busy window
+
+2026-12-24 UTC · #27 and #28 · MW-LOG-02, MW-CFG-01/02 and MW-SEC-01.
+Base `5ddf61f2484b41d9429f5f187765da3cd9193d33`, pinned stock
+`e6396e9ca5fa8b58b8bfbb76805443cc215c339c`. Run
+`mountweazle/probes/journal-sram/probe_window.py --emulate` in the ARM
+test environment. Only the two synthetic store links include the additional
+routine. The Rust medium continues to use simulated NOR. This separate entry
+exercises the wait that a future medium primitive would need.
+
+The caller must already have exclusive ownership, detached USB, idle DMA,
+a copied window and a running 24-bit SysTick. The trial masks configurable
+interrupts and switches VTOR to the aligned SRAM table before inspecting
+status. NMI and HardFault retain the SRAM trap. The emulator checks their
+vector addresses. It does not inject exceptions. A unique NOP marks where
+the emulator begins supplying controller samples. There is no unlock,
+erase, program or status acknowledgement. The memory write hook allows
+only stack and vector-base writes.
+
+| Condition | Required result |
+|---|---|
+| Zero budget, stale completion or stale error | Reject before launch |
+| Already busy | Wait for idle and reject without launch |
+| Clean end of operation | Success strictly before both limits |
+| Error during polling, even transient | Latch failure through idle |
+| Missing completion | Reject even if busy clears |
+| Tick deadline, including exact equality, or exhausted sample budget | Fail even on late completion |
+| Busy stays set | Remain in SRAM with mask and vectors held |
+
+Both original PRIMASK states are exercised with application flash unmapped.
+The checks include SysTick wrap and a stopped counter. Each returning trace
+must finish within 256 Thumb instructions and 128 stack bytes. The stuck
+trace stops observation after 2,048 instructions. Those are regression
+limits for these traces. They provide no physical timing bound. Sample the
+counter at least once per wrap. Keep controller and time limits independent.
+
+Both production and debug passed 15 cases per initial interrupt mask.
+The three-sample success trace took 84 instructions with interrupts
+initially masked. Store images grew by 172 bytes to 89,576 and 91,184
+bytes respectively. Lower SRAM grew by 192 bytes after alignment to
+22,792 and 22,920 of 32,768 bytes. The original 48 KiB links exclude
+the new entry. Neither image was installed.
+
+### Recovery boundary
+
+The pinned stock watchdog runs inside `floppy_process` in
+`src/floppy.c`. It cannot run during a stuck wait. Before enabling a
+physical primitive, qualify independent recovery during flash busy, verify
+the reset path and preserve the previous committed page. A fault or missed
+deadline must prevent the next programming step. Check idle and read back
+the intended range before advancing. Never use this masked loop to service
+a mounted disk. Live USB requires a separately qualified service path or
+deferred persistence until detachment. No watchdog, target or USB state
+changes are authorized by this test.
