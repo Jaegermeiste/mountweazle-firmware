@@ -608,3 +608,16 @@ as a stress case. It does not imply 794 distinct host resets.
 All 82 tests passed with the five drive-sim modes above. LLVM recorded
 1,078/1,086 lines, 114/114 functions and 329/346 branch outcomes. The
 simulator still needs real mechanism timing and connector validation.
+
+## Boot-relative journal timestamps
+
+The #33 simulation projects a health stamp into the version 1 event
+record. Boot and sequence must fit their fields, and the conversion from
+milliseconds to microseconds must fit without wrapping. UTC stays in
+the health snapshot. Changing or withdrawing a wall-clock estimate leaves
+the ordering of journal records independent of that estimate.
+
+The two-boot test compares the exact event bytes and reads the older
+boot back from simulated storage. A synchronization for another boot is
+rejected. The suite now has 84 tests. Hardware clock accuracy and
+retention through loss of power remain outside this simulation.

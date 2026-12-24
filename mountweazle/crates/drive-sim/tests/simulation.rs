@@ -2826,3 +2826,79 @@ fn repeated_bus_resets_retire_both_roles_even_with_same_deadline() {
     );
     assert_eq!(sim.motion(1).unwrap().steps, 0);
 }
+
+#[test]
+fn reboot_preserves_relative_event_order_without_inheriting_host_time() {
+    use journal_nor::{CRITICAL_PAGES, FILTER, Nor, pools};
+    use mountweazle_core::{
+        events::Kind,
+        flash_service::State,
+        record::{PAGE_BYTES, Store, inspect},
+    };
+    let mut nor = Nor::default();
+    let mut scratch = [0; PAGE_BYTES];
+    for boot in [21u32, 22] {
+        let id = Identity {
+            controller: 17,
+            boot: boot.into(),
+            attach: 1,
+            mechanism: 3,
+            media_session: Some(71),
+        };
+        let mut timeline = Timeline::default();
+        let mut log = pools();
+        let mut expected = Vec::new();
+        for (sequence, ms, wall) in [
+            (1u32, 0u64, None),
+            (2, 10, Some(9000)),
+            (3, 10, Some(2000)),
+            (4, 11, None),
+        ] {
+            if sequence > 1 {
+                assert!(timeline.synchronize(ms, id, wall));
+            }
+            let stamp = timeline
+                .stamp(
+                    ms,
+                    id,
+                    Privacy {
+                        controller: true,
+                        mechanism: true,
+                        media_session: true,
+                    },
+                )
+                .unwrap();
+            assert_eq!(stamp.host_utc_ms, wall);
+            let event = stamp.journal_event(Kind::BotReset).unwrap();
+            assert_eq!(log.enqueue(event, &FILTER), Some(true));
+            expected.extend((Kind::BotReset as u16).to_le_bytes());
+            expected.extend(boot.to_le_bytes());
+            expected.extend(sequence.to_le_bytes());
+            expected.extend((ms * 1000).to_le_bytes());
+        }
+        for tick in 0..12 {
+            log.poll(tick, true, &mut nor, &mut scratch).unwrap();
+            if log.diagnostic_state() == State::Idle {
+                break;
+            }
+        }
+        assert_eq!(log.diagnostic_state(), State::Idle);
+        let page = CRITICAL_PAGES + (boot - 21) as usize;
+        let batch = inspect(&nor.pages[page], Store::Events).unwrap().unwrap();
+        assert_eq!(batch.generation, boot - 20);
+        assert_eq!(batch.payload, expected);
+        // Reject synchronization for a different boot.
+        assert!(!timeline.synchronize(
+            20,
+            Identity {
+                boot: id.boot + 1,
+                ..id
+            },
+            Some(100)
+        ));
+    }
+    let old = inspect(&nor.pages[CRITICAL_PAGES], Store::Events)
+        .unwrap()
+        .unwrap();
+    assert_eq!(&old.payload[2..6], &21u32.to_le_bytes());
+}

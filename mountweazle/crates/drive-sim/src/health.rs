@@ -166,6 +166,22 @@ pub struct Stamp {
     pub media_session: Option<u64>,
 }
 
+impl Stamp {
+    /// V1 stores boot-relative time only. A corrected wall clock must never
+    /// reorder events or leak optional identifiers into the journal.
+    pub fn journal_event(
+        &self,
+        kind: mountweazle_core::events::Kind,
+    ) -> Option<mountweazle_core::events::Event> {
+        Some(mountweazle_core::events::Event {
+            kind,
+            boot_id: self.boot.try_into().ok()?,
+            sequence: self.sequence.try_into().ok()?,
+            uptime_us: self.uptime_ms.checked_mul(1000)?,
+        })
+    }
+}
+
 #[derive(Default)]
 pub struct Timeline {
     origin: Option<(u64, u64)>,

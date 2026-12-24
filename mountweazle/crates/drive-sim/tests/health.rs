@@ -345,3 +345,26 @@ fn local_metric_names_are_distinct_and_media_counts_follow_session_lifetime() {
     assert_eq!(history.read(MediaFailures), Reading::Unavailable);
     assert_eq!(history.read(MediaSamples), Reading::Unavailable);
 }
+
+#[test]
+fn journal_projection_refuses_truncation_and_time_wrap() {
+    use mountweazle_core::events::Kind;
+    let mut stamp = Timeline::default()
+        .stamp(0, ID, Privacy::default())
+        .unwrap();
+    let largest = u64::from(u32::MAX);
+    stamp.boot = largest;
+    stamp.sequence = largest;
+    stamp.uptime_ms = u64::MAX / 1000;
+    let valid = stamp.journal_event(Kind::BotReset).unwrap();
+    assert_eq!((valid.boot_id, valid.sequence), (u32::MAX, u32::MAX));
+    assert_eq!(valid.uptime_us, stamp.uptime_ms * 1000);
+    stamp.uptime_ms += 1;
+    assert!(stamp.journal_event(Kind::BotReset).is_none());
+    stamp.uptime_ms = 0;
+    stamp.sequence += 1;
+    assert!(stamp.journal_event(Kind::BotReset).is_none());
+    stamp.sequence = largest;
+    stamp.boot += 1;
+    assert!(stamp.journal_event(Kind::BotReset).is_none());
+}
