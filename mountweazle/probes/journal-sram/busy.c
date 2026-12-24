@@ -42,7 +42,7 @@ enum outcome {
 #define WINDOW __attribute__((section(".journal_window"), __noinline__))
 
 // Volatile reads at planning, claim and every controller unlock.
-static always_inline unsigned int clocks_quiet(void)
+static inline __attribute__((__always_inline__)) unsigned int clocks_quiet(void)
 {
     return !(rcc->ahbenr & (RCC_AHBENR_DMA1EN | RCC_AHBENR_DMA2EN))
         && !(rcc->apb1enr & RCC_APB1ENR_USBEN);
