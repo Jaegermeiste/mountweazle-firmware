@@ -1,12 +1,12 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-24 · #52 reviewed V1 prerelease numbering and profiler tracking against the current guide. Alpha and Beta guide reviews remain open. No new user command, physical write support or changes to the local guide drafts.",
+  "review": "2026-12-24 · #52 reviewed the offline readback comparison against recovery guidance. No new user command, physical write support or changes to the local guide drafts.",
   "reviewed": {
     "artwork": "bda08df1d435747f2b2635a0729b49d41055b45b0c28782e94e590afa62bd848",
-    "engineering": "8b1c25a54730e1e2cfebfdab7d4a44f9c607332aa03d40fd8ce4b461ae284188",
+    "engineering": "583cd3f720971006183ce5fa72197386293028da5216441c6f3a9792ec983267",
     "firmware": "25b1e05909b8935b3c815b738e50537ded0a9dffd028e0649422e3c332fd3eb3",
     "project and support": "8e24b53c2d5697062bad4a3f904adc2f568e03baed5efad50798df6e45d7c149",
-    "tools and delivery": "4c0f837d4103229e2a6cc5625afe5593880d1f81d405c13bca048c5b344f6ecb",
+    "tools and delivery": "2857e6fabfb115ffbe1ad8dc00c7df9bd2fec3f79990d3ceec81b46541d18d7e",
     "wiki": "ded6bc0a3078acd653a69e6ec1d8bc2c94809805"
   },
   "media": {

@@ -463,6 +463,31 @@ PC ── upstream ── EP-0243 ── downstream ┬── DAP-Link USB
    reset assertion and release on stock before risking loss of debug
    access. Require separate authorization for every physical write.
 
+### Offline comparison for one completed operation
+
+Run `python3 -B check_store_readback.py --help` from this directory.
+Keep the raw images, payload and printed digests private. Supply two
+independent 256 KiB reads before and two after the operation, each in a
+separate file. Take the operation, store-relative page, generation and
+exact payload from the prior plan. Never derive these from the result.
+For a refusal use `unchanged` with only the two pairs of reads. Matching
+images establish final byte equality. They cannot rule out a transient
+unlock or an erase followed by a rewrite.
+
+The checker reconstructs the destination from the prior records, builds
+the expected page including padding, CRC and commit marker, and requires
+every other byte to match. It covers first installation, recovery of a
+matching interrupted first installation, replacement and the two specific
+single-event journal fixtures in `split_store.rs`. A mismatch means stop
+and investigate. A match cannot establish board identity, INI validity,
+timing, reset recovery or permission to write.
+
+Focused production and debug ARM replays at `88457ba` supplied ten store
+image pairs across the five operations. The 73 pages before the store
+used a synthetic pattern. All ten comparisons passed. Flipping one byte
+in each of 128 pages separately for every pair gave 1,280 rejections.
+These checks used no physical flash.
+
 ### Proposed shared evidence run after separate approvals
 
 Keep drives and physical media out. Group readback and restart evidence
