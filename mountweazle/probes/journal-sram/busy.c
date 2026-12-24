@@ -11,6 +11,7 @@ enum grant {
     settings     =  8,
     journal      = 16,
     initial      = 32,
+    recovery     = 64,
     quiet        = detached | dma_drained | flux_stopped,
 };
 
@@ -216,7 +217,7 @@ static uint32_t          startup_clock;
 static uint32_t          startup_last;
 static uint32_t          startup_left;
 
-enum { startup_us = 100000, provision = 5 };
+enum { startup_us = 100000, provision = 5, recover_first = 6 };
 
 static WINDOW unsigned int ready_to_plan(void)
 {
@@ -243,6 +244,7 @@ WINDOW unsigned int mw_maintenance_take(volatile uint32_t *token, uint32_t comma
 
     if (attempted || offered != command || !ready_to_plan()
         || !((command == 2 && grant == (quiet | settings))
+             || (command == recover_first && grant == (quiet | settings | recovery))
              || (command == provision && grant == (quiet | settings | initial))
              || ((command == 3 || command == 4) && grant == (quiet | journal)))) {
         grant = 0;
@@ -286,6 +288,8 @@ WINDOW unsigned int mw_maintenance_begin(uint32_t grant, uint32_t command,
     IRQ_global_save(flags);
     // Check the index before multiplication or any key write.
     if (!(command == 2 && grant == (quiet | settings) && destination < settings_end)
+        && !(command == recover_first && grant == (quiet | settings | recovery)
+             && destination == 1)
         && !(command == provision && grant == (quiet | settings | initial)
              && destination == 0)
         && !(command == 3 && grant == (quiet | journal)
@@ -296,9 +300,10 @@ WINDOW unsigned int mw_maintenance_begin(uint32_t grant, uint32_t command,
         IRQ_global_restore(flags);
         return rejected;
     }
-    // Only after matching the one-shot offer and slot zero may initial
-    // setup share the ordinary settings controller and readback checks.
-    if (command != pending_command || mw_maintenance_progress() || claim(grant & ~(uint32_t)initial)) {
+    // Only after binding command and slot may installation or recovery
+    // share the ordinary settings controller and readback checks.
+    if (command != pending_command || mw_maintenance_progress()
+        || claim(grant & ~(uint32_t)(initial | recovery))) {
         pending_command = 0;
         IRQ_global_restore(flags);
         return rejected;

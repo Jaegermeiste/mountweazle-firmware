@@ -41,6 +41,8 @@ RINGS = {3: (8, 4, 3), 4: (12, 41, 2)}
 MAX_GENERATION = 0xFFFFFFFF
 PROVISION = 5
 INITIAL = SETTINGS | 32
+RECOVER_FIRST = 6
+RECOVERY = SETTINGS | 64
 
 
 def journal_page(kind, generation, boot_id, sequence=1):
@@ -140,13 +142,15 @@ def verify_maintenance(image, linked, profile, siblings):
         # pages and mailbox survive. Never infer an offer from their bytes.
         assert cpu.mem_read(offer, 4) == bytes(4)
         expected = 0 if fault == "stale" else 1 + int(rotated)
-        if command == PROVISION:
+        if command in (PROVISION, RECOVER_FIRST):
             expected = 1 if fault == "unexpected-generation" else 0
         boot_id = 2
         advance = 0
         last_generation = False
         if retained is None:
-            if resume is None:
+            if resume is None and command == RECOVER_FIRST:
+                start(cpu, 1, snapshots[PROVISION, "partial"][0])
+            elif resume is None:
                 start(cpu, 3, b"")
                 settings = bytes([255]) * (2 * PAGE) if command == PROVISION else committed(SCSI, 1) * 2
                 cpu.mem_write(NOR, settings)
@@ -161,7 +165,7 @@ def verify_maintenance(image, linked, profile, siblings):
                 last_generation = point == "last-generation"
                 advance = int(point == "committed" or last_generation)
             if grant is None:
-                grant = {2: SETTINGS, 3: JOURNAL, 4: JOURNAL, PROVISION: INITIAL}[command]
+                grant = {2: SETTINGS, 3: JOURNAL, 4: JOURNAL, PROVISION: INITIAL, RECOVER_FIRST: RECOVERY}[command]
             candidate = b"invalid" if fault == "invalid-set" else UFI
             cpu.mem_write(MAILBOX, struct.pack("<5I", grant, command, boot_id, expected, len(candidate)) + candidate)
             cpu.mem_write(offer, WORD.pack(4 if fault == "wrong-command" else command))
@@ -224,7 +228,7 @@ def verify_maintenance(image, linked, profile, siblings):
         def redirect(machine, address, length, data):
             # Corrupt ABI arguments after Rust planning, before the SRAM checks.
             if fault == "wrong-pool":
-                machine.reg_write(arm.UC_ARM_REG_R2, 1 if command == PROVISION else 12)
+                machine.reg_write(arm.UC_ARM_REG_R2, {PROVISION: 1, RECOVER_FIRST: 0}.get(command, 12))
             elif fault == "overflow":
                 machine.reg_write(arm.UC_ARM_REG_R2, 0xFFFFFFFF)
             elif fault == "redirect":
@@ -288,7 +292,7 @@ def verify_maintenance(image, linked, profile, siblings):
                         elif fault == "just-inside":
                             elapsed = 100000 * (mhz // 8) - 1
                         tick = (tick - elapsed) & 0xFFFFFF
-                    if 2 < samples <= {2: 2, 3: 6, 4: 43, PROVISION: 2}[command]:
+                    if 2 < samples <= {2: 2, 3: 6, 4: 43, PROVISION: 2, RECOVER_FIRST: 2}[command]:
                         longest_page = max(longest_page, instructions - previous)
                     previous = instructions
                     if samples == 3 and fault == "mid-scan":
@@ -343,7 +347,7 @@ def verify_maintenance(image, linked, profile, siblings):
                 assert not armed
                 capture("before-watchdog")
                 startup = instructions
-                assert samples == {2: 2, 3: 7, 4: 44, PROVISION: 2}[command]
+                assert samples == {2: 2, 3: 7, 4: 44, PROVISION: 2, RECOVER_FIRST: 2}[command]
                 armed = True
             elif address == WDT and value == 0x5555:
                 assert armed and not unlocked and not configured
@@ -500,7 +504,7 @@ def verify_maintenance(image, linked, profile, siblings):
             assert page[-2:] != bytes(2)
         else:
             assert requested and expired == (fault == "lost-reset"), (command, fault, launches, feeds)
-            if command in (2, PROVISION):
+            if command in (2, PROVISION, RECOVER_FIRST):
                 assert page == committed(UFI, expected + 1)
             else:
                 _, count, kind = RINGS[command]
@@ -571,6 +575,35 @@ def verify_maintenance(image, linked, profile, siblings):
         if point in ("partial", "committed"):
             trial(PROVISION, "no-active-set", resume=(pages, point))
     print("First installation: generation 1, refusal cases and six retained handoffs passed")
+    # Use the real interrupted page, including all bytes beyond the first
+    # record. A new offer cannot reseed a used spare or erase the source.
+    partial = snapshots[PROVISION, "partial"][0]
+    yield partial, False, (0, None)
+    for grant in (SETTINGS, INITIAL, RECOVERY & ~1):
+        trial(RECOVER_FIRST, "grant", grant)
+    for command in (2, PROVISION):
+        trial(command, "grant", RECOVERY)
+    for fault in ("wrong-command", "invalid-set", "unexpected-generation", "wrong-pool", "deadline"):
+        trial(RECOVER_FIRST, fault)
+    complete = committed(UFI, 1)
+    body = complete[:-2] + blank[-2:]
+    for slots in (blank * 2, complete + blank, first[:-2] + blank[-2:] + blank,
+                  body[:-1] + b"\x00" + blank, blank[:-4] + bytes(4) + blank,
+                  partial[:PAGE] + blank[:-1] + b"\x00"):
+        trial(RECOVER_FIRST, "no-active-set", resume=(slots + rest, "unsafe"))
+    late = trial(RECOVER_FIRST, resume=(body + blank + rest, "body"))
+    assert late == body + complete + rest
+    recovered = trial(RECOVER_FIRST)
+    assert recovered == partial[:PAGE] + complete + partial[2 * PAGE:]
+    yield recovered, False, (1, UFI)
+    for point in points:
+        retained = snapshots[RECOVER_FIRST, point]
+        pages = trial(RECOVER_FIRST, "retained", retained=retained)
+        assert pages == retained[0] and pages[:PAGE] == partial[:PAGE]
+        if point in ("partial", "committed"):
+            trial(RECOVER_FIRST, "no-active-set", resume=(pages, point))
+            yield pages, False, (1, UFI) if point == "committed" else (0, None)
+    print("First recovery: spare committed, source preserved, six retained handoffs refused")
     for command in (2, 3, 4):
         for point in points:
             retained = snapshots[command, point]

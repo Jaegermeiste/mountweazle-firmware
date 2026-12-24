@@ -50,7 +50,8 @@ authorized by this review.
    both slots are erased before accepting a first record. The private
    [detached adapter](../../../mountweazle/probes/usb-pma/split_store.rs)
    requires a current record for ordinary replacement. The
-   [explicit first-install command](#provisioning-in-emulation) is confined
+   [explicit first-install command](#provisioning-in-emulation)
+   and [spare-slot recovery](#interrupted-first-installation) are confined
    to the emulator. A target still needs a trusted producer and a verified
    recovery plan. Keep a torn record,
    conflicting generations and unknown contents distinct from a blank
@@ -164,6 +165,59 @@ record can only be changed by a separately authorized replacement.
 The replay models interruption between operations, not a physical
 brownout. The [physical write hold](M1_FLASH_HEADROOM.md#controller-and-recovery-review)
 remains in force.
+
+### Interrupted first installation
+
+Run the [same offline replay](#first-installation-evidence). The
+[ARM harness](../../../mountweazle/probes/journal-sram/emulate_maintenance.py)
+boots a fresh CPU with the bytes captured after the first halfword of
+installation. There is no committed configuration. Verify CDC-only
+recovery across USB resets, with both storage interfaces unavailable
+and every byte of the simulated store preserved.
+
+A trusted caller must supply the complete intended settings again.
+The first two bytes can match many settings records. They cannot identify
+the original settings or authorize a write. The emulator supplies a fresh
+command 6 offer and the exact one-use grant `0x4f` with no predecessor.
+Neither ordinary replacement nor first installation can reuse this grant.
+
+The [writer](../../../mountweazle/crates/core/src/settings_writer.rs)
+prepares generation 1 in existing scratch space. Slot zero must match
+that image through the last programmed halfword, including any internal
+erased bytes. The commit marker must remain erased and the entire second
+slot must be blank. The detached controller independently checks the
+destination. Only slot one can be erased, programmed and verified.
+The original page remains available for inspection.
+
+| Additional detached trials per build | Count | Pass condition |
+|---|---:|---|
+| Wrong grants in both directions, wrong offer, invalid settings, nonzero predecessor, redirected destination or deadline | 10 | Reject without a write |
+| Blank source, committed source, different body, damaged marker, stray data or occupied spare | 6 | Preserve the entire store |
+| First halfword or complete body without marker | 2 | Commit the expected record in slot one and preserve all other bytes |
+| Second interruption at each of six handoff points | 6 | Never replay retained requests, including an intact grant |
+| Fresh recovery attempt after the spare was partially or fully programmed | 2 | Refuse to overwrite either page |
+
+When both slots are incomplete, leave them intact and expose only
+the recovery console. When the second marker is complete, normal boot
+must select generation 1 with the expected checksum and UFI attachment.
+A physical power loss during an individual operation remains unqualified.
+
+**Emulator measurements.** Production and debug each passed 26 new
+detached cases in addition to the previous 136. Both builds passed
+the fresh-boot checks for one and two incomplete slots and for the
+committed spare. Private store images grew by 344 bytes each to
+92,648 and 94,256 bytes of 131,072. Lower SRAM stayed at 24,056 and
+24,184 bytes respectively. Maintenance stack remained at 1,264 of
+4,096 bytes. Longest measured startup was 1,334,307 of 1,600,000
+Thumb instructions, up nine.
+
+The [host test](../../../mountweazle/crates/core/tests/settings.rs)
+checks all 1,023 halfword boundaries before the marker, malformed
+slot lengths, invalid input, partial markers and writer reservation.
+An initial assertion expected oversized input to reach the record
+writer. The settings validator already rejects it earlier. The corrected
+suite passed 547 host checks, 272 sanitizer tests and the core coverage
+gates (99.69% lines and 94.18% branches).
 
 ### Proposed shared evidence run after separate approvals
 

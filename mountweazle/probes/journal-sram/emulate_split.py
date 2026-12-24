@@ -56,9 +56,10 @@ def verify_split(build, app, linked, base, capacity, ram, ram_bytes, *, writable
             for pages, watchdog, expected in verify_maintenance(image, linked, profile, siblings):
                 # A first installation can also activate UFI at generation 1.
                 generation, payload = expected
-                ufi = payload == emulate_store.UFI
-                exercise(image, linked, base, capacity, ram, ram_bytes, int(ufi),
-                         peaks, profile, False, False, pages, restart=(generation, crc32(payload)),
+                # A torn page with no committed sibling must boot CDC-only.
+                mode = 2 if payload is None else int(payload == emulate_store.UFI)
+                exercise(image, linked, base, capacity, ram, ram_bytes, mode,
+                         peaks, profile, False, False, pages, restart=(generation, crc32(payload or b"")),
                          reset_flags=reset_flags if watchdog else 0)
             assert len(siblings) == 4
             for blocked, snapshot in siblings:
@@ -556,6 +557,8 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, pro
             for index in (4, 5, 6, 7):
                 assert peripheral[ep(index)] == index | (0x2000 if index % 2 else 0x20)
         turn(BUS_RESET, 1)
+        if restart:
+            assert cpu.mem_read(emulate_store.NOR, len(saved)) == saved
         print("Thumb CDC-only recovery passed")
         return
 

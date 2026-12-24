@@ -305,12 +305,18 @@ struct Maintenance {
 }
 
 // Private boot command only. Never infer permission from generation zero.
-const PROVISION: u32 = 5;
+const PROVISION    : u32 = 5;
+const RECOVER_FIRST: u32 = 6;
 
 // Bind one destination before the backend can issue commands. The ordinary
 // writer still selects its own page and must agree with this immutable scan.
 // Detached journal startup may scan a complete ring before arming WDT.
 fn destination(pages: &Pages, command: u32) -> Option<usize> {
+    if command == RECOVER_FIRST {
+        // The writer independently checks the interrupted prefix and spare.
+        return pages[1].iter().all(|&byte| byte == 0xff).then_some(1);
+    }
+
     if command == PROVISION {
         // Independent of the writer's erased-slot check. A torn first
         // commit is recovery evidence and cannot authorize another erase.
@@ -373,6 +379,7 @@ extern "C" fn mw_store_maintain(
     const SETTINGS : u32   =  8;
     const JOURNAL  : u32   = 16;
     const INITIAL  : u32   = 32;
+    const RECOVERY : u32   = 64;
     const QUIET    : u32   =  7;
     // One complete ring search, one body and the launch/verify turns.
     const MAX_TURNS: usize = JOURNAL_LIMIT + PAGE_BYTES / 2 + 16;
@@ -382,10 +389,11 @@ extern "C" fn mw_store_maintain(
     let grant = unsafe { mw_maintenance_take(&mut task.grant, task.command) };
 
     let owner = match task.command {
-        2         => SETTINGS,
-        PROVISION => SETTINGS | INITIAL,
-        3 | 4     => JOURNAL,
-        _         => return REJECTED,
+        2             => SETTINGS,
+        PROVISION     => SETTINGS | INITIAL,
+        RECOVER_FIRST => SETTINGS | RECOVERY,
+        3 | 4         => JOURNAL,
+        _             => return REJECTED,
     };
 
     if grant != (QUIET | owner) || !super::start_log(log, task.boot_id) {
@@ -414,23 +422,26 @@ extern "C" fn mw_store_maintain(
             return REJECTED;
         };
 
-        let expected = if task.command == PROVISION {
-            if input.expected != 0 {
-                return REJECTED;
+        let view  = store.device.settings();
+        let slots = [view.page(0), view.page(1)];
+
+        let prepared = match task.command {
+            2 => store
+                .writer
+                .prepare_bytes(slots, Some(input.expected), bytes, &LIMITS),
+
+            PROVISION if input.expected == 0 => {
+                store.writer.prepare_bytes(slots, None, bytes, &LIMITS)
             }
 
-            None
-        } else {
-            Some(input.expected)
+            RECOVER_FIRST if input.expected == 0 => {
+                store.writer.prepare_first_recovery(slots, bytes, &LIMITS)
+            }
+
+            _ => return REJECTED,
         };
 
-        let slots = store.device.settings();
-
-        if store
-            .writer
-            .prepare_bytes([slots.page(0), slots.page(1)], expected, bytes, &LIMITS)
-            .is_err()
-        {
+        if prepared.is_err() {
             return REJECTED;
         }
     } else {

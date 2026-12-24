@@ -157,6 +157,61 @@ impl<'a> Writer<'a> {
         Ok(())
     }
 
+    /// A separate trusted request must supply the complete candidate. A
+    /// matching prefix is evidence of compatibility, never authorization.
+    /// Keep the interrupted first slot intact, even after verification.
+    pub fn prepare_first_recovery(
+        &mut self,
+        slots : [&[u8]; 2],
+        bytes : &[u8],
+        limits: &Limits,
+    ) -> Result<(), Error> {
+        use crate::record::MARKER_BYTES;
+        const FIRST_GENERATION: u32 = 1;
+
+        if self.reserved() {
+            return Err(Error::Busy);
+        }
+
+        let [source, spare] = slots;
+
+        if source.len() != PAGE_BYTES || spare.len() != PAGE_BYTES {
+            return Err(Error::Size);
+        }
+
+        if spare.iter().any(|&byte| byte != 0xff) {
+            return Err(Error::Damaged);
+        }
+
+        crate::settings::validate(bytes, limits)
+            .map_err(Error::Candidate)?
+            .prepare(self.image, FIRST_GENERATION)
+            .map_err(Error::Record)?;
+
+        // Include the entire last programmed halfword. Erased padding
+        // inside the record is legal. The prepared marker is still erased,
+        // so even a partially programmed marker fails the comparison.
+        let last = source
+                       .as_chunks::<MARKER_BYTES>()
+                       .0
+                       .iter()
+                       .rposition(|pair| *pair != [0xff; MARKER_BYTES])
+                       .ok_or(Error::Empty)?;
+        let end  = (last + 1) * MARKER_BYTES;
+
+        if source[..end] != self.image[..end] {
+            return Err(Error::Damaged);
+        }
+
+        self.pending = Some(Save {
+                           slot      : 1,
+                           generation: FIRST_GENERATION,
+                           next      : Operation::Erase,
+                           launched  : None,
+                       });
+        Ok(())
+    }
+
     /// Settings-relative pages 0 and 1 only. Observe an outstanding operation
     /// even outside a write window. Never issue a second command in one turn.
     pub fn poll(

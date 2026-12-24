@@ -251,6 +251,11 @@ The private detached adapter now accepts a separate one-use grant for
 generation 1 only when both settings slots are erased. Ordinary replacement
 still requires an active set. No board code issues the grant.
 
+2026-12-24 UTC · #28 · [Interrupted first installation](engineering/M1_BENCH_READINESS.md#interrupted-first-installation).
+A separate emulator offer can install a newly supplied, validated set in
+the blank spare while preserving the first partial page. Two incomplete
+pages require independent recovery. Neither is erased automatically.
+
 ### M1 remaining work and operator time · 2026-12-24 UTC
 
 [M1 acceptance](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11#issuecomment-8013345116)
@@ -295,8 +300,8 @@ take longer per task. Issue estimates are independent judgments. Record
 scope changes separately before revising this baseline.
 
 No further cable changes or elevation are scheduled for the current
-SRAM plan. Next, verify the recovery path for a torn first installation without
-reusing the initial grant or automatically erasing evidence. If a live Flux comparison
+SRAM plan. Next, define how to export both incomplete pages for review before
+any separately authorized reinitialization. If a live Flux comparison
 is needed, budget one additional connection and safe eject.
 Two further subtasks (#27 and #28) may require
 operator power cycling with USB already disconnected. Any flash work
