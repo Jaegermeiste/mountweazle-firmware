@@ -1,9 +1,9 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-24 · #52 reviewed relocated AT32 flash register replay and watchdog timing. No new user command, physical write support or changes to the local guide drafts.",
+  "review": "2026-12-24 · #52 reviewed AT32 binding review and recovery prerequisites against hardware setup, help and settings backup guidance. No new user command, physical write support or changes to the local guide drafts.",
   "reviewed": {
     "artwork": "bda08df1d435747f2b2635a0729b49d41055b45b0c28782e94e590afa62bd848",
-    "engineering": "2c6c4fb8f0f372f3015b54e4a3f6a48bbcead3d822c328e85d0374925f0739a6",
+    "engineering": "0dc87e0bba53fcd8e19a84570465b2c92416ef588453564c5be2cc43bb8c465a",
     "firmware": "5c9fc3123d0b21bcfc054e8de003c35af5544c1b42d150732911aa2cd68ed3ae",
     "project and support": "8e24b53c2d5697062bad4a3f904adc2f568e03baed5efad50798df6e45d7c149",
     "tools and delivery": "3be6f180d7702350b4ef527b18e639903cccae578d21759af114a53660ac7345",
