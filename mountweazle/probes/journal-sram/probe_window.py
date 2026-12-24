@@ -271,15 +271,18 @@ def measure_services(root, app, make, profile, compare, emulate):
                                    "archive", "telemetry", "split")
             script = app / "services.ld"
             template = script.read_text()
-            for writable, diagnostic_ram in ((False, False), (True, False), (True, True)):
+            for writable, diagnostic_ram, store in ((False, False, False), (True, False, False),
+                                                    (True, True, False), (False, False, True)):
+                if store:
+                    extra[-1] += " -Wl,-u,mw_store_poll"
                 script.write_text(template)
                 link_services(app, extra, profile, split_roots, accounted, upper, opt, "s",
-                              helpers, writable=writable, diagnostic_ram=diagnostic_ram)
+                              helpers, writable=writable, diagnostic_ram=diagnostic_ram, store=store)
                 verify_split(profile, app, symbols(app / "services.elf"), APP_BASE, GROWTH_BYTES,
                              SRAM_BASE, STATIC_BYTES, writable=writable, diagnostic_ram=diagnostic_ram)
 
 
-def link_services(app, extra, profile, roots, accounted, upper, opt, level, helpers, *, writable=False, diagnostic_ram=False):
+def link_services(app, extra, profile, roots, accounted, upper, opt, level, helpers, *, writable=False, diagnostic_ram=False, store=False):
     crate = REPO / "mountweazle/crates/core"
     footprint = HERE.parent / "diagnostic-volume/footprint.rs"
     archive = app / "footprint.a"
@@ -291,6 +294,8 @@ def link_services(app, extra, profile, roots, accounted, upper, opt, level, help
         capacity = GROWTH_BYTES
     if "split" in roots:
         options.extend(["--cfg", "split_probe"])
+    if store:
+        options.extend(["--cfg", "split_store"])
     if writable:
         assert "split" in roots
         options.extend(["--cfg", "split_ram"])
@@ -323,7 +328,7 @@ def link_services(app, extra, profile, roots, accounted, upper, opt, level, help
                 buffers = symbol_size("mw_size_split_buffers")
                 assert split % 8 == log_bytes % 8 == buffers % 8 == 0
                 buffer_region = f"mw_split_buffers = .; . += {buffers}; "
-                if writable:
+                if writable or store:
                     # Private SRAM experiment only. Reserve the final 32 KiB
                     # independently of the dormant upper-bank service.
                     window = 32 * KIB

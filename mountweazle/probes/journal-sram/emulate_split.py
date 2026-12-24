@@ -38,16 +38,19 @@ def verify_split(build, app, linked, base, capacity, ram, ram_bytes, *, writable
     for name in ("mw_split_stage_in", "mw_split_read_out", "mw_split_plan"):
         assert base < linked[name] < base + len(image)
     peaks = {}
+    saved = bytearray() if "mw_store_poll" in linked else None
     for selector in ((0,) if writable else (2, 0, 1)):
         profile = Profile(linked["_thread_stacktop"], run("arm-none-eabi-nm", "-nC", app / "services.elf"))
-        exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, profile, writable, diagnostic_ram)
+        exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, profile, writable, diagnostic_ram, saved)
         protocol = ("scsi", "ufi", "cdc-only")[selector]
+        if saved is not None:
+            protocol = "store-" + protocol
         profile.report(build, "diagnostic-ram" if diagnostic_ram else "scsi-ram" if writable else protocol)
     print(f"Thumb split peaks {peaks} B, thread budget "
           f"{linked['_thread_stacktop'] - linked['_thread_stackbottom']} B")
 
 
-def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, profile, writable, diagnostic_ram):
+def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, profile, writable, diagnostic_ram, saved):
     ufi = selector == 1
     cpu = uc.Uc(uc.UC_ARCH_ARM, uc.UC_MODE_THUMB | uc.UC_MODE_MCLASS)
     cpu.ctl_set_cpu_model(arm.UC_CPU_ARM_CORTEX_M4)
@@ -69,7 +72,7 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, pro
     log = linked["mw_log_storage"]
     assert pma + 2 * PMA_BYTES <= ram + ram_bytes
     assert top <= state < log < pma
-    if writable:
+    if writable or saved is not None:
         start = linked["mw_split_buffers"]
         end = linked["mw_split_buffer_end"]
         assert linked["mw_upper_start"] < start < end < linked["mw_upper_end"]
@@ -114,7 +117,7 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, pro
         assert len(args) <= len(ARGS)
         for register, value in zip(ARGS, args):
             cpu.reg_write(register, value)
-        steps = STARTUP_STEPS if name == "mw_split_init" else POLL_STEPS
+        steps = STARTUP_STEPS if name in ("mw_split_init", "mw_store_poll") else POLL_STEPS
         until = linked["mw_crash_stop"] & ~1 if fatal else base
         cpu.emu_start(linked[name] | 1, until, count=steps)
         if fatal:
@@ -158,7 +161,11 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, pro
     cpu.mem_write(log, bytes([0x55 if ufi else 0xaa]) * (pma - log))
     sentinel = b"edge"
     cpu.mem_write(pma, sentinel)
-    assert call("mw_split_init", state, log, selector, linked["mw_split_buffers"]) == 1
+    boot = selector
+    if saved is not None:
+        import emulate_store
+        boot = emulate_store.start(cpu, selector, saved)
+    assert call("mw_split_init", state, log, boot, linked["mw_split_buffers"]) == 1
     assert cpu.mem_read(pma, len(sentinel)) == sentinel
     for index, offset in ((0, 64), (2, 128), (4, 192), (10, 208), (12, 272),
                           (16, 336), (22, 400), (24, 464), (30, 528)):
@@ -513,6 +520,20 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, pro
         assert cpu.mem_read(end, 5) == b"GUARD"
         return
 
+    if saved is not None:
+        def store_usb():
+            turn(BOTH, FIRST_IN | SECOND_IN)
+            assert packet(336, 17)[16:32] == b"SYNTHETIC 1.44M "
+            assert packet(464, 25)[16:32] == b"DIAGNOSTIC RAM  "
+            turn(BOTH, FIRST_IN | SECOND_IN)
+            turn(BOTH, FIRST_OUT | SECOND_OUT)
+
+        emulate_store.replay(cpu, lambda *args: call("mw_store_poll", state, log, *args),
+                             selector, saved, store_usb)
+        assert cpu.mem_read(end, 5) == b"GUARD"
+        if not ufi:
+            return
+
     for delayed in (False, True):
         turn(BOTH, FIRST_IN | SECOND_IN)
         assert packet(336, 17)[16:32] == b"SYNTHETIC 1.44M "
@@ -866,7 +887,9 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, pro
     irq_touch = 144
     cpu.mem_write(linked["_irq_stacktop"] - irq_touch, WORD.pack(0))
     upper = linked["mw_upper_start"]
-    cpu.mem_map(upper, linked["mw_upper_end"] - upper, uc.UC_PROT_READ | uc.UC_PROT_WRITE)
+    # The store variant already owns the final 32 KiB. Map only the lower lease.
+    ceiling = linked["mw_split_buffers"] if saved is not None else linked["mw_upper_end"]
+    cpu.mem_map(upper, ceiling - upper, uc.UC_PROT_READ | uc.UC_PROT_WRITE)
     assert call("mw_upper_init", upper, pma, 128 * 1024) == 1
     for seconds in range(61, 121):
         assert call("mw_split_tick", state, log, seconds) == 1

@@ -326,3 +326,52 @@ original values. The RAM snapshot API checks the committed pair and
 reparses a caller-owned copy so later flash reuse cannot change the active
 profile. Foreground integration, actual flash timing and physical power
 interruption remain open.
+
+## ARM foreground settings and journal ownership
+
+2026-12-24 UTC · #27 and #28 · MW-LOG-02, MW-CFG-01/02, ADR-012/015.
+Local emulator work on `1c9db61`. Reproduce with the host tests above and
+`python3 -Bu mountweazle/probes/journal-sram/probe_window.py --emulate`
+in the emulator environment. Set `MW_STACK_REPORT` to retain the stack profiles.
+
+The extra `split_store` Thumb link gives the split USB foreground one
+controller and the actual CDC logger with 4 critical pages, 41 routine
+pages and 32 queue entries per ring. One scheduler call can launch at
+most one operation or observe a completion. A settings transaction
+reserves the device through the final slot check. New events can still
+queue. Writes pause between commands when the window closes. A terminal
+failure quarantines the controller for this boot. No hard IRQ polls NOR.
+
+The emulator supplies 55 simulated storage pages outside the RAM budget
+and submits an INI for revalidation through a private mailbox. The test starts
+with SCSI generation 1, rejects bad and stale input and queues a critical
+fault and a routine reset during a save. Both USB storage channels answer
+INQUIRY while the body is outstanding. The second slot stays uncommitted
+until the marker lands. A competing save is refused while the journal
+owns the device. Independent Python checks cover both settings images,
+journal signatures, checksums and markers at pages 8 and 12, and all
+untouched pages. The RAM settings checksum and generation remain unchanged.
+
+A new CPU instance with only the saved NOR bytes loads UFI generation 2
+into RAM and exercises the UFI path. Empty storage exercises CDC fallback.
+UFI is an emulator comparison. The Windows default remains SCSI.
+Host tests cover repeated saves, busy and closed windows, plus refusal,
+terminal failure, corruption, timeout, clock reversal and short readback
+at each of the three phases. The second save targets the alternate slot.
+
+| Retained ARM profile | Image bytes / 131,072 | Lower RAM bytes / 32,768 | Upper split buffers / 32,768 | Peak thread / 4,096 |
+|---|---:|---:|---:|---:|
+| Production | 86,992 | 22,376 | 14,368 | 2,052 |
+| Debug | 88,600 | 22,504 | 14,368 | 2,052 |
+
+Both profiles retain the separate 8,192-byte upper arena lease and the
+128 KiB stream reservation. Compared with the read-only split control
+the production image grew by 1,720 bytes. The split buffers moved to upper SRAM
+and include four 2,048-byte pages for the active copy, prepared write,
+journal scratch and simulated transfer. The largest observed storage
+turn used 1,112 stack bytes and 460,644 Thumb instructions. Instructions
+are not elapsed time. This fixture begins with erased rings. Measure
+full-ring scans and bound maintenance latency before enabling writes
+alongside live USB. The writable diagnostic editor fixture is separate.
+Real controller access, editor submission, rollback and physical
+power-loss qualification remain open.

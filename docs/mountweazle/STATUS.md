@@ -138,7 +138,12 @@ Both Thumb builds retained a working Mount console after invalid settings.
 The pinned Greaseweazle client parsed both stock GET_INFO replies offline.
 Live mode handoff remains M5 work.
 
-### M1 remaining work and operator time · 2026-12-23 UTC
+2026-12-24 UTC · #27 and #28 · [ARM foreground settings and journal ownership](engineering/M1_FLASH_HEADROOM.md#arm-foreground-settings-and-journal-ownership).
+Both Thumb profiles retained the current settings while saving and activated
+the new generation on a fresh simulated boot. The simulated controller
+serialized both rings and settings. No hardware was involved.
+
+### M1 remaining work and operator time · 2026-12-24 UTC
 
 [M1 acceptance](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11#issuecomment-8013345116)
 closed #24 and #25 for private testing. Production USB identity qualification
@@ -147,7 +152,7 @@ The [joint settings and journal simulation](engineering/M1_FLASH_HEADROOM.md#sha
 completes the initial load comparison for #27.
 
 Six open packages plus parent #3. About 89% complete by estimated effort.
-There are 12 remaining subtasks. Each numbered issue below is one package. Bullets separate subtasks.
+There are 11 remaining subtasks. Each numbered issue below is one package. Bullets separate subtasks.
 These estimates do not change requirements, gates or issue status.
 
 | Issue | Estimate | Left | Remaining work | Cabling | Required UAC |
@@ -156,13 +161,13 @@ These estimates do not change requirements, gates or issue status.
 | #25 | 100% of M1 evidence scope | 0 | Closed for M1, production identity tracked by #66 | 0 | 0 |
 | #26 | 100% of SRAM scope | 0 | RAM evidence accepted, awaiting durable #27 and #28 | 0 | 0 |
 | #27 | 78% | 3 | Durable driver • archive critical records • interrupted journal recovery | 0 | 0 |
-| #28 | 73% | 4 | Connect RAM snapshots to the foreground • activation and rollback • migration and backup • power-loss recovery | 0 | 0 |
+| #28 | 79% | 3 | Editor activation and rollback • migration and backup • power-loss recovery | 0 | 0 |
 | #29 | 100% of SRAM scope | 0 | Experiment accepted with limitations, awaiting #26 | 0 | 0 |
 | #52 | 55% | 3 | Settings walkthrough • errors and restore • verify guide against supported build | 0 | 0 |
 | #11 | 65% | 2 | Reconcile evidence and outstanding limitations • owner exit review | 0 | 0 |
-| Total | ~89% | 12 | | 0 | 0 |
+| Total | ~89% | 11 | | 0 | 0 |
 
-The table at `6be3597` estimated 77% with 24 subtasks left. Twelve now have
+The table at `6be3597` estimated 77% with 24 subtasks left. Thirteen now have
 private SRAM or offline evidence. [Integrated USB evidence](engineering/M1_SPLIT_USB.md)
 covers #24 EP0 and reset handling, #25 concurrent console and storage,
 and #29 Windows identity on powered reconnect. [Windows staging evidence](engineering/M1_DIAGNOSTIC_INTEGRATION.md#guarded-arm-staging-on-windows)
@@ -176,13 +181,13 @@ ordered endpoint clears passed in emulation. The subsequent #24 review and #25 t
 The #29 record retains the 1.2 MB full-format failure and Windows UFI Code 28.
 
 For continuity, distribute the remaining 23 percentage points at that
-baseline evenly across its 24 subtasks. With 12 left, 100 − 23 × 12 / 24
+baseline evenly across its 24 subtasks. With 11 left, 100 − 23 × 11 / 24
 rounds to 89%. This is a planning approximation. Durability work may
 take longer per task. Issue estimates are independent judgments. Record
 scope changes separately before revising this baseline.
 
 No further cable changes or elevation are scheduled for the current
-SRAM plan. Next, integrate the shared controller and RAM snapshot owner. If a live Flux
+SRAM plan. Next, measure full-ring scans and bound storage work per turn. If a live Flux
 comparison is needed, budget one additional connection and safe eject.
 Two further subtasks (#27 and #28) may require
 operator power cycling with USB already disconnected. Any flash work

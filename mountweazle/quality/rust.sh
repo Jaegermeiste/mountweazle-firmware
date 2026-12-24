@@ -57,6 +57,9 @@ PY
         RUSTFLAGS="$RUSTFLAGS --cfg device_recovery --cfg crash_probe --cfg split_probe -Cpanic=abort" \
             cargo clippy --manifest-path ../../Cargo.toml --frozen --target thumbv7em-none-eabi \
                 --example footprint -- -D warnings
+        RUSTFLAGS="$RUSTFLAGS --cfg device_recovery --cfg crash_probe --cfg split_probe --cfg split_store -Cpanic=abort" \
+            cargo clippy --manifest-path ../../Cargo.toml --frozen --target thumbv7em-none-eabi \
+                --example footprint -- -D warnings
         cargo clippy --frozen --all-targets -- -D warnings
         cargo test --frozen
         cargo test --frozen --release

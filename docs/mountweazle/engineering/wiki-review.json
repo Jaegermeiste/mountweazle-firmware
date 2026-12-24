@@ -1,12 +1,12 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-23 · #52 reviewed M1 acceptance, production identity tracking and offline settings and journal simulation. No change to stock firmware, public hardware setup or supported user workflow.",
+  "review": "2026-12-24 · #52 reviewed the ARM emulator integration of settings activation and serialized journal writes. No change to stock firmware, public hardware setup or supported user workflow.",
   "reviewed": {
     "artwork": "bda08df1d435747f2b2635a0729b49d41055b45b0c28782e94e590afa62bd848",
-    "engineering": "7a9e0a7823be2d207ddc46d1482e9b7b11846f2cbd1bb26eb633ec908fe74313",
-    "firmware": "5083ab2e7732f87eeeffe27116838d930f06b7383be9931b3690e4ff0968393e",
+    "engineering": "03420e0baf307f0b98f6a9f40022baec3c5dffbdec13e0ae1d7492631795513f",
+    "firmware": "179afcfe35f4a32ef3ce4bad3e9154508b186f7f31ee13e61915151bcc3f7a50",
     "project and support": "8e24b53c2d5697062bad4a3f904adc2f568e03baed5efad50798df6e45d7c149",
-    "tools and delivery": "200e44deb48f735cd937caaeaf6b5b72e998f15d419849d4265168e9de9b3ff2",
+    "tools and delivery": "babc9dc831300852009859a24055384771a9606a2e1ec2cbbed7c06138e31eb5",
     "wiki": "ded6bc0a3078acd653a69e6ec1d8bc2c94809805"
   },
   "media": {

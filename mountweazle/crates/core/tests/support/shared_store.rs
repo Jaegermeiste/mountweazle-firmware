@@ -415,3 +415,144 @@ fn compare<const DEPTH: usize>(delay: u64) {
     assert_eq!(small, middle);
     assert_eq!(large, middle);
 }
+
+use mountweazle_core::{persistence::Error, settings_writer::Writer};
+
+fn begin_save<'a>(image: &'a mut [u8; PAGE_BYTES], nor: &Nor) -> Writer<'a> {
+    let mut writer    = Writer::new(image, NonZeroU32::new(3).unwrap());
+    let     candidate = settings::validate(ORIGINAL, &LIMITS).unwrap();
+    let     slots     = [nor.page(0), nor.page(1)];
+    assert_eq!(
+        writer.prepare(slots, Some(1), &candidate, &LIMITS),
+        Err(Error::Stale)
+    );
+    writer.prepare(slots, None, &candidate, &LIMITS).unwrap();
+    assert_eq!(
+        writer.prepare(slots, None, &candidate, &LIMITS),
+        Err(Error::Busy)
+    );
+    writer
+}
+
+#[test]
+fn settings_turns_pause_between_commands_and_resume_after_readback() {
+    let mut image  = [0; PAGE_BYTES];
+    let mut flash  = FaultNor::default();
+    let mut writer = begin_save(&mut image, &flash.nor);
+
+    for tick in [0, 4, 8] {
+        assert_eq!(writer.poll(&mut flash, tick, false, &LIMITS), Ok(None));
+        assert!(flash.nor.pending.is_none());
+        assert_eq!(writer.poll(&mut flash, tick + 1, true, &LIMITS), Ok(None));
+        flash.nor.stuck = true;
+        assert_eq!(writer.poll(&mut flash, tick + 2, false, &LIMITS), Ok(None));
+        flash.nor.stuck = false;
+        assert_eq!(
+            writer.poll(&mut flash, tick + 3, false, &LIMITS),
+            Ok((tick == 8).then_some(1))
+        );
+        assert!(flash.nor.pending.is_none());
+    }
+
+    assert!(!writer.reserved());
+    assert_eq!(writer.poll(&mut flash, 12, true, &LIMITS), Ok(None));
+    let slots                = [flash.page(0), flash.page(1)];
+    let (generation, active) = settings::recover(slots[0], slots[1], &LIMITS)
+                                   .unwrap()
+                                   .unwrap();
+    writer
+        .prepare(slots, Some(generation), &active, &LIMITS)
+        .unwrap();
+
+    for tick in 13..18 {
+        assert_eq!(writer.poll(&mut flash, tick, true, &LIMITS), Ok(None));
+    }
+
+    assert_eq!(writer.poll(&mut flash, 18, true, &LIMITS), Ok(Some(2)));
+    assert_eq!(flash.nor.starts.len(),                     6);
+}
+
+#[derive(Default)]
+struct FaultNor {
+    short  : bool,
+    nor    : Nor,
+    refuse : bool,
+    fail   : bool,
+    corrupt: bool,
+}
+
+impl Flash for FaultNor {
+    fn page(&self, index: usize) -> &[u8] {
+        let bytes = self.nor.page(index);
+
+        if self.short {
+            &bytes[..PAGE_BYTES - 1]
+        } else {
+            bytes
+        }
+    }
+
+    fn start(&mut self, index: usize, op: Operation, image: &[u8]) -> Result<(), Fault> {
+        if self.refuse {
+            return Err(Fault::Protection);
+        }
+
+        self.nor.start(index, op, image)
+    }
+
+    fn completion(&mut self) -> Completion {
+        let result = self.nor.completion();
+
+        if self.fail {
+            return Completion::Failed(Fault::Program);
+        }
+
+        if self.corrupt {
+            self.nor.pages[0][0] ^= 1;
+        }
+
+        result
+    }
+}
+
+#[test]
+fn settings_faults_hold_the_controller_until_external_recovery() {
+    for phase in [0, 2, 4] {
+        for case in 0..6 {
+            let mut image  = [0; PAGE_BYTES];
+            let mut flash  = FaultNor::default();
+            let mut writer = begin_save(&mut image, &flash.nor);
+
+            for tick in 0..phase {
+                assert_eq!(writer.poll(&mut flash, 10 + tick, true, &LIMITS), Ok(None));
+            }
+
+            flash.short   = case == 5;
+            flash.refuse  = case == 0;
+            flash.fail    = case == 1;
+            flash.corrupt = case == 2;
+            let launch = 10 + phase;
+            let result = writer.poll(&mut flash, launch, true, &LIMITS);
+
+            if flash.refuse {
+                assert_eq!(result, Err(Error::Unavailable));
+            } else {
+                assert_eq!(result, Ok(None));
+
+                let observed = match case {
+                    3 => launch + 3,
+                    4 => launch - 1,
+                    _ => launch + 1,
+                };
+
+                assert!(writer.poll(&mut flash, observed, true, &LIMITS).is_err());
+            }
+
+            assert!(writer.reserved());
+            assert_eq!(
+                writer.poll(&mut flash, 20, true, &LIMITS),
+                Err(Error::Unavailable)
+            );
+        }
+    }
+}
