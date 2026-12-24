@@ -39,10 +39,10 @@ struct Nor {
     detached: bool,
 }
 
-fn verify_step(bytes: &[u8], value: u16) {
-    // SAFETY: the SRAM routine reads only this live slice synchronously.
+fn issue_step(bytes: &mut [u8], value: u16) {
+    // SAFETY: the SRAM routine receives an exclusive live synthetic page or pair.
     // The synthetic controller is idle before the routine returns.
-    unsafe { mw_maintenance_check(bytes.as_ptr(), bytes.len(), u32::from(value)) }
+    unsafe { mw_maintenance_issue(bytes.as_mut_ptr(), bytes.len(), u32::from(value)) }
 }
 
 impl Medium for Nor {
@@ -51,10 +51,10 @@ impl Medium for Nor {
     }
 
     fn erase(&mut self, page: usize) -> Result<(), Fault> {
-        self.pages[page].fill(0xff);
-
         if self.detached {
-            verify_step(&self.pages[page], u16::MAX);
+            issue_step(&mut self.pages[page], u16::MAX);
+        } else {
+            self.pages[page].fill(0xff);
         }
 
         Ok(())
@@ -67,10 +67,10 @@ impl Medium for Nor {
             return Err(Fault::Program);
         }
 
-        pair.copy_from_slice(&value.to_le_bytes());
-
         if self.detached {
-            verify_step(pair, value);
+            issue_step(pair, value);
+        } else {
+            pair.copy_from_slice(&value.to_le_bytes());
         }
 
         Ok(())
@@ -90,7 +90,7 @@ pub(super) struct Owner {
 unsafe extern "C" {
     fn mw_watchdog_reset() -> u32;
     fn mw_maintenance_begin(grant: u32) -> u32;
-    fn mw_maintenance_check(bytes: *const u8, length: usize, value: u32);
+    fn mw_maintenance_issue(bytes: *mut u8, length: usize, value: u32);
     fn mw_maintenance_exit(verified: u32) -> !;
 }
 

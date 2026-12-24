@@ -893,3 +893,108 @@ The next gate is an independently reviewed target issuer, including
 status acknowledgement, startup reset cause, erase and program timing
 and a recovery plan. No target flash writes, physical watchdog reset or
 power interruption were performed.
+
+## AT32 command and timing replay
+
+2026-12-24 UTC · #27 and #28 · MW-SEC-01, MW-LOG-02, MW-CFG-01 and MW-CFG-02.
+Base `894b99b018b5165767f654b8f6c24f5e487d9fee`, stock comparison
+`e6396e9ca5fa8b58b8bfbb76805443cc215c339c`. This supersedes the
+synthetic mutation and completion model above for detached maintenance.
+The attached USB simulation and single-operation control remain separate.
+
+The Rust owner passes an exclusive page or halfword to code in SRAM.
+The emulator maps registers at `0x60020000` and synthetic storage at
+`0x60000000`. It leaves the physical flash controller unmapped. The
+sector address register receives a numeric selector based on
+`0x08024800`, the start of the final 55 pages on this 256 KiB layout.
+No firmware pointer writes to that target. Settings may use pages 0–1,
+journal records 8–52. The guard, staging and receipts are excluded.
+
+The entry checks the series, density, page size, clock, SysTick source
+and reload, lock and clean status before accepting the detached grant.
+Each operation requires the two keys and unlock readback. One aligned
+sector erase selects the page. Programming proceeds in increasing
+halfword order from erased values. While busy, execution stays in SRAM
+with interrupts masked. On idle the issuer locks the controller,
+acknowledges terminal flags by writing ones and checks the cleared
+status. Readback of the entire erase or the programmed pair gates
+the next watchdog refresh. Rust verifies the record independently.
+
+### Timing budget
+
+Pinned AT32F403A datasheet 2.04 tables 16 and 30 give design maxima
+for flash and the 30–60 kHz low-speed internal clock range. These are
+planning limits. The emulator supplies elapsed times and cannot measure
+silicon latency.
+
+| Operation | Specified maximum | Reject at |
+|---|---:|---:|
+| Sector erase | 500 ms | 550 ms |
+| Halfword program | 200 µs | 250 µs |
+| Erase plus 1,024 programs, excluding software | 704.8 ms | 806 ms summed limits |
+
+At reload 4095 the reset divider of 4 allows only 273–546 ms.
+The maintenance path starts under that divider, selects 16 with a
+bounded synchronization wait, checks readback and reloads once to
+adopt the new interval of 1.092–2.185 s. Thereafter only verified
+operations earn a refresh. Deadlines use the stock SYSCLK/8 downcounter
+at 144 or 216 MHz. At the faster clock 550 ms consumes 14,850,000
+ticks, below one 24-bit wrap. A poll ceiling covers a stopped counter.
+A deadline failure never permits execution to leave SRAM while busy.
+The independent watchdog covers a stuck controller or ignored reset.
+
+Reference basis in the pinned manifest includes the AT32F403A/407/407A
+reference manual 2.06 §§5.2.1–3, 5.7.2–6 and 16.3–5, errata ES0002
+2.0.17 §§1.8.2 and 1.8.4 and stock `src/cortex.c`,
+`inc/mcu/stm32/common.h` and `src/mcu/at32f4/stm32.c`.
+Keep vector fetches and all busy-path data in SRAM. Sample identity
+and size before erase and check the applicable silicon revision.
+
+### Recovery gate before any physical experiment
+
+1. Obtain separate approval for the exact board, write range and
+   recovery procedure. Confirm the part revision, reset cause capture,
+   power stability, disconnected drives and independent debugger access.
+   Recheck both external stock backups against a fresh read and the
+   expected bootloader, application, guard and storage boundaries.
+2. Independently review the target register bindings and linked SRAM
+   call graph. Verify the destination is disposable and the previous
+   committed record stays outside it. Stop on any mismatch. The current
+   emulator addresses are unsuitable for a board.
+3. Before interruption trials, measure oscillator, erase, program and
+   verification intervals and confirm watchdog reset and write quarantine
+   on the target. Require a separate decision for power interruption.
+4. After any unexpected reset, keep USB detached and writes inhibited.
+   Capture reset flags and compare the entire readback against the
+   baseline. Accept only a complete previous or new record. On a reset
+   loop halt under reset using SWD. Preserve evidence and require review
+   before clearing quarantine, erasing or restoring anything.
+
+### Offline evidence
+
+Target variant AT32F403ACCT7. Run `probe_window.py --emulate` with
+`MW_STACK_REPORT` set and `bash mountweazle/quality/rust.sh check`.
+The host gate passed 39 formatter checks and 533 test executions.
+The maintenance replay covers 28 cases per build, including rejection
+before mutation, failed unlock, failed flag clearing, protection and
+program errors, downcounter wrap, exact deadline failures, corrupt
+readback, stuck busy and missed reset. It compares all bytes outside
+the selected page. The timing model charges the watchdog for synthetic
+busy time and uses an instruction counter for progress elsewhere.
+It does not simulate oscillator startup, real bus latency or brownout.
+
+| Store probe | Production | Debug | Increase per build |
+|---|---:|---:|---:|
+| Application load / 131,072 B | 91,092 | 92,700 | 456 |
+| Lower SRAM / 32,768 B | 23,520 | 23,648 | 392 |
+| Startup stack / 4,096 B | 2,108 | 2,108 | 0 |
+| Store poll stack / 4,096 B | 1,000 | 1,000 | 0 |
+| Maintenance stack / 4,096 B | 1,232 | 1,232 | 0 |
+
+All 18 ARM profiles passed. The deepest maintenance path still runs
+through settings recovery and validation. The private entry masks IRQs
+during the transaction and keeps the separate 1,024-byte handler stack.
+The longest successful transaction used 1,730,366 Thumb instructions.
+The journal turn stayed at 37,533 of 40,000. Both builds passed ten cold
+and ten watchdog recovery boots each. No extra persistent pages, DMA
+channels or endpoints are needed. Physical testing remains outstanding.
