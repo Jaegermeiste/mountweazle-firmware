@@ -148,6 +148,7 @@ enum geometry {
     pair_bytes    =    2,
     settings_end  =    2,
     journal_first =    8,
+    routine_first =   12,
     journal_end   =   53,
     store_pages   =   55,
     density_kib   =  256,
@@ -167,14 +168,60 @@ enum timing {
     sync_limit = 1000000,
 };
 
+// Synthetic boot observations outside the relocated register block.
+// These model evidence from a trusted startup, never a USB request.
+// A physical adapter must acquire these facts before any busy interval.
+struct boot_evidence {
+    uint32_t revision;
+    uint32_t extended;
+    uint32_t debug;
+    uint32_t watchdog_owned;
+};
+
+#define BOOT ((volatile const struct boot_evidence *)(register_base + 0x100))
+
+enum admission {
+    usd_mask     = 7, // nWDT_ATO_EN, FAP and USDERR
+    manual_wdt   = 4,
+    upper_writes = 1u << 31,
+    pause_wdt    = 1u << 8,
+    reset_mask   = 0xfc000000,
+};
+
+static WINDOW unsigned int safe_boot(void)
+{
+    uint32_t revision = BOOT->revision;
+
+    // Only a clean software reset into the private fixture is eligible.
+    // Reject mixed causes including NRSTF. Never clear sticky history.
+    return (rcc->csr & reset_mask) == RCC_CSR_SFTRSTF
+        && (BANK->obr & usd_mask) == manual_wdt
+        && (BANK->wrpr & upper_writes)
+        && (revision == 1 || revision == 2)
+        && BOOT->extended == 0xfe
+        && !(BOOT->debug & pause_wdt)
+        && BOOT->watchdog_owned == 0;
+}
+
+static uint32_t admitted_page;
 static uint32_t selected;
 static uint32_t next_offset;
 
-WINDOW unsigned int mw_maintenance_begin(uint32_t grant)
+WINDOW unsigned int mw_maintenance_begin(uint32_t grant, uint32_t command,
+                                          uint32_t destination)
 {
     uint32_t flags, attempts = sync_limit;
     IRQ_global_save(flags);
-    if (at32f4_series != AT32F403A || flash_kb != density_kib
+    // Check the index before multiplication or any key write.
+    if (!(command == 2 && grant == (quiet | settings) && destination < settings_end)
+        && !(command == 3 && grant == (quiet | journal)
+             && destination >= journal_first && destination < routine_first)
+        && !(command == 4 && grant == (quiet | journal)
+             && destination >= routine_first && destination < journal_end)) {
+        IRQ_global_restore(flags);
+        return rejected;
+    }
+    if (!safe_boot() || at32f4_series != AT32F403A || flash_kb != density_kib
         || FLASH_PAGE_SIZE != page_bytes
         || (SYSCLK_MHZ != 144 && SYSCLK_MHZ != 216)
         || (stk->ctrl & (STK_CTRL_CLKSOURCE | STK_CTRL_ENABLE)) != STK_CTRL_ENABLE
@@ -184,6 +231,7 @@ WINDOW unsigned int mw_maintenance_begin(uint32_t grant)
         return rejected;
     }
 
+    admitted_page = destination;
     // Start under the reset watchdog first. Never wait indefinitely for
     // prescaler synchronization with the controller unlocked.
     iwdg->kr = unlock_wdt;
@@ -209,7 +257,8 @@ WINDOW void mw_maintenance_issue(volatile uint8_t *bytes,
     uint32_t           ticks, last, outcome, status, index;
     volatile uint16_t *pair = (volatile uint16_t *)bytes;
 
-    if ((claimed != (quiet | settings) && claimed != (quiet | journal))
+    if (page != admitted_page || !safe_boot()
+        || (claimed != (quiet | settings) && claimed != (quiet | journal))
         || (claimed == (quiet | settings)
                      ? page >= settings_end
                      : page < journal_first || page >= journal_end)

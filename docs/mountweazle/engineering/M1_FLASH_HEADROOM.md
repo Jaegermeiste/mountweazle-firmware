@@ -1115,3 +1115,77 @@ No device access,
 physical backup revalidation, restoration or reset occurred. No code,
 memory, stack or user workflow changes from this review. Next exercise
 the admission and reset-fault cases offline before seeking hardware approval.
+
+## Detached maintenance admission
+
+2026-12-24 UTC · #27 and #28 · MW-SEC-01, MW-LOG-02, MW-CFG-01/02
+and MW-REL-02. Base `b1d55a29674624e8035b4f6859b041ab6e8e5ca3`,
+stock comparison `e6396e9ca5fa8b58b8bfbb76805443cc215c339c`.
+The [controller review](#controller-and-recovery-review) and its pinned
+references apply to the V4.1 AT32F403ACCT7. Emulator only.
+
+### What the probe now checks
+
+1. Before watchdog startup, the private Rust entry reads both settings
+   generations or scans just the requested ring. The settings request
+   requires an active record and chooses the opposite slot. Equal,
+   identical copies preserve the first. The journal uses the same
+   validated generation-order planner as the core. The writer still
+   derives its own destination during normal processing. This adds
+   a second scan to detached startup and shares the selection algorithm.
+   It protects against redirection between planning and issuance.
+2. SRAM code checks the command against the grant and exact pool
+   bounds before latching a page number. Each erase or program address
+   must match that page before a key write. A second erase, backwards
+   program offset or non-erased halfword remains invalid. The emulator
+   leaves the physical flash registers unmapped.
+3. A private trial requires software reset alone. Mixed or unknown causes
+   fail closed. This is a fixture restriction. On a board, sticky flags
+   must be captured and reconciled across boots before deciding what to
+   admit. No path clears the flags. The probe checks USD errors, access
+   protection, upper-sector protection, manual watchdog mode, debugger
+   pause, prior ownership, revision B/C and extended SRAM selection.
+   It rechecks those observations before each unlock. ES0002 p. 1 and
+   §1.8.4 require obtaining revision data outside the erase interval.
+4. The emulator supplies revision, option, debug and watchdog ownership
+   evidence at a private address outside the modeled register block.
+   These fields have no physical binding. They cannot authenticate a boot,
+   identify a running watchdog or demonstrate electrical isolation.
+
+### Verification and limits
+
+Run `bash mountweazle/quality/rust.sh check` and the journal probe's
+`probe_window.py --emulate` with stack reporting. The host run passed
+533 test executions and 39 formatting checks. The private store link
+adds 440 bytes of application load and 192 bytes of lower SRAM per
+build. No extra persistent pages, endpoints or DMA channels are reserved.
+
+| Resource | Production | Debug |
+|---|---:|---:|
+| Application load / 131,072 B | 91,532 | 93,140 |
+| Lower SRAM / 32,768 B | 23,712 | 23,840 |
+| Startup stack / 4,096 B | 2,108 | 2,108 |
+| Store poll stack / 4,096 B | 1,000 | 1,000 |
+| Maintenance stack / 4,096 B | 1,256 | 1,256 |
+
+All 18 ARM profiles passed. The deepest maintenance chain still goes
+through settings validation, with 24 more bytes of peak thread stack.
+The separate 1,024-byte handler reservation is unchanged. Both the
+production store replay and debug link passed the expanded matrix of
+51 cases each. This includes both inactive settings destinations,
+out-of-range and wrong-pool requests, redirected erase addresses for
+each owner, and loss of protection permission before unlock. A new
+watchdog flag after erase stopped the first program before another key
+write. Redirecting execution through the installed HardFault vector at
+the second key held execution in SRAM until simulated watchdog expiry.
+The emulator does not generate the bus fault or model hardware stacking.
+Each build also passed ten cold and ten watchdog recovery boots.
+
+The longest successful detached transaction rose from 1,730,366 to
+2,995,190 Thumb instructions. The additional full ring scan precedes
+watchdog startup. The ordinary journal turn remained at 37,533 of
+40,000 instructions. These counts measure the exercised inputs, not
+physical timing or a worst-case bound for every possible payload.
+Bound the preflight scan separately before relying on it in a live
+startup path. Keep the physical write hold until startup evidence,
+single-use handoff, independent recovery and hardware timing are proven.

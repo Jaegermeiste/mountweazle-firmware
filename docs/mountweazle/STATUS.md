@@ -199,6 +199,12 @@ target adapter with an exact destination check, watchdog and protection
 preflight, and a demonstrated recovery route for the intended failure.
 The three-wire debugger cannot assert hardware reset.
 
+2026-12-24 UTC · #27 and #28 · [Detached maintenance admission](engineering/M1_FLASH_HEADROOM.md#detached-maintenance-admission).
+The offline probe binds one destination before arming the watchdog and
+checks the page again before unlock. Protection and reset evidence are
+synthetic. The board remains on hold pending a real startup adapter,
+timing validation and a demonstrated recovery route.
+
 The local #52 drafts cover settings, error recovery and backups with four
 illustrations. Review these against the supported build before publication.
 For #11, reconcile the durable results with #26 and #29 before exit review.
@@ -247,7 +253,7 @@ take longer per task. Issue estimates are independent judgments. Record
 scope changes separately before revising this baseline.
 
 No further cable changes or elevation are scheduled for the current
-SRAM plan. Next, implement and fault-test the target admission checks offline for #27 and #28. If a live Flux comparison
+SRAM plan. Next, verify startup evidence acquisition and the single-use maintenance handoff offline for #27 and #28. If a live Flux comparison
 is needed, budget one additional connection and safe eject.
 Two further subtasks (#27 and #28) may require
 operator power cycling with USB already disconnected. Any flash work

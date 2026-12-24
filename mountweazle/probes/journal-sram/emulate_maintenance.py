@@ -14,6 +14,18 @@ from emulate_store import MAILBOX, NOR, PAGE, SCSI, UFI, committed, start
 # carries the bank-1 address that would identify the appropriate record.
 BANK = 0x60020000
 KEY, STATUS, CTRL, ADDR = BANK + 4, BANK + 12, BANK + 16, BANK + 20
+USD, EPPS = BANK + 28, BANK + 32
+REVISION, EXTENDED, DEBUG, OWNED = (BANK + 0x100 + i * 4 for i in range(4))
+SOFTWARE = 1 << 28
+# One invalid observation at a time. Leave the main flash controller unmapped.
+REFUSED = {
+    "reset": (RESET, SOFTWARE | WDT_RESET), "window-reset": (RESET, SOFTWARE | (1 << 30)),
+    "cold": (RESET, 1 << 27), "unknown-reset": (RESET, 0),
+    "auto-wdt": (USD, 0), "fap": (USD, 6), "usd-error": (USD, 5),
+    "protected": (EPPS, 0x7FFFFFFF), "mask": (REVISION, 0),
+    "sram": (EXTENDED, 0xFF), "paused": (DEBUG, 1 << 8), "owned": (OWNED, 1),
+    "divider": (DIV, 2), "sync": (WDT + 12, 1), "reload": (RELOAD, 1),
+}
 STORE = 0x08024800
 LOCK = 0x80
 AIRCR = VTOR + 4
@@ -30,7 +42,7 @@ def verify_maintenance(image, linked, profile):
     source = linked["_journal_load"] - base
     top = linked["_thread_stacktop"]
 
-    def trial(command, fault="", grant=None, mhz=216):
+    def trial(command, fault="", grant=None, mhz=216, rotated=False):
         cpu = uc.Uc(uc.UC_ARCH_ARM, uc.UC_MODE_THUMB | uc.UC_MODE_MCLASS)
         cpu.ctl_set_cpu_model(arm.UC_CPU_ARM_CORTEX_M4)
         cpu.mem_map(base, 128 * 1024, uc.UC_PROT_READ | uc.UC_PROT_EXEC)
@@ -53,14 +65,21 @@ def verify_maintenance(image, linked, profile):
         cpu.mem_write(TICK - 4, WORD.pack(0xFFFFFF))
         start(cpu, 3, b"")
         cpu.mem_write(NOR, committed(SCSI, 1) * 2)
+        if rotated:
+            cpu.mem_write(NOR + PAGE, committed(SCSI, 2))
         before = cpu.mem_read(NOR, MAILBOX - NOR)
-        target = NOR + PAGE * {2: 1, 3: 8, 4: 12}[command]
+        target = NOR + PAGE * {2: int(not rotated), 3: 8, 4: 12}[command]
         if grant is None:
             grant = SETTINGS if command == 2 else JOURNAL
-        expected = 0 if fault == "stale" else 1
+        expected = 0 if fault == "stale" else 1 + int(rotated)
         cpu.mem_write(MAILBOX, struct.pack("<4I", grant, command, expected, len(UFI)) + UFI)
-        if fault == "reset":
-            cpu.mem_write(RESET, WORD.pack(WDT_RESET))
+        cpu.mem_write(RESET, WORD.pack(SOFTWARE))
+        cpu.mem_write(USD, WORD.pack(0x03FFFFFC))
+        cpu.mem_write(EPPS, WORD.pack(0xFFFFFFFF))
+        cpu.mem_write(REVISION, struct.pack("<4I", 1 if mhz == 144 else 2, 0xFE, 0, 0))
+        if fault in REFUSED:
+            register, number = REFUSED[fault]
+            cpu.mem_write(register, WORD.pack(number))
         for register, value in ((arm.UC_ARM_REG_SP, top), (arm.UC_ARM_REG_LR, base | 1),
                                 (arm.UC_ARM_REG_R0, NOR), (arm.UC_ARM_REG_R1, buffers),
                                 (arm.UC_ARM_REG_R2, linked["mw_log_storage"]),
@@ -76,7 +95,22 @@ def verify_maintenance(image, linked, profile):
         configured = unlocked = first_key = False
         status = DONE if fault == "flags" else 0
         tick = 2  # Cross the downcounter wrap on the very first erase.
+        keys = 0
+        in_fault = False
         profile.begin()
+
+        def redirect(machine, address, length, data):
+            # Corrupt ABI arguments after Rust planning, before the SRAM checks.
+            if fault == "wrong-pool":
+                machine.reg_write(arm.UC_ARM_REG_R2, 12)
+            elif fault == "overflow":
+                machine.reg_write(arm.UC_ARM_REG_R2, 0xFFFFFFFF)
+            elif fault == "redirect":
+                machine.reg_write(arm.UC_ARM_REG_R0, target + (PAGE if command != 2 else -PAGE))
+            elif fault == "late-protection":
+                machine.mem_write(EPPS, bytes(4))
+            elif fault == "reset-after-erase" and launches:
+                machine.mem_write(RESET, WORD.pack(SOFTWARE | WDT_RESET))
 
         def step(machine, address, length, data):
             nonlocal clock, expired, instructions
@@ -84,11 +118,11 @@ def verify_maintenance(image, linked, profile):
             profile.sample(machine.reg_read(arm.UC_ARM_REG_SP), address)
             if armed:
                 assert machine.reg_read(arm.UC_ARM_REG_PRIMASK) == 1
-                if active:
+                if active or in_fault:
                     assert window <= address < window + size
                 # One pulse per 128 instructions, accelerated to one per
                 # instruction during terminal waits. No wall-time inference.
-                clock += 128 if address == linked["await_watchdog"] or polls > 8 else 1
+                clock += 128 if in_fault or address == linked["await_watchdog"] or polls > 8 else 1
                 if clock >= 128 * (65536 if configured else 16384):
                     expired = True
                     machine.emu_stop()
@@ -149,7 +183,7 @@ def verify_maintenance(image, linked, profile):
 
         def write(machine, access, address, length, value, data):
             nonlocal armed, feeds, clock, requested, completed, offset, last
-            nonlocal configured, unlocked, first_key, status, polls
+            nonlocal configured, unlocked, first_key, status, polls, keys
             if NOR <= address < MAILBOX:
                 assert launches and length == 2 and not address % 2 and value != 0xFFFF
                 assert target <= address <= target + PAGE - length
@@ -175,6 +209,10 @@ def verify_maintenance(image, linked, profile):
                 configured = True
                 clock = 0
             elif address == KEY:
+                keys += 1
+                if fault == "unlock-fault" and keys == 2:
+                    machine.emu_stop()
+                    return
                 assert configured and not active and not completed and not status
                 assert machine.mem_read(CTRL, 4) == WORD.pack(LOCK)
                 assert value == (0xCDEF89AB if first_key else 0x45670123)
@@ -218,6 +256,9 @@ def verify_maintenance(image, linked, profile):
                     machine.emu_stop()
 
         cpu.hook_add(uc.UC_HOOK_CODE, step)
+        if fault in ("wrong-pool", "overflow", "redirect", "late-protection", "reset-after-erase"):
+            entry = linked["mw_maintenance_" + ("begin" if fault in ("wrong-pool", "overflow") else "issue")]
+            cpu.hook_add(uc.UC_HOOK_CODE, redirect, begin=entry, end=entry)
         cpu.hook_add(uc.UC_HOOK_MEM_READ, read, begin=TICK, end=TICK + 3)
         # Limit hooks to device and media traffic. An all-memory read hook
         # perturbs Thumb IT flags during the journal iterator in Unicorn 2.1.4.
@@ -229,6 +270,15 @@ def verify_maintenance(image, linked, profile):
         cpu.hook_add(uc.UC_HOOK_MEM_WRITE, write, begin=BANK, end=BANK + 4095)
         cpu.hook_add(uc.UC_HOOK_MEM_WRITE, write, begin=VTOR, end=AIRCR + 3)
         cpu.emu_start(linked["mw_store_maintain"] | 1, base, count=4_000_000)
+        if fault == "unlock-fault":
+            # Model dispatch through the installed HardFault vector, not
+            # hardware fault generation, stacking latency or reset wiring.
+            assert keys == 2 and configured and not expired
+            vector = WORD.unpack(cpu.mem_read(VTOR, 4))[0]
+            handler = WORD.unpack(cpu.mem_read(vector + 3 * 4, 4))[0]
+            assert vector == window and handler == (linked["unexpected_vector"] | 1)
+            in_fault = True
+            cpu.emu_start(handler, base, count=70_000)
         profile.finish("mw_store_maintain")
         key = "maintenance_fault" if fault else "maintenance_commit"
         profile.instructions[key] = max(profile.instructions.get(key, 0), instructions)
@@ -236,10 +286,16 @@ def verify_maintenance(image, linked, profile):
         page = after[target - NOR:target - NOR + PAGE]
         assert after[:target - NOR] == before[:target - NOR]
         assert after[target - NOR + PAGE:] == before[target - NOR + PAGE:]
-        if fault in ("grant", "stale", "reset", "density", "geometry", "series", "source", "flags", "lock"):
+        if fault in REFUSED or fault in ("grant", "stale", "density", "geometry", "series", "source",
+                                         "flags", "lock", "overflow", "wrong-pool"):
             assert cpu.reg_read(arm.UC_ARM_REG_PC) == base and cpu.reg_read(arm.UC_ARM_REG_R0) == 5
-            assert not armed and before == after
-        elif fault == "unlock":
+            assert not armed and not keys and before == after
+        elif fault in ("redirect", "late-protection"):
+            assert expired and not requested and not keys and not launches and before == after
+        elif fault == "reset-after-erase":
+            assert expired and not requested and keys == 2 and launches == feeds == 1
+            assert page == bytes([255]) * PAGE
+        elif fault in ("unlock", "unlock-fault"):
             assert expired and not requested and not launches and before == after
         elif fault == "late-body":
             assert expired and not requested and feeds == launches
@@ -250,7 +306,7 @@ def verify_maintenance(image, linked, profile):
         else:
             assert requested and expired == (fault == "lost-reset"), (command, fault, launches, feeds)
             if command == 2:
-                assert page == committed(UFI, 2)
+                assert page == committed(UFI, expected + 1)
             else:
                 assert page[:4] == b"MWEV" and page[-2:] == bytes(2)
                 assert int.from_bytes(page[8:12], "little") == (5 if command == 3 else 42)
@@ -260,10 +316,19 @@ def verify_maintenance(image, linked, profile):
     trial(2, "grant", JOURNAL)
     trial(3, "grant", SETTINGS)
     trial(2, "stale")
-    for fault in ("reset", "density", "geometry", "series", "source", "flags", "lock",
+    for fault in REFUSED:
+        trial(2, fault)
+    trial(3, "wrong-pool")
+    trial(4, "overflow")
+    for command in (2, 3, 4):
+        trial(command, "redirect")
+    for fault in ("late-protection", "density", "geometry", "series", "source", "flags", "lock",
                   "unlock", "clear", "protection", "erase-timeout", "write-timeout"):
         trial(2, fault)
     trial(2, mhz=144)
+    trial(2, rotated=True)
+    trial(2, "unlock-fault")
+    trial(2, "reset-after-erase")
     for fault in ("blank", "program", "body", "stuck", "marker", "late-body", "lost-reset"):
         snapshot = trial(2, fault)
         yield snapshot, True, fault == "lost-reset"

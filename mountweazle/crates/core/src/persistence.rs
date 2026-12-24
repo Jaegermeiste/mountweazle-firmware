@@ -178,7 +178,7 @@ pub fn journal_batch<'a, const QUEUE_DEPTH: usize>(
 
 /// Find the next page in generation order. If no record survives, require
 /// an erased page rather than overwriting evidence of a torn write.
-pub(crate) fn destination<'p>(
+pub fn destination<'p>(
     pages     : impl ExactSizeIterator<Item = &'p [u8]>,
     page_bytes: usize,
 ) -> Result<(usize, u32), Error> {

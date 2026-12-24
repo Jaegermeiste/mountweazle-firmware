@@ -8,10 +8,10 @@ use mountweazle_core::{
     arena::AT32F403A_SERIES,
     durable::{Controller, Medium},
     events::Kind,
-    flash_layout::{JOURNAL_LIMIT, Plan, STORE_BASE, STORE_PAGES},
+    flash_layout::{JOURNAL_LIMIT, Plan, Region, STORE_BASE, STORE_PAGES},
     flash_service::{Fault, Flash, State},
     journal_pools::{Archive, Pool},
-    record::PAGE_BYTES,
+    record::{self, PAGE_BYTES, Store},
     retained::{REPORT_BYTES, Retained},
     settings::{self, Limits},
     settings_writer::Writer,
@@ -89,7 +89,7 @@ pub(super) struct Owner {
 
 unsafe extern "C" {
     fn mw_watchdog_reset() -> u32;
-    fn mw_maintenance_begin(grant: u32) -> u32;
+    fn mw_maintenance_begin(grant: u32, command: u32, destination: usize) -> u32;
     fn mw_maintenance_issue(bytes: *mut u8, length: usize, value: u32);
     fn mw_maintenance_exit(verified: u32) -> !;
 }
@@ -281,6 +281,43 @@ struct Maintenance {
     request: Request,
 }
 
+// Bind one destination before the backend can issue commands. The ordinary
+// writer still selects its own page and must agree with this immutable scan.
+// Detached journal startup may scan a complete ring before arming WDT.
+fn destination(pages: &Pages, command: u32) -> Option<usize> {
+    if command == 2 {
+        let active = record::latest_settings(&pages[0], &pages[1]).ok()??;
+        let first  = record::inspect(&pages[0], Store::Settings).ok()?;
+        return Some(usize::from(
+            first.is_some_and(|slot| slot.generation == active.generation),
+        ));
+    }
+
+    let layout = Plan::checked(
+                     AT32F403A_SERIES,
+                     256,
+                     PAGE_BYTES,
+                     STORE_BASE,
+                     CRITICAL,
+                     ROUTINE,
+                 )?;
+
+    let (region, count) = match command {
+        3 => (Region::Critical, CRITICAL),
+        4 => (Region::Routine, ROUTINE),
+        _ => return None,
+    };
+
+    let start      = (layout.page(region, 0)? - STORE_BASE) / PAGE_BYTES;
+    let ring       = pages.get(start..start + count)?;
+    let (index, _) = mountweazle_core::persistence::destination(
+                         ring.iter().map(|page| page.as_slice()),
+                         PAGE_BYTES,
+                     )
+                     .ok()?;
+    Some(start + index)
+}
+
 #[unsafe(no_mangle)]
 extern "C" fn mw_store_maintain(
     pages : &'static mut Pages,
@@ -303,6 +340,10 @@ extern "C" fn mw_store_maintain(
     if task.grant != (QUIET | owner) || !super::start_log(log) {
         return REJECTED;
     }
+
+    let Some(target) = destination(pages, task.command) else {
+        return REJECTED;
+    };
 
     // SAFETY: start_log initialized this exclusive slot on success.
     let log             = unsafe { log.assume_init_mut() };
@@ -343,7 +384,7 @@ extern "C" fn mw_store_maintain(
 
     // SAFETY: this dedicated entry never attaches USB. A successful
     // claim owns the controller and IRQ mask through the terminal reset.
-    if unsafe { mw_maintenance_begin(task.grant) } != 0 {
+    if unsafe { mw_maintenance_begin(task.grant, task.command, target) } != 0 {
         return REJECTED;
     }
 

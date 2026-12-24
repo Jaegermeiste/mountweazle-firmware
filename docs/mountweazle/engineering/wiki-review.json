@@ -1,12 +1,12 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-24 · #52 reviewed AT32 binding review and recovery prerequisites against hardware setup, help and settings backup guidance. No new user command, physical write support or changes to the local guide drafts.",
+  "review": "2026-12-24 · #52 reviewed detached admission, protected pages and simulated reset faults against hardware setup and backup guidance. No new user command, physical write support or changes to the local guide drafts.",
   "reviewed": {
     "artwork": "bda08df1d435747f2b2635a0729b49d41055b45b0c28782e94e590afa62bd848",
-    "engineering": "0dc87e0bba53fcd8e19a84570465b2c92416ef588453564c5be2cc43bb8c465a",
-    "firmware": "5c9fc3123d0b21bcfc054e8de003c35af5544c1b42d150732911aa2cd68ed3ae",
+    "engineering": "75e0e67fc878bfc2d866d005bbe1e97e82f3ebe03b28d16fd40030493e6b1b7b",
+    "firmware": "8e9ec95c96e9a4956cb7196c875cf98ed0cde067c64c8347e4243157625d6944",
     "project and support": "8e24b53c2d5697062bad4a3f904adc2f568e03baed5efad50798df6e45d7c149",
-    "tools and delivery": "3be6f180d7702350b4ef527b18e639903cccae578d21759af114a53660ac7345",
+    "tools and delivery": "1a705c2932228e428266552b04dae571c539a486e6cd3dc20c62c3e595eae879",
     "wiki": "ded6bc0a3078acd653a69e6ec1d8bc2c94809805"
   },
   "media": {
