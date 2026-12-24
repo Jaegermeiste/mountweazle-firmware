@@ -39,6 +39,10 @@ struct Ring<'a, Backend> {
 }
 
 impl<Backend: JournalFlash> Flash for Ring<'_, Backend> {
+    fn requires_erase(&self) -> bool {
+        self.backend.requires_erase()
+    }
+
     fn page(&self, index: usize) -> &[u8] {
         if index >= self.page_count {
             return &[];

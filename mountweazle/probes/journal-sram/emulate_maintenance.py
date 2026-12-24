@@ -35,6 +35,32 @@ RESET_REQUEST = 0x05FA0004
 WORD = struct.Struct("<I")
 
 
+# Command -> first store page, page count, event kind. Independent of the
+# linked destination scan so a wrong pool or generation cannot self-validate.
+RINGS = {3: (8, 4, 3), 4: (12, 41, 2)}
+
+
+def journal_page(kind, generation, boot_id, sequence=1):
+    event = struct.pack("<HIIQ", kind, boot_id, sequence, 0)
+    body = b"MWEV" + committed(event, generation)[4:-6]
+    return body + struct.pack("<IH", zlib.crc32(body), 0)
+
+
+def check_history(pages, command, point):
+    """Check both rings after refusing a stale mailbox and before a new offer."""
+    for pool, (first, count, kind) in RINGS.items():
+        for slot in range(count):
+            offset = (first + slot) * PAGE
+            expected = journal_page(kind, slot + 1, 1, slot + 1)
+            if pool == command and slot == 0:
+                if point in ("erased", "partial"):
+                    prefix = b"MW" if point == "partial" else b""
+                    expected = prefix.ljust(PAGE, b"\xff")
+                elif point == "committed":
+                    expected = journal_page(kind, count + 1, 2)
+            assert pages[offset:offset + PAGE] == expected, (command, point, pool, slot)
+
+
 def verify_maintenance(image, linked, profile):
     """Run each case on a fresh CPU. The caller reboots the returned pages."""
     base = linked["vector_table"]
@@ -48,7 +74,7 @@ def verify_maintenance(image, linked, profile):
     assert linked["_sbss"] <= offer <= linked["_ebss"] - 4
     snapshots = {}
 
-    def trial(command, fault="", grant=None, mhz=216, rotated=False, retained=None):
+    def trial(command, fault="", grant=None, mhz=216, rotated=False, retained=None, resume=None):
         cpu = uc.Uc(uc.UC_ARCH_ARM, uc.UC_MODE_THUMB | uc.UC_MODE_MCLASS)
         cpu.ctl_set_cpu_model(arm.UC_CPU_ARM_CORTEX_M4)
         cpu.mem_map(base, 128 * 1024, uc.UC_PROT_READ | uc.UC_PROT_EXEC)
@@ -73,21 +99,30 @@ def verify_maintenance(image, linked, profile):
         # pages and mailbox survive. Never infer an offer from their bytes.
         assert cpu.mem_read(offer, 4) == bytes(4)
         expected = 0 if fault == "stale" else 1 + int(rotated)
+        boot_id = 2 if resume is None else 3
+        advance = 0
         if retained is None:
-            start(cpu, 3, b"")
-            cpu.mem_write(NOR, committed(SCSI, 1) * 2)
-            if rotated:
-                cpu.mem_write(NOR + PAGE, committed(SCSI, 2))
+            if resume is None:
+                start(cpu, 3, b"")
+                cpu.mem_write(NOR, committed(SCSI, 1) * 2)
+                if rotated:
+                    cpu.mem_write(NOR + PAGE, committed(SCSI, 2))
+            else:
+                pages, point = resume
+                start(cpu, 1, pages)
+                # Only a durable marker consumes the interrupted generation.
+                advance = int(point == "committed")
             if grant is None:
                 grant = SETTINGS if command == 2 else JOURNAL
-            cpu.mem_write(MAILBOX, struct.pack("<4I", grant, command, expected, len(UFI)) + UFI)
+            cpu.mem_write(MAILBOX, struct.pack("<5I", grant, command, boot_id, expected, len(UFI)) + UFI)
             cpu.mem_write(offer, WORD.pack(4 if fault == "wrong-command" else command))
         else:
             pages, mailbox = retained
             start(cpu, 1, pages)
             cpu.mem_write(MAILBOX, mailbox)
         before = cpu.mem_read(NOR, MAILBOX - NOR)
-        target = NOR + PAGE * {2: int(not rotated), 3: 8, 4: 12}[command]
+        slot = int(not rotated) if command == 2 else RINGS[command][0] + advance
+        target = NOR + PAGE * slot
         cpu.mem_write(RESET, WORD.pack(SOFTWARE))
         cpu.mem_write(USD, WORD.pack(0x03FFFFFC))
         cpu.mem_write(EPPS, WORD.pack(0xFFFFFFFF))
@@ -121,7 +156,7 @@ def verify_maintenance(image, linked, profile):
         def capture(point):
             # Fork from the actual compiled transaction without modifying
             # the uninterrupted control. Never snapshot an in-flight write.
-            if fault or rotated or mhz != 216:
+            if fault or rotated or mhz != 216 or resume is not None:
                 return
             assert not active and (command, point) not in snapshots
             mailbox = bytes(cpu.mem_read(MAILBOX, 3 * PAGE))
@@ -290,6 +325,9 @@ def verify_maintenance(image, linked, profile):
                     assert machine.mem_read(CTRL, 4) == bytes(4)
                     if value == 0x42:
                         assert not launches and machine.mem_read(ADDR, 4) == WORD.pack(STORE + target - NOR)
+                        # Observe readback only after the erase starts. Hooking
+                        # the earlier Thumb IT marker load perturbs Unicorn.
+                        cpu.hook_add(uc.UC_HOOK_MEM_READ, read, begin=target, end=target + PAGE - 1)
                         launch(machine)
                         machine.mem_write(target, bytes([255]) * PAGE)
                     else:
@@ -331,7 +369,6 @@ def verify_maintenance(image, linked, profile):
         # Limit hooks to device and media traffic. An all-memory read hook
         # perturbs Thumb IT flags during the journal iterator in Unicorn 2.1.4.
         cpu.hook_add(uc.UC_HOOK_MEM_READ, read, begin=STATUS, end=STATUS + 3)
-        cpu.hook_add(uc.UC_HOOK_MEM_READ, read, begin=target, end=target + PAGE - 1)
         cpu.hook_add(uc.UC_HOOK_MEM_WRITE, write, begin=window, end=window + size - 1)
         cpu.hook_add(uc.UC_HOOK_MEM_WRITE, write, begin=NOR, end=MAILBOX - 1)
         cpu.hook_add(uc.UC_HOOK_MEM_WRITE, write, begin=WDT, end=WDT + 15)
@@ -356,7 +393,7 @@ def verify_maintenance(image, linked, profile):
             # Repair the generation and even rewrite the token. Neither
             # a consumed mailbox nor a new token can restart this boot.
             for token in (0, SETTINGS):
-                cpu.mem_write(MAILBOX, struct.pack("<3I", token, 2, 1))
+                cpu.mem_write(MAILBOX, struct.pack("<4I", token, 2, boot_id, 1))
                 cpu.mem_write(offer, WORD.pack(2))
                 for index, value in enumerate((NOR, buffers, linked["mw_log_storage"], MAILBOX)):
                     cpu.reg_write(arm.UC_ARM_REG_R0 + index, value)
@@ -402,9 +439,8 @@ def verify_maintenance(image, linked, profile):
             if command == 2:
                 assert page == committed(UFI, expected + 1)
             else:
-                assert page[:4] == b"MWEV" and page[-2:] == bytes(2)
-                assert int.from_bytes(page[8:12], "little") == (5 if command == 3 else 42)
-                assert zlib.crc32(page[:-6]) == WORD.unpack(page[-6:-2])[0]
+                _, count, kind = RINGS[command]
+                assert page == journal_page(kind, count + 1 + advance, boot_id), (command, page[:30])
         return after
 
     trial(3, "wrong-command")
@@ -444,6 +480,12 @@ def verify_maintenance(image, linked, profile):
             assert pages == retained[0]
             if command == 2:
                 yield pages, False, point == "committed"
+            else:
+                check_history(pages, command, point)
+                # Issue an independent grant on a new CPU. The trial verifies
+                # the entire new record and every byte outside its one page.
+                trial(command, resume=(pages, point))
+    print("Journal continuity: 12 fresh appends across six cuts in each ring passed")
     print("Retained handoff: 18 fresh boots refused replay, including three intact grants")
     print("Detached maintenance: settings, critical and routine commits, fault stops and reset passed")
     yield saved, False, True

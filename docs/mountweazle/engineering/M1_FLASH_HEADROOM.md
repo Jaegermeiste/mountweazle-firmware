@@ -1322,8 +1322,8 @@ leave every NOR byte and the mailbox payload unchanged and clear the grant.
 Settings snapshots additionally pass through normal foreground startup
 to check generation, payload checksum, USB operation and unchanged NOR.
 Journal snapshots establish replay refusal and unchanged bytes.
-Checking the next authorized journal append and recovery of its sequence
-is separate work. These cuts occur between controller operations. They
+The [fresh append checks](#journal-continuity-after-interruption) below
+cover sequence recovery. These cuts occur between controller operations. They
 do not establish behavior during a physical brownout or an in-flight erase.
 
 ### Measurements
@@ -1347,3 +1347,83 @@ instructions. The largest planning page remained at 30,966 of 40,000.
 The longest successful transaction used 3,000,481 instructions. The
 journal poll remained at 37,533 of 40,000. No additional persistent
 page, endpoint or DMA channel is needed. No board access occurred.
+
+## Journal continuity after interruption
+
+2026-12-24 UTC · #27 and #28 · MW-SEC-01, MW-LOG-02, MW-CFG-01/02
+and MW-REL-02. Base `1b2a26c79901a3b658b68495cabf4691484aa59b`
+and stock `e6396e9ca5fa8b58b8bfbb76805443cc215c339c`. The
+[controller review](#controller-and-recovery-review) identifies the
+V4.1 AT32F403ACCT7 references. Only simulated NOR was exercised.
+
+### Why a blank page stopped the next append
+
+After a verified erase and restart, the journal service saw a blank
+destination and requested the first program halfword directly. The SRAM
+guard had no record of an erase for this boot. It correctly waited for
+the watchdog before unlocking the controller. No key or write was issued.
+
+The detached adapter now requests a fresh erase through the ordinary
+journal service. Its requirement clears only after the SRAM erase and
+blank check return. This costs one extra erase when a prior boot already
+erased that page. The service counts it against the erase workload.
+The SRAM guard still enforces one admitted page and increasing offsets.
+Ordinary backends can still reuse a blank page or finish a matching body.
+Host tests cover the blank destination and a matching uncommitted body.
+
+An independent emulator issue masked the watchdog stop. Observing the
+target during the conditional Thumb marker load caused an early planning
+rejection under Unicorn. The read observer now starts at erase launch.
+It still counts every blank-check byte and every programmed pair before
+the corresponding watchdog refresh. Address and write hooks stay active
+from entry. No CPU flags or firmware results are patched.
+
+### Fresh authorization and journal generations
+
+Start with full critical and routine rings, then interrupt a real linked
+transaction in the emulator. First reboot with just the retained mailbox
+and require refusal without a NOR change. Compare all 45 journal pages
+with the expected snapshot. Boot again with a fresh command and grant.
+Synthetic boot IDs distinguish the original records (1), interrupted
+event (2) and fresh event (3). IDs label events and confer no authority.
+
+| Cut | First fresh critical slot / generation | First fresh routine slot / generation |
+|---|---|---|
+| Before grant clear, planning or before watchdog | 0 / 5 | 0 / 42 |
+| Verified erase or first verified halfword | 0 / 5 | 0 / 42 |
+| Verified commit marker | 1 / 6 | 1 / 43 |
+
+Slots are relative to each ring. Erasing slot zero can lose the oldest
+record. A missing marker leaves the next generation available. A valid
+marker preserves the interrupted event and advances the destination.
+The fresh event starts at sequence one within its own boot. Compare
+the complete record including kind, boot ID, sequence, timestamp, padding,
+CRC and marker. Require every byte outside the target page to stay
+unchanged, including settings and the other ring.
+
+These checks cover interruptions between verified operations. Physical
+brownouts, in-flight pulses and real boot identity remain unqualified.
+
+### Replay results
+
+Run `bash mountweazle/quality/rust.sh` in check, coverage, branches and
+asan modes. The host runs passed 537 test executions, 39 formatting
+checks and 267 AddressSanitizer tests. Coverage reached 99.68% of lines
+and 93.95% of branches. The reviewed acknowledgement guard moved to
+line 265. The missed-line and branch ceilings stayed unchanged.
+
+With `MW_STACK_REPORT` enabled, run `probe_window.py --emulate`.
+Both builds passed 91 maintenance cases each, including 18 stale
+refusals and 12 fresh appends. All 18 profiles stayed within budget.
+
+| Private store link | Production | Debug | Change per build |
+|---|---:|---:|---:|
+| Application load / 131,072 B | 91,832 | 93,440 | −40 |
+| Lower SRAM / 32,768 B | 24,056 | 24,184 | 0 |
+| Maintenance stack / 4,096 B | 1,248 | 1,248 | 0 |
+
+Measured peaks in Thumb instructions were 1,334,290 of 1,600,000 for
+startup, 30,967 of 40,000 for one planning page and 37,534 of 40,000
+for a journal poll. The longest successful maintenance run took
+2,998,455 instructions. These counts describe the simulated workload.
+No board, physical drive or persistent flash was accessed.

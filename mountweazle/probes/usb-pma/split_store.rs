@@ -34,9 +34,12 @@ pub(super) struct Memory {
 }
 
 struct Nor {
-    pages   : &'static mut Pages,
+    pages      : &'static mut Pages,
     // Only the dedicated maintenance entry arms the watchdog.
-    detached: bool,
+    detached   : bool,
+    // One admitted page per detached boot. The SRAM guard independently
+    // binds that page and verifies the erase before returning.
+    needs_erase: bool,
 }
 
 fn issue_step(bytes: &mut [u8], value: u16) {
@@ -46,6 +49,10 @@ fn issue_step(bytes: &mut [u8], value: u16) {
 }
 
 impl Medium for Nor {
+    fn requires_erase(&self) -> bool {
+        self.needs_erase
+    }
+
     fn read(&self, page: usize) -> &Page {
         &self.pages[page]
     }
@@ -53,6 +60,7 @@ impl Medium for Nor {
     fn erase(&mut self, page: usize) -> Result<(), Fault> {
         if self.detached {
             issue_step(&mut self.pages[page], u16::MAX);
+            self.needs_erase = false;
         } else {
             self.pages[page].fill(0xff);
         }
@@ -141,7 +149,15 @@ impl Owner {
             };
 
         Some(Self {
-            device : Controller::new(layout, Nor { pages, detached }, &mut memory.transfer),
+            device: Controller::new(
+                layout,
+                Nor {
+                    pages,
+                    detached,
+                    needs_erase: detached,
+                },
+                &mut memory.transfer,
+            ),
             writer : Writer::new(&mut memory.prepared, TIMEOUT),
             journal: &mut memory.journal,
             generation,
@@ -280,6 +296,7 @@ extern "C" fn mw_store_poll(
 struct Maintenance {
     grant  : u32,
     command: u32,
+    boot_id: u32, // Synthetic event provenance only. Never grants ownership.
     request: Request,
 }
 
@@ -352,7 +369,7 @@ extern "C" fn mw_store_maintain(
         _     => return REJECTED,
     };
 
-    if grant != (QUIET | owner) || !super::start_log(log) {
+    if grant != (QUIET | owner) || !super::start_log(log, task.boot_id) {
         return REJECTED;
     }
 

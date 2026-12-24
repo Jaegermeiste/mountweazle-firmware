@@ -11,6 +11,7 @@ struct Nor {
     active        : Option<(usize, Operation, [u8; 64])>,
     result        : Option<Result<bool, Fault>>,
     launch_failure: Option<Fault>,
+    detached      : bool,
     starts        : Vec<Operation>,
     reads         : Cell<usize>,
     polls         : usize,
@@ -23,6 +24,7 @@ impl Nor {
             active        : None,
             result        : None,
             launch_failure: None,
+            detached      : false,
             starts        : vec![],
             reads         : Cell::new(0),
             polls         : 0,
@@ -31,6 +33,10 @@ impl Nor {
 }
 
 impl Flash for Nor {
+    fn requires_erase(&self) -> bool {
+        self.detached && self.starts.is_empty()
+    }
+
     fn page(&self, index: usize) -> &[u8] {
         assert!(self.active.is_none());
         self.reads.set(self.reads.get() + 1);
@@ -105,6 +111,32 @@ fn setup(retries: u8) -> (Service<4, 64>, Nor) {
         )
         .unwrap();
     (service, nor)
+}
+
+#[test]
+fn matching_prepared_body_cannot_bypass_detached_erase() {
+    let (mut service, mut flash) = setup(0);
+    service.poll(1, true, &mut flash);
+    let (slot, operation, prepared) = flash.active.take().unwrap();
+    assert_eq!(operation, Operation::Erase);
+
+    // An interrupted boot left the exact body with its marker erased.
+    for detached in [false, true] {
+        let (mut fresh, mut backend) = setup(0);
+        backend.pages[slot] = prepared;
+        backend.detached    = detached;
+        assert_eq!(fresh.poll(1, false, &mut backend), State::Pending);
+        assert!(backend.starts.is_empty());
+        assert_eq!(fresh.poll(2, true, &mut backend), State::Pending);
+
+        let expected = if detached {
+            Operation::Erase
+        } else {
+            Operation::ProgramMarker
+        };
+
+        assert_eq!(backend.starts, [expected]);
+    }
 }
 
 #[test]

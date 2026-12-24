@@ -38,6 +38,12 @@ pub enum Completion {
 }
 
 pub trait Flash {
+    /// Some adapters bind writes to a verified erase in this transaction.
+    /// A blank or matching uncommitted page alone cannot prove that erase.
+    fn requires_erase(&self) -> bool {
+        false
+    }
+
     /// Report the physical busy flag and latched outcome of the outstanding
     /// operation. An interrupt notification alone cannot establish completion.
     fn completion(&mut self) -> Completion;
@@ -259,7 +265,9 @@ impl<const QUEUE_DEPTH: usize, const PAGE_BYTES: usize> Service<QUEUE_DEPTH, PAG
                 self.failed(Fault::Readback);
             }
         } else if write_window {
-            let operation = if plan.verify_before_marker(page).is_ok() {
+            let operation = if flash.requires_erase() {
+                Operation::Erase
+            } else if plan.verify_before_marker(page).is_ok() {
                 Operation::ProgramMarker
             } else if page.iter().all(|byte| *byte == 0xff) {
                 Operation::ProgramBody

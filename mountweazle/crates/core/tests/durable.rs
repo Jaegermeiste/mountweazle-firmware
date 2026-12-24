@@ -19,17 +19,19 @@ const SETTINGS: &[u8]  = b"[system]\nschema_version=2\n\
 const LIMITS  : Limits = [Some(2..=8), None];
 
 struct Nor {
-    pages : Vec<Page>,
-    writes: Vec<(usize, usize)>,
-    fail  : Option<usize>,
+    needs_erase: bool,
+    pages      : Vec<Page>,
+    writes     : Vec<(usize, usize)>,
+    fail       : Option<usize>,
 }
 
 impl Nor {
     fn new() -> Self {
         Self {
-            pages : vec![[0xff; PAGE_BYTES]; STORE_PAGES],
-            writes: vec![],
-            fail  : None,
+            needs_erase: false,
+            pages      : vec![[0xff; PAGE_BYTES]; STORE_PAGES],
+            writes     : vec![],
+            fail       : None,
         }
     }
 
@@ -40,12 +42,17 @@ impl Nor {
 }
 
 impl Medium for &mut Nor {
+    fn requires_erase(&self) -> bool {
+        self.needs_erase
+    }
+
     fn read(&self, page: usize) -> &Page {
         &self.pages[page]
     }
 
     fn erase(&mut self, page: usize) -> Result<(), Fault> {
         self.pages[page].fill(0xff);
+        self.needs_erase = false;
         Ok(())
     }
 
@@ -258,6 +265,52 @@ fn journal_failure_releases_only_after_a_terminal_result() {
             .start(0, Operation::ProgramBody, &image),
         Err(Fault::Program)
     );
+}
+
+#[test]
+fn detached_journal_requires_a_fresh_erase_even_on_a_blank_page() {
+    use mountweazle_core::{
+        events::{Event, Filter, Kind, Severity},
+        flash_service::State,
+        journal_pools::{JournalPools, Pool},
+    };
+    let filter = Filter {
+        default    : Severity::Warning,
+        usb        : None,
+        journal    : None,
+        diagnostics: None,
+        settings   : None,
+    };
+    let event = Event {
+        kind     : Kind::BotReset,
+        boot_id  : 1,
+        sequence : 1,
+        uptime_us: 0,
+    };
+
+    let mut nor = Nor::new();
+    nor.needs_erase = true;
+    let mut transfer = [0; PAGE_BYTES];
+    let mut scratch  = [0; PAGE_BYTES];
+    let mut device   = nor.open(&mut transfer);
+    let mut log      = device.journal();
+    let mut pools    =
+        JournalPools::<2, 3, 4, PAGE_BYTES>::new(NonZeroU32::new(2048).unwrap(), 0).unwrap();
+    assert_eq!(pools.enqueue(event, &filter), Some(true));
+
+    for tick in 1..=2048 {
+        match pools.poll(tick, true, &mut log, &mut scratch).unwrap() {
+            Some((Pool::Routine, State::Pending)) => continue,
+            Some((Pool::Routine, State::Idle))    => break,
+            other                                 => panic!("Unexpected journal state {other:?}"),
+        }
+    }
+
+    let counts = pools.service(Pool::Routine).workload();
+    assert_eq!(counts.erase_starts,     1);
+    assert_eq!(counts.committed_events, 1);
+    assert!(!nor.needs_erase);
+    assert_eq!(nor.writes.last(), Some(&(10, MARKER)));
 }
 
 #[test]

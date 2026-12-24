@@ -230,7 +230,7 @@ extern "C" fn mw_split_init(
         return 0;
     }
 
-    if !start_log(log) {
+    if !start_log(log, 1) {
         return 0;
     }
 
@@ -263,7 +263,7 @@ extern "C" fn mw_split_init(
 
 // Keep startup phases out of one oversized stack frame under Thumb LTO.
 #[inline(never)]
-fn start_log(log: &mut MaybeUninit<ControllerLog>) -> bool {
+fn start_log(log: &mut MaybeUninit<ControllerLog>, boot_id: u32) -> bool {
     #[cfg(split_store)]
     let timeout = store::TIMEOUT;
     #[cfg(not(split_store))]
@@ -272,7 +272,7 @@ fn start_log(log: &mut MaybeUninit<ControllerLog>) -> bool {
     let Ok(pools) = mountweazle_core::journal_pools::JournalPools::new(timeout, 1) else {
         return false;
     };
-    log.write(ControllerLog::new(1, pools));
+    log.write(ControllerLog::new(boot_id, pools));
     true
 }
 

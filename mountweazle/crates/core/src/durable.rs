@@ -15,6 +15,9 @@ const _: () = assert!(MARKER_BYTES == 2 && MARKER.is_multiple_of(2));
 /// is idle, including on error. On silicon this requires a separately qualified
 /// SRAM busy window. No borrowed flash data may survive a mutable operation.
 pub trait Medium {
+    /// Require this owner to establish erase provenance before programming.
+    fn requires_erase(&self) -> bool;
+
     fn read(&self, page: usize) -> &[u8; PAGE_BYTES];
     fn erase(&mut self, page: usize) -> Result<(), Fault>;
     fn program(&mut self, page: usize, offset: usize, value: u16) -> Result<(), Fault>;
@@ -77,6 +80,10 @@ impl<'buffer, Backend> Controller<'buffer, Backend> {
 }
 
 impl<Backend: Medium, const JOURNAL: bool> Flash for View<'_, '_, Backend, JOURNAL> {
+    fn requires_erase(&self) -> bool {
+        self.owner.medium.requires_erase()
+    }
+
     fn page(&self, index: usize) -> &[u8] {
         match (
             self.owner.pending.as_ref(),

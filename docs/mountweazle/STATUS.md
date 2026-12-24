@@ -216,6 +216,12 @@ The emulator now requires a fresh per-boot command even when the mailbox
 grant survives. It replays settings and both journal pools from six
 points in each transaction. Hardware startup and reset remain unqualified.
 
+2026-12-24 UTC · #27 and #28 · [Journal continuity after interruption](engineering/M1_FLASH_HEADROOM.md#journal-continuity-after-interruption).
+A new detached journal request must erase its admitted page in the current
+boot even if an earlier request left it blank. The emulator checks both
+rings and the first fresh event after each of six interruptions. Physical
+flash and power-loss qualification remain on hold.
+
 The local #52 drafts cover settings, error recovery and backups with four
 illustrations. Review these against the supported build before publication.
 For #11, reconcile the durable results with #26 and #29 before exit review.
@@ -264,7 +270,8 @@ take longer per task. Issue estimates are independent judgments. Record
 scope changes separately before revising this baseline.
 
 No further cable changes or elevation are scheduled for the current
-SRAM plan. Next, verify journal continuity and the first fresh append after interrupted maintenance for #27 and #28. If a live Flux comparison
+SRAM plan. Next, verify refusal of ambiguous journal histories and exhausted
+generations in the detached ARM entry for #27 and #28. If a live Flux comparison
 is needed, budget one additional connection and safe eject.
 Two further subtasks (#27 and #28) may require
 operator power cycling with USB already disconnected. Any flash work
