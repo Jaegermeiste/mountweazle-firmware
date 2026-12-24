@@ -76,6 +76,20 @@ jobs:
               test -s "$MW_STACK_REPORT/$profile-$protocol.json"
             done
           done
+      - name: Capture comparable host profiles
+        shell: bash
+        run: |
+          set -euo pipefail
+          probe=mountweazle/probes/journal-sram
+          python3 -B "$probe/test_profile_report.py"
+          emu="$RUNNER_TEMP/m1-emulator/bin/python"
+          unicorn=$("$emu" -B -c 'import unicorn; print(unicorn.__version__)')
+          rust=$(cd "$probe" && rustc --version)
+          gcc=$(arm-none-eabi-gcc -dumpfullversion)
+          workload=$(sha256sum "$probe"/emulate_*.py "$probe"/stack_profile.py "$probe"/probe_window.py | sha256sum | cut -d' ' -f1)
+          python3 -B "$probe/profile_report.py" capture "$RUNNER_TEMP/m1-stacks" \
+            --revision "$GITHUB_SHA" --workload "$workload" \
+            --toolchain "$rust / ARM GCC $gcc / Unicorn $unicorn" > "$RUNNER_TEMP/profile-report.json"
       - name: Retain build evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -84,6 +98,7 @@ jobs:
           path: |
             ${{ runner.temp }}/m1-thumb.log
             ${{ runner.temp }}/m1-stacks/*.json
+            ${{ runner.temp }}/profile-report.json
             ${{ runner.temp }}/m0-proof/validation.log
             ${{ runner.temp }}/m0-proof/link.su
             ${{ runner.temp }}/m0-proof/*/*.log

@@ -1,12 +1,12 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-24 · #52 reviewed the #72 parser-compatible inline spelling with identical stripped ARM objects against settings recovery guidance. No new user command, physical write support or changes to the local guide drafts.",
+  "review": "2026-12-24 · #52 reviewed the host-only profile comparison and CI report against current guidance. It adds no user-facing device behavior. No new user command, physical write support or changes to the local guide drafts.",
   "reviewed": {
     "artwork": "bda08df1d435747f2b2635a0729b49d41055b45b0c28782e94e590afa62bd848",
     "engineering": "fc86eb5ea19295927d286953be5ca72df1b05e6f825a36e2ecb21e0e28ea6d0a",
     "firmware": "25b1e05909b8935b3c815b738e50537ded0a9dffd028e0649422e3c332fd3eb3",
     "project and support": "8e24b53c2d5697062bad4a3f904adc2f568e03baed5efad50798df6e45d7c149",
-    "tools and delivery": "4c0f837d4103229e2a6cc5625afe5593880d1f81d405c13bca048c5b344f6ecb",
+    "tools and delivery": "bc9037ebb74fbdca4952b3dcea205e5fde8db487cde251df93b0c312fb57ad34",
     "wiki": "ded6bc0a3078acd653a69e6ec1d8bc2c94809805"
   },
   "media": {
