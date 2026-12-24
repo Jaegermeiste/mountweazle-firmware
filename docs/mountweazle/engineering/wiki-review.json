@@ -1,12 +1,12 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-24 · #52 reviewed settings validation, CRC, ARM instruction budgets and Explorer comparison. No change to stock firmware, public hardware setup or supported user workflow.",
+  "review": "2026-12-24 · #52 reviewed explicit editor saves, rollback and interrupted startup simulations. No change to stock firmware, public hardware setup or supported user workflow.",
   "reviewed": {
     "artwork": "bda08df1d435747f2b2635a0729b49d41055b45b0c28782e94e590afa62bd848",
-    "engineering": "85b508103ea0f9c2674a6a5d0fcaecc1a9d078433c53797053deb8fe95222a7a",
-    "firmware": "bb50220f6117260529c6f4b7d4bfddd05927bdc2577e70d6d7a0afe887c51ee1",
+    "engineering": "50be3d6ab424a20e4715db418a599fae645d7145cba3fe79038ebfec84d6278e",
+    "firmware": "22d82211d6c5e094174cdb13ffb5be3f95f5bf762b8c1e8e6272da5b13d0dc58",
     "project and support": "8e24b53c2d5697062bad4a3f904adc2f568e03baed5efad50798df6e45d7c149",
-    "tools and delivery": "33cf91ec7af74ccdf2b0cf0c1fd1253e1c39a85f41f513f0009d355be1b136d7",
+    "tools and delivery": "546a38a2fc780b14af7cde680f2f156bdd6ed60341ce57184fe84e82641e8e99",
     "wiki": "ded6bc0a3078acd653a69e6ec1d8bc2c94809805"
   },
   "media": {

@@ -127,3 +127,22 @@ def replay(cpu, invoke, selector, saved, usb, advance_clock):
             assert page == before[index * PAGE:(index + 1) * PAGE], index
     print(f"Journal turns {turns}, full={full}")
     print("Thumb shared store: settings, both rings, deferred activation and USB passed")
+
+
+def restart_cases(saved):
+    """Cold boots from the shared writer's output and an independent rollback image."""
+    first = committed(SCSI, 1)
+    second = committed(UFI, 2)
+    assert saved[:2 * PAGE] == first + second
+    erased = b"\xff" * PAGE
+    # Model a fresh destination generation even when restoring older values.
+    for index, body, prior, after in (
+        (1, second, (1, SCSI), (2, UFI)),
+        (0, committed(SCSI, 3), (2, UFI), (3, SCSI)),
+    ):
+        for cut in (0, PAGE // 2, PAGE - 2, PAGE - 1, PAGE):
+            snapshot = saved.copy()
+            start = index * PAGE
+            snapshot[start:start + PAGE] = body[:cut] + erased[cut:]
+            generation, payload = after if cut == PAGE else prior
+            yield snapshot, generation, zlib.crc32(payload)

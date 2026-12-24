@@ -472,3 +472,54 @@ The store links grew by 160 bytes to 87,256 and 88,864 bytes. Lower SRAM
 was unchanged at 22,400 and 22,528 bytes. The observed store poll stack
 fell from 1,064 to 936 bytes. The tightest passing 48 KiB comparison had
 200 bytes free. The integrated store still requires the separate growth link.
+
+## Editor activation and rollback under interruption
+
+2026-12-24 UTC · #28 · T-CFG-01 and part of T-CFG-02. Local work based on
+`1f4cdac`. [Writer::prepare_change](../../../mountweazle/crates/core/src/settings_writer.rs)
+takes an explicit request and the expected active generation. Staging a
+file, reconnecting USB or recovering a bank never invokes this entry point.
+The caller must hold exclusive access and supply idle workspace. Preparation
+copies the accepted set into the writer's reserved page. The caller can
+then release all editor buffers before the first erase. Keep the current
+attachment frozen until a fresh startup chooses a committed set.
+
+The [shared NOR test](../../../mountweazle/crates/core/tests/support/shared_store.rs)
+writes CONFIG.INI and a temporary profile on the synthetic FAT12 volume,
+renames the profile to P.INI and checkpoints the directory. Both banks,
+both settings slots, receipts and journal pages use one checked layout.
+The editor changes head settling from 4 to 5 ms. An independent copy of
+the original same-controller backup supplies the rollback bytes even if
+the inactive settings page has already been erased.
+
+| Request | Before complete marker | After complete marker, including a lost callback |
+|---|---|---|
+| Accept directory revision 2 | Generation 17, 4 ms | Generation 18, 5 ms |
+| Restore generation 17 backup | Generation 18, 5 ms | Generation 19, 4 ms |
+
+Each direction reconstructs the complete configuration at 2,049 erase
+prefixes, 2,047 body prefixes and three marker prefixes. These 8,198
+observations include both ends of each operation. The prefix model does
+not predict arbitrary cell damage. Unrelated pages must remain identical.
+
+MW-SEC-01 review covered untrusted files, backup identity and write
+ownership. Malformed profiles, missing dependencies, partial seals, stale
+directory revisions and stale active generations fail before launch.
+A second request cannot displace pending work. A damaged backup or one
+from a different controller cannot authorize rollback. CRC detects corruption
+and the controller identifier checks provenance. Neither authenticates the
+operator. The trusted caller must authorize each request.
+
+The [ARM replay](../../../mountweazle/probes/journal-sram/emulate_store.py)
+separately tests startup selection. It takes the short SCSI and UFI records
+from the ARM writer, then models a generation-three SCSI rollback with an
+independent Python encoder. For each direction a fresh CPU boots after
+0, 1,024, 2,046, 2,047 and 2,048 bytes. It checks the selected generation,
+payload checksum, both storage interfaces, intact guards and unchanged NOR.
+These ten boots per build share the store-scsi stack report.
+
+The host test covers the editor request and backup parser. The ARM test
+covers recovery from the resulting record format. Wiring an authorized
+maintenance request into the target, budgeting its scratch lifetime and
+measuring its combined validation cost remain part of durable integration.
+No production flash writes, physical power cuts or live activation were tested.

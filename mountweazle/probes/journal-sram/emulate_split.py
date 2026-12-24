@@ -43,6 +43,14 @@ def verify_split(build, app, linked, base, capacity, ram, ram_bytes, *, writable
     for selector in ((0,) if writable else selectors):
         profile = Profile(linked["_thread_stacktop"], run("arm-none-eabi-nm", "-nC", app / "services.elf"))
         exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, profile, writable, diagnostic_ram, saved)
+        if saved is not None and selector == 0:
+            import emulate_store
+            # Each exercise creates a new CPU and RAM. Include restart stack
+            # peaks in the writing scenario and keep its saved NOR untouched.
+            for snapshot, generation, crc in emulate_store.restart_cases(saved):
+                exercise(image, linked, base, capacity, ram, ram_bytes, int(generation == 2),
+                         peaks, profile, False, False, snapshot, restart=(generation, crc))
+            print("Thumb settings: 10 interrupted save and rollback boots passed")
         protocol = ("scsi", "ufi", "cdc-only", "full")[selector]
         if saved is not None:
             protocol = "store-" + protocol
@@ -51,7 +59,7 @@ def verify_split(build, app, linked, base, capacity, ram, ram_bytes, *, writable
           f"{linked['_thread_stacktop'] - linked['_thread_stackbottom']} B")
 
 
-def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, profile, writable, diagnostic_ram, saved):
+def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, profile, writable, diagnostic_ram, saved, restart=None):
     ufi = selector == 1
     cpu = uc.Uc(uc.UC_ARCH_ARM, uc.UC_MODE_THUMB | uc.UC_MODE_MCLASS)
     cpu.ctl_set_cpu_model(arm.UC_CPU_ARM_CORTEX_M4)
@@ -165,7 +173,7 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, pro
     boot = selector
     if saved is not None:
         import emulate_store
-        boot = emulate_store.start(cpu, selector, saved)
+        boot = emulate_store.start(cpu, 1 if restart else selector, saved)
     assert call("mw_split_init", state, log, boot, linked["mw_split_buffers"]) == 1
     assert cpu.mem_read(pma, len(sentinel)) == sentinel
     for index, offset in ((0, 64), (2, 128), (4, 192), (10, 208), (12, 272),
@@ -545,6 +553,15 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, pro
 
         def advance_clock(seconds):
             assert call("mw_split_tick", state, log, seconds) == 1
+
+        if restart:
+            generation, crc = restart
+            assert store_turn(5, emulate_store.MAILBOX, False) == generation
+            assert store_turn(6, emulate_store.MAILBOX, False) == crc
+            store_usb()
+            assert cpu.mem_read(emulate_store.NOR, len(saved)) == saved
+            assert cpu.mem_read(end, 5) == b"GUARD"
+            return
 
         emulate_store.replay(cpu, store_turn, selector, saved, store_usb, advance_clock)
         assert cpu.mem_read(end, 5) == b"GUARD"

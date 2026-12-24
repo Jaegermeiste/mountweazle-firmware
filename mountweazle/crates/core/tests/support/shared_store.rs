@@ -556,3 +556,204 @@ fn settings_faults_hold_the_controller_until_external_recovery() {
         }
     }
 }
+
+#[path = "diagnostic_root.rs"]
+pub mod diagnostic_root;
+#[path = "editor.rs"]
+mod editor;
+
+use mountweazle_core::{
+    diagnostic_fat::{Volume, Workspace},
+    diagnostic_store::{self, Bank},
+    settings_writer::{Change, ChangeError},
+};
+
+const EDITED: &[u8] = b"[system]\nschema_version=1\n[drive_a]\nphysical_unit=0\ninstance_id=a\nprofile=p\n\n[profile.p]\nhead_settle_ms=5\n";
+
+fn banks(device: &Device) -> [&Bank; 2] {
+    [0, 1].map(|index| {
+        let first = device.index(Region::Staging(index), 0);
+        device.nor.pages[first..first + 3].try_into().unwrap()
+    })
+}
+
+// Write the profile under a temporary name, then checkpoint the rename.
+fn checkpoint_editor(device: &mut Device, profile: &[u8], previous: Option<u32>) {
+    use diagnostic_root::{CONFIG_ENTRY, EXTRA_ENTRY};
+    let     config    = &EDITED[..EDITED.windows(2).position(|pair| pair == b"\n\n").unwrap() + 1];
+    let mut workspace =  Workspace::empty();
+    let mut volume    =  Volume::new(b"", ORIGINAL, &mut workspace).unwrap();
+    let mut root      =  [0; 512];
+    let mut fat       =  [0; 512];
+    volume.read(1, &mut fat).unwrap();
+    volume.read(2, &mut root).unwrap();
+
+    for (cluster, offset, name, data) in [
+        (7, CONFIG_ENTRY, b"CONFIG  INI", config),
+        (8, EXTRA_ENTRY,  b"EDIT    TMP", profile),
+    ] {
+        let mut sector = [0; 512];
+        sector[..data.len()].copy_from_slice(data);
+        volume.write(cluster + 1, &sector).unwrap();
+        editor::fat12(&mut fat, cluster as usize, 0xfff);
+        editor::file(&mut root[offset..], name, cluster as u16, data.len() as u32);
+    }
+
+    volume.write(1, &fat).unwrap();
+    volume.write(2, &root).unwrap();
+    root[EXTRA_ENTRY..EXTRA_ENTRY + 11].copy_from_slice(b"P       INI");
+    volume.write(2, &root).unwrap();
+    let mut image      = [[0xff; PAGE_BYTES]; 3];
+    let     (index, _) =
+        diagnostic_store::prepare(&volume, banks(device), previous, &mut image).unwrap();
+    image[2][MARKER..].fill(0);
+    let first = device.index(Region::Staging(index), 0);
+    device.nor.pages[first..first + 3].copy_from_slice(&image);
+}
+
+fn request_edit(
+    writer    : &mut Writer<'_>,
+    device    : &Device,
+    revision  : u32,
+    generation: u32,
+    profiles  : &[&str],
+) -> Result<(), ChangeError> {
+    // None of the editor's buffers survive the call.
+    writer.prepare_change(
+        device.slots(),
+        generation,
+        Change::Editor {
+            banks: banks(device),
+            revision,
+            profiles,
+            workspace: &mut Workspace::empty(),
+            files    : &mut [0; record::MAX_PAYLOAD],
+            assembled: &mut [0; record::MAX_PAYLOAD],
+        },
+        &LIMITS,
+    )
+}
+
+fn complete_change(
+    device: &mut Device,
+    writer: &mut Writer<'_>,
+    next  : u32,
+    old   : &[u8],
+    new   : &[u8],
+) {
+    let untouched = device.nor.pages[2..].to_vec();
+
+    for tick in [0, 2, 4] {
+        assert_eq!(writer.poll(&mut device.nor, tick, true, &LIMITS), Ok(None));
+        check_cuts(device, next, old, new);
+        let expected = if tick == 4 { Some(next) } else { None };
+        assert_eq!(
+            writer.poll(&mut device.nor, tick + 1, false, &LIMITS),
+            Ok(expected)
+        );
+    }
+
+    assert!(!writer.reserved());
+    assert_eq!(device.nor.pages[2..], untouched);
+    let [first, second] = device.slots();
+    let recovered       = settings::recover(first, second, &LIMITS).unwrap().unwrap();
+    assert_eq!(recovered, (next, settings::validate(new, &LIMITS).unwrap()));
+}
+
+#[test]
+fn editor_and_rollback_survive_each_shared_controller_cut() {
+    use snapshot::StagedError;
+    let mut device = Device::new(4, 41);
+    device.nor.pages[2..8].fill([0xff; PAGE_BYTES]);
+
+    for (slot, generation) in [(0, 17), (1, 16)] {
+        let page = &mut device.nor.pages[slot];
+        settings::validate(ORIGINAL, &LIMITS)
+            .unwrap()
+            .prepare(page, generation)
+            .unwrap();
+        page[MARKER..].fill(0);
+    }
+
+    let mut copy     = [0; PAGE_BYTES];
+    let     backup   = snapshot::export(device.slots(), UID, &LIMITS, &mut copy).unwrap();
+    let mut image    = [0; PAGE_BYTES];
+    let mut writer   = Writer::new(&mut image, NonZeroU32::new(3).unwrap());
+    let     profiles = ["p"];
+    checkpoint_editor(&mut device, b"malformed\n", None);
+    assert!(matches!(
+        request_edit(&mut writer, &device, 1, 17, &profiles),
+        Err(ChangeError::Editor(StagedError::Bundle(_)))
+    ));
+    checkpoint_editor(&mut device, b"head_settle_ms=5\n", Some(1));
+    // A partial seal leaves the older malformed directory visible. Never
+    // silently substitute it for the explicitly requested second revision.
+    let seal = device.index(Region::Staging(1), 2);
+
+    for written in 0..MARKER_BYTES {
+        device.nor.pages[seal][MARKER + written..].fill(0xff);
+        assert_eq!(
+            request_edit(&mut writer, &device, 2, 17, &profiles),
+            Err(ChangeError::Editor(StagedError::Revision))
+        );
+        device.nor.pages[seal][MARKER..].fill(0);
+    }
+
+    assert_eq!(
+        request_edit(&mut writer, &device, 1, 17, &profiles),
+        Err(ChangeError::Editor(StagedError::Revision))
+    );
+    assert!(matches!(
+        request_edit(&mut writer, &device, 2, 17, &[]),
+        Err(ChangeError::Editor(StagedError::Bundle(
+            snapshot::Error::Invalid(settings::Invalid {
+                problem: settings::Problem::MissingProfile,
+                ..
+            })
+        )))
+    ));
+    assert_eq!(
+        request_edit(&mut writer, &device, 2, 16, &profiles),
+        Err(ChangeError::Save(Error::Stale))
+    );
+    assert!(!writer.reserved());
+    assert!(device.nor.starts.is_empty());
+    request_edit(&mut writer, &device, 2, 17, &profiles).unwrap();
+    assert_eq!(
+        request_edit(&mut writer, &device, 2, 17, &profiles),
+        Err(ChangeError::Save(Error::Busy))
+    );
+    complete_change(&mut device, &mut writer, 18, ORIGINAL, EDITED);
+
+    let mut damaged = backup.to_vec();
+    damaged[24] ^= 1;
+    assert_eq!(
+        writer.prepare_change(
+            device.slots(),
+            18,
+            Change::Rollback {
+                backup: &damaged,
+                controller: UID
+            },
+            &LIMITS,
+        ),
+        Err(ChangeError::Backup(snapshot::Error::Integrity))
+    );
+    let restore = |controller| Change::Rollback { backup, controller };
+    assert_eq!(
+        writer.prepare_change(device.slots(), 18, restore([4, 5, 6]), &LIMITS),
+        Err(ChangeError::Backup(snapshot::Error::DifferentController))
+    );
+    assert_eq!(
+        writer.prepare_change(device.slots(), 17, restore(UID), &LIMITS),
+        Err(ChangeError::Save(Error::Stale))
+    );
+    writer
+        .prepare_change(device.slots(), 18, restore(UID), &LIMITS)
+        .unwrap();
+    complete_change(&mut device, &mut writer, 19, EDITED, ORIGINAL);
+    assert_eq!(
+        request_edit(&mut writer, &device, 2, 17, &profiles),
+        Err(ChangeError::Save(Error::Stale))
+    );
+}

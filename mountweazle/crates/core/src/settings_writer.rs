@@ -2,12 +2,40 @@
 //! Exclusive polling owner of a settings save. The caller reserves a scratch
 //! page until final readback and keeps journal work off this controller.
 use crate::{
+    diagnostic_fat::Workspace,
+    diagnostic_store::Bank,
     flash_service::{Completion, Flash, Operation},
     persistence::{Error, Write, replacement_bytes},
     record::PAGE_BYTES,
     settings::{Candidate, Limits},
+    snapshot,
 };
 use core::num::NonZeroU32;
+
+/// Explicit maintenance requests only. A mount, file close or bus reset
+/// never authorizes a save. The caller pins the selected banks and slots
+/// while preparing, then reserves the controller through final readback.
+pub enum Change<'a> {
+    Editor {
+        banks    : [&'a Bank; 2],
+        revision : u32,
+        profiles : &'a [&'a str],
+        workspace: &'a mut Workspace,
+        files    : &'a mut [u8],
+        assembled: &'a mut [u8],
+    },
+    Rollback {
+        backup    : &'a [u8],
+        controller: [u32; 3],
+    },
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum ChangeError {
+    Editor(snapshot::StagedError),
+    Backup(snapshot::Error),
+    Save(Error),
+}
 
 struct Save {
     slot      : usize,
@@ -37,6 +65,44 @@ impl<'a> Writer<'a> {
     /// independent idle check and a fresh boot scan before any further use.
     pub fn reserved(&self) -> bool {
         self.failed || self.pending.is_some()
+    }
+
+    /// Freeze a complete candidate in the writer's own page. The expected
+    /// generation belongs to settings, independent of the editor revision
+    /// and the backup's origin generation. Rollback is a new commit.
+    pub fn prepare_change(
+        &mut self,
+        slots   : [&[u8]; 2],
+        expected: u32,
+        change  : Change<'_>,
+        limits  : &Limits,
+    ) -> Result<(), ChangeError> {
+        if self.reserved() {
+            return Err(ChangeError::Save(Error::Busy));
+        }
+
+        let candidate = match change {
+            Change::Editor {
+                banks,
+                revision,
+                profiles,
+                workspace,
+                files,
+                assembled,
+            } => snapshot::from_staging(
+                banks, revision, profiles, limits, workspace, files, assembled,
+            )
+            .map_err(ChangeError::Editor)?,
+
+            Change::Rollback { backup, controller } => {
+                snapshot::import_same_controller(backup, controller, limits)
+                    .map_err(ChangeError::Backup)?
+                    .candidate
+            }
+        };
+
+        self.prepare(slots, Some(expected), &candidate, limits)
+            .map_err(ChangeError::Save)
     }
 
     pub fn prepare(
