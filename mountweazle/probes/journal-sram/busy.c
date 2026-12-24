@@ -205,11 +205,15 @@ static WINDOW unsigned int safe_boot(void)
 
 // One private attempt per boot. The retained mailbox grant is consumed
 // before any fallible planning. Rewriting it cannot rearm the BSS latch.
-static uint32_t attempted;
-static uint32_t pending_command;
-static uint32_t startup_clock;
-static uint32_t startup_last;
-static uint32_t startup_left;
+// The emulator models a trusted producer explicitly arming one command
+// after BSS initialization. Retained RAM alone cannot authorize a command.
+// No board startup code populates this private word.
+static volatile uint32_t boot_command;
+static uint32_t          attempted;
+static uint32_t          pending_command;
+static uint32_t          startup_clock;
+static uint32_t          startup_last;
+static uint32_t          startup_left;
 
 enum { startup_us = 100000 };
 
@@ -227,13 +231,16 @@ static WINDOW unsigned int ready_to_plan(void)
 
 WINDOW unsigned int mw_maintenance_take(volatile uint32_t *token, uint32_t command)
 {
-    uint32_t flags, grant;
+    uint32_t flags, grant, offered;
     IRQ_global_save(flags);
+    offered      = boot_command;
+    boot_command = 0;
+    cpu_sync();
     grant  = *token;
     *token = 0;
     cpu_sync();
 
-    if (attempted || !ready_to_plan()
+    if (attempted || offered != command || !ready_to_plan()
         || !((command == 2 && grant == (quiet | settings))
              || ((command == 3 || command == 4) && grant == (quiet | journal)))) {
         grant = 0;

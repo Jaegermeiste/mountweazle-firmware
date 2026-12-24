@@ -44,7 +44,11 @@ def verify_maintenance(image, linked, profile):
     source = linked["_journal_load"] - base
     top = linked["_thread_stacktop"]
 
-    def trial(command, fault="", grant=None, mhz=216, rotated=False):
+    offer = linked["boot_command"]
+    assert linked["_sbss"] <= offer <= linked["_ebss"] - 4
+    snapshots = {}
+
+    def trial(command, fault="", grant=None, mhz=216, rotated=False, retained=None):
         cpu = uc.Uc(uc.UC_ARCH_ARM, uc.UC_MODE_THUMB | uc.UC_MODE_MCLASS)
         cpu.ctl_set_cpu_model(arm.UC_CPU_ARM_CORTEX_M4)
         cpu.mem_map(base, 128 * 1024, uc.UC_PROT_READ | uc.UC_PROT_EXEC)
@@ -65,16 +69,25 @@ def verify_maintenance(image, linked, profile):
         cpu.mem_write(CTRL, WORD.pack(0 if fault == "lock" else LOCK))
         cpu.mem_write(TICK - 8, WORD.pack(5 if fault == "source" else 1))
         cpu.mem_write(TICK - 4, WORD.pack(0xFFFFFF))
-        start(cpu, 3, b"")
-        cpu.mem_write(NOR, committed(SCSI, 1) * 2)
-        if rotated:
-            cpu.mem_write(NOR + PAGE, committed(SCSI, 2))
+        # A fresh CPU reconstructs DATA and zeroes BSS. Only the synthetic
+        # pages and mailbox survive. Never infer an offer from their bytes.
+        assert cpu.mem_read(offer, 4) == bytes(4)
+        expected = 0 if fault == "stale" else 1 + int(rotated)
+        if retained is None:
+            start(cpu, 3, b"")
+            cpu.mem_write(NOR, committed(SCSI, 1) * 2)
+            if rotated:
+                cpu.mem_write(NOR + PAGE, committed(SCSI, 2))
+            if grant is None:
+                grant = SETTINGS if command == 2 else JOURNAL
+            cpu.mem_write(MAILBOX, struct.pack("<4I", grant, command, expected, len(UFI)) + UFI)
+            cpu.mem_write(offer, WORD.pack(4 if fault == "wrong-command" else command))
+        else:
+            pages, mailbox = retained
+            start(cpu, 1, pages)
+            cpu.mem_write(MAILBOX, mailbox)
         before = cpu.mem_read(NOR, MAILBOX - NOR)
         target = NOR + PAGE * {2: int(not rotated), 3: 8, 4: 12}[command]
-        if grant is None:
-            grant = SETTINGS if command == 2 else JOURNAL
-        expected = 0 if fault == "stale" else 1 + int(rotated)
-        cpu.mem_write(MAILBOX, struct.pack("<4I", grant, command, expected, len(UFI)) + UFI)
         cpu.mem_write(RESET, WORD.pack(SOFTWARE))
         cpu.mem_write(USD, WORD.pack(0x03FFFFFC))
         cpu.mem_write(EPPS, WORD.pack(0xFFFFFFFF))
@@ -104,6 +117,23 @@ def verify_maintenance(image, linked, profile):
         previous = 0
         longest_page = 0
         profile.begin()
+
+        def capture(point):
+            # Fork from the actual compiled transaction without modifying
+            # the uninterrupted control. Never snapshot an in-flight write.
+            if fault or rotated or mhz != 216:
+                return
+            assert not active and (command, point) not in snapshots
+            mailbox = bytes(cpu.mem_read(MAILBOX, 3 * PAGE))
+            assert WORD.unpack_from(mailbox)[0] == (grant if point == "before-clear" else 0)
+            snapshots[command, point] = bytes(cpu.mem_read(NOR, MAILBOX - NOR)), mailbox
+
+        def clear_token(machine, access, address, length, value, data):
+            # Unicorn invokes a write hook before the store becomes visible.
+            assert address == MAILBOX and length == 4 and value == 0
+            assert machine.reg_read(arm.UC_ARM_REG_PRIMASK) == 1
+            assert machine.mem_read(offer, 4) == bytes(4)
+            capture("before-clear")
 
         def redirect(machine, address, length, data):
             # Corrupt ABI arguments after Rust planning, before the SRAM checks.
@@ -159,6 +189,8 @@ def verify_maintenance(image, linked, profile):
                 if not armed:
                     assert machine.mem_read(MAILBOX, 4) == bytes(4)
                     samples += 1
+                    if samples == 1:
+                        capture("planning")
                     if samples > 1:
                         elapsed = 1000
                         if fault == "stopped":
@@ -223,6 +255,7 @@ def verify_maintenance(image, linked, profile):
                 assert value == window and not armed
             elif address == WDT and value == 0xCCCC:
                 assert not armed
+                capture("before-watchdog")
                 startup = instructions
                 assert samples == {2: 2, 3: 7, 4: 44}[command]
                 armed = True
@@ -272,6 +305,12 @@ def verify_maintenance(image, linked, profile):
                 if launches > 1:
                     assert offset > last
                     last = offset
+                if launches == 1:
+                    capture("erased")
+                elif launches == 2:
+                    capture("partial")
+                elif offset == PAGE - 2:
+                    capture("committed")
                 feeds += 1
                 clock = 0
                 completed = False
@@ -284,6 +323,7 @@ def verify_maintenance(image, linked, profile):
                     machine.emu_stop()
 
         cpu.hook_add(uc.UC_HOOK_CODE, step)
+        cpu.hook_add(uc.UC_HOOK_MEM_WRITE, clear_token, begin=MAILBOX, end=MAILBOX + 3)
         if fault in ("wrong-pool", "overflow", "redirect", "late-protection", "reset-after-erase"):
             entry = linked["mw_maintenance_" + ("begin" if fault in ("wrong-pool", "overflow") else "issue")]
             cpu.hook_add(uc.UC_HOOK_CODE, redirect, begin=entry, end=entry)
@@ -308,16 +348,22 @@ def verify_maintenance(image, linked, profile):
             in_fault = True
             cpu.emu_start(handler, base, count=70_000)
         assert cpu.mem_read(MAILBOX, 4) == bytes(4)
+        assert cpu.mem_read(offer, 4) == bytes(4)
+        if retained is not None:
+            assert not samples and not armed and not keys and not launches
+            assert cpu.mem_read(MAILBOX + 4, len(mailbox) - 4) == mailbox[4:]
         if fault == "stale":
             # Repair the generation and even rewrite the token. Neither
             # a consumed mailbox nor a new token can restart this boot.
             for token in (0, SETTINGS):
                 cpu.mem_write(MAILBOX, struct.pack("<3I", token, 2, 1))
+                cpu.mem_write(offer, WORD.pack(2))
                 for index, value in enumerate((NOR, buffers, linked["mw_log_storage"], MAILBOX)):
                     cpu.reg_write(arm.UC_ARM_REG_R0 + index, value)
                 cpu.reg_write(arm.UC_ARM_REG_LR, base | 1)
                 cpu.emu_start(linked["mw_store_maintain"] | 1, base, count=10_000)
                 assert cpu.mem_read(MAILBOX, 4) == bytes(4)
+                assert cpu.mem_read(offer, 4) == bytes(4)
                 assert cpu.reg_read(arm.UC_ARM_REG_R0) == 5 and not armed and not keys
         if fault == "cumulative":
             assert samples == 5
@@ -333,7 +379,7 @@ def verify_maintenance(image, linked, profile):
         page = after[target - NOR:target - NOR + PAGE]
         assert after[:target - NOR] == before[:target - NOR]
         assert after[target - NOR + PAGE:] == before[target - NOR + PAGE:]
-        if fault in REFUSED or fault in ("grant", "stale", "density", "geometry", "series", "source",
+        if fault in REFUSED or fault in ("retained", "wrong-command", "grant", "stale", "density", "geometry", "series", "source",
                                          "flags", "lock", "overflow", "wrong-pool", "stopped", "deadline",
                                          "cumulative", "mid-scan"):
             assert cpu.reg_read(arm.UC_ARM_REG_PC) == base and cpu.reg_read(arm.UC_ARM_REG_R0) == 5
@@ -361,6 +407,7 @@ def verify_maintenance(image, linked, profile):
                 assert zlib.crc32(page[:-6]) == WORD.unpack(page[-6:-2])[0]
         return after
 
+    trial(3, "wrong-command")
     trial(2, "grant", JOURNAL)
     trial(3, "grant", SETTINGS)
     trial(2, "stale")
@@ -389,5 +436,14 @@ def verify_maintenance(image, linked, profile):
         trial(command)
         trial(command, "program")
     saved = trial(2)
+    points = ("before-clear", "planning", "before-watchdog", "erased", "partial", "committed")
+    for command in (2, 3, 4):
+        for point in points:
+            retained = snapshots[command, point]
+            pages = trial(command, "retained", retained=retained)
+            assert pages == retained[0]
+            if command == 2:
+                yield pages, False, point == "committed"
+    print("Retained handoff: 18 fresh boots refused replay, including three intact grants")
     print("Detached maintenance: settings, critical and routine commits, fault stops and reset passed")
     yield saved, False, True

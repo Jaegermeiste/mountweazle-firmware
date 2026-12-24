@@ -1266,3 +1266,84 @@ channel is required. An extra production replay checked missing grants
 for all three commands, the 216 MHz deadline and a simulated clock
 change on sample three. The simulated clock source and watchdog ownership
 remain unverified on hardware. No physical operation was performed.
+
+## Interrupted handoff across reset
+
+2026-12-24 UTC · #27 and #28 · MW-SEC-01, MW-LOG-02, MW-CFG-01/02
+and MW-REL-02. Base `3ba0f9d88fc652752ff47d3f42e11f21cbbe99f9`,
+stock `e6396e9ca5fa8b58b8bfbb76805443cc215c339c`.
+Same private emulator, AT32F403ACCT7 assumptions and
+[physical write hold](#controller-and-recovery-review).
+
+### Why the second check is needed
+
+Before the processor stores zero into the retained mailbox, reset can
+leave a valid grant and command behind. Startup also clears the BSS
+variable that records a prior attempt. In a separate production-link
+comparison, the previous image reached the first simulated unlock key
+for settings and both journal pools given a clean software reset and
+those inputs. The comparison stopped at that key. The revised image
+returned rejected in all three cases without starting the watchdog.
+
+The private loader now models a trusted producer by setting a separate
+command word in zero-initialized BSS only for a fresh request. With
+interrupts masked, SRAM code consumes that word before clearing the
+mailbox grant. Both must match the requested operation. A critical
+journal request cannot use a routine command even though they share
+a journal grant. Replacing both words after rejection still fails the
+per-boot attempt check.
+
+No board code populates the new word. This guard assumes correct BSS
+initialization and exclusive producer ownership. It is a scheduling
+check, provides no authentication of payload contents, and cannot
+detect a producer that wrongly reauthorizes an old command. A future
+producer must construct a fresh validated request before arming it.
+Never synthesize permission on boot from retained data.
+
+### Restart matrix
+
+The emulator forks snapshots from successful compiled transactions,
+then creates an independent CPU with new RAM, clean software reset
+flags and no fresh command. Only the 55 simulated NOR pages and three
+mailbox pages carry over. The checker validates that the command word
+lies inside BSS, starts clear and is consumed before the mailbox store.
+Each attempt must return rejected before planning or watchdog startup,
+leave every NOR byte and the mailbox payload unchanged and clear the grant.
+
+| Snapshot for each of three commands | Retained grant | Settings on ordinary restart |
+|---|---|---|
+| Immediately before the mailbox clear | Intact | Previous |
+| Start of planning | Cleared | Previous |
+| Before watchdog start | Cleared | Previous |
+| Verified erase | Cleared | Previous |
+| First programmed halfword verified | Cleared | Previous |
+| Commit marker verified | Cleared | New |
+
+Settings snapshots additionally pass through normal foreground startup
+to check generation, payload checksum, USB operation and unchanged NOR.
+Journal snapshots establish replay refusal and unchanged bytes.
+Checking the next authorized journal append and recovery of its sequence
+is separate work. These cuts occur between controller operations. They
+do not establish behavior during a physical brownout or an in-flight erase.
+
+### Measurements
+
+The host gate (`bash mountweazle/quality/rust.sh check`) passed 533 test
+executions and 39 formatting checks. The linked journal replay
+(`probe_window.py --emulate` with `MW_STACK_REPORT`) passed 18 profiles.
+Both builds passed 79 maintenance cases each, comprising the previous
+60, one mismatched command and 18 fresh-CPU refusals. The six settings
+snapshots also passed independent foreground recovery in each build.
+
+| Private store link | Production | Debug | Change per build |
+|---|---:|---:|---:|
+| Application load / 131,072 B | 91,872 | 93,480 | +16 |
+| Lower SRAM / 32,768 B | 24,056 | 24,184 | 0 |
+| Maintenance stack / 4,096 B | 1,248 | 1,248 | 0 |
+
+The command word occupies four bytes within existing alignment slack.
+Startup through watchdog start peaked at 1,334,242 of 1,600,000 Thumb
+instructions. The largest planning page remained at 30,966 of 40,000.
+The longest successful transaction used 3,000,481 instructions. The
+journal poll remained at 37,533 of 40,000. No additional persistent
+page, endpoint or DMA channel is needed. No board access occurred.
