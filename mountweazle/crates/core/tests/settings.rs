@@ -59,7 +59,7 @@ fn rejected_replacement_preserves_every_active_byte() {
         (ONE.replace("ms=12", "ms=65536"),  Problem::InvalidValue),
         (ONE.replace("ms=12", "ms=0"),      Problem::OutsideEnvelope),
         (
-            ONE.replace("schema_version=1", "schema_version=2"),
+            ONE.replace("schema_version=1", "schema_version=3"),
             Problem::Unsupported,
         ),
         (ONE.replace("instance_id=test-a\n", ""), Problem::Missing),
@@ -526,6 +526,32 @@ mod diagnostic_attach {
         reset(&mut owner, &mut transport);
         assert!(!owner.configure_diagnostics(&rescue));
         assert!(plan(&owner, &old, &disabled).layout().is_none());
+    }
+
+    #[test]
+    fn schema_two_selects_the_same_usb_layout_after_restart() {
+        let older = sealed(ONE, 1);
+        let base  = ONE.replace("schema_version=1", "schema_version=2");
+
+        for (setting, letterless) in [
+            ("",                      Some(true)),
+            ("visibility=Letterless", Some(true)),
+            ("visibility=AutoLetter", Some(false)),
+            ("visibility=Disabled",   None),
+        ] {
+            let current    = sealed(&format!("{base}[diagnostics]\n{setting}\n"), 2);
+            let attachment = plan(&Composite::default(), &older, &current);
+            assert_eq!(attachment.generation, Ok(Some(2)));
+
+            match letterless {
+                Some(flag) => check_layout(&attachment, flag),
+
+                None => {
+                    assert_eq!(attachment.descriptor(), CDC_ONLY_CONFIG);
+                    assert!(attachment.layout().is_none());
+                }
+            }
+        }
     }
 
     #[test]

@@ -1,12 +1,11 @@
-# Settings schema 2 proposal
+# Settings schema 2
 
-**Decision requested.** Use one diagnostic visibility policy in place of
-two independent booleans. Retain schema 1 as the shipping candidate until
-the new reader, converter, backup workflow and downgrade path are approved
-and qualified together. This is a design for review under #28, MW-CFG-01/02
-and ADR-012. Only the host rehearsal accepts the proposed syntax.
+The owner approved one diagnostic visibility policy in place of the two
+schema 1 booleans. The [shared reader and converter](../../../mountweazle/crates/core/src/settings.rs)
+support both versions. Migration is an explicit maintenance operation.
+Keep existing files in their declared format unless conversion is requested.
 
-## Proposed file
+## Example file
 
 ```ini
 [system]
@@ -35,7 +34,7 @@ version numbers. Changing one does not change either of the others. Keep
 the current 2,030-byte assembled limit and UTF-8 text rules. Use exactly
 one schema declaration. Reject malformed versions, unknown keys, repeated
 assignments and mixed visibility syntaxes before reserving an erase slot.
-Schema 2 accepts the exact tokens below. Omission means Letterless.
+Visibility values are case-sensitive. Omission means Letterless.
 
 | Schema 1 enabled | Automatic letter absent | Automatic letter false | Automatic letter true |
 |---|---|---|---|
@@ -77,13 +76,27 @@ original backup for exact recovery, including comments and old choices.
 
 ## Evidence and limits
 
-The [review converter](../../../mountweazle/crates/core/tests/support/schema_review.rs)
-runs only in host tests. It maps all nine combinations, handles omitted
-sections and CRLF comments, checks stable canonical round trips and rejects
-mixed syntax, invalid versions and size growth. A reverse conversion goes
-through 4,099 erase, programming and marker cut points. Its dynamic strings
-are host-only. A production implementation needs bounded caller-owned
-scratch, measured stack and latency and explicit owner approval.
+`settings::migrate` validates the source against the current board limits,
+writes a preview to separate caller-owned scratch and validates the result.
+Supply up to 2,030 bytes of scratch. If it fails, discard the contents.
+The immutable source is available for comparison. After approval use
+`Writer::prepare_bytes` with the pinned generation and the preview bytes.
+No new USB command or implicit write is introduced.
+
+The [migration tests](../../../mountweazle/crates/core/tests/support/schema_review.rs)
+cover all nine combinations, version after diagnostics, omitted sections,
+CRLF comments, stable canonical round trips, mixed syntax, unknown versions,
+undersized scratch and oversized output. Both directions pass 4,099 cut
+points each through the shared writer. The USB layout tests check the
+letter policy and CDC-only recovery on a fresh attachment. The ARM replay
+submits an independently constructed schema 2 bundle, rejects mismatched
+keys and exercises startup selection across interrupted changes in both
+directions. Conversion itself runs in the host tests.
+
+MW-SEC-01 review covers untrusted input, generation checks and independent
+validation before and after conversion. The converter allocates no heap
+or page-sized local buffer. Target conversion timing, storage ownership,
+operator approval and actual power interruption remain integration gates.
 
 The [shared writer tests](../../../mountweazle/crates/core/tests/support/shared_store.rs)
 build both MWBK envelope versions without the exporter. Each imports source

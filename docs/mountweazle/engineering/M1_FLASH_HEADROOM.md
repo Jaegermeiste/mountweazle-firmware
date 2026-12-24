@@ -553,3 +553,21 @@ MW-SEC-01 review covered flash ownership, retained evidence and injected
 requests. The test-only command is private to the emulator. Only the
 emulator supplies the retained bytes. This does not qualify reset retention,
 flash-busy execution, endurance, physical timing or hardware write access.
+
+## Dual INI reader and explicit migration
+
+The first dual-reader build exceeded the stock validation comparison.
+Sharing decimal parsing for physical unit and settle time, with a checked
+conversion to u16 for milliseconds, kept all required comparisons inside
+their existing limits. Tightest stock links used 49,104 bytes in production
+and 49,108 in debug, leaving 48 and 44 bytes. The exploratory debug links
+that already required the growth comparison continue to do so.
+
+The integrated store images use 88,716 and 90,324 bytes, up 132 bytes each.
+Lower SRAM stayed at 22,600 and 22,728 bytes. All 18 emulator profiles
+passed. The full store peaked at 2,044 bytes during initialization and
+952 bytes in the store poll against the 4,096-byte thread stack. The
+[conversion preview](M1_SCHEMA_2.md) runs separately from that poll.
+The images exercise both readers, including changes between schemas
+across simulated resets. These sizes exclude the host-invoked preview
+helper. Measure it separately if linked into an on-device maintenance path.

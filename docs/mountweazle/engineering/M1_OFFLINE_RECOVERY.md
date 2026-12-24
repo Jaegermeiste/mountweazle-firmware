@@ -67,9 +67,9 @@ Re-audit every DMA start path before extending this owner to runtime.
 ## Diagnostic access and receipts (#25–28)
 
 MW-USB-03, MW-DIAG-02/03/05, MW-CFG-01/02 and ADR-004/011/012/018.
-The candidate parser accepts optional boolean `enabled` and
-`auto_assign_drive_letter` under `[diagnostics]`. Existing snapshots
-default to letterless. A disabled LUN requires an independent CDC path.
+Schema 1 accepts optional boolean `enabled` and
+`auto_assign_drive_letter` under `[diagnostics]`. [Schema 2](M1_SCHEMA_2.md)
+accepts only `visibility` there. Both default to letterless. A disabled LUN requires an independent CDC path.
 Without one, the synthetic layout keeps letterless recovery available.
 The experimental CDC line `RECOVER` (LF or CRLF) requests a single
 letterless attachment at the next safe topology boundary. It cannot

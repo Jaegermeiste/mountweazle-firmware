@@ -14,7 +14,8 @@ MAILBOX = NOR + 55 * PAGE
 SCSI = (b"[system]\nschema_version=1\n[profile.test]\nhead_settle_ms=12\n"
         b"[drive_a]\nphysical_unit=0\ninstance_id=a\nprofile=test\n"
         b"[drive_b]\nphysical_unit=1\ninstance_id=b\nprofile=test\n")
-UFI = SCSI + b"[usb]\nfloppy_subclass=UFI\n"
+UFI = (SCSI.replace(b"schema_version=1", b"schema_version=2")
+       + b"[diagnostics]\nvisibility=Letterless\n[usb]\nfloppy_subclass=UFI\n")
 
 
 # Exercise both maximum-length copies, including the equal-generation tie.
@@ -78,6 +79,8 @@ def replay(cpu, invoke, selector, saved, usb, advance_clock):
         assert cpu.mem_read(NOR, 2 * PAGE) == committed(original, 1) * 2
     assert poll(5) == 1 and poll(6) == zlib.crc32(original)
     assert submit(1, b"invalid") == rejected
+    assert submit(1, UFI.replace(b"visibility=Letterless", b"enabled=true")) == rejected
+    assert submit(1, UFI.replace(b"schema_version=2", b"schema_version=1")) == rejected
     assert submit(2, candidate) == rejected
     assert submit(1, candidate) == pending
     assert poll(2) == busy

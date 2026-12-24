@@ -160,10 +160,11 @@ in each direction. Physical durability and target integration remain open.
 
 2026-12-24 UTC · #27 and #28 · [Interrupted journal recovery](engineering/M1_FLASH_HEADROOM.md#interrupted-journal-recovery-and-startup-archival)
 covers full rings and retained crash reports in simulation. The
-[Schema 2 proposal](engineering/M1_SCHEMA_2.md) covers migration and both
-portable backup formats across 12,297 simulated interruption points.
-The production reader still expects schema 1. The owner needs to decide
-whether disabling diagnostics may discard the previous letter preference.
+[approved schema 2 reader and converter](engineering/M1_SCHEMA_2.md)
+support explicit conversion between both INI versions. The shared writer
+now covers 16,396 simulated interruption points across two directions and
+two portable backup formats. The owner approved discarding the dormant
+drive-letter preference when converting disabled diagnostics.
 
 The local #52 drafts cover settings, error recovery and backups with four
 illustrations. Review these against the supported build before publication.
@@ -177,8 +178,8 @@ can start upon allocation and blocks release under [M6 #66](https://github.com/J
 The [joint settings and journal simulation](engineering/M1_FLASH_HEADROOM.md#shared-controller-simulation)
 completes the initial load comparison for #27.
 
-Six open packages plus parent #3. About 94% complete by estimated effort.
-There are 6 remaining subtasks. Each numbered issue below is one package. Bullets separate subtasks.
+Six open packages plus parent #3. About 95% complete by estimated effort.
+There are 5 remaining subtasks. Each numbered issue below is one package. Bullets separate subtasks.
 These estimates do not change requirements, gates or issue status.
 
 | Issue | Estimate | Left | Remaining work | Cabling | Required UAC |
@@ -187,13 +188,13 @@ These estimates do not change requirements, gates or issue status.
 | #25 | 100% of M1 evidence scope | 0 | Closed for M1, production identity tracked by #66 | 0 | 0 |
 | #26 | 100% of SRAM scope | 0 | RAM evidence accepted, awaiting durable #27 and #28 | 0 | 0 |
 | #27 | 90% | 1 | Qualify durable driver and archive on target | 0 | 0 |
-| #28 | 90% | 2 | Approve and implement production migration • durable integration and power-loss recovery | 0 | 0 |
+| #28 | 95% | 1 | Integrate and qualify durable activation and power-loss recovery | 0 | 0 |
 | #29 | 100% of SRAM scope | 0 | Experiment accepted with limitations, awaiting #26 | 0 | 0 |
 | #52 | 85% | 1 | Verify guide against supported build | 0 | 0 |
 | #11 | 65% | 2 | Reconcile evidence and outstanding limitations • owner exit review | 0 | 0 |
-| Total | ~94% | 6 | | 0 | 0 |
+| Total | ~95% | 5 | | 0 | 0 |
 
-The table at `6be3597` estimated 77% with 24 subtasks left. Eighteen now have
+The table at `6be3597` estimated 77% with 24 subtasks left. Nineteen now have
 private SRAM or offline evidence. [Integrated USB evidence](engineering/M1_SPLIT_USB.md)
 covers #24 EP0 and reset handling, #25 concurrent console and storage,
 and #29 Windows identity on powered reconnect. [Windows staging evidence](engineering/M1_DIAGNOSTIC_INTEGRATION.md#guarded-arm-staging-on-windows)
@@ -207,13 +208,13 @@ ordered endpoint clears passed in emulation. The subsequent #24 review and #25 t
 The #29 record retains the 1.2 MB full-format failure and Windows UFI Code 28.
 
 For continuity, distribute the remaining 23 percentage points at that
-baseline evenly across its 24 subtasks. With 6 left, 100 − 23 × 6 / 24
-rounds to 94%. This is a planning approximation. Durability work may
+baseline evenly across its 24 subtasks. With 5 left, 100 − 23 × 5 / 24
+rounds to 95%. This is a planning approximation. Durability work may
 take longer per task. Issue estimates are independent judgments. Record
 scope changes separately before revising this baseline.
 
 No further cable changes or elevation are scheduled for the current
-SRAM plan. Next, review the schema proposal under #28. If a live Flux comparison
+SRAM plan. Next, review durable integration for #27 and #28. If a live Flux comparison
 is needed, budget one additional connection and safe eject.
 Two further subtasks (#27 and #28) may require
 operator power cycling with USB already disconnected. Any flash work

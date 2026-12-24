@@ -1,106 +1,17 @@
 // SPDX-License-Identifier: MIT
-//! Host-only schema 2 proposal. The firmware continues to accept schema 1.
+//! Explicit migration between supported INI schemas.
 use super::{Device, LIMITS, ORIGINAL, Writer, complete_change};
 use mountweazle_core::{
     record::{MAX_PAYLOAD, PAGE_BYTES},
-    settings::{Diagnostics, validate},
+    settings::{Diagnostics, Schema, migrate, validate},
 };
 use std::num::NonZeroU32;
 
-const POLICY: [(&str, Diagnostics); 3] = [
-    ("Disabled",   Diagnostics::Disabled),
-    ("Letterless", Diagnostics::Letterless),
-    ("AutoLetter", Diagnostics::AutoLetter),
-];
-
-// Translate complete bundles only. Leave profile, drive and USB keys to
-// the production parser, including all duplicate and dependency checks.
 fn translate(input: &str, upgrade: bool) -> Option<String> {
-    if input.len() > MAX_PAYLOAD {
-        return None;
-    }
-
-    let active = if upgrade {
-        Some(validate(input.as_bytes(), &LIMITS).ok()?.diagnostics)
-    } else {
-        None
-    };
-
-    let mut section = "";
-    let mut version = false;
-    let mut policy  = false;
-    let mut output  = String::new();
-
-    for line in input.split_inclusive('\n') {
-        let raw  = line
-                       .strip_suffix("\r\n")
-                       .or_else(|| line.strip_suffix('\n'))
-                       .unwrap_or(line);
-        let text = raw.trim_matches([' ', '\t']);
-
-        if text.starts_with('[') {
-            section = text;
-        } else if !text.is_empty() && !text.starts_with(['#', ';']) {
-            let (key, value) =  text.split_once('=')?;
-            let key          =  key.trim_ascii();
-            let value        =  value.trim_ascii();
-            let end          = &line[raw.len()..];
-
-            if section == "[system]" && key == "schema_version" {
-                if version || value != if upgrade { "1" } else { "2" } {
-                    return None;
-                }
-
-                version = true;
-                output.push_str(if upgrade {
-                    "schema_version=2"
-                } else {
-                    "schema_version=1"
-                });
-                output.push_str(end);
-                continue;
-            }
-
-            if section == "[diagnostics]" {
-                if let Some(current) = active {
-                    // Both old keys are already validated. Emit once at the first.
-                    if !policy {
-                        let (name, _) = POLICY.iter().find(|(_, mode)| *mode == current)?;
-                        output.push_str("visibility=");
-                        output.push_str(name);
-                        output.push_str(end);
-                    }
-                } else {
-                    if key != "visibility" || policy {
-                        return None;
-                    }
-
-                    output.push_str(match value {
-                        "Disabled"   => "enabled=false",
-                        "Letterless" => "enabled=true",
-                        "AutoLetter" => "auto_assign_drive_letter=true",
-                        _            => return None,
-                    });
-                    output.push_str(end);
-                }
-
-                policy = true;
-                continue;
-            }
-        }
-
-        output.push_str(line);
-    }
-
-    if !version || output.len() > MAX_PAYLOAD {
-        return None;
-    }
-
-    if !upgrade {
-        validate(output.as_bytes(), &LIMITS).ok()?;
-    }
-
-    Some(output)
+    let mut scratch = [0; MAX_PAYLOAD];
+    let     target  = if upgrade { Schema::Two } else { Schema::One };
+    let     output  = migrate(input, target, &LIMITS, &mut scratch).ok()?;
+    Some(String::from_utf8(output.to_vec()).unwrap())
 }
 
 #[test]
@@ -121,8 +32,10 @@ fn visibility_migration_preserves_all_nine_legacy_combinations() {
             original = original.replace('\n', "\r\n");
             let upgraded = translate(&original, true).unwrap();
             assert!(upgraded.contains("; keep this comment\r\n"));
-            assert!(validate(upgraded.as_bytes(), &LIMITS).is_err());
-            let old       = validate(original.as_bytes(), &LIMITS).unwrap();
+            let new = validate(upgraded.as_bytes(), &LIMITS).unwrap();
+            assert_eq!(new.schema, Schema::Two);
+            let old = validate(original.as_bytes(), &LIMITS).unwrap();
+            assert_eq!(new.diagnostics, old.diagnostics);
             let canonical = translate(&upgraded, false).unwrap();
             let restored  = validate(canonical.as_bytes(), &LIMITS).unwrap();
             assert_eq!(restored.diagnostics,                 old.diagnostics);
@@ -159,25 +72,72 @@ fn schema_review_rejects_mixed_versions_and_never_truncates() {
 }
 
 #[test]
-fn reverse_migration_survives_every_settings_cut() {
+fn both_migrations_survive_every_settings_cut() {
     let mut device =  Device::new(4, 41);
     let     page   = &mut device.nor.pages[1];
-    validate(ORIGINAL, &LIMITS)
+    let     old    =  format!(
+        "{}[diagnostics]\nauto_assign_drive_letter=true",
+        std::str::from_utf8(ORIGINAL).unwrap()
+    );
+    validate(old.as_bytes(), &LIMITS)
         .unwrap()
         .prepare(page, 9)
         .unwrap();
     page[super::MARKER..].fill(0);
-    let proposed = translate(std::str::from_utf8(ORIGINAL).unwrap(), true).unwrap()
-        + "[diagnostics]\nvisibility=AutoLetter";
-    let current  = translate(&proposed, false).unwrap();
-    assert_eq!(
-        validate(current.as_bytes(), &LIMITS).unwrap().diagnostics,
-        Diagnostics::AutoLetter
-    );
+    let new = translate(&old, true).unwrap();
+    assert!(new.ends_with("visibility=AutoLetter"));
+    let restored = translate(&new, false).unwrap();
+    assert_eq!(restored, old);
     let mut image  = [0; PAGE_BYTES];
     let mut writer = Writer::new(&mut image, NonZeroU32::new(3).unwrap());
-    writer
-        .prepare_bytes(device.slots(), Some(9), current.as_bytes(), &LIMITS)
-        .unwrap();
-    complete_change(&mut device, &mut writer, 10, ORIGINAL, current.as_bytes());
+
+    for (generation, before, after) in [(9, &old, &new), (10, &new, &restored)] {
+        writer
+            .prepare_bytes(device.slots(), Some(generation), after.as_bytes(), &LIMITS)
+            .unwrap();
+        complete_change(
+            &mut device,
+            &mut writer,
+            generation + 1,
+            before.as_bytes(),
+            after.as_bytes(),
+        );
+    }
+}
+
+#[test]
+fn version_order_limits_and_backup_envelopes_are_independent() {
+    let old    = std::str::from_utf8(ORIGINAL).unwrap();
+    let source = format!("[diagnostics]\r\n  enabled = false\r\n# visibility=ignored\r\n{old}");
+    let new    = translate(&source, true).unwrap();
+    assert!(new.starts_with("[diagnostics]\r\nvisibility=Disabled\r\n# visibility=ignored\r\n"));
+    let candidate = validate(new.as_bytes(), &LIMITS).unwrap();
+    assert_eq!(candidate.diagnostics, Diagnostics::Disabled);
+
+    for version in [1, 2] {
+        let backup   = super::portable_image(version, new.as_bytes());
+        let imported = super::snapshot::import(&backup, &LIMITS).unwrap();
+        assert_eq!(imported.candidate, candidate);
+    }
+
+    let mut scratch = [0; MAX_PAYLOAD + 1];
+    let     short   = new.len() - 1;
+    assert!(migrate(&source, Schema::Two, &LIMITS, &mut scratch[..short]).is_err());
+    assert_eq!(
+        migrate(&source, Schema::Two, &LIMITS, &mut scratch[..new.len()]).unwrap(),
+        new.as_bytes()
+    );
+    let prefix = format!("{old}[diagnostics]\nenabled=false\n");
+    let full   = format!("{prefix}{}", " ".repeat(MAX_PAYLOAD - prefix.len()));
+    assert!(migrate(&full, Schema::Two, &LIMITS, &mut scratch).is_err());
+
+    for invalid in [
+        format!("{old}[diagnostics]\nvisibility=Letterless"),
+        new.replace("Disabled", "disabled"),
+        new.replace("Disabled", "Disabled\nenabled=false"),
+        new.replace("Disabled", "Disabled\nauto_assign_drive_letter=false"),
+        new.replace("schema_version=2", "schema_version=2\nschema_version=1"),
+    ] {
+        assert!(validate(invalid.as_bytes(), &LIMITS).is_err());
+    }
 }
