@@ -314,8 +314,15 @@ The #29 record retains the 1.2 MB full-format failure and Windows UFI Code 28.
 Both builds refused plan substitutions and unsafe reset histories.
 Historical recovery copies passed the strict stock baseline. The
 [standalone debugger reset output](engineering/M1_BENCH_READINESS.md#standalone-treedix-reset-output)
-toggled in SWD mode with the GW disconnected. No target
-producer or physical reset path has been qualified.
+toggled in SWD mode with the GW disconnected. Target request production remains open.
+
+2026-12-24 UTC · #67 and #68 · [Stock reset and USB power review](engineering/M1_BENCH_READINESS.md#stock-reset-compatibility-and-isolator-preflight).
+The EP-0243 was retired after both USB paths failed to establish
+reliable debugger access. After a
+Windows restart the [direct stock trial](engineering/M1_BENCH_READINESS.md#direct-stock-reset-trial)
+identified both debug ports under reset. Recovery required one sticky
+error clear. Stock matched both backups before and after the pulse.
+No programming or faulty-application recovery was attempted.
 
 #### Remaining M1 subtasks and operator involvement
 
@@ -326,8 +333,8 @@ with the work, including any change in expected operator involvement.
 
 | Parent issue | Blocking Task | Estimate | Evidence and next decision | Cable changes | Power cycles | UAC prompts |
 |---|---|---:|---|---|---|---|
-| [#27](https://github.com/Jaegermeiste/mountweazle-firmware/issues/27) | [#67](https://github.com/Jaegermeiste/mountweazle-firmware/issues/67) · Qualify journal writes and retained crash archive on target | 50% | Boot plan and full-image checks passed for both simulated pools. Verify physical ownership, write timing and cold archive recovery after approval. | Shared setup | **Likely** | 0 expected |
-| [#28](https://github.com/Jaegermeiste/mountweazle-firmware/issues/28) | [#68](https://github.com/Jaegermeiste/mountweazle-firmware/issues/68) · Qualify durable activation, rollback and interrupted settings recovery | 60% | Boot plan and strict recovery baseline passed offline. Qualify the target producer, reset and durable activation. | Shared setup | **Likely** | 0 expected |
+| [#27](https://github.com/Jaegermeiste/mountweazle-firmware/issues/27) | [#67](https://github.com/Jaegermeiste/mountweazle-firmware/issues/67) · Qualify journal writes and retained crash archive on target | 55% | Stock reset and recovery read passed with one debug error clear. Verify physical ownership, write timing and cold archive recovery after approval. | Shared setup | **Likely** | 0 expected |
+| [#28](https://github.com/Jaegermeiste/mountweazle-firmware/issues/28) | [#68](https://github.com/Jaegermeiste/mountweazle-firmware/issues/68) · Qualify durable activation, rollback and interrupted settings recovery | 65% | Fresh stock baseline and reset observed. Qualify the target producer, repeatable reconnect and durable activation. | Shared setup | **Likely** | 0 expected |
 | [#52](https://github.com/Jaegermeiste/mountweazle-firmware/issues/52) | [#69](https://github.com/Jaegermeiste/mountweazle-firmware/issues/69) · Check settings and recovery guide against the supported build | 60% | Local drafts available. Cross-check behavior and obtain publication approval. | None | None | 0 |
 | [#11](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11) | [#70](https://github.com/Jaegermeiste/mountweazle-firmware/issues/70) · Reconcile the exit evidence and limitations | 80% | All 15 test IDs mapped. Add durable results and guide revision. | None planned | None | 0 |
 | [#11](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11) | [#71](https://github.com/Jaegermeiste/mountweazle-firmware/issues/71) · Obtain owner exit decision | 0% | **Owner decision required** after the evidence review. | None | None | 0 |

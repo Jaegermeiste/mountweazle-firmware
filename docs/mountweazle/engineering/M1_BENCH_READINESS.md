@@ -462,12 +462,15 @@ counts cannot establish hardware latencies or real interrupt headroom.
 
 ### Isolated bench and reset path
 
-**Documented.** The [52Pi EP-0243 manual](https://wiki.52pi.com/products/power-ups/usb-digital-isolation-hub-high-speed-ep-0243/)
+**Retired from the bench.** Both [EP-0243 trials](#stock-reset-compatibility-and-isolator-preflight)
+failed to establish reliable debugger access. No further tests with
+this hub are planned. Isolation was never verified.
+
+The [52Pi EP-0243 manual](https://wiki.52pi.com/products/power-ups/usb-digital-isolation-hub-high-speed-ep-0243/)
 (Description and Specifications, retrieved 2026-12-24, SHA-256
 `c26f942f177864b8b6b73ab9010d69a3a18c693e8e97095d28c0e1a3b91f45a6`)
 lists four downstream ports and full-speed USB support. Its 12 V,
 2 A example calculates to 24 W despite the adjacent 48 W claim.
-Verify the actual hub and matched supply labels including polarity.
 Treat the [ADuM3165](https://www.analog.com/en/products/ADUM3165.html)
 as a component. The complete bench isolation, shield connections,
 downstream ground sharing and behavior during sleep remain unverified.
@@ -481,20 +484,19 @@ owner (English, p. 15, SHA-256
 labels pin 15 on the 20-pin header NRST. GW J2 pin 8 is RST.
 The present SWD lead has no reset signal. Pin names alone do not
 establish voltage, drive mode or connect-under-reset capability.
-Leave NRST unwired until independently qualified. Stock TXO–RXI entry
+The stock trial below used a separate verified lead. Stock TXO–RXI entry
 depends on a working bootloader and cannot recover every failure.
 
-```text
-Proposed topology after checking the actual isolation boundary
+**Direct stock reset setup used for the trial**
 
-PC ── upstream ── EP-0243 ── downstream ┬── DAP-Link USB
-                                        │      │ GND, SWCLK, SWDIO
-                                        └── GW USB (host checks only)
-                                               │
-                                      separate GW supply
+```text
+PC ── USB ── DAP-Link ── GND, SWCLK, SWDIO, NRST ── GW V4.1
+                                                     │
+                                             separate 5 V supply
 ```
 
-**Proposed shared session, pending owner coordination.**
+GW USB and drives stayed disconnected. The direct path has no
+galvanic isolation. The following checks apply to stock recovery.
 
 1. With the bench disconnected and de-energized, check for alternate
    returns via chassis, mounting, shields, adapter returns, drive cables
@@ -502,17 +504,14 @@ PC ── upstream ── EP-0243 ── downstream ┬── DAP-Link USB
    separately from shields. A continuity check may reveal a bypass but
    cannot certify isolation. Resolve unknown paths before powering up.
    Never lift protective earth or remove SWD ground during use.
-2. Qualify the empty hub first. Save work because earlier PC resets
-   remain unexplained. Verify one upstream path and the new downstream
-   topology. Keep both USB branches on the isolated side whenever SWD
-   is connected. A debugger directly connected to the PC bypasses the hub.
-3. With drives disconnected, red lead insulated, USB 5V ENABLE and
-   WRITE ENABLE open, qualify the externally powered GW and downstream
-   probe first with GW data disconnected. Require stock identity, fresh
-   read-only baseline and stable probe access. For the separate USB
-   check, identify stock GW and debugger by device and parent chain.
-   Record port path, COM assignment and safe removal. Never reuse
-   the previous hub port numbers. Stop on resets or uncertain identity.
+2. Save work because earlier PC resets remain unexplained. Verify the
+   standalone debugger identity and HID interface. Safely remove the
+   probe and disconnect power to both boards before changing wiring.
+3. Keep the drive cables disconnected, the red lead insulated and both
+   USB 5V ENABLE and WRITE ENABLE open. Verify GW power before connecting
+   debugger USB. Check the actual USB path, stock identity, fresh
+   read-only baseline and stable probe access. Stop on an unexpected
+   reset or uncertain identity.
 4. Keep GW USB disconnected during any future detached maintenance.
    No USB port cycle proves a cold target restart. Account for probe
    power and possible backfeed before any power cycle. Prove independent
@@ -534,8 +533,8 @@ both archived reads passed the strict comparison, including the guard
 and all 55 store pages. A host regression rejects matching files with
 one unexpected programmed bit in each sector tested separately and at
 four region boundaries. This verifies the saved recovery material only.
-A fresh read, verified hardware reset and demonstrated reconnect under
-reset remain open. Neither a main-flash comparison nor stock bootloader
+See the [direct stock trial](#direct-stock-reset-trial) for fresh reads
+and the limits of attachment under reset. Neither a main-flash comparison nor stock bootloader
 entry verifies option bytes or recovers a lost debug connection.
 
 ### Standalone Treedix reset output
@@ -583,9 +582,89 @@ consistent with [Arm's description of reset during USB startup](https://github.c
 One observation does not establish a switching threshold. Keep the test
 load off at startup. No firmware update or GW connection was attempted.
 
-Leave NRST separate pending review of the target reset network and
-power sequencing. Actual under-reset attachment, simultaneous target
-traffic and recovery from a failed boot remain unverified.
+The following sections cover the subsequent target review and trial.
+
+### Stock reset compatibility and isolator preflight
+
+2026-12-24 UTC · #67 and #68 · No physical programming.
+
+The pinned V4.1 schematic (sheet 1) connects J2.8 to U2.7 NRST
+with C4 (100 nF) to ground. The [AT32F403A datasheet](https://www.arterychip.com/download/DS/DS_AT32F403A_V2.04_EN.pdf#page=58)
+§5.3.12 gives an internal 30–50 kΩ pull-up, low up to 0.8 V and
+high from 2 V. The standalone levels above meet those thresholds.
+With the estimated probe pull-up in parallel, the nominal release
+time constant is 0.75–0.83 ms. The target adds at most about 0.11 mA
+of steady load at 3.3 V during assertion. These calculations assume
+both boards powered with common ground. They do not cover capacitor
+discharge transients, backfeed, the actual waveform or startup order.
+Remove the test load before use. Keep the red supply lead insulated.
+
+The owner verified the original 12 V, 2 A adapter and polarity.
+No other known conductive path or sustained upstream-to-downstream
+shell continuity was found. Signal grounds were inaccessible.
+Electrical isolation remains unverified.
+
+Windows found one new four-port EP-0243 hub (1A86:8091) at USB 9.2.
+The parent hub on USB 9 reported self power. Windows reported the new
+hub as bus powered, matching its configuration descriptor (attributes
+0xA0, bMaxPower 0x32, 100 mA). The Treedix on downstream ports 4 and 1
+reported 0x80 and 0xFA (500 mA), with configuration zero, Code 10
+and status 0xC000009A at the composite parent. No HID or disk appeared.
+The [USB-IF power table](https://usb.org/sites/default/files/USB20_32_BC12_Drop_Droop_1_4_1.pdf#page=6)
+distinguishes 100 mA bus-powered and 500 mA self-powered USB 2.0
+hub ports. A configuration budget conflict is plausible. Descriptor
+values do not measure actual current or establish the exact failure.
+Both configurations in `src/usb/config.c` also advertise 500 mA.
+
+The second topology placed the EP-0243 on 9.1 and a powered
+05E3:0610 hub on 9.1.1. The spare reported self power (0xE0 and
+a clear bus-powered flag). On its ports 1 and 2 the debugger stalled
+at [DeviceEnumerating](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/usbioctl/ne-usbioctl-_usb_connection_status)
+without a device ID or a debug interface. This earlier failure does
+not confirm the power hypothesis. Neither path qualified. Do not rely
+on the adapter label or the presence of LEDs to establish connectivity.
+
+With both extra hubs removed, the original PC connection also stalled
+before identification. The owner reported the target unpowered with SWD
+attached and promptly disconnected debugger USB. The same stall persisted
+with all target leads removed, including on a second PC path and with
+a second data cable there. The target is unnecessary to reproduce this
+symptom. Its cause and any relationship to previous PC resets are unknown.
+No target transaction took place during these attempts.
+
+### Direct stock reset trial
+
+2026-12-24 UTC · #67 and #68 · One physical reset on stock 1.6.
+
+The owner reported immediate standalone enumeration on another PC.
+After a Windows restart the original PC took longer to show DAPLINK
+on G: but all four interfaces and the firmware 0259 HID query passed.
+The pre-existing root port 7 failure remained. Both usbipd and
+VBoxUSBMon were running. The cause of the delays remains open.
+
+The operator removed probe USB and connected GND, SWCLK, SWDIO and
+the verified orange pin 15 to J2 RESET with both boards off. The red
+supply lead stayed insulated. GW external power came on first, then
+probe USB on the original PC path. GW USB and physical drives stayed
+disconnected. This direct debugger path has no galvanic isolation.
+
+| Observation | Result |
+|---|---|
+| Initial stock read | All 256 KiB matched both independently archived images and the pinned digest. |
+| Ordinary SWD control | DHCSR bit 25 cleared after the initial read and stayed clear across a fresh connection. |
+| Single hardware pulse | Probe sampled high, low and high. After 50 ms low, SWD synchronization at 100 kHz and reads of DPIDR 0x2BA01477 and MEM-AP IDR 0x24770011 succeeded before release. |
+| First reconnect | DPIDR responded but DP SELECT returned FAULT. CTRL/STAT read 0x60. Clearing only STICKYERR via DP ABORT.STKERRCLR (0x04) gave 0x40. The origin of the fault is unknown. |
+| Recovery | DHCSR read 0x03010000 then 0x01010000. The new reset indication cleared on read. VTOR returned to 0x08004000 and SysTick advanced. |
+| Final checks | Full image matched both backups again. FLASH_USD stayed 0x03FFFFFC and EOPB0 stayed 0x01FE. Another independent connection returned 0x01010000 twice with SysTick advancing. |
+
+Capture the failure before clearing a known sticky error. Stop on an
+unexpected status or a repeated fault. No further reset was needed.
+See [Armv7-M C1.6.2](https://web.eecs.umich.edu/~prabal/teaching/eecs373-f10/readings/ARMv7-M_ARM.pdf#page=564)
+for DHCSR and [pyOCD's debug port implementation](https://github.com/pyocd/pyOCD/blob/main/pyocd/coresight/dap.py)
+for STKERRCLR. The probe session closed without a halt or target
+memory write. The trial proves identification under reset on stock.
+It leaves halt before startup, recovery from a faulty application,
+and repeatability of the first reconnect open.
 
 ### Offline comparison for one completed operation
 

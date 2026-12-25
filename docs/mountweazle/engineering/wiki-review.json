@@ -1,9 +1,9 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-24 · #52 reviewed the explicit boot plan pointer binding against existing recovery guidance. No new user command, physical write support or changes to the local guide drafts.",
+  "review": "2026-12-24 · #52 reviewed retirement of the EP-0243 and stock hardware reset evidence. No change to supported user recovery steps or local guide drafts.",
   "reviewed": {
     "artwork": "bda08df1d435747f2b2635a0729b49d41055b45b0c28782e94e590afa62bd848",
-    "engineering": "de62e7630389136acceec1fe1a06c2040e4b9787213c95f2b4ef046f823fc5fe",
+    "engineering": "9ff27399733a2da92910272b817536dfa3e0364a33e1fc27f8fc10a74c6de14c",
     "firmware": "25b1e05909b8935b3c815b738e50537ded0a9dffd028e0649422e3c332fd3eb3",
     "project and support": "8e24b53c2d5697062bad4a3f904adc2f568e03baed5efad50798df6e45d7c149",
     "tools and delivery": "a87f31fecc2ae261fb9dec6b25e89bf85d32436f3745ee553277491f92d331c2",
