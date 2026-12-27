@@ -1,6 +1,10 @@
 # SPDX-License-Identifier: MIT
 """Host-only checks for comparable replay artifacts."""
 import copy
+import io
+import zipfile
+
+from profile_regression import parent_report, review, summary
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -26,6 +30,43 @@ class Reports(unittest.TestCase):
 
     def snapshot(self):
         return capture(self.folder, "a" * 40, "workload-1", "tools-1")
+
+    def test_exact_parent_and_missing_baseline(self):
+        sha = self.before["revision"]
+        run = dict(id=5, head_sha=sha, event="push", head_branch="profiler-dev",
+                   conclusion="success", head_repository=dict(full_name="user/repo"))
+        artifact = dict(id=7, name="m0-link-evidence", size_in_bytes=900, expired=False)
+        raw = io.BytesIO()
+        with zipfile.ZipFile(raw, "w") as archive:
+            archive.writestr("profile-report.json", json.dumps(self.before))
+
+        def fixture(path):
+            if path.startswith("workflows/"):
+                return json.dumps(dict(workflow_runs=[run]))
+            if path == "runs/5/artifacts":
+                return json.dumps(dict(artifacts=[artifact]))
+            self.assertEqual(path, "artifacts/7/zip")
+            return raw.getvalue()
+
+        def fetch():
+            return parent_report("user/repo", sha, "profiler-dev", fetch=fixture)
+
+        self.assertEqual(fetch(), self.before)
+        artifact["expired"] = True
+        self.assertIsNone(fetch())
+        artifact["expired"] = False
+        run["head_branch"] = "wrong"
+        self.assertIsNone(fetch())
+        self.assertEqual(review(None, self.after, sha)["status"], "no comparison")
+
+    def test_regression_summary(self):
+        self.case["entries"]["poll"]["bytes"] += 8
+        self.case["max_thumb_instructions"]["poll"] -= 10
+        result = review(self.before, self.after, self.before["revision"])
+        self.assertEqual([c["direction"] for c in result["changes"]], ["decrease", "increase"])
+        self.assertIn("+8", "\n".join(summary(result)))
+        self.after["workload"] = "different"
+        self.assertEqual(review(self.before, self.after, self.before["revision"])["status"], "no comparison")
 
     def test_same_measurements(self):
         result = compare(self.before, self.after)

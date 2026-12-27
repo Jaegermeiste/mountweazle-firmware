@@ -197,6 +197,78 @@ watchdog counter units are separate values. Never add either to the
 instruction total. Host durations measure only the emulator invocation.
 They cannot establish MCU speed, electrical timing or PGO benefit.
 
+## Explore a recording locally
+
+Open `replay.html` from `profiler-evidence` in a browser. All scripts,
+styles and data are embedded. No server or network access is needed.
+To include stack utilization and drive workloads, extract the matching
+`m0-link-evidence` artifact and generate a new file. Use the complete
+output directory of `profile_drive.py` for `--drives`. Both switches are
+optional. The output path must be new.
+
+```sh
+python3 -B "$probe/profile_view.py" profiler-evidence/m2-traces local-replay.html \
+    --stacks m0-link-evidence --drives "$out/drives"
+```
+
+* **Call paths.** Choose a build and search for a symbol. Select a bar
+  or a tree row to zoom. Selecting it again moves up one level. Call
+  sites use the address of the linking instruction. The tree separates
+  recursive frames and distinct call sites under each parent. Unresolved
+  transitions preserve their return context but are never labeled calls.
+  The trace holds up to 2,048 paths. Additional exclusive instructions
+  go into the unattributed total. Tiny frames remain searchable.
+* **Memory & stacks.** Choose a workload independently of the call view.
+  Each selected region has up to 64 bins per monitored direction. The
+  color scale is relative to that row. Select a cell for exact addresses
+  and bytes. These counters reuse the existing narrow hooks and include
+  activity omitted from the 64-row symbol rankings. Stack bars show
+  measured thread peaks and separate two-deep model estimates. Missing
+  observations stay unknown. Check the indicated source revisions before
+  combining conclusions from separate artifacts.
+* **USB timeline.** Filter by endpoint and event. Start and End select
+  the retained windows. Select a marker or table row to center a zoom,
+  then pan with the slider. Overlapping markers have individual rows.
+  Hatching indicates observations that were dropped. Instruction counts
+  include wrap correction and are local to the emulated sequence.
+
+### Parent comparison on profiler-dev · #80
+
+After the ordinary ARM replay, the push workflow looks up the first
+parent SHA in successful push runs of this workflow on the same branch.
+It reads just `profile-report.json` from the retained archive, checks
+the embedded SHA and compares all 18 cases. See the job summary and
+`profile-delta.json` for signed changes and unknowns. Growth in stack
+or instruction maxima warrants review. Capacity changes have their
+own label. There are no new performance thresholds. Missing evidence
+or changed workload or toolchain produces an explicit no-comparison
+result. Invalid evidence and changed metric sets fail validation.
+The first push after changing the observer establishes a baseline.
+
+### Conditional load diagnostic · #81
+
+Run `"$emu/bin/python" -B "$probe/profile_hook_check.py"` or inspect
+`hook-check.json` in the profiler artifact. Eight bytes of Thumb code
+set Z, execute an IT EQ or NOP, load a word from the stack and return.
+Each trial starts on a new Cortex-M4 emulator. The only callback is
+empty. On Unicorn 2.1.4, both matching read modes changed the terminal
+IT bits in xPSR for the conditional load. The NOP, nonmatching read
+and write controls agreed with their unhooked reference. This isolates
+an observer effect without explaining every emulator failure. A clean
+result on a future version still requires paired workload validation.
+Do not mask xPSR or enable stack reads by default.
+
+### Local attribution · #82
+
+The working tree based on `ee956cf53ac9e184142d34d7041038554f58b751`
+recorded all 347,140 entries to `OUTLINED_FUNCTION_27` in the production
+routine replay under `record::crc32_update`. Their combined exclusive
+cost was 2,603,975 of 3,009,310 instructions (86.53%). Do not add the
+helper cost again to the caller's inclusive total. This describes the
+synthetic full-ring operation, without implying a target timing or
+a change to integrity checks. Compiler-generated names can change
+between builds.
+
 ## Local comparison · 2026-12-27
 
 The #79 observer on the working tree based on
@@ -211,9 +283,14 @@ exactly. With stack hooks off all eight comparisons also matched.
 | Motion case, per drive | Instructions | Stack bytes written | Median host slowdown, drives 0 / 1 |
 | --- | ---: | ---: | ---: |
 | Release | 12,196 | 11,289 | 5.88× / 5.71× |
-| Debug | 127,327 | 75,942 | 10.56× / 9.81× |
+| Debug | 127,327 | 77,953 | 10.56× / 9.81× |
 
+The instruction and timing figures come from the original experiment.
+The byte column uses the subsequent address-bin replay of the same M2
+images. The initial debug figure of 75,942 summed only the 64 largest
+traffic rows and excluded 2,011 bytes. The release figure is unchanged.
 Bytes count repeated writes, including reuse of the same addresses.
+They do not measure the peak stack footprint.
 The motion traces contain unresolved transfers and truncated rankings.
 Use the totals for this workload and treat individual caller rankings
 as estimates. The slowdown compares traced and control invocation times

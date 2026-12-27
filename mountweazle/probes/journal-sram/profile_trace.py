@@ -12,6 +12,7 @@ from unicorn import arm_const as arm
 
 CONTEXT = 16
 MAX_TARGETS = 64
+MAX_PATHS = 2048
 MAX_DEPTH = 64
 MAX_WRITES = 32_768
 REGISTERS = [arm.UC_ARM_REG_R0 + index for index in range(13)] + [
@@ -57,7 +58,12 @@ class Trace:
         self.own = Counter()
         self.inclusive = Counter()
         self.traffic = Counter()
+        self.heat = {}
         self.stack = []
+        self.path_ids = {}
+        self.paths = []
+        self.unattributed = 0
+        self.site = None
         self.ret = None
         self.total = 0
         self.last = None
@@ -93,7 +99,15 @@ class Trace:
         def memory(machine, access, address, size, value, region):
             owner = self.stack[-1][1] if self.stack else "unknown"
             action = "read" if access == uc.UC_MEM_READ else "write"
-            self.traffic[owner, region, action] += size
+            first, length, stride, bins = self.heat[region]
+            # Split cross-bin accesses. Only count bytes inside the selected range.
+            offset, end = max(0, address - first), min(length, address + size - first)
+            while offset < end:
+                index = offset // stride
+                stop = min(end, (index + 1) * stride)
+                bins[action][index] += stop - offset
+                self.traffic[owner, region, action] += stop - offset
+                offset = stop
 
         cpu.hook_add(uc.UC_HOOK_CODE, instruction)
         cpu.hook_add(uc.UC_HOOK_BLOCK, block)
@@ -102,8 +116,32 @@ class Trace:
         for label, start, size in regions:
             if not 0 < size <= 4096 or start < 0 or start + size > 2**32:
                 raise ValueError("expected a narrow mapped region")
+            if label in self.heat or len(self.heat) >= 16:
+                raise ValueError("expected up to 16 distinct memory region labels")
+            stride = (size + 63) // 64
+            count = (size + stride - 1) // stride
+            bins = {mode: [0] * count for mode in ("read", "write") if access in ("both", mode)}
+            self.heat[label] = start, size, stride, bins
             cpu.hook_add(mask, memory, label,
                          begin=start, end=start + size - 1)
+
+    def enter(self, start, name, return_pc, kind):
+        # Keep call sites distinct even for two calls to the same outlined helper.
+        parent = self.stack[-1][4] if self.stack else None
+        site = self.site if kind == "call" else None
+        key = parent, start, site, kind
+        index = self.path_ids.get(key)
+        if index is None:
+            if parent == -1 or len(self.paths) >= MAX_PATHS:
+                self.flags.add("path-limit")
+                index = -1
+            else:
+                index = self.path_ids[key] = len(self.paths)
+                self.paths.append(dict(parent=parent, symbol=name, address=start, site=site,
+                                       kind=kind, entries=0, exclusive=0, inclusive=0))
+        if index >= 0:
+            self.paths[index]["entries"] += 1
+        self.stack.append((start, name, return_pc, self.total, index))
 
     def visit(self, pc, start, name, following):
         if start is None:
@@ -111,7 +149,7 @@ class Trace:
         if not self.stack or self.ret is not None:
             if len(self.stack) >= MAX_DEPTH:
                 raise RuntimeError("call depth limit")
-            self.stack.append((start, name, self.ret, self.total))
+            self.enter(start, name, self.ret, "call" if self.stack else "root")
             self.calls[name] += 1
         elif self.stack[-1][2] == pc:
             self.close()
@@ -121,14 +159,22 @@ class Trace:
             self.flags.add("tail-or-unresolved")
             return_pc = self.stack[-1][2]
             self.close()
-            self.stack.append((start, name, return_pc, self.total))
+            self.enter(start, name, return_pc, "unresolved")
+        index = self.stack[-1][4]
+        if index >= 0:
+            self.paths[index]["exclusive"] += 1
+        else:
+            self.unattributed += 1
+        self.site = pc if following is not None else None
         self.own[name] += 1
         self.phase[self.current_phase] += 1
         self.total += 1
         self.ret = following
 
     def close(self):
-        _, name, _, first = self.stack.pop()
+        _, name, _, first, index = self.stack.pop()
+        if index >= 0:
+            self.paths[index]["inclusive"] += self.total - first
         self.inclusive[name] += self.total - first
 
     def report(self, complete):
@@ -140,6 +186,9 @@ class Trace:
             self.flags.add("truncated")
         return dict(memory_access=self.access, instructions=self.total, last_pc=self.last, recent=list(self.recent),
                     flags=sorted(self.flags), phases=dict(self.phase),
+                    paths=self.paths, unattributed=self.unattributed,
+                    regions=[dict(name=label, base=start, size=size, stride=stride, bins=bins)
+                             for label, (start, size, stride, bins) in self.heat.items()],
                     model_flash_us=self.delay_us, watchdog_wait_units=self.watchdog_units,
                     block_visits=sum(self.blocks.values()), blocks=self.blocks.most_common(MAX_TARGETS),
                     functions=[dict(symbol=name, exclusive=count, inclusive=self.inclusive[name],

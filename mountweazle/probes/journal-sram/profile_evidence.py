@@ -73,9 +73,49 @@ def check_usb(row, *, legacy=False):
     return row["service"]
 
 
+def check_paths(row):
+    paths = row["paths"]
+    omitted = row["unattributed"]
+    require(type(omitted) is int and 0 <= omitted and 0 < len(paths) <= 2048, "path count")
+    require(bool(omitted) == ("path-limit" in row["flags"]), "path truncation")
+    children = Counter()
+    total = omitted
+    for i, path in enumerate(paths):
+        parent = path["parent"]
+        require(parent is None or type(parent) is int and 0 <= parent < i, "path order")
+        kind, site = path["kind"], path["site"]
+        require(kind in ("root", "call", "unresolved") and
+                (kind != "root" or parent is None) and
+                (parent is not None and type(site) is int if kind == "call" else site is None),
+                "call edge")
+        require(all(type(path[k]) is int and path[k] > 0 for k in ("entries", "exclusive", "inclusive"))
+                and path["entries"] <= path["exclusive"], "path counts")
+        children[parent] += path["inclusive"]
+        total += path["exclusive"]
+    require(total == row["instructions"], "exclusive cost")
+    require(len(row["regions"]) <= 16, "region count")
+    for region in row["regions"]:
+        size, stride = region["size"], region["stride"]
+        require(0 < size <= 4096 and stride == (size + 63) // 64, "region bounds")
+        modes = {"read", "write"} if row["memory_access"] == "both" else {row["memory_access"]}
+        require(region["bins"].keys() == modes, "region access modes")
+        for mode, bins in region["bins"].items():
+            require(len(bins) == (size + stride - 1) // stride and
+                    all(type(v) is int and v >= 0 for v in bins), "region bins")
+            seen = sum(t["bytes"] for t in row["traffic"]
+                       if t["region"] == region["name"] and t["access"] == mode)
+            require(sum(bins) == seen or "truncated" in row["flags"] and sum(bins) >= seen,
+                    "memory accounting")
+    for i, path in enumerate(paths):
+        missing = path["inclusive"] - path["exclusive"] - children[i]
+        require(0 <= missing <= omitted, "inclusive cost")
+
+
 def check_pair(row, build, operation):
     require((row["status"], row["build"], row["operation"]) == ("matched", build, operation),
             "unmatched or misidentified replay")
+    if "paths" in row:
+        check_paths(row)
     phases = row["phases"]
     require(phases.keys() <= {"compute", "flash_busy", "watchdog"}
             and all(type(value) is int and value > 0 for value in phases.values())
@@ -162,6 +202,14 @@ def trace_summary(results):
             for fn in sorted(pair["functions"], key=lambda f: -f["exclusive"])[:3]:
                 share = fn["exclusive"] / pair["instructions"]
                 yield f"    {share:6.1%} exclusive  {ascii(fn['symbol'])}"
+                if "OUTLINED_FUNCTION" in fn["symbol"]:
+                    callers = Counter()
+                    for path in pair.get("paths", []):
+                        if path["symbol"] == fn["symbol"]:
+                            parent = pair["paths"][path["parent"]] if path["kind"] == "call" else None
+                            callers[parent["symbol"] if parent else "unresolved"] += path["exclusive"]
+                    for caller, cost in callers.most_common(3):
+                        yield f"      {cost:,} via {ascii(caller)}"
 
 
 if __name__ == "__main__":

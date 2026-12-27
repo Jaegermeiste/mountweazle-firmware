@@ -8,7 +8,9 @@ import unittest
 import unicorn as uc
 from unicorn import arm_const as arm
 
-from profile_evidence import check_pair, check_traces, check_usb, stack_summary, trace_summary
+from profile_evidence import check_pair, check_paths, check_traces, check_usb, stack_summary, trace_summary
+from profile_hook_check import diagnose
+from profile_view import render
 from profile_events import EVENT_LIMIT, MODULUS, Timeline
 from profile_trace import CONTEXT, Divergence, Symbols, Trace, paired
 from stack_profile import IRQ_BYTES, THREAD_BYTES, interrupt_budget
@@ -99,6 +101,11 @@ class Replay(unittest.TestCase):
         self.assertEqual(result["instructions"], 8)
         self.assertEqual(result["phases"], {"compute": 8})
         self.assertEqual(result["block_visits"], 3)
+        check_paths(result)
+        self.assertEqual(result["regions"][0]["bins"], {"read": [1] * 4, "write": [1] * 4})
+        result["regions"][0]["bins"]["read"][0] = 2
+        with self.assertRaisesRegex(ValueError, "memory accounting"):
+            check_paths(result)
         self.assertEqual(result["functions"], [
             dict(symbol="root", exclusive=4, inclusive=8, calls=1),
             dict(symbol="leaf", exclusive=4, inclusive=4, calls=1)])
@@ -146,6 +153,51 @@ class Replay(unittest.TestCase):
         self.assertEqual(row["terminal_pc"], CODE + 12)
         self.assertEqual(row["status"], "trace-failed")
         self.assertIn(CODE, row["recent"])
+
+    def test_outlined_helper_keeps_both_sites_and_recursive_calls(self):
+        trace = Trace(TABLE)
+        for pc, start, symbol, following in [
+            (10, 10, "caller", 14), (40, 40, "helper", None),
+            (14, 10, "caller", 18), (40, 40, "helper", 44),
+            (40, 40, "helper", None), (44, 40, "helper", None),
+            (18, 10, "caller", None),
+        ]:
+            trace.visit(pc, start, symbol, following)
+        row = trace.report(True)
+        check_paths(row)
+        paths = row["paths"]
+        self.assertEqual([(p["parent"], p["site"], p["exclusive"], p["inclusive"]) for p in paths],
+                         [(None, None, 3, 7), (0, 10, 1, 1), (0, 14, 2, 3), (2, 40, 1, 1)])
+
+        paths[1]["parent"] = 1
+        with self.assertRaisesRegex(ValueError, "path order"):
+            check_paths(row)
+
+    def test_it_diagnostic_preserves_unobserved_control(self):
+        rows = diagnose()["cases"]
+        self.assertEqual(len(rows), 8)
+        for case, row in rows.items():
+            if case not in ("conditional-read", "conditional-both"):
+                self.assertTrue(row["matched"], case)
+            self.assertEqual(row["matched"], not (row["it_changed"] or row["other_changed"]))
+
+    def test_template_embeds_symbols_as_data(self):
+        symbol = "</script><script>alert(1)</script>"
+        page = render(dict(symbol=symbol))
+        self.assertNotIn(symbol, page)
+        self.assertNotIn("PROFILE_JSON", page)
+        self.assertIn(r"\u003c/script>", page)
+
+    def test_path_limit_keeps_exclusive_cost(self):
+        from profile_trace import MAX_PATHS
+        trace = Trace(TABLE)
+        for pc in range(MAX_PATHS + 3):
+            trace.visit(pc, pc, "jump", None)
+        row = trace.report(True)
+        check_paths(row)
+        self.assertEqual(len(row["paths"]), MAX_PATHS)
+        self.assertEqual(row["unattributed"], 3)
+        self.assertIn("path-limit", row["flags"])
 
     def test_missing_symbols_and_unlinked_transfer(self):
         trace = Trace(TABLE)
