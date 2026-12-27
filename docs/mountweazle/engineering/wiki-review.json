@@ -1,12 +1,12 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-27 · #52 reviewed the #79 CI split. Independent emulator jobs and evidence artifacts change developer tooling only. No change to device behavior or user instructions.",
+  "review": "2026-12-27 · #52 reviewed #79 and #84 endpoint and stack summaries. Changes affect offline engineering reports only. No user-facing behavior changed.",
   "reviewed": {
     "artwork": "bda08df1d435747f2b2635a0729b49d41055b45b0c28782e94e590afa62bd848",
     "engineering": "fc86eb5ea19295927d286953be5ca72df1b05e6f825a36e2ecb21e0e28ea6d0a",
     "firmware": "25b1e05909b8935b3c815b738e50537ded0a9dffd028e0649422e3c332fd3eb3",
     "project and support": "8e24b53c2d5697062bad4a3f904adc2f568e03baed5efad50798df6e45d7c149",
-    "tools and delivery": "d204ce3430de6efb55894e6e6a4751d097c75d8a160a97e282c5056840080e15",
+    "tools and delivery": "c90e0f8a5045ea0e07d2443ed99d79e4d3b16ca25a971c456ea74207fffcb50b",
     "wiki": "ded6bc0a3078acd653a69e6ec1d8bc2c94809805"
   },
   "media": {

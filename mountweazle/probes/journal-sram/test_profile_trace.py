@@ -8,7 +8,7 @@ import unittest
 import unicorn as uc
 from unicorn import arm_const as arm
 
-from profile_evidence import check_pair, check_traces, check_usb
+from profile_evidence import check_pair, check_traces, check_usb, stack_summary, trace_summary
 from profile_events import EVENT_LIMIT, MODULUS, Timeline
 from profile_trace import CONTEXT, Divergence, Symbols, Trace, paired
 from stack_profile import IRQ_BYTES, THREAD_BYTES, interrupt_budget
@@ -33,17 +33,21 @@ class Replay(unittest.TestCase):
     def test_standalone_traces_require_both_builds_and_all_pairs(self):
         timeline = Timeline()
         for kind in ("attach", "bus-reset", "bus-reset", "irq", "published", "foreground", "setup", "bot"):
-            timeline.emit(kind, 8)
+            timeline.emit(kind, 8, endpoint=0)
         for build in ("prod", "debug"):
             timeline.save(self.folder, build)
             for operation in ("critical", "routine", "watchdog"):
                 pair = dict(status="matched", build=build, operation=operation, instructions=2,
                             phases={"compute": 2}, model_writes=1, model_flash_us=250,
                             watchdog_wait_units=int(operation == "watchdog"),
-                            functions=[1], blocks=[1], traffic=[1])
+                            flags=["partial"], functions=[dict(symbol="worker", exclusive=1)],
+                            blocks=[1], traffic=[1])
                 path = self.folder / f"{build}-{operation}.json"
                 path.write_text(json.dumps(pair))
-        check_traces(self.folder)
+        summary = list(trace_summary(check_traces(self.folder)))
+        self.assertTrue(any("1/1 IRQ sequences (full replay)" in line for line in summary))
+        self.assertTrue(any("50.0% exclusive" in line for line in summary))
+        self.assertTrue(any("partial" in line for line in summary))
         for path in self.folder.glob("*.json"):
             with self.subTest(missing=path.name):
                 data = path.read_bytes()
@@ -51,6 +55,20 @@ class Replay(unittest.TestCase):
                 with self.assertRaises(FileNotFoundError):
                     check_traces(self.folder)
                 path.write_bytes(data)
+
+        path = self.folder / "prod-usb.json"
+        path.write_bytes((self.folder / "debug-usb.json").read_bytes())
+        with self.assertRaisesRegex(ValueError, "build identity"):
+            check_traces(self.folder)
+        for build in ("prod", "debug"):
+            path = self.folder / f"{build}-usb.json"
+            data = json.loads(path.read_text())
+            del data["build"], data["service"]
+            path.write_text(json.dumps(data))
+        with self.assertRaises(ValueError):
+            check_traces(self.folder)
+        summary = list(trace_summary(check_traces(self.folder, legacy=True)))
+        self.assertTrue(any("retained window only" in line for line in summary))
 
     def run_pair(self):
         def trial(sample):
@@ -188,7 +206,7 @@ class Interrupts(unittest.TestCase):
     def test_missing_or_inconsistent_evidence_stops_review(self):
         timeline = Timeline()
         for kind in ("attach", "bus-reset", "bus-reset", "irq", "published", "foreground", "setup", "bot"):
-            timeline.emit(kind, 8)
+            timeline.emit(kind, 8, endpoint=0)
         row = timeline.report()
         check_usb(row)
         with self.assertRaisesRegex(ValueError, "window"):
@@ -208,6 +226,41 @@ class Interrupts(unittest.TestCase):
                            ("watchdog_wait_units", 0), ("traffic", [])):
             with self.assertRaises(ValueError):
                 check_pair({**pair, key: value}, "debug", "watchdog")
+
+    def test_unobserved_interrupts_are_unknown(self):
+        rows = {build: dict(build=build, thread_peak=96, thread_limit=4096,
+                            protocol="test", models=[]) for build in ("prod", "debug")}
+        lines = list(stack_summary(rows))
+        self.assertIn("hardware IRQ peak unknown", lines[0])
+        self.assertEqual(lines.count("  Two-deep model unavailable"), 2)
+
+    def test_service_summary_survives_eviction_and_wrap(self):
+        timeline = Timeline()
+        for kind in ("attach", "bus-reset", "bus-reset", "setup", "bot"):
+            timeline.emit(kind)
+        timeline.advance(MODULUS - 1)
+        for i in range(EVENT_LIMIT):
+            timeline.emit("irq", endpoint=3)
+            timeline.emit("published", 2, endpoint=3)
+            timeline.emit("foreground", 1000 if i == 80 else 7, endpoint=3)
+        row = timeline.report()
+        check_usb(row)
+        self.assertEqual(row["service"]["3"]["combined"],
+                         dict(minimum=9, maximum=1002, total=9 * EVENT_LIMIT + 993))
+        row["service"]["3"]["combined"]["total"] += 1
+        with self.assertRaises(ValueError):
+            check_usb(row)
+
+    def test_no_inferred_service_across_loss_reset_or_endpoint_change(self):
+        for failure in ("loss", "reset", "endpoint"):
+            timeline = Timeline()
+            timeline.emit("irq", endpoint=1)
+            timeline.emit("published", 1, endpoint=1)
+            if failure == "reset":
+                timeline.emit("bus-reset")
+            timeline.emit("foreground", 4, endpoint=2 if failure == "endpoint" else 1,
+                          missed=int(failure == "loss"))
+            self.assertEqual(timeline.report()["service"], {})
 
     def test_attach_repeated_reset_and_delayed_service(self):
         timeline = Timeline()

@@ -4,7 +4,7 @@ import argparse
 from collections import Counter
 from pathlib import Path
 
-from profile_events import EVENT_LIMIT, MODULUS, START_EVENTS
+from profile_events import EVENT_LIMIT, MODULUS, START_EVENTS, ServiceTimes
 from profile_report import read, validate
 from stack_profile import interrupt_budget
 
@@ -14,7 +14,35 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def check_usb(row):
+def check_service(service, retained, expected):
+    """All synchronous IRQ calls must have one matching publication and return."""
+    require(retained.keys() <= service.keys(), "missing USB endpoint")
+    count = 0
+    for ep, entry in service.items():
+        require(ep in {str(i) for i in range(16)}, "USB endpoint")
+        visible = retained.get(ep, {"samples": 0})
+        n = entry["samples"]
+        require(type(n) is int and n >= max(1, visible["samples"]), "USB sample count")
+        count += n
+        for key in ("handler", "service", "combined"):
+            stats = entry[key]
+            low, high, total = stats["minimum"], stats["maximum"], stats["total"]
+            require(all(type(v) is int for v in (low, high, total)) and 0 <= low <= high,
+                    "USB service range")
+            known = visible.get(key, {"minimum": high, "maximum": low, "total": 0})
+            remaining = n - visible["samples"]
+            require(low <= known["minimum"] and high >= known["maximum"]
+                    and low * remaining <= total - known["total"] <= high * remaining
+                    and low * (n - 1) + high <= total <= high * (n - 1) + low,
+                    "USB service totals")
+            if not remaining:
+                require(stats == known, "USB retained service mismatch")
+        require(entry["combined"]["total"] == entry["handler"]["total"] + entry["service"]["total"],
+                "USB combined total")
+    require(count == expected, "incomplete USB service coverage")
+
+
+def check_usb(row, *, legacy=False):
     events, counts = row["events"], row["counts"]
     require(row["source"] == "thumb-instructions" and row["host_time"] is None, "USB clock source")
     total = sum(counts.values())
@@ -24,6 +52,7 @@ def check_usb(row):
             and retained.keys() <= counts.keys(), "USB event totals")
     require(all(counts[key] > 0 for key in ("attach", "setup", "bot", "irq", "published", "foreground"))
             and counts["bus-reset"] >= 2 and counts["published"] == counts["irq"], "USB coverage")
+    observed = ServiceTimes()
     sequence, clock = 0, 0
     for index, event in enumerate(events):
         now = event["wrap"] * MODULUS + event["counter"]
@@ -34,8 +63,14 @@ def check_usb(row):
                 and (omitted > 0 or gap == event["gap"])
                 and 0 <= event["counter"] < MODULUS and now >= clock,
                 "USB sequence or counter")
+        observed.observe(event)
         sequence, clock = event["sequence"], now
     require(sequence - len(events) == row["lost"], "USB loss accounting")
+    if legacy:
+        require("build" not in row and "service" not in row, "expected legacy USB evidence")
+        return observed.endpoints
+    check_service(row["service"], observed.endpoints, counts["irq"])
+    return row["service"]
 
 
 def check_pair(row, build, operation):
@@ -52,6 +87,7 @@ def check_pair(row, build, operation):
 
 
 def check_stacks(report, directory):
+    models = {}
     metrics = validate(report)
     for case, values in metrics.items():
         irq = read(directory / "interrupts" / f"{case}.json")
@@ -64,13 +100,24 @@ def check_stacks(report, directory):
         body = values["handler.bytes"] if irq["handler_calls"] else None
         expected = [] if body is None else [interrupt_budget(peak, [body] * depth) for depth in (1, 2)]
         require(irq["body_bytes"] == body and irq["models"] == expected, "interrupt model")
+        models[case] = irq
+    return models
 
 
-def check_traces(directory):
+def check_traces(directory, *, legacy=False):
+    results = {}
     for build in ("prod", "debug"):
-        check_usb(read(directory / f"{build}-usb.json"))
+        timeline = read(directory / f"{build}-usb.json")
+        if not legacy:
+            require(timeline.get("build") == build, "USB build identity")
+        service = check_usb(timeline, legacy=legacy)
+        pairs = {}
         for operation in ("critical", "routine", "watchdog"):
-            check_pair(read(directory / f"{build}-{operation}.json"), build, operation)
+            pair = read(directory / f"{build}-{operation}.json")
+            check_pair(pair, build, operation)
+            pairs[operation] = pair
+        results[build] = timeline, service, pairs
+    return results
 
 
 def check(report, directory):
@@ -78,19 +125,70 @@ def check(report, directory):
     check_traces(directory)
 
 
+def stack_summary(models):
+    yield "Stack bytes | actual hardware IRQ peak unknown"
+    for build in ("prod", "debug"):
+        rows = [m for m in models.values() if m["build"] == build]
+        worst = max(rows, key=lambda m: m["thread_peak"])
+        yield (f"{build} highest thread use {worst['thread_peak']}/{worst['thread_limit']} "
+               f"({worst['protocol']})")
+        nested = [m["models"][-1] for m in rows if m["models"]]
+        if nested:
+            yield (f"  Two-deep model, minimum free thread {min(m['thread_free'] for m in nested)}, "
+                   f"IRQ {min(m['irq_free'] for m in nested)} across {len(nested)}/{len(rows)} cases")
+        else:
+            yield "  Two-deep model unavailable"
+
+
+def trace_summary(results):
+    yield "USB and journal costs in Thumb instructions | no measured hardware time"
+    for build, (usb, endpoints, pairs) in results.items():
+        samples = sum(m["samples"] for m in endpoints.values())
+        scope = "full replay" if "service" in usb else "retained window only, build inferred from filename"
+        yield (f"{build} USB {samples}/{usb['counts']['irq']} IRQ sequences ({scope}), "
+               f"{usb['lost']} raw events omitted")
+        yield "  EP   count   IRQ max   service max   combined max   combined mean"
+        for ep in sorted(endpoints, key=int):
+            entry = endpoints[ep]
+            count = entry["samples"]
+            combined = entry["combined"]
+            yield (f"  {ep:>2} {count:7} {entry['handler']['maximum']:9} {entry['service']['maximum']:13}"
+                   f" {combined['maximum']:14} {combined['total'] / count:15.1f}")
+        for name, pair in pairs.items():
+            phases = pair["phases"]
+            yield (f"  {name} {pair['instructions']:,} total, {phases.get('compute', 0):,} compute, "
+                   f"{phases.get('flash_busy', 0):,} flash busy, {phases.get('watchdog', 0):,} watchdog")
+            yield "    Trace flags " + (", ".join(map(ascii, pair["flags"])) or "none")
+            for fn in sorted(pair["functions"], key=lambda f: -f["exclusive"])[:3]:
+                share = fn["exclusive"] / pair["instructions"]
+                yield f"    {share:6.1%} exclusive  {ascii(fn['symbol'])}"
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--stacks-only", action="store_true")
     mode.add_argument("--traces-only", action="store_true")
+    parser.add_argument("--summary", action="store_true", help="print a human-readable cost summary")
+    parser.add_argument("--legacy-traces", action="store_true",
+                        help="read pre-summary USB traces with retained-window coverage only")
     parser.add_argument("report", type=Path, nargs="?")
     parser.add_argument("directory", type=Path)
     args = parser.parse_args()
     if args.traces_only != (args.report is None):
         parser.error("supply a stack report unless using --traces-only")
+    if args.legacy_traces and args.stacks_only:
+        parser.error("legacy mode applies only to traces")
     if not args.traces_only:
-        check_stacks(read(args.report), args.directory)
+        models = check_stacks(read(args.report), args.directory)
         print("18 stack and interrupt cases verified")
     if not args.stacks_only:
-        check_traces(args.directory)
+        results = check_traces(args.directory, legacy=args.legacy_traces)
+        if args.legacy_traces:
+            print("Legacy USB traces. Only retained sequences are available.")
         print("two USB timelines and six matched Thumb replay pairs verified")
+    if args.summary:
+        if not args.traces_only:
+            print(*stack_summary(models), sep="\n")
+        if not args.stacks_only:
+            print(*trace_summary(results), sep="\n")

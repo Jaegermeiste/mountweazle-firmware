@@ -77,6 +77,38 @@ stack and interrupt set after capture.
 python3 -B "$probe/profile_evidence.py" --stacks-only "$out/profile-report.json" "$out/m1-irq"
 ```
 
+### Read a replay summary
+
+For the split CI artifacts, point the commands at the two extracted
+directories from a single workflow run. Each command checks its input
+before printing costs. Neither command needs Unicorn or a connected device.
+
+```sh
+python3 -B "$probe/profile_evidence.py" --summary --traces-only profiler-evidence/m2-traces
+python3 -B "$probe/profile_evidence.py" --summary --stacks-only \
+    m0-link-evidence/profile-report.json m0-link-evidence/m1-irq
+```
+
+Use `--legacy-traces` with the first command only for older USB files
+without a build field or service summary. It identifies builds by
+filename and counts only complete sequences in the retained window.
+Current evidence requires the matching build and full IRQ coverage.
+
+Each USB sample requires consecutive IRQ, publication and foreground
+markers on the same endpoint. A missing marker, reset or endpoint
+change breaks the sequence. Before dropping any events the recorder
+updates totals, minima and maxima for the handler, service and combined
+work, using one accumulator per endpoint and three recent events.
+The combined maximum comes from one observed sequence. Adding the two
+component maxima could mix different calls. All costs count emulated
+instructions. No USB wire time or host scheduling delay is included.
+
+For each journal operation the top three symbols are ranked by exclusive
+instruction share. Inspect the printed flags before interpreting the
+ranking. Compiler-generated functions can serve several callers. Stack
+headroom covers only workloads with observed handler bodies, and
+minimum free space on each stack can come from different cases.
+
 ### Paired execution · #81
 
 For each production and debug link, the critical append, routine append
