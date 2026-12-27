@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: MIT
 //! AT32F403A shared-store experiment. Only linked into isolated ARM replays.
-//! The foreground is the sole CRM/CRC owner. Exceptions never borrow it.
+//! Only the foreground owns CRC. Other clock writers must use atomic aliases.
 #![no_std]
 
 use core::ptr::{read_volatile, write_volatile};
 
 const AHB_ENABLE: *mut u32 = 0x4002_1014 as _;
 const CRC_ENABLE: u32      = 1 << 6;
+// RM 2.06 §1.1.2, peripheral alias for CRM_AHBEN bit 6.
+const GATE      : *mut u32 = (0x4200_0000 + 0x21014 * 32 + 6 * 4) as usize as *mut u32;
 const DATA      : *mut u32 = 0x4002_3000 as _;
 const CONTROL   : *mut u32 = 0x4002_3008 as _;
 const INITIAL   : *mut u32 = 0x4002_3010 as _;
@@ -15,7 +17,7 @@ const RESET     : u32      = 1;
 
 /// Return the reflected, uncomplemented state after all complete words.
 /// Small inputs, exception handlers and an already enabled unit use software.
-/// The linked image must own clock configuration throughout foreground work.
+/// Other users must never change the CRC gate during an acquisition.
 #[inline(never)]
 pub fn words(bytes: &[u8]) -> Option<u32> {
     if bytes.len() < 64 {
@@ -33,7 +35,7 @@ pub fn words(bytes: &[u8]) -> Option<u32> {
     }
 
     // SAFETY: RM 2.06 §4.3.6 and §10.3. Aligned word registers, privileged
-    // thread mode. No IRQ, DMA or other thread changes AHBEN or uses CRC.
+    // thread mode. No IRQ, DMA or other thread owns CRC or rewrites the whole clock word.
     unsafe {
         let clocks = read_volatile(AHB_ENABLE);
 
@@ -41,7 +43,7 @@ pub fn words(bytes: &[u8]) -> Option<u32> {
             return None;
         }
 
-        write_volatile(AHB_ENABLE, clocks | CRC_ENABLE);
+        write_volatile(GATE, 1);
 
         if read_volatile(AHB_ENABLE) & CRC_ENABLE == 0 {
             return None;
@@ -58,7 +60,7 @@ pub fn words(bytes: &[u8]) -> Option<u32> {
         }
 
         let state = read_volatile(DATA);
-        write_volatile(AHB_ENABLE, clocks);
+        write_volatile(GATE, 0);
         Some(state.reverse_bits())
     }
 }

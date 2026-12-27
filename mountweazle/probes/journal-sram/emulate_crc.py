@@ -39,5 +39,18 @@ def install(cpu):
         else:
             raise AssertionError("unexpected CRC operation")
 
+    # Decode the alias separately from the firmware. A bad address must
+    # never grant the clock, even if it lands on this same mapped page.
+    alias = 0x42420298
+
+    def gate(machine, kind, address, size, value, _):
+        if address != alias or size != 4 or value not in (0, 1) or kind != uc.UC_MEM_WRITE:
+            raise AssertionError("invalid CRC clock alias")
+        clocks, = WORD.unpack(machine.mem_read(AHB, 4))
+        machine.mem_write(AHB, WORD.pack((clocks & ~ENABLE) | (ENABLE if value else 0)))
+
+    page = alias & ~4095
+    cpu.mem_map(page, 4096, uc.UC_PROT_READ | uc.UC_PROT_WRITE)
+    cpu.hook_add(uc.UC_HOOK_MEM_READ | uc.UC_HOOK_MEM_WRITE, gate, begin=page, end=page + 4095)
     cpu.mem_map(BASE, 4096, uc.UC_PROT_READ | uc.UC_PROT_WRITE)
     cpu.hook_add(uc.UC_HOOK_MEM_READ | uc.UC_HOOK_MEM_WRITE, access, begin=BASE, end=BASE + 4095)

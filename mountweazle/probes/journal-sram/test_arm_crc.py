@@ -62,7 +62,7 @@ class ArmCrc(unittest.TestCase):
 
         cpu.hook_add(uc.UC_HOOK_MEM_WRITE, count, begin=BASE, end=BASE + 3)
 
-    def check(self, data, offset=0, *, busy=False, exception=0):
+    def check(self, data, offset=0, *, busy=False, exception=0, final_clocks=None):
         cpu = self.cpu
         clocks = 0x105 | (ENABLE if busy else 0)
         cpu.mem_write(AHB, WORD.pack(clocks))
@@ -76,7 +76,7 @@ class ArmCrc(unittest.TestCase):
         cpu.emu_start(self.entry | 1, STOP, count=500000)
         self.assertEqual(cpu.reg_read(arm.UC_ARM_REG_PC), STOP)
         self.assertEqual(cpu.reg_read(arm.UC_ARM_REG_R0), zlib.crc32(data))
-        self.assertEqual(cpu.mem_read(AHB, 4), WORD.pack(clocks))
+        self.assertEqual(cpu.mem_read(AHB, 4), WORD.pack(clocks if final_clocks is None else final_clocks))
         expected = 0 if busy or exception or len(data) < 64 else len(data) // 4
         self.assertEqual(self.words, expected)
 
@@ -93,6 +93,13 @@ class ArmCrc(unittest.TestCase):
             self.check(generator.randbytes(length), length % 4)
         self.check(bytes(2042))
         self.check(b"\xff" * 2042)
+
+    def test_concurrent_clock_change(self):
+        def intervene(cpu, *_):
+            cpu.mem_write(AHB, WORD.pack(ENABLE | 0x204))
+
+        self.cpu.hook_add(uc.UC_HOOK_MEM_READ, intervene, begin=BASE, end=BASE + 3)
+        self.check(bytes(512), final_clocks=0x204)
 
     def test_software_fallback(self):
         self.check(bytes(2042), busy=True)

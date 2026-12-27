@@ -1,12 +1,12 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-27 · #52 reviewed opt-in AT32 CRC comparison under #79 and #82. Developer evidence only. No change to user-facing operation.",
+  "review": "2026-12-27 · #52 reviewed offline CPU controls #87–#92 and simulated maintenance admission. Developer evidence only. No change to user-facing operation.",
   "reviewed": {
     "artwork": "bda08df1d435747f2b2635a0729b49d41055b45b0c28782e94e590afa62bd848",
     "engineering": "fc86eb5ea19295927d286953be5ca72df1b05e6f825a36e2ecb21e0e28ea6d0a",
-    "firmware": "43f7bf364a3e2bd4ba709d7bf806cca509e6382b8fd2f0174434fa506680efa5",
+    "firmware": "df4392e31274c678ff9edf1cb8592b9c22f7a879e33903d71929d042a29f9714",
     "project and support": "8e24b53c2d5697062bad4a3f904adc2f568e03baed5efad50798df6e45d7c149",
-    "tools and delivery": "00735124647c31e9df5378b2eb173142f7a4f503ac95ff70cbba70584512e133",
+    "tools and delivery": "7782bbbcda12817816e6fc067342772154bfd49652d355e70b53c29d6ae103ad",
     "wiki": "ded6bc0a3078acd653a69e6ec1d8bc2c94809805"
   },
   "media": {

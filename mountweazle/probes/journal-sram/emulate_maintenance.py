@@ -6,7 +6,7 @@ import zlib
 import unicorn as uc
 from unicorn import arm_const as arm
 
-from emulate_busy import (AHB, APB, BUSY, DIV, DONE, JOURNAL, PROGRAM, PROTECT, RELOAD, RESET,
+from emulate_busy import (AHB, APB, CLKINT, MONITOR, PWC, PWC_CLOCK, supply, BUSY, DIV, DONE, JOURNAL, PROGRAM, PROTECT, RELOAD, RESET,
                           SETTINGS, TICK, VTOR, WDT, WDT_RESET)
 from emulate_store import MAILBOX, NOR, PAGE, SCSI, UFI, committed, start
 
@@ -25,10 +25,12 @@ REFUSED = {
     "protected": (EPPS, 0x7FFFFFFF), "mask": (REVISION, 0),
     "sram": (EXTENDED, 0xFF), "paused": (DEBUG, 1 << 8), "owned": (OWNED, 1),
     "mixed": (RESET, SOFTWARE | (1 << 26)), "bad-inverse": (EXTENDED, 0xFE),
-    "dma": (AHB, 1), "dma2": (AHB, 2), "usb": (APB, 1 << 23),
+    "dma": (AHB, 1), "dma2": (AHB, 2), "usb": (APB, PWC_CLOCK | (1 << 23)),
+    "low": (MONITOR, 4), "clock-fail": (CLKINT, 128), "no-pwc": (APB, 0),
+    "no-pvm": (PWC, 0), "wrong-level": (PWC, 0xd0),
     "divider": (DIV, 2), "sync": (WDT + 12, 1), "reload": (RELOAD, 1),
 }
-CLOCK_GATES = ("usb", "dma", "dma2")
+ADMISSION_FAULTS = ("usb", "dma", "dma2", "low", "clock-fail", "no-pwc", "no-pvm", "wrong-level")
 STORE = 0x08024800
 LOCK = 0x80
 AIRCR = VTOR + 4
@@ -131,6 +133,7 @@ def verify_maintenance(image, linked, profile, siblings, diagnostics=None, *, pa
         cpu.mem_map(buffers, linked["mw_upper_end"] - buffers)
         for register in (STATUS, RESET, VTOR, WDT):
             cpu.mem_map(register & ~4095, 4096)
+        supply(cpu)
         if "mw_crc_model" in linked:
             import emulate_crc
             emulate_crc.install(cpu)
@@ -240,8 +243,7 @@ def verify_maintenance(image, linked, profile, siblings, diagnostics=None, *, pa
                 assert machine.mem_read(CTRL, 4) == WORD.pack(LOCK)
                 at_injection = machine.mem_read(NOR, MAILBOX - NOR)
                 register, mask = REFUSED[gate]
-                current, = WORD.unpack(machine.mem_read(register, 4))
-                machine.mem_write(register, WORD.pack(current | mask))
+                machine.mem_write(register, WORD.pack(mask))
                 return
             # Corrupt ABI arguments after Rust planning, before the SRAM checks.
             if fault == "wrong-pool":
@@ -629,12 +631,13 @@ def verify_maintenance(image, linked, profile, siblings, diagnostics=None, *, pa
             trial(PROVISION, "no-active-set", resume=(pages, point))
     print("First installation: generation 1, refusal cases and six retained handoffs passed")
 
-    # Restore each conflicting clock before erase, first program and a subsequent pair.
+    # Invalidate one prerequisite before erase, first program and a subsequent pair.
     for command in (2, 3, 4, PROVISION, RECOVER_FIRST):
-        for gate in CLOCK_GATES:
+        for gate in ADMISSION_FAULTS:
             for prior_operations in (0, 1, 2):
                 trial(command, "late-clock", gate=gate, inject_after=prior_operations)
-    print("Detached clock loss: 45 locked watchdog stops with unchanged store after injection")
+    print(f"Detached clock and supply faults: {15 * len(ADMISSION_FAULTS)} locked watchdog stops "
+          "with unchanged store after injection")
 
     # Use the real interrupted page, including all bytes beyond the first
     # record. A new offer cannot reseed a used spare or erase the source.

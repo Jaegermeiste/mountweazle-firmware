@@ -334,6 +334,96 @@ whole-link measurements. Unicorn does not charge silicon bus wait
 states or CRC latency. Verify clock ownership, checksum equivalence and
 DWT cycle counts on the actual MCU before considering a default change.
 
+## CPU controls and remaining board evidence
+
+The working tree based on `49b1e82` adds isolated AT32F403A controls.
+They have no device access from the host. The image is outside the SWD
+loader allowlist. No fault, peripheral or protection change is enabled in
+stock firmware. Keep synthetic results separate from silicon evidence.
+
+| Parent and task | Local evidence | Remaining check |
+| --- | --- | --- |
+| #79 → #87 DWT discovery | Absent, stopped, running, wrap and restoration controls | Review isolated control. #89 owns silicon measurements. |
+| #79 → #88 bit-band gate | CRC parity and unrelated clock changes during a transfer | Review alias ownership. Check actual peripheral response in #89. |
+| #33 → #89 CRC timing | Both execution orders, input validation and a bounded batch | Measure on target and establish the actual crossover. |
+| #27 → #67 → #90 supply admission | Journal and settings refusal before unlock, also blocking #68 | Qualify the supply monitor, settling time and voltage margin. |
+| #32 → #91 MPU guards | Ownership, region programming, modeled boundaries and fault entry | Test real protection, stacking faults, reset and post-reset evidence. |
+| #32 → #92 clock failure | Readiness, pending-source rejection, NMI acknowledgement and reset request | Qualify oscillator selection, safe outputs and actual recovery. |
+
+### Reproduce without a probe
+
+Use the CI emulator environment and the pinned Arm compiler. The tests
+compile disposable images, run Thumb code, then discard the images.
+
+```sh
+probe=mountweazle/probes/journal-sram
+"$emu/bin/python" -B "$probe/test_arm_crc.py"
+"$emu/bin/python" -B "$probe/test_cpu_probe.py"
+```
+
+Run the full replay above both with and without `--hardware-crc`, using
+fresh report directories. The alias at 0x42420298 selects only bit 6
+of CRM_AHBEN. It prevents a stale whole-word restore from clobbering
+other clock changes. It cannot arbitrate two owners of the CRC unit.
+The peripheral model rejects unexpected alias widths and values.
+
+The isolated boot owner must provide a settled voltage monitor. The
+private maintenance path checks the power clock, enable, threshold,
+low-voltage flag and clock-failure flag during planning, claim and before
+each controller unlock. The highest threshold is a simulation choice.
+It cannot guarantee enough energy to finish an active pulse. Hardware
+startup and settling remain unqualified. Each build exercises eight
+late faults at three boundaries for settings replacement, both journal
+pools, first installation and recovery. The 120 checks require the
+controller to remain locked, no later key, launch or watchdog feed, and
+all storage bytes unchanged from injection until watchdog expiry.
+
+### One shared bench setup after separate approval
+
+Keep the board USB data cable and drives disconnected. Use the direct
+debugger and independent power. No target access, wiring, elevation or
+flash writes are part of the offline runs. Before any target execution,
+reconfirm wiring and recovery, review vector placement and peripheral
+ownership, and qualify the exact image separately. Do not reuse the
+old loader digest. Group these checks in order, resetting between controls.
+
+1. Read device capabilities and confirm clocks and stock recovery. The
+   timing entry owns the foreground with interrupts masked. It tests a
+   running counter without resetting it, or restores a borrowed disabled
+   counter. Check the DWT capability bits before interpreting results.
+2. Time the paired CRC functions on synthetic bytes. The timing-only
+   vector leaves the MPU and clock detector alone. Read 8 bytes at
+   0x20025900 and 1,920 at 0x20026000 after completion. Validate both
+   captures with `python3 cycle_report.py header.bin samples.bin`. Keep
+   the image digest, MCU revision, clock settings and debugger state with
+   the capture. The six observations per length and alignment alternate
+   order. Report overhead separately. SRAM timings alone do not predict
+   a flash-resident build. A failed batch has no usable timing result.
+3. Verify monitor configuration and normal supply readings without
+   enabling flash writes. Any controlled supply variation needs a
+   separately reviewed procedure and appropriate equipment.
+4. Leave deliberate faults until last. The separate fault entry needs
+   an exclusive MPU, private vectors and an available external crystal.
+   It uses two 64-byte no-access, execute-never regions. No software
+   paint reader may access these guards. An emergency stack below the
+   IRQ guard avoids depending on a valid exception frame. Verify reset
+   recovery independently before any fault test. The emulator injects
+   exception entry explicitly. It does not simulate automatic stacking,
+   actual HEXT failover or physical reset. Never remove the crystal.
+   Real clock loss and integration with actuator shutdown remain separate.
+
+The isolated control linked to 2,160 bytes locally. Data, results and
+stacks have separate SRAM reservations. Neither its interrupt handlers nor
+its emergency stack are included in the normal foreground budget. Full
+shared-store links with CRC enabled used 93,016 / 94,624 bytes of flash
+and 24,184 / 24,312 bytes of static SRAM (production / debug). The
+observed shared-store thread peak remained 2,108 bytes.
+
+Sources checked against the pinned manifest for AT32F403A: RM 2.06
+§1.1.2, §3.7, §4.1.4, §4.3 and chapter 10, DS 2.04 pp. 12–13 and 38,
+ES0002 2.0.17 B/C, Arm DUI 0553B §4.5 and firmware library 2.2.3
+CMSIS core_cm4.h (DWT and CoreDebug). No hardware qualification claimed.
+
 ## Local comparison · 2026-12-27
 
 The #79 observer on the working tree based on

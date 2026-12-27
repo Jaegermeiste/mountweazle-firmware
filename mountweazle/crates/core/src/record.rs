@@ -39,11 +39,23 @@ pub enum Error {
 /// CRC-32/ISO-HDLC, check value 0xcbf43926 for ASCII 123456789.
 pub fn checksum(bytes: &[u8]) -> u32 {
     #[cfg(mw_at32_crc)]
-    if let Some(state) = at32_crc::words(bytes) {
-        return !crc32_update(state, bytes.as_chunks::<4>().1);
+    if let Some(value) = accelerated_checksum(bytes) {
+        return value;
     }
 
+    software_checksum(bytes)
+}
+
+/// Reference implementation for paired timings and exception-safe callers.
+pub fn software_checksum(bytes: &[u8]) -> u32 {
     !crc32_update(u32::MAX, bytes)
+}
+
+/// Report unavailability explicitly so timing trials never label fallback as hardware.
+#[cfg(mw_at32_crc)]
+pub fn accelerated_checksum(bytes: &[u8]) -> Option<u32> {
+    let state = at32_crc::words(bytes)?;
+    Some(!crc32_update(state, bytes.as_chunks::<4>().1))
 }
 
 // Four reflected bits per lookup. The 64-byte table is built at compile time.
