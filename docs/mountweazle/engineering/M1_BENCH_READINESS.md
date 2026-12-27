@@ -810,6 +810,16 @@ first snapshot. The host harness supplied these report inputs. The
 test checks the generated files, leaving target collection and
 persistence open.
 
+The [host regression](../../../mountweazle/crates/core/tests/settings_walkthrough.rs)
+uses the real replacement planner for both the edit and the restore.
+Run `cargo test --frozen --test settings_walkthrough` from
+`mountweazle/crates/core`. Each transition checks 1,024 prefixes before
+the marker and the fully committed result. For each state the test
+compares the recovered generation, backup and diagnostic files before
+and after regeneration. Reset points model completed halfword writes
+in an erased destination. Interrupted erases and supply behavior still
+need separate evidence.
+
 At sign-off check the actual build's
 defaults, error text and restore behavior, then record the approved wiki
 revision.

@@ -1,9 +1,9 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-27 · #52 and #69 reviewed offline SWD and private store replay changes. No new supported user operation. Local settings drafts remain unpublished.",
+  "review": "2026-12-27 · #69 and #70 reviewed the settings walkthrough regression. Host-only interruption coverage. No new supported user operation.",
   "reviewed": {
     "artwork": "bda08df1d435747f2b2635a0729b49d41055b45b0c28782e94e590afa62bd848",
-    "engineering": "14f61bc5c468c4cf253ffd6d4d39eed846ab7d1029d18bcedbde93f5a7fb230a",
+    "engineering": "877f2d9397be671e31328554792be8ff29084f8fe47e28f6bc0fb9ae761e7fd7",
     "firmware": "25b1e05909b8935b3c815b738e50537ded0a9dffd028e0649422e3c332fd3eb3",
     "project and support": "8e24b53c2d5697062bad4a3f904adc2f568e03baed5efad50798df6e45d7c149",
     "tools and delivery": "c280ba8a7a6b6f92aa452664669f118bf132a4f40d0ed7afa7fe0b7028622634",
