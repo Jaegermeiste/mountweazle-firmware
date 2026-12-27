@@ -36,11 +36,11 @@ authorized by this review.
 | T-DIAG-02 | Letterless, opt-in and disabled-volume recovery exercised. Check the recovered policy against the selected settings generation after restart. |
 | T-DIAG-03 | [Editor and staging](M1_DIAGNOSTIC_INTEGRATION.md#guarded-arm-staging-on-windows) passed in RAM. Check protected and mixed writes against the actual stores. |
 | T-DIAG-04 | [FAT regeneration](M1_DIAGNOSTIC_INTEGRATION.md#integrated-fat-repair-on-usb-reset) passed with synthetic snapshots. Repeat using recovered stores, including interruption and a recorded repair. |
-| T-DIAG-05 | Check generated files, errors, version and provenance against a single recovered snapshot. Distinguish later live CDC events. |
+| T-DIAG-05 | [Host walkthrough](#local-guide-and-evidence-review) checked active bytes, errors, version and provenance before and after FAT regeneration. Repeat with recovered board records. Distinguish later live CDC events. |
 | T-LOG-01 | #27 [registry, filtering and counters](M1_RETAINED_LOGGING.md) have software evidence. Compare known admitted and dropped events with the recovered record and displayed counters. |
 | T-LOG-02 | #27 [full rings](M1_FLASH_HEADROOM.md#full-ring-foreground-latency), [cuts](M1_FLASH_HEADROOM.md#journal-continuity-after-interruption) and [isolation](M1_FLASH_HEADROOM.md#journal-pool-isolation) passed offline. Target programming, readback and restart remain open. |
 | T-CFG-01 | #28 [editor activation and rollback](M1_FLASH_HEADROOM.md#editor-activation-and-rollback-under-interruption) passed in simulation. Verify last known-good behavior and reported validation errors through the target path. |
-| T-CFG-02 | #28 [schema conversion](M1_SCHEMA_2.md), [backup provenance](../../../mountweazle/crates/core/tests/snapshot.rs) and torn writes have offline evidence. Resolve first installation and verify recovery from an independently validated backup. |
+| T-CFG-02 | #28 [schema conversion](M1_SCHEMA_2.md), [backup provenance](../../../mountweazle/crates/core/tests/snapshot.rs) and torn writes have offline evidence. First installation and interrupted retry passed in emulation. Verify target recovery from an independently validated backup. |
 | T-SEC-01 | M1 input and ownership checks include malformed BOT traffic, invalid candidates and refused maintenance. Confirm target isolation and absence of unintended writes. Keep later media and Flux tests in their respective milestones. |
 
 ### What still prevents a board trial
@@ -67,8 +67,10 @@ authorized by this review.
    Verify the actual SRAM call graph, stack and exception paths, clock,
    watchdog ownership, reset flags, quiescent USB, DMA and drive outputs.
    Check the pre-trial image and independently recoverable backups. The
-   shared protection group spans application and store pages. The current
-   three-wire debugger cannot assert reset. A stock bootloader entry
+   shared protection group spans application and store pages. The separate reset
+   lead allowed [stock identification under reset](#direct-stock-reset-trial).
+   Repeatable reconnect and halt before application execution remain open.
+   A stock bootloader entry
    rehearsal does not prove restoration after damage to the boot path.
    Stop on a mismatch or an unknown controller state.
 
@@ -666,6 +668,41 @@ memory write. The trial proves identification under reset on stock.
 It leaves halt before startup, recovery from a faulty application,
 and repeatability of the first reconnect open.
 
+### Offline SWD reconnect policy
+
+2026-12-27 UTC · #67 and #68 · Based on the direct stock trial.
+Run `python3 -B test_swd_recovery.py -v` in this directory. The
+[policy](swd_recovery.py) has no device discovery or USB backend.
+Give one fresh `Reconnect` to each independently authorized attempt.
+The caller must check probe identity, establish SWD and supply one
+bounded [DAP_Transfer](https://arm-software.github.io/CMSIS-DAP/latest/group__DAP__Transfer.html)
+per callback. Use `select_hid` for raw 65-byte Windows reports. It
+checks length, report ID and command echo before decoding the reply.
+Use `select` only with an already checked payload. Keep the trace
+on failure. Do not retry a transport timeout.
+
+1. Require DPIDR 0x2BA01477. Select bank zero and read CTRL/STAT.
+   An ordinary success requires 0x40 and performs no clear.
+2. Only on the first connection after a known reset, allow a SELECT
+   response of zero transfers and FAULT (00 04). Require status 0x60
+   before writing only STKERRCLR to DP ABORT. Verify 0x40, retry SELECT
+   once and verify 0x40 again. Any other result stops the attempt.
+3. Never replay an access-port or memory transaction. Independently
+   check target identity, vector, ticking clock and full image. For the
+   deliberate pulse comparison, `verify_reset` expects the reset bit only
+   on the first post-pulse DHCSR read, with no halt or lockup across
+   all three pairs. An intervening DHCSR read would consume evidence.
+
+Four clean connections, three DHCSR pairs and one reconstructed fault
+sequence passed offline. The fault replay combines register readings
+from separate sessions with the observed FAULT and synthetic success
+framing. The tests also change each bit of each of the three recovery
+status words and inject failed transfers at every step. The private
+stock reader adapter passed four simulated Windows HID exchanges
+(clean, recovered, unapproved clear refused, repeated fault refused).
+Single-session hardware recovery and the cause of the original fault
+remain open.
+
 ### Offline comparison for one completed operation
 
 Run `python3 -B check_store_readback.py --help` from this directory.
@@ -691,6 +728,31 @@ used a synthetic pattern. All ten comparisons passed. Flipping one byte
 in each of 128 pages separately for every pair gave 1,280 rejections.
 These checks used no physical flash.
 
+The [prior-image model](store_plan.py) also accepts `critical-batch`,
+`routine-batch` and `crash`. Supply the expected `--boot-id` for batches
+and for any single event outside the original boot 2 fixture. Batches
+must use the expected pool, strictly increasing sequence numbers and
+nondecreasing uptime. Gaps can reflect other consumers of the event
+counter. For a crash, supply the 196-byte retained report without the
+separate RAM checksum. Only the critical pool can receive this record.
+The offline checker grants no permission to issue these operations.
+
+The detached ARM replay checks the destination against the prior store
+and the complete result against the planned page. The foreground replay
+checks the observed event rows against the injected kinds, boot and
+minute schedule. It checks sequence ordering rather than predicting
+every USB event. The crash replay starts with the retained mailbox and
+covers interrupted erasure, partial programming and lost acknowledgement.
+The full-image tests change one byte in each page of two synthetic
+images in turn. All 256 altered results were refused.
+
+2026-12-27 UTC · #67 and #68 · Production and debug ARM emulation
+each matched 27 prior scans and committed pages across all five
+detached commands. Each passed both foreground ring loads and seven
+normal plus seven quarantined archive boots. All 18 stack reports
+matched the previous baseline byte for byte. These comparisons do
+not measure physical erase times or establish a safe target write path.
+
 ### Proposed shared evidence run after separate approvals
 
 Keep drives and physical media out. Group readback and restart evidence
@@ -713,6 +775,49 @@ test IDs, operator, exact SHA, toolchain, OS, expected and observed
 results, redacted logs and disposition. Keep dumps outside Git. A
 failure or unexplained delta stops the run. No speculative recovery
 write or automatic retry is part of this plan.
+
+### Local guide and evidence review
+
+2026-12-27 UTC · #69 and #70 · Firmware baseline `5f262c4`, wiki base
+`ded6bc0`. The local Understanding-settings, Settings-help and
+Settings-backups drafts cover all 17 distinct configuration messages
+and eight visibility, presentation and subclass values. The local page
+links, Home and sidebar entries resolve and all four SVGs parse.
+Draft set SHA-256 (sorted relative paths, each followed by a zero byte
+and the binary SHA-256 of the file) is
+`a55c06a951857d87dd250f0d344170fb7e368ce1f92eefae9dc0193fd20a1b65`.
+The drafts remain unpublished.
+
+For the offline walkthrough, complete the drive A example with schema 2,
+unit 0, instance left and a synthetic bench profile (12 ms, range 8–20).
+Debug and release host libraries accepted the three defaults (Letterless,
+Floppy, SCSI). Across 18 combinations, all 12 valid ones passed and the
+six UFI combinations with Generic or Auto returned Unsupported. Both
+guide pages now explain this restriction. Missing profile and duplicate
+presentation were rejected. Export during an uncommitted edit returned
+generation 1 (Generic). After commit, generation 2 selected Floppy.
+Verification refused a damaged backup and same-controller restore
+refused a different synthetic board ID. Restoring the original backup
+at generation 3 selected Generic again.
+
+For each generation, assemble a diagnostic volume using the selected
+payload, synthetic boot ID (generation + 6) and fixed version text.
+Read the directory entries before and after regeneration. ACTIVE.INI
+matched the selected bytes and parsed back to the recovered settings.
+REPORTS/SNAPSHOT.BIN matched the boot and generation, VERSION.TXT
+matched the fixture and CONFIG.ERR showed the duplicate only in the
+first snapshot. The host harness supplied these report inputs. The
+test checks the generated files, leaving target collection and
+persistence open.
+
+At sign-off check the actual build's
+defaults, error text and restore behavior, then record the approved wiki
+revision.
+
+All 15 M1 rows in [traceability](../TRACEABILITY.csv) occur once in the
+table above. To finish the review, tie T-DIAG-02 and T-DIAG-05 to the
+selected generation and recovered snapshot, record the #67 and #68
+results separately and list untested power-loss cases for #71.
 
 ### Closure order
 

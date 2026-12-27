@@ -197,7 +197,7 @@ erase time. Real hardware timing and power-loss recovery remain open.
 Register layout checks passed. Physical writes remain blocked on a
 target adapter with an exact destination check, watchdog and protection
 preflight, and a demonstrated recovery route for the intended failure.
-The three-wire debugger cannot assert hardware reset.
+The original three-wire connection lacked the separate reset lead.
 
 2026-12-24 UTC · #27 and #28 · [Detached maintenance admission](engineering/M1_FLASH_HEADROOM.md#detached-maintenance-admission).
 The offline probe binds one destination before arming the watchdog and
@@ -324,6 +324,14 @@ identified both debug ports under reset. Recovery required one sticky
 error clear. Stock matched both backups before and after the pulse.
 No programming or faulty-application recovery was attempted.
 
+2026-12-27 UTC · #67–#70 · The [bounded SWD policy](engineering/M1_BENCH_READINESS.md#offline-swd-reconnect-policy)
+passed offline replay. The store checker now covers journal batches and
+retained crash reports. The [local guide review](engineering/M1_BENCH_READINESS.md#local-guide-and-evidence-review)
+checked options, error wording, links and diagrams. The host walkthrough
+verified activation, rollback and regenerated diagnostics across three
+settings generations.
+The debugger is unplugged and the GW is off.
+
 #### Remaining M1 subtasks and operator involvement
 
 These are engineering estimates of effort completed within each open
@@ -333,14 +341,14 @@ with the work, including any change in expected operator involvement.
 
 | Parent issue | Blocking Task | Estimate | Evidence and next decision | Cable changes | Power cycles | UAC prompts |
 |---|---|---:|---|---|---|---|
-| [#27](https://github.com/Jaegermeiste/mountweazle-firmware/issues/27) | [#67](https://github.com/Jaegermeiste/mountweazle-firmware/issues/67) · Qualify journal writes and retained crash archive on target | 55% | Stock reset and recovery read passed with one debug error clear. Verify physical ownership, write timing and cold archive recovery after approval. | Shared setup | **Likely** | 0 expected |
-| [#28](https://github.com/Jaegermeiste/mountweazle-firmware/issues/28) | [#68](https://github.com/Jaegermeiste/mountweazle-firmware/issues/68) · Qualify durable activation, rollback and interrupted settings recovery | 65% | Fresh stock baseline and reset observed. Qualify the target producer, repeatable reconnect and durable activation. | Shared setup | **Likely** | 0 expected |
-| [#52](https://github.com/Jaegermeiste/mountweazle-firmware/issues/52) | [#69](https://github.com/Jaegermeiste/mountweazle-firmware/issues/69) · Check settings and recovery guide against the supported build | 60% | Local drafts available. Cross-check behavior and obtain publication approval. | None | None | 0 |
-| [#11](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11) | [#70](https://github.com/Jaegermeiste/mountweazle-firmware/issues/70) · Reconcile the exit evidence and limitations | 80% | All 15 test IDs mapped. Add durable results and guide revision. | None planned | None | 0 |
+| [#27](https://github.com/Jaegermeiste/mountweazle-firmware/issues/27) | [#67](https://github.com/Jaegermeiste/mountweazle-firmware/issues/67) · Qualify journal writes and retained crash archive on target | 60% | Stock reset and offline fault replay passed. Verify physical ownership, write timing and cold archive recovery after approval. | Shared setup | **Likely** | 0 expected |
+| [#28](https://github.com/Jaegermeiste/mountweazle-firmware/issues/28) | [#68](https://github.com/Jaegermeiste/mountweazle-firmware/issues/68) · Qualify durable activation, rollback and interrupted settings recovery | 70% | Offline destination and record checks passed. Qualify the target producer, repeatable reconnect and durable activation. | Shared setup | **Likely** | 0 expected |
+| [#52](https://github.com/Jaegermeiste/mountweazle-firmware/issues/52) | [#69](https://github.com/Jaegermeiste/mountweazle-firmware/issues/69) · Check settings and recovery guide against the supported build | 80% | Draft walkthrough passed with host libraries. Check the supported build and obtain publication approval. | None | None | 0 |
+| [#11](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11) | [#70](https://github.com/Jaegermeiste/mountweazle-firmware/issues/70) · Reconcile the exit evidence and limitations | 85% | All 15 test IDs reconciled once each. Add durable results and guide revision. | None planned | None | 0 |
 | [#11](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11) | [#71](https://github.com/Jaegermeiste/mountweazle-firmware/issues/71) · Obtain owner exit decision | 0% | **Owner decision required** after the evidence review. | None | None | 0 |
 
-Plan one shared bench setup for #27 and #28 where possible. The new
-isolator and any reset lead require a wiring review before connection.
+Plan one shared bench setup for #27 and #28 where possible. Review
+the reset lead and USB path before reconnecting. The EP-0243 is retired.
 The number of power cycles depends on the approved recovery procedure.
 The current work is offline. Neither wiring nor elevation is requested.
 

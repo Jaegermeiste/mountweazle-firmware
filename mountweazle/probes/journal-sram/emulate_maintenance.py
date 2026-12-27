@@ -8,7 +8,7 @@ from unicorn import arm_const as arm
 
 from emulate_busy import (AHB, APB, BUSY, DIV, DONE, JOURNAL, PROGRAM, PROTECT, RELOAD, RESET,
                           SETTINGS, TICK, VTOR, WDT, WDT_RESET)
-from emulate_store import MAILBOX, NOR, PAGE, SCSI, UFI, committed, start
+from emulate_store import MAILBOX, NOR, PAGE, SCSI, UFI, committed, prepare, start
 
 # Only the relocated register page is mapped. The sector selector still
 # carries the bank-1 address that would identify the appropriate record.
@@ -123,6 +123,10 @@ def verify_maintenance(image, linked, profile, siblings):
     assert linked["_sbss"] <= offer <= linked["_ebss"] - 4
     snapshots = {}
 
+    operations = {2: "replace", 3: "critical", 4: "routine",
+                  PROVISION: "install", RECOVER_FIRST: "recover-first"}
+    checked_plans = []
+
     def trial(command, fault="", grant=None, mhz=216, rotated=False, retained=None, resume=None,
               gate=None, inject_after=0, reset_flags=SOFTWARE):
         cpu = uc.Uc(uc.UC_ARCH_ARM, uc.UC_MODE_THUMB | uc.UC_MODE_MCLASS)
@@ -185,12 +189,21 @@ def verify_maintenance(image, linked, profile, siblings):
         if command in RINGS:
             slot = RINGS[command][0] + advance
         target = NOR + PAGE * slot
+        predicted = None
         if retained is None:
             # Independent producer fixture, derived from known trial history.
             # Never use a value computed by the ARM planner as authority.
             generation = expected + 1
             if command in RINGS:
                 generation = MAX_GENERATION if last_generation else RINGS[command][1] + 1 + advance
+            if not fault:
+                # Before publication, require the independent history scan to
+                # agree with the scripted intent. Never learn it from readback.
+                journal = command in RINGS
+                payload = struct.pack("<HIIQ", RINGS[command][2], boot_id, 1, 0) if journal else candidate
+                checked_slot, predicted = prepare(bytes(before), operations[command], generation,
+                                                  payload, boot_id=boot_id if journal else None)
+                assert checked_slot == slot, (command, checked_slot, slot)
             length = PAGE + 1 if fault == "oversized" else len(candidate)
             if fault == "journal-data":
                 # Even a matching grant cannot give a journal command a payload.
@@ -570,6 +583,9 @@ def verify_maintenance(image, linked, profile, siblings):
                 _, count, kind = RINGS[command]
                 generation = MAX_GENERATION if last_generation else count + 1 + advance
                 assert page == journal_page(kind, generation, boot_id), (command, page[:30])
+        if predicted is not None:
+            assert page == predicted and before[(target - NOR):(target - NOR) + PAGE] != page
+            checked_plans.append(command)
         return after
 
     trial(3, "wrong-command")
@@ -714,6 +730,8 @@ def verify_maintenance(image, linked, profile, siblings):
             healthy = 4 if command == 3 else 3
             trial(healthy, resume=(pages, point))
             siblings.append((command, pages))
+    assert set(checked_plans) == set(operations)
+    print(f"Independent store plans: {len(checked_plans)} prior scans and exact pages across five commands")
     print("Detached isolation: four fresh grants committed only to the healthy pool")
     print("Journal limits: 10 unsafe histories refused, both final appends passed, both wraps refused")
     print("Journal continuity: 12 fresh appends across six cuts in each ring passed")

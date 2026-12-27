@@ -1,12 +1,12 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-24 · #52 reviewed retirement of the EP-0243 and stock hardware reset evidence. No change to supported user recovery steps or local guide drafts.",
+  "review": "2026-12-27 · #52 and #69 reviewed offline SWD and private store replay changes. No new supported user operation. Local settings drafts remain unpublished.",
   "reviewed": {
     "artwork": "bda08df1d435747f2b2635a0729b49d41055b45b0c28782e94e590afa62bd848",
-    "engineering": "9ff27399733a2da92910272b817536dfa3e0364a33e1fc27f8fc10a74c6de14c",
+    "engineering": "14f61bc5c468c4cf253ffd6d4d39eed846ab7d1029d18bcedbde93f5a7fb230a",
     "firmware": "25b1e05909b8935b3c815b738e50537ded0a9dffd028e0649422e3c332fd3eb3",
     "project and support": "8e24b53c2d5697062bad4a3f904adc2f568e03baed5efad50798df6e45d7c149",
-    "tools and delivery": "a87f31fecc2ae261fb9dec6b25e89bf85d32436f3745ee553277491f92d331c2",
+    "tools and delivery": "c280ba8a7a6b6f92aa452664669f118bf132a4f40d0ed7afa7fe0b7028622634",
     "wiki": "ded6bc0a3078acd653a69e6ec1d8bc2c94809805"
   },
   "media": {

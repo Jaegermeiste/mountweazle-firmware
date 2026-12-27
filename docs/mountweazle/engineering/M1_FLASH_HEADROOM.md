@@ -967,7 +967,7 @@ and size before erase and check the applicable silicon revision.
 4. After any unexpected reset, keep USB detached and writes inhibited.
    Capture reset flags and compare the entire readback against the
    baseline. Accept only a complete previous or new record. On a reset
-   loop stop the trial. The three-wire SWD setup cannot assert reset.
+   loop stop the trial. Preserve the failed reconnect trace.
    Follow the [recovery decision](#recovery-decision) below. Preserve
    evidence before clearing quarantine, erasing or restoring anything.
 
@@ -1087,9 +1087,13 @@ come from independently counting 128 sectors of 2,048 bytes.
   approved page, then verify generation, checksum and marker. An
   unexpected difference or indeterminate controller state ends the trial.
   Do not replay an interrupted command.
-* **Reset loop.** The current ground, clock and data connection cannot
-  drive NRST. A software reset requires working debug access. Do not
-  assume connect-under-reset support. The [forced entry rehearsal](STOCK_BENCH.md#stock-16-forced-recovery-rehearsal-on-v41)
+* **Reset loop.** Ground, clock and data alone cannot drive NRST.
+  The [separate reset lead](M1_BENCH_READINESS.md#direct-stock-reset-trial)
+  allowed identification under reset on stock. The
+  [bounded reconnect](M1_BENCH_READINESS.md#offline-swd-reconnect-policy)
+  has only been replayed offline. It cannot halt a runaway application
+  or restore a damaged bootloader. A software reset requires working
+  debug access. The [forced entry rehearsal](STOCK_BENCH.md#stock-16-forced-recovery-rehearsal-on-v41)
   established stock TXO–RXI bootloader entry across a power cycle with
   debugger and drives disconnected. This can bypass a bad application
   only while the bootloader and its configuration remain intact.

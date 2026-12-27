@@ -1,7 +1,14 @@
 # SPDX-License-Identifier: MIT
 """Independent NOR contents for the split ARM emulator. No hardware paths."""
+from pathlib import Path
+import runpy
 import struct
 import zlib
+
+# Load the same pure prior-image model as the offline full-readback tool.
+# Keep the emulator isolated from the packaging and USB environments.
+MODEL = Path(__file__).resolve().parents[3] / "docs/mountweazle/engineering/store_plan.py"
+prepare = runpy.run_path(str(MODEL))["prepare"]
 
 # Thumb instructions for a single journal turn, independent of ring length.
 JOURNAL_LIMIT = 40_000
@@ -165,6 +172,7 @@ def replay(cpu, invoke, selector, saved, usb, advance_clock):
         raise AssertionError("journal never drained")
     saved[:] = cpu.mem_read(NOR, 55 * PAGE)
     assert saved[:2 * PAGE] == committed(original, 1) + committed(candidate, 2)
+    preceding = 0
     for index in range(2, 55):
         page = saved[index * PAGE:(index + 1) * PAGE]
         if index in (8, 12):
@@ -174,6 +182,16 @@ def replay(cpu, invoke, selector, saved, usb, advance_clock):
             assert int.from_bytes(page[6:8], "little") == events * 18, (index, page[:12])
             assert page[:4] == b"MWEV" and page[-2:] == bytes(2)
             assert zlib.crc32(page[:-6]) == int.from_bytes(page[-6:-2], "little")
+            # Reconcile the emitted foreground rows against the injected kind,
+            # boot and minute schedule. USB traffic shares the sequence, so
+            # permit gaps but no duplicates or reversal across these batches.
+            rows = bytes(page[12:12 + events * 18])
+            op, code = ("critical-batch", 3) if index == 8 else ("routine-batch", 2)
+            for minute, (event, boot, sequence, when) in enumerate(struct.iter_unpack("<HIIQ", rows)):
+                assert (event, boot, when) == (code, 1, minute * 60_000_000), (op, minute, when)
+                assert sequence > preceding
+                preceding = sequence
+            assert prepare(before, op, expected, rows, boot_id=1) == (index, page)
         else:
             assert page == before[index * PAGE:(index + 1) * PAGE], index
     print(f"Journal turns {turns}, full={full}")
@@ -236,6 +254,14 @@ def archive_replay(cpu, address, invoke, case):
         return invoke(7, MAILBOX, False)
 
     if not durable:
+        # The expected report comes from the retained mailbox before the
+        # first archive turn. A lost acknowledgement must not append again.
+        prior = bytes(cpu.mem_read(NOR, len(expected)))
+        changed, = (slot for slot in range(8, 12)
+                    if prior[slot * PAGE:(slot + 1) * PAGE] != expected[slot * PAGE:(slot + 1) * PAGE])
+        target = expected[changed * PAGE:(changed + 1) * PAGE]
+        generation = int.from_bytes(target[8:12], "little")
+        assert prepare(prior, "crash", generation, mailbox[:-4]) == (changed, target)
         status = archive()
         assert status == 2, status
         assert invoke(2, MAILBOX, False) == 4  # settings cannot seize the controller
