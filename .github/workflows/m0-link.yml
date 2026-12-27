@@ -22,14 +22,7 @@ jobs:
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y srecord clang-format clang-tidy clang cppcheck shellcheck
-          bash .github/ci/python.sh "$RUNNER_TEMP/m0-venv" firmware
-          cd "$RUNNER_TEMP"
-          arm="arm-gnu-toolchain-14.2.rel1-x86_64-arm-none-eabi"
-          curl -fsSLO "https://developer.arm.com/-/media/Files/downloads/gnu/14.2.rel1/binrel/$arm.tar.xz"
-          echo "62a63b981fe391a9cbad7ef51b17e49aeaa3e7b0d029b36ca1e9c3b2a9b78823  $arm.tar.xz" | sha256sum -c -
-          tar -xf "$arm.tar.xz"
-          echo "$RUNNER_TEMP/$arm/bin" >> "$GITHUB_PATH"
-          echo "$RUNNER_TEMP/m0-venv/bin" >> "$GITHUB_PATH"
+          bash .github/ci/arm-tools.sh
       - name: Verify host recovery policy and interrupted persistence
         working-directory: docs/mountweazle/engineering
         shell: bash
@@ -66,10 +59,9 @@ jobs:
           emu="$RUNNER_TEMP/m1-emulator"
           bash .github/ci/python.sh "$emu" emulator
           "$emu/bin/python" -B "$probe/test_stack_profile.py"
+          # Keep fast trace unit tests on pull requests where the profiler job is skipped.
           "$emu/bin/python" -B "$probe/test_profile_trace.py"
-          if [[ "$GITHUB_REF_NAME" == profiler-dev || "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
-            export MW_TRACE_REPORT="$RUNNER_TEMP/m2-traces"
-          fi
+          export MW_IRQ_REPORT="$RUNNER_TEMP/m1-irq"
           "$emu/bin/python" -B "$probe/test_settings_evidence.py"
           python3 -B mountweazle/probes/usb-pma/test_sram_window.py
           python3 -B mountweazle/probes/usb-pma/test_reset_trace.py
@@ -95,9 +87,8 @@ jobs:
           python3 -B "$probe/profile_report.py" capture "$RUNNER_TEMP/m1-stacks" \
             --revision "$GITHUB_SHA" --workload "$workload" \
             --toolchain "$rust / ARM GCC $gcc / Unicorn $unicorn" > "$RUNNER_TEMP/profile-report.json"
-          if [[ "$GITHUB_REF_NAME" == profiler-dev || "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
-            python3 -B "$probe/profile_evidence.py" "$RUNNER_TEMP/profile-report.json" "$RUNNER_TEMP/m2-traces"
-          fi
+          python3 -B "$probe/profile_evidence.py" --stacks-only \
+            "$RUNNER_TEMP/profile-report.json" "$RUNNER_TEMP/m1-irq"
       - name: Retain build evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -107,12 +98,47 @@ jobs:
             ${{ runner.temp }}/m1-thumb.log
             ${{ runner.temp }}/m1-stacks/*.json
             ${{ runner.temp }}/profile-report.json
-            ${{ runner.temp }}/m2-traces/**/*.json
+            ${{ runner.temp }}/m1-irq/interrupts/*.json
             ${{ runner.temp }}/m0-proof/validation.log
             ${{ runner.temp }}/m0-proof/link.su
             ${{ runner.temp }}/m0-proof/*/*.log
             ${{ runner.temp }}/m0-proof/*/*.map
             ${{ runner.temp }}/m0-proof/*/*.txt
+
+  profiler:
+    if: github.ref == 'refs/heads/profiler-dev' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Prepare isolated profiler tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y srecord
+          bash .github/ci/arm-tools.sh
+          bash .github/ci/python.sh "$RUNNER_TEMP/profiler-env" emulator
+      - name: Verify USB timelines and paired Thumb traces
+        shell: bash
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          probe=mountweazle/probes/journal-sram
+          python="$RUNNER_TEMP/profiler-env/bin/python"
+          traces="$RUNNER_TEMP/m2-traces"
+          "$python" -Bu "$probe/probe_window.py" --profile-only "$traces" 2>&1 | tee "$RUNNER_TEMP/profiler.log"
+          "$python" -B "$probe/profile_evidence.py" --traces-only "$traces"
+      - name: Retain profiler evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: profiler-evidence
+          path: |
+            ${{ runner.temp }}/profiler.log
+            ${{ runner.temp }}/m2-traces/*.json
 
   m1-diagnostic-volume:
     if: github.event_name != 'push'

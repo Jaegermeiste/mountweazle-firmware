@@ -51,7 +51,7 @@ def check_pair(row, build, operation):
     require(row["functions"] and row["blocks"] and row["traffic"], "missing hot path evidence")
 
 
-def check(report, directory):
+def check_stacks(report, directory):
     metrics = validate(report)
     for case, values in metrics.items():
         irq = read(directory / "interrupts" / f"{case}.json")
@@ -64,16 +64,33 @@ def check(report, directory):
         body = values["handler.bytes"] if irq["handler_calls"] else None
         expected = [] if body is None else [interrupt_budget(peak, [body] * depth) for depth in (1, 2)]
         require(irq["body_bytes"] == body and irq["models"] == expected, "interrupt model")
+
+
+def check_traces(directory):
     for build in ("prod", "debug"):
         check_usb(read(directory / f"{build}-usb.json"))
         for operation in ("critical", "routine", "watchdog"):
             check_pair(read(directory / f"{build}-{operation}.json"), build, operation)
 
 
+def check(report, directory):
+    check_stacks(report, directory)
+    check_traces(directory)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("report", type=Path)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--stacks-only", action="store_true")
+    mode.add_argument("--traces-only", action="store_true")
+    parser.add_argument("report", type=Path, nargs="?")
     parser.add_argument("directory", type=Path)
     args = parser.parse_args()
-    check(read(args.report), args.directory)
-    print("18 stack cases, two USB timelines and six matched Thumb replay pairs verified")
+    if args.traces_only != (args.report is None):
+        parser.error("supply a stack report unless using --traces-only")
+    if not args.traces_only:
+        check_stacks(read(args.report), args.directory)
+        print("18 stack and interrupt cases verified")
+    if not args.stacks_only:
+        check_traces(args.directory)
+        print("two USB timelines and six matched Thumb replay pairs verified")

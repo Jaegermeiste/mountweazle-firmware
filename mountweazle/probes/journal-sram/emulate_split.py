@@ -30,7 +30,7 @@ CONTROL_LIMIT = 2500
 SERVICE_LIMIT = 8192
 
 
-def verify_split(build, app, linked, base, capacity, ram, ram_bytes, *, writable=False, diagnostic_ram=False):
+def verify_split(build, app, linked, base, capacity, ram, ram_bytes, *, writable=False, diagnostic_ram=False, traces_only=None):
     binary = app / "split.bin"
     run("arm-none-eabi-objcopy", "-O", "binary", app / "services.elf", binary)
     image = binary.read_bytes()
@@ -40,23 +40,27 @@ def verify_split(build, app, linked, base, capacity, ram, ram_bytes, *, writable
         assert base < linked[name] < base + len(image)
     peaks = {}
     saved = bytearray() if "mw_store_poll" in linked else None
-    if saved is not None:
+    if saved is not None and not traces_only:
         from emulate_busy import verify_busy
         run("arm-none-eabi-objcopy", "--dump-section", ".window=busy.bin",
             "services.elf", cwd=app)
         reset_flags = verify_busy((app / "busy.bin").read_bytes(), linked)
     selectors = (2, 0, 1, 3) if saved is not None else (2, 0, 1)
-    for selector in ((0,) if writable else selectors):
+    for selector in ((0,) if writable or traces_only else selectors):
         profile = Profile(linked["_thread_stacktop"], run("arm-none-eabi-nm", "-nC", app / "services.elf"))
-        folder = os.getenv("MW_TRACE_REPORT")
+        folder = traces_only or os.getenv("MW_TRACE_REPORT")
         timeline = None
         if folder and selector == 0 and saved is None and not writable and not diagnostic_ram:
             from profile_events import Timeline
             timeline = Timeline()
-        exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, profile,
-                 writable, diagnostic_ram, saved, timeline=timeline)
+        # The pairs create fresh CPUs and supply their own store state.
+        if not traces_only or timeline:
+            exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, profile,
+                     writable, diagnostic_ram, saved, timeline=timeline)
         if timeline:
             timeline.save(folder, build)
+            if traces_only:
+                return
         if saved is not None and selector == 0:
             import emulate_store
             from emulate_maintenance import verify_maintenance
@@ -68,7 +72,14 @@ def verify_split(build, app, linked, base, capacity, ram, ram_bytes, *, writable
                 from profile_trace import Symbols
                 symbols = Symbols(run("arm-none-eabi-nm", "-nSC", app / "services.elf"))
                 diagnostics = folder, build, symbols
-            for pages, watchdog, expected in verify_maintenance(image, linked, profile, siblings, diagnostics):
+            replays = verify_maintenance(image, linked, profile, siblings, diagnostics,
+                                         pairs_only=bool(traces_only))
+            if traces_only:
+                # The generator must finish without producing any restart cases.
+                if next(replays, None) is not None:
+                    raise RuntimeError("unexpected restart in profiler job")
+                return
+            for pages, watchdog, expected in replays:
                 # A first installation can also activate UFI at generation 1.
                 generation, payload = expected
                 # A torn page with no committed sibling must boot CDC-only.

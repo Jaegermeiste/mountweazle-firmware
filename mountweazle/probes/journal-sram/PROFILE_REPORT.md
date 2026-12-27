@@ -42,26 +42,39 @@ checks without hardware.
 ## Check trace fidelity before interpreting hot paths
 
 M2 [#79](https://github.com/Jaegermeiste/mountweazle-firmware/issues/79)
-lives on `profiler-dev`. The ordinary replay keeps its original assertions
-and limits. The extra comparisons run on profiler branch pushes and
-manual linkage runs. For a local replay, use the isolated Unicorn
-environment from the linkage workflow and a fresh output directory.
+lives on `profiler-dev`. Two independent Linux jobs use the same pinned
+Arm tools and source revision. Each has its own 20-minute replay limit.
+
+* `at32f4` runs the full M1 replay with its original assertions and
+  instruction budgets. The `m0-link-evidence` artifact contains all 18
+  stack reports, the matching interrupt models and the comparison report.
+* `profiler` runs in parallel on profiler branch pushes and manual linkage
+  runs. It builds the read-only SCSI and shared-store links for each
+  build and runs the two USB timelines and six paired journal trials.
+  Inspect `profiler-evidence` for the log and traces, including partial
+  evidence on failure. A successful profiler job alone cannot qualify M1.
+
+For a local replay, use the isolated Unicorn environment from the
+linkage workflow. The trace output directory must be new.
 
 ```sh
 probe=mountweazle/probes/journal-sram
 out=$(mktemp -d)
-export MW_STACK_REPORT="$out/m1-stacks" MW_TRACE_REPORT="$out/m2-traces"
+MW_STACK_REPORT="$out/m1-stacks" MW_IRQ_REPORT="$out/m1-irq" \
+    "$emu/bin/python" -Bu "$probe/probe_window.py" --emulate
+
 "$emu/bin/python" -B "$probe/test_profile_trace.py"
-"$emu/bin/python" -Bu "$probe/probe_window.py" --emulate
+"$emu/bin/python" -Bu "$probe/probe_window.py" --profile-only "$out/m2-traces"
+python3 -B "$probe/profile_evidence.py" --traces-only "$out/m2-traces"
 ```
 
 Use the capture command above with the exact revision and toolchain.
 The linkage workflow hashes the launcher, emulator, stack collector,
 trace and event modules to identify the workload. Check the complete
-evidence set with the following command.
+stack and interrupt set after capture.
 
 ```sh
-python3 -B "$probe/profile_evidence.py" "$out/profile-report.json" "$MW_TRACE_REPORT"
+python3 -B "$probe/profile_evidence.py" --stacks-only "$out/profile-report.json" "$out/m1-irq"
 ```
 
 ### Paired execution · #81

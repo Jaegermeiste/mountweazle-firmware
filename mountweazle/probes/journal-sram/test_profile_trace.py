@@ -8,7 +8,7 @@ import unittest
 import unicorn as uc
 from unicorn import arm_const as arm
 
-from profile_evidence import check_pair, check_usb
+from profile_evidence import check_pair, check_traces, check_usb
 from profile_events import EVENT_LIMIT, MODULUS, Timeline
 from profile_trace import CONTEXT, Divergence, Symbols, Trace, paired
 from stack_profile import IRQ_BYTES, THREAD_BYTES, interrupt_budget
@@ -29,6 +29,28 @@ class Replay(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.folder = Path(folder.name)
         self.change = None
+
+    def test_standalone_traces_require_both_builds_and_all_pairs(self):
+        timeline = Timeline()
+        for kind in ("attach", "bus-reset", "bus-reset", "irq", "published", "foreground", "setup", "bot"):
+            timeline.emit(kind, 8)
+        for build in ("prod", "debug"):
+            timeline.save(self.folder, build)
+            for operation in ("critical", "routine", "watchdog"):
+                pair = dict(status="matched", build=build, operation=operation, instructions=2,
+                            phases={"compute": 2}, model_writes=1, model_flash_us=250,
+                            watchdog_wait_units=int(operation == "watchdog"),
+                            functions=[1], blocks=[1], traffic=[1])
+                path = self.folder / f"{build}-{operation}.json"
+                path.write_text(json.dumps(pair))
+        check_traces(self.folder)
+        for path in self.folder.glob("*.json"):
+            with self.subTest(missing=path.name):
+                data = path.read_bytes()
+                path.unlink()
+                with self.assertRaises(FileNotFoundError):
+                    check_traces(self.folder)
+                path.write_bytes(data)
 
     def run_pair(self):
         def trial(sample):

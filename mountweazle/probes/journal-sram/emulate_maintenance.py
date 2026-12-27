@@ -105,7 +105,7 @@ def verify_history_limits(trial, command, baseline):
     return (("stale-epoch", damaged), ("exhausted", exhausted))
 
 
-def verify_maintenance(image, linked, profile, siblings, diagnostics=None):
+def verify_maintenance(image, linked, profile, siblings, diagnostics=None, *, pairs_only=False):
     """Run each case on a fresh CPU. The caller reboots the returned pages."""
     base = linked["vector_table"]
     ram = 0x20000000
@@ -559,6 +559,8 @@ def verify_maintenance(image, linked, profile, siblings, diagnostics=None):
                 trial(command, fault, sample=sample)
 
             paired(folder, build, label, symbols, replay)
+    if pairs_only:
+        return
 
     trial(3, "wrong-command")
     trial(2, "grant", JOURNAL)

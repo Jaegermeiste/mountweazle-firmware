@@ -102,7 +102,7 @@ class Profile:
                     irq_bytes=IRQ_BYTES, irq_peak=None, entries=self.peaks,
                     emulated_handler_bytes=self.handler_bytes,
                     max_thumb_instructions=self.instructions)
-        if folder := os.getenv("MW_TRACE_REPORT"):
+        if folder := os.getenv("MW_IRQ_REPORT") or os.getenv("MW_TRACE_REPORT"):
             peak = max(entry["bytes"] for entry in self.peaks.values())
             models = []
             if self.handler_calls:

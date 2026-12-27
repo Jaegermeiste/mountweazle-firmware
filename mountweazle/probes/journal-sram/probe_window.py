@@ -133,7 +133,7 @@ def compile_control(root, app, host):
         print(run(bridge))
 
 
-def measure_services(root, app, make, profile, compare, emulate):
+def measure_services(root, app, make, profile, compare, emulate, traces):
     # Retain operational paths without inventing an MCU flash backend or
     # enabling a new personality. Reserve simultaneous state in the same ELF.
     crate = REPO / "mountweazle/crates/core"
@@ -241,7 +241,7 @@ def measure_services(root, app, make, profile, compare, emulate):
         link_services(app, extra, profile, roots + ("device_recovery", "validation"),
                       accounted, upper, opt, "s", helpers)
 
-        if emulate:
+        if emulate or traces:
             # All stock checks above keep the original 48 KiB guard. Measure
             # the added panic paths only in a separate growth-envelope link.
             from emulate_services import verify_crash
@@ -259,8 +259,9 @@ def measure_services(root, app, make, profile, compare, emulate):
             extra[-1] += " -Wl,-u,mw_measure_crash,-u,mw_crash_report,-u,mw_crash_cold,-u,mw_measure_archive,-u,mw_measure_telemetry"
             link_services(app, extra, profile, roots + ("device_recovery", "validation", "crash", "archive", "telemetry"),
                           accounted, upper, opt, "s", helpers)
-            verify_crash(app, symbols(app / "services.elf"), APP_BASE, GROWTH_BYTES,
-                         SRAM_BASE, STATIC_BYTES, footprint)
+            if emulate:
+                verify_crash(app, symbols(app / "services.elf"), APP_BASE, GROWTH_BYTES,
+                             SRAM_BASE, STATIC_BYTES, footprint)
             # Compare against the same growth image, replacing only the
             # shared transport reservation. Retain both code paths for sizing.
             from emulate_split import verify_split
@@ -273,6 +274,8 @@ def measure_services(root, app, make, profile, compare, emulate):
             template = script.read_text()
             for writable, diagnostic_ram, store in ((False, False, False), (True, False, False),
                                                     (True, True, False), (False, False, True)):
+                if traces and writable:
+                    continue
                 if store:
                     build_busy = make.copy()
                     build_busy[build_busy.index("window.elf")] = "busy.o"
@@ -282,7 +285,8 @@ def measure_services(root, app, make, profile, compare, emulate):
                 link_services(app, extra, profile, split_roots, accounted, upper, opt, "s",
                               helpers, writable=writable, diagnostic_ram=diagnostic_ram, store=store)
                 verify_split(profile, app, symbols(app / "services.elf"), APP_BASE, GROWTH_BYTES,
-                             SRAM_BASE, STATIC_BYTES, writable=writable, diagnostic_ram=diagnostic_ram)
+                             SRAM_BASE, STATIC_BYTES, writable=writable, diagnostic_ram=diagnostic_ram,
+                             traces_only=traces)
 
 
 def link_services(app, extra, profile, roots, accounted, upper, opt, level, helpers, *, writable=False, diagnostic_ram=False, store=False):
@@ -438,7 +442,7 @@ ASSERT(_thread_stacktop == _sbss, "stack painting overlaps BSS")
           f"lower state {accounted}; upper storage {upper}; flash headroom {limit-end}")
 
 
-def build(root, profile, compare, emulate):
+def build(root, profile, compare, emulate, traces):
     run("make", "-s", "-j4", profile + "-at32f4", cwd=root)
     app = root / "out/at32f4" / profile / "greaseweazle"
     baseline = symbols(app / "target.elf")
@@ -516,7 +520,7 @@ def build(root, profile, compare, emulate):
         try:
             floppy.write_text(guarded + "\n" + (HERE / "upper.c").read_text())
             run(*compile_floppy, cwd=app)
-            measure_services(root, app, make, profile, compare, emulate)
+            measure_services(root, app, make, profile, compare, emulate, traces)
         finally:
             floppy.write_text(stock_floppy)
             run(*compile_floppy, cwd=app)
@@ -558,11 +562,17 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--compare-size", action="store_true",
                         help="also measure size tuning and isolated Arm memory helpers")
-    parser.add_argument("--emulate", action="store_true",
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--profile-only", type=Path, metavar="NEW_DIRECTORY",
+                      help="run just the USB and paired maintenance traces for both builds")
+    mode.add_argument("--emulate", action="store_true",
                         help="compare sizes and execute the compact Thumb link in Unicorn")
     args = parser.parse_args()
     if not __debug__:
         parser.error("link and emulation checks require enabled assertions")
+    if args.profile_only:
+        args.profile_only = args.profile_only.resolve()
+        args.profile_only.mkdir(parents=True, exist_ok=False)
     with tempfile.TemporaryDirectory() as work:
         root = Path(work)
         if args.compare_size:
@@ -592,4 +602,5 @@ if __name__ == "__main__":
         run(root / "upper-adapter")
         compile_control(root, root, host=True)
         for profile in ("prod", "debug"):
-            build(root, profile, args.compare_size or args.emulate, args.emulate)
+            build(root, profile, args.compare_size or args.emulate or bool(args.profile_only),
+                  args.emulate, args.profile_only)
