@@ -114,6 +114,7 @@ jobs:
           emu="$RUNNER_TEMP/m1-emulator"
           bash .github/ci/python.sh "$emu" emulator
           "$emu/bin/python" -B "$probe/test_stack_profile.py"
+          "$emu/bin/python" -B "$probe/test_arm_crc.py"
           # Keep fast trace unit tests on pull requests where the profiler job is skipped.
           "$emu/bin/python" -B "$probe/test_profile_trace.py"
           "$emu/bin/python" -B "$probe/test_settings_evidence.py"

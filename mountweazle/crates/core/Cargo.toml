@@ -9,6 +9,10 @@ publish = false
 # Extra read-only synthetic geometries are for private ARM probes and host tests.
 geometry-probes = []
 
+[lints.rust]
+# Only the private store replay links the AT32 register adapter.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(mw_at32_crc)'] }
+
 [lints.clippy]
 min_ident_chars = "warn"
 

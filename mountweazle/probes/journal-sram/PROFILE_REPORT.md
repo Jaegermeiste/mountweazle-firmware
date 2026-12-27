@@ -277,6 +277,63 @@ synthetic full-ring operation, without implying a target timing or
 a change to integrity checks. Compiler-generated names can change
 between builds.
 
+### AT32F403A CRC comparison · #79 and #82
+
+The private shared-store link accepts `--hardware-crc` with either
+`--emulate` or `--profile-only`. The default replay, stock firmware and
+ordinary Cargo builds keep the software checksum. Use separate output
+directories and identify the CRC backend when naming a workload. A change
+of backend is an intentional experiment, so keep it out of automatic
+like-for-like regression comparisons.
+
+```sh
+probe=mountweazle/probes/journal-sram
+out=$(mktemp -d)
+"$emu/bin/python" -B "$probe/test_arm_crc.py"
+"$emu/bin/python" -Bu "$probe/probe_window.py" --profile-only "$out/software"
+"$emu/bin/python" -Bu "$probe/probe_window.py" --profile-only "$out/peripheral" --hardware-crc
+MW_STACK_REPORT="$out/stacks" MW_IRQ_REPORT="$out/irq" \
+    "$emu/bin/python" -Bu "$probe/probe_window.py" --emulate --hardware-crc
+```
+
+The pinned AT32F403A/407/407A reference manual 2.06 (page 47,
+§4.3.6 and chapter 10) distinguishes the general CRC peripheral from
+the flash sector checker. The local manual and ES0002 2.0.17 B/C hashes
+matched the reference manifest. The errata's SPI CRC discussion concerns
+a different block.
+
+For whole checksums of at least 64 bytes, the foreground enables the
+CRC clock, resets the unit with the ISO-HDLC polynomial and all-ones
+seed, and reverses each little-endian word with RBIT. It reverses the
+remainder, restores the clock, processes zero to three trailing bytes in
+software and applies the original final complement. No padding enters
+the checksum. The 64-byte cutoff is provisional. Small inputs, exception
+handlers, incremental crash records and an already enabled CRC clock
+use software. The image requires one privileged foreground owner of
+CRC and AHB clock changes. Revisit that assumption before adding other
+clock writers. This adapter is outside the safe core crate.
+
+The Unicorn model checks clock gating, register widths and initialization,
+and performs independent MSB-first polynomial division. It models only
+the operations used here. The standalone Thumb test checks 310 inputs
+against host CRC-32, including unaligned slices, retained clock bits,
+busy-unit and exception fallbacks. The local comparison on `ba19c19`
+gave the same instruction counts in production and debug.
+
+| Replay | Software | Peripheral | Reduction |
+| --- | ---: | ---: | ---: |
+| Critical journal | 699,131 | 396,609 | 43.27% |
+| Routine journal | 3,009,310 | 671,640 | 77.68% |
+| Watchdog fault | 2,832,359 | 494,689 | 82.53% |
+
+Modeled flash writes, flash time and watchdog waits agreed across
+backends. The shared-store growth link used 92,912 bytes of flash in
+production and 94,520 in debug, each 160 fewer than its control. Static
+SRAM was unchanged at 24,120 and 24,248 bytes respectively. These are
+whole-link measurements. Unicorn does not charge silicon bus wait
+states or CRC latency. Verify clock ownership, checksum equivalence and
+DWT cycle counts on the actual MCU before considering a default change.
+
 ## Local comparison · 2026-12-27
 
 The #79 observer on the working tree based on

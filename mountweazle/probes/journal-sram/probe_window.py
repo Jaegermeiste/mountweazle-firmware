@@ -133,7 +133,27 @@ def compile_control(root, app, host):
         print(run(bridge))
 
 
-def measure_services(root, app, make, profile, compare, emulate, traces):
+def sized_core(crate, opt, *args):
+    command = "rustc" if args else "build"
+    run("env", "CARGO_PROFILE_RELEASE_OPT_LEVEL=z", "CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1",
+        "RUSTFLAGS=-Cembed-bitcode=yes -Cpanic=abort", "cargo", command, "--frozen",
+        "--target", "thumbv7em-none-eabi", "--release", "--target-dir", opt, *(("--", *args) if args else ()), cwd=crate)
+
+
+def crc_core(root, crate):
+    """Build a separate, size-optimized core without changing the normal Cargo artifact."""
+    output = root / "crc-core"
+    folder = output / "thumbv7em-none-eabi/release"
+    folder.mkdir(parents=True)
+    rust = ("rustc", "--edition=2024", "--crate-type=rlib", "--target", "thumbv7em-none-eabi",
+            "-Copt-level=z", "-Ccodegen-units=1", "-Cpanic=abort", "-Cembed-bitcode=yes",
+            "-Dwarnings", "--out-dir", folder)
+    run(*rust, HERE / "at32_crc.rs", cwd=crate)
+    sized_core(crate, output, "--cfg", "mw_at32_crc", "--extern", f"at32_crc={folder}/libat32_crc.rlib")
+    return output
+
+
+def measure_services(root, app, make, profile, compare, emulate, traces, hardware_crc):
     # Retain operational paths without inventing an MCU flash backend or
     # enabling a new personality. Reserve simultaneous state in the same ELF.
     crate = REPO / "mountweazle/crates/core"
@@ -192,9 +212,7 @@ def measure_services(root, app, make, profile, compare, emulate, traces):
     # Optimize the transitive library too. Preserve all operational roots,
     # the stock code, the physical update guard and the SRAM reservation.
     opt = root / "sized-core"
-    run("env", "CARGO_PROFILE_RELEASE_OPT_LEVEL=z", "CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1",
-        "RUSTFLAGS=-Cembed-bitcode=yes -Cpanic=abort", "cargo", "build", "--frozen",
-        "--target", "thumbv7em-none-eabi", "--release", "--target-dir", opt, cwd=crate)
+    sized_core(crate, opt)
     variants = [("z", None)]
     if compare:
         helpers = app / "compact_memory.o"
@@ -277,6 +295,9 @@ def measure_services(root, app, make, profile, compare, emulate, traces):
                 if traces and writable:
                     continue
                 if store:
+                    if hardware_crc:
+                        opt = crc_core(root / profile, crate)
+                        extra[-1] += " -Wl,--defsym=mw_crc_model=1"
                     build_busy = make.copy()
                     build_busy[build_busy.index("window.elf")] = "busy.o"
                     run(*build_busy, cwd=app)
@@ -303,6 +324,8 @@ def link_services(app, extra, profile, roots, accounted, upper, opt, level, help
         options.extend(["--cfg", "split_probe"])
     if store:
         options.extend(["--cfg", "split_store"])
+        if (opt / "thumbv7em-none-eabi/release/libat32_crc.rlib").exists():
+            options.append(f"-Ldependency={opt}/thumbv7em-none-eabi/release")
     if writable:
         assert "split" in roots
         options.extend(["--cfg", "split_ram"])
@@ -442,7 +465,7 @@ ASSERT(_thread_stacktop == _sbss, "stack painting overlaps BSS")
           f"lower state {accounted}; upper storage {upper}; flash headroom {limit-end}")
 
 
-def build(root, profile, compare, emulate, traces):
+def build(root, profile, compare, emulate, traces, hardware_crc):
     run("make", "-s", "-j4", profile + "-at32f4", cwd=root)
     app = root / "out/at32f4" / profile / "greaseweazle"
     baseline = symbols(app / "target.elf")
@@ -520,7 +543,7 @@ def build(root, profile, compare, emulate, traces):
         try:
             floppy.write_text(guarded + "\n" + (HERE / "upper.c").read_text())
             run(*compile_floppy, cwd=app)
-            measure_services(root, app, make, profile, compare, emulate, traces)
+            measure_services(root, app, make, profile, compare, emulate, traces, hardware_crc)
         finally:
             floppy.write_text(stock_floppy)
             run(*compile_floppy, cwd=app)
@@ -569,7 +592,11 @@ if __name__ == "__main__":
                         help="compare sizes and execute the compact Thumb link in Unicorn")
     parser.add_argument("--arm-build", choices=("prod", "debug"),
                         help="restrict --emulate to one build (default: both)")
+    parser.add_argument("--hardware-crc", action="store_true",
+                        help="model the AT32 CRC unit in the private store replay only")
     args = parser.parse_args()
+    if args.hardware_crc and not (args.emulate or args.profile_only):
+        parser.error("--hardware-crc requires --emulate or --profile-only")
     if args.arm_build and not args.emulate:
         parser.error("--arm-build requires --emulate")
     if not __debug__:
@@ -608,4 +635,4 @@ if __name__ == "__main__":
         builds = (args.arm_build,) if args.arm_build else ("prod", "debug")
         for profile in builds:
             build(root, profile, args.compare_size or args.emulate or bool(args.profile_only),
-                  args.emulate, args.profile_only)
+                  args.emulate, args.profile_only, args.hardware_crc)

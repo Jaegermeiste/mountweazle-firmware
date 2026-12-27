@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: MIT
+"""AT32F403A RM 2.06 chapter 10, word-only non-reflected CRC profile."""
+import struct
+import unicorn as uc
+
+from emulate_busy import AHB
+
+BASE = 0x40023000
+ENABLE = 1 << 6
+WORD = struct.Struct("<I")
+
+
+def install(cpu):
+    """Require explicit initialization for each acquisition of the gated unit."""
+    state = None
+    initialized = set()
+
+    def access(machine, kind, address, size, value, _):
+        nonlocal state
+        if size != 4 or not WORD.unpack(machine.mem_read(AHB, 4))[0] & ENABLE:
+            raise AssertionError("ungated or narrow CRC access")
+        offset = address - BASE
+        if kind == uc.UC_MEM_READ:
+            if offset or state is None:
+                raise AssertionError("invalid CRC read")
+            machine.mem_write(BASE, WORD.pack(state))
+            state = None
+        elif offset in (16, 20):
+            if value != {16: 0xffffffff, 20: 0x04c11db7}[offset]:
+                raise AssertionError("unexpected CRC configuration")
+            initialized.add(offset)
+        elif offset == 8 and value == 1 and initialized == {16, 20}:
+            initialized.clear()
+            state = 0xffffffff
+        elif offset == 0 and state is not None:
+            state ^= value
+            for _ in range(32):
+                state = ((state << 1) & 0xffffffff) ^ (0x04c11db7 if state >> 31 else 0)
+        else:
+            raise AssertionError("unexpected CRC operation")
+
+    cpu.mem_map(BASE, 4096, uc.UC_PROT_READ | uc.UC_PROT_WRITE)
+    cpu.hook_add(uc.UC_HOOK_MEM_READ | uc.UC_HOOK_MEM_WRITE, access, begin=BASE, end=BASE + 4095)

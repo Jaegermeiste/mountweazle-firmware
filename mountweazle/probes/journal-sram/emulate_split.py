@@ -253,6 +253,9 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, pro
         import emulate_store
         from emulate_busy import RESET
         cpu.mem_map(RESET & ~4095, 4096)
+        if "mw_crc_model" in linked:
+            import emulate_crc
+            emulate_crc.install(cpu)
         cpu.mem_write(RESET, struct.pack("<I", reset_flags))
         boot = emulate_store.start(cpu, 1 if restart else selector, saved)
     if reset_flags or (restart and selector == 2):

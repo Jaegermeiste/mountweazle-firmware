@@ -1,12 +1,12 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-27 · #52 reviewed separate production and debug ARM replay jobs under #79. Developer evidence only. No change to user-facing operation.",
+  "review": "2026-12-27 · #52 reviewed opt-in AT32 CRC comparison under #79 and #82. Developer evidence only. No change to user-facing operation.",
   "reviewed": {
     "artwork": "bda08df1d435747f2b2635a0729b49d41055b45b0c28782e94e590afa62bd848",
     "engineering": "fc86eb5ea19295927d286953be5ca72df1b05e6f825a36e2ecb21e0e28ea6d0a",
-    "firmware": "25b1e05909b8935b3c815b738e50537ded0a9dffd028e0649422e3c332fd3eb3",
+    "firmware": "43f7bf364a3e2bd4ba709d7bf806cca509e6382b8fd2f0174434fa506680efa5",
     "project and support": "8e24b53c2d5697062bad4a3f904adc2f568e03baed5efad50798df6e45d7c149",
-    "tools and delivery": "dcba9618e2b3afe55f0232d2b10dea9d3b6077a8f5de1ca95e46aa2534005b3a",
+    "tools and delivery": "00735124647c31e9df5378b2eb173142f7a4f503ac95ff70cbba70584512e133",
     "wiki": "ded6bc0a3078acd653a69e6ec1d8bc2c94809805"
   },
   "media": {

@@ -131,6 +131,9 @@ def verify_maintenance(image, linked, profile, siblings, diagnostics=None, *, pa
         cpu.mem_map(buffers, linked["mw_upper_end"] - buffers)
         for register in (STATUS, RESET, VTOR, WDT):
             cpu.mem_map(register & ~4095, 4096)
+        if "mw_crc_model" in linked:
+            import emulate_crc
+            emulate_crc.install(cpu)
         cpu.mem_write(RELOAD, WORD.pack(4095))
         cpu.mem_write(VTOR, WORD.pack(base))
         for name, number in (("sysclk_mhz", mhz), ("flash_kb", 128 if fault == "density" else 256),

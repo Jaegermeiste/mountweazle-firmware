@@ -38,6 +38,11 @@ pub enum Error {
 
 /// CRC-32/ISO-HDLC, check value 0xcbf43926 for ASCII 123456789.
 pub fn checksum(bytes: &[u8]) -> u32 {
+    #[cfg(mw_at32_crc)]
+    if let Some(state) = at32_crc::words(bytes) {
+        return !crc32_update(state, bytes.as_chunks::<4>().1);
+    }
+
     !crc32_update(u32::MAX, bytes)
 }
 
