@@ -38,3 +38,144 @@ build flags outside those files still need review. The tool rejects
 different workload and toolchain identities, missing cases and changed
 metric sets. Run `python3 -B "$probe/test_profile_report.py"` for host
 checks without hardware.
+
+## Check trace fidelity before interpreting hot paths
+
+M2 [#79](https://github.com/Jaegermeiste/mountweazle-firmware/issues/79)
+lives on `profiler-dev`. The ordinary replay keeps its original assertions
+and limits. The extra comparisons run on profiler branch pushes and
+manual linkage runs. For a local replay, use the isolated Unicorn
+environment from the linkage workflow and a fresh output directory.
+
+```sh
+probe=mountweazle/probes/journal-sram
+out=$(mktemp -d)
+export MW_STACK_REPORT="$out/m1-stacks" MW_TRACE_REPORT="$out/m2-traces"
+"$emu/bin/python" -B "$probe/test_profile_trace.py"
+"$emu/bin/python" -Bu "$probe/probe_window.py" --emulate
+```
+
+Use the capture command above with the exact revision and toolchain.
+The linkage workflow hashes the launcher, emulator, stack collector,
+trace and event modules to identify the workload. Check the complete
+evidence set with the following command.
+
+```sh
+python3 -B "$probe/profile_evidence.py" "$out/profile-report.json" "$MW_TRACE_REPORT"
+```
+
+### Paired execution · #81
+
+For each production and debug link, the critical append, routine append
+and injected program failure run twice on fresh emulated CPUs. Both runs
+keep the memory model, watchdog, stack checks and existing instruction
+budgets. Only the second enables extra block, instruction and narrow
+memory hooks. Both must match on the return register, terminal general
+and control registers, modeled controller state, ordered peripheral and
+store writes, entire emulated store and all writable mappings. An
+unexpected difference fails the run even when the returned result agrees.
+
+Use only rows marked `matched`. A failed traced run retains its last 16
+instruction addresses, terminal PC, operation, build and status. A failed
+control stops before tracing and may have only a terminal PC. Compared
+memory, register values, write data and USB payloads stay out of JSON.
+The tests change each equality check independently and inject an invalid
+Thumb instruction.
+
+### Hot paths and the optional M2 checkout · #82
+
+The independent drive replay consumes a trusted local M2 simulation
+checkout with its locked Cargo dependencies. It builds temporary Thumb
+ELFs for Unicorn. There is no device loader or hardware initialization.
+Run from the profiler worktree, using a different empty folder for each
+invocation. This requires the Thumb target and GNU Arm binutils.
+
+```sh
+"$emu/bin/python" -B "$probe/profile_drive.py" ../mountweazle-m2-drive-simulation "$out/drives"
+```
+
+Check `manifest.json` for completion, source revision, local edits,
+observer identity, compiler, emulator and image hashes. The cases cover
+double stepping at the last legal cylinder and one beyond it, plus
+128 duplicate wakeups and a late seek callback on each drive. Each late
+callback must produce one step, reschedule from the observed time and
+leave writing disabled.
+
+* Blocks count Unicorn block entries. Functions use sized symbols from
+  the linked ELF. Exclusive counts charge the current function. Inclusive
+  counts also charge callees. Linked calls use Thumb BL or BLX register
+  and the expected return PC. A tail transfer may enter a routine without
+  increasing its call count. Inlining follows the generated instructions.
+* `tail-or-unresolved` flags an unlinked transition, `unknown-symbol` a
+  gap in the symbol map and `partial` a failure or unfinished chain,
+  including modeled reset stops. Treat these stacks as estimates.
+  `truncated` means a top-64 table omitted rows. The depth cap is 64.
+* Traffic counts bytes observed in selected ranges. Journal traces use
+  timer, status and watchdog registers. Drive traces measure writes to
+  the top 4 KiB of the synthetic stack. `--stack-access off` keeps call
+  and block tracing. The `read` and `both` modes are negative controls.
+  A failed comparison remains a failure. Never use it for optimization.
+
+### Stack interpretation · #83
+
+The interrupt files preserve handler call counts and the largest observed
+handler body separately from stack capacities and guards. No observed
+call leaves the body unknown. For a basic exception the model adds 32
+bytes and allows a further four bytes for alignment. It charges the
+first frame to the interrupted thread and subsequent frames to the
+interrupt stack. Depth two repeats the measured body as a scenario.
+It does not establish nesting eligibility, floating-point stacking or
+actual hardware peaks. The nested fixture executes Thumb pushes and pops
+around host-inserted frames and checks both guard regions. Existing
+guard corruption and instruction budget tests still run.
+
+### USB and wait attribution · #84
+
+The SCSI exercise records 32-bit instruction counts, wraps, sequence
+numbers and loss. The window keeps the first 64 and last 192 events.
+A sequence jump marks omitted observations. Do not infer a latency
+across that jump. The IRQ publication marker is the return of the
+handler. Foreground completion is the return of the service call.
+Endpoint zero setup records only request type and request code. Bus
+reset, class reset and attachment are separate events. The fixture
+deliberately injects repeated resets. No PC restart is inferred.
+
+For a future independent capture, match a distinctive ordered sequence
+of attach, bus reset, setup request pairs and endpoint completions on
+both sides. Reject ambiguous matches. Keep host and wire timestamps
+in their original clock domains. The replay has no measured host time.
+
+Journal phases partition observed instructions among compute, flash
+busy and watchdog waiting. A stop before instruction dispatch consumes
+no instruction. Model-supplied flash microseconds and accelerated
+watchdog counter units are separate values. Never add either to the
+instruction total. Host durations measure only the emulator invocation.
+They cannot establish MCU speed, electrical timing or PGO benefit.
+
+## Local comparison · 2026-12-27
+
+The #79 observer on the working tree based on
+`ce96af4d35321b11fc8fac97b1c558b183cf7f06` used Unicorn 2.1.4 and
+rustc 1.100.1 with clean M2 source
+`c6c2afe9d4f3c1a2b11c15f1d685d1a163bcb018`. The drive workload
+fingerprint was `713ba57d2ca48de14bebe28145e0929833d92d1a01ad3916d8ddeb03f703b4fd`.
+Five runs of all eight cases with stack writes enabled matched their
+controls. Instruction counts, attribution and byte counts repeated
+exactly. With stack hooks off all eight comparisons also matched.
+
+| Motion case, per drive | Instructions | Stack bytes written | Median host slowdown, drives 0 / 1 |
+| --- | ---: | ---: | ---: |
+| Release | 12,196 | 11,289 | 5.88× / 5.71× |
+| Debug | 127,327 | 75,942 | 10.56× / 9.81× |
+
+Bytes count repeated writes, including reuse of the same addresses.
+The motion traces contain unresolved transfers and truncated rankings.
+Use the totals for this workload and treat individual caller rankings
+as estimates. The slowdown compares traced and control invocation times
+on one host. Keep detailed tracing optional.
+
+On the same release motion image, enabling stack reads alone produced
+an invalid read after 3,983 observed instructions. Enabling both reads
+and writes reached the end but failed register comparison. Neither
+result is usable for profiling. Treat changes to observer ranges as a
+new experiment requiring fresh comparisons.

@@ -105,7 +105,7 @@ def verify_history_limits(trial, command, baseline):
     return (("stale-epoch", damaged), ("exhausted", exhausted))
 
 
-def verify_maintenance(image, linked, profile, siblings):
+def verify_maintenance(image, linked, profile, siblings, diagnostics=None):
     """Run each case on a fresh CPU. The caller reboots the returned pages."""
     base = linked["vector_table"]
     ram = 0x20000000
@@ -119,7 +119,7 @@ def verify_maintenance(image, linked, profile, siblings):
     snapshots = {}
 
     def trial(command, fault="", grant=None, mhz=216, rotated=False, retained=None, resume=None,
-              gate=None, inject_after=0):
+              gate=None, inject_after=0, sample=None):
         cpu = uc.Uc(uc.UC_ARCH_ARM, uc.UC_MODE_THUMB | uc.UC_MODE_MCLASS)
         cpu.ctl_set_cpu_model(arm.UC_CPU_ARM_CORTEX_M4)
         cpu.mem_map(base, 128 * 1024, uc.UC_PROT_READ | uc.UC_PROT_EXEC)
@@ -196,6 +196,7 @@ def verify_maintenance(image, linked, profile, siblings):
         armed = active = completed = requested = expired = False
         launches = feeds = clock = polls = 0
         instructions = 0
+        trace = sample.trace if sample else None
         offset = -1
         last = -1
         checked = 0
@@ -213,7 +214,7 @@ def verify_maintenance(image, linked, profile, siblings):
         def capture(point):
             # Fork from the actual compiled transaction without modifying
             # the uninterrupted control. Never snapshot an in-flight write.
-            if fault or rotated or mhz != 216 or resume is not None:
+            if sample or fault or rotated or mhz != 216 or resume is not None:
                 return
             assert not active and (command, point) not in snapshots
             mailbox = bytes(cpu.mem_read(MAILBOX, 3 * PAGE))
@@ -254,6 +255,11 @@ def verify_maintenance(image, linked, profile, siblings):
         def step(machine, address, length, data):
             nonlocal clock, expired, instructions
             instructions += 1
+            if trace:
+                waiting = address == linked["await_watchdog"] or in_fault
+                # The model can stop before the observer sees the next PC.
+                # Charge the phase only in the observer's instruction hook.
+                trace.current_phase = "watchdog" if waiting else "flash_busy" if active else "compute"
             profile.sample(machine.reg_read(arm.UC_ARM_REG_SP), address)
             if armed:
                 assert machine.reg_read(arm.UC_ARM_REG_PRIMASK) == 1
@@ -261,7 +267,10 @@ def verify_maintenance(image, linked, profile, siblings):
                     assert window <= address < window + size
                 # One pulse per 128 instructions, accelerated to one per
                 # instruction during terminal waits. No wall-time inference.
-                clock += 128 if in_fault or address == linked["await_watchdog"] or polls > 8 else 1
+                accelerated = in_fault or address == linked["await_watchdog"] or polls > 8
+                if trace and accelerated:
+                    trace.watchdog_units += 128
+                clock += 128 if accelerated else 1
                 if clock >= 128 * (65536 if configured else 16384):
                     expired = True
                     machine.emu_stop()
@@ -317,6 +326,8 @@ def verify_maintenance(image, linked, profile, siblings):
                         duration = 550000 if fault == "erase-timeout" else 500000
                     else:
                         duration = 250 if fault == "write-timeout" else 200
+                    if trace:
+                        trace.delay_us += duration // 2
                     tick = (tick - duration * (mhz // 8) // 2) & 0xFFFFFF
                     clock += 128 * (duration * 60 // 2000)
                 machine.mem_write(TICK, WORD.pack(tick))
@@ -345,6 +356,8 @@ def verify_maintenance(image, linked, profile, siblings):
         def write(machine, access, address, length, value, data):
             nonlocal armed, feeds, clock, requested, completed, offset, last, startup
             nonlocal configured, unlocked, first_key, status, polls, keys
+            if sample:
+                sample.write(address, length, value)
             if NOR <= address < MAILBOX:
                 assert launches and length == 2 and not address % 2 and value != 0xFFFF
                 assert target <= address <= target + PAGE - length
@@ -442,7 +455,14 @@ def verify_maintenance(image, linked, profile, siblings):
         cpu.hook_add(uc.UC_HOOK_MEM_WRITE, write, begin=WDT, end=WDT + 15)
         cpu.hook_add(uc.UC_HOOK_MEM_WRITE, write, begin=BANK, end=BANK + 4095)
         cpu.hook_add(uc.UC_HOOK_MEM_WRITE, write, begin=VTOR, end=AIRCR + 3)
-        cpu.emu_start(linked["mw_store_maintain"] | 1, base, count=4_000_000)
+        if sample:
+            # Never add a broad read hook. Match the original MMIO ranges.
+            sample.execute(cpu, linked["mw_store_maintain"], base, 4_000_000,
+                           (("status", STATUS, 4), ("timer", TICK, 4), ("watchdog", WDT, 16)))
+            sample.finish(cpu, cpu.mem_read(NOR, MAILBOX - NOR),
+                          (requested, expired, launches, feeds, clock, tick, samples, instructions))
+        else:
+            cpu.emu_start(linked["mw_store_maintain"] | 1, base, count=4_000_000)
         if fault == "unlock-fault":
             # Model dispatch through the installed HardFault vector, not
             # hardware fault generation, stacking latency or reset wiring.
@@ -529,6 +549,16 @@ def verify_maintenance(image, linked, profile, siblings):
                 generation = MAX_GENERATION if last_generation else count + 1 + advance
                 assert page == journal_page(kind, generation, boot_id), (command, page[:30])
         return after
+
+    if diagnostics:
+        from profile_trace import paired
+        folder, build, symbols = diagnostics
+        for command, fault, label in ((3, "", "critical"), (4, "", "routine"),
+                                      (4, "program", "watchdog")):
+            def replay(sample, command=command, fault=fault):
+                trial(command, fault, sample=sample)
+
+            paired(folder, build, label, symbols, replay)
 
     trial(3, "wrong-command")
     trial(2, "grant", JOURNAL)

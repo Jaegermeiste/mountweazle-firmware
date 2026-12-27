@@ -22,6 +22,29 @@ def budget(used, capacity):
     return "ok"
 
 
+# Model a basic eight-word frame plus at most one alignment word. No
+# floating-point context, tail chaining or measured silicon latency implied.
+FRAME_BYTES = 8 * 4
+ALIGN_BYTES = 4
+
+
+def interrupt_budget(thread_peak, handlers, *, alignment=ALIGN_BYTES):
+    """First exception stacks on PSP. Nested exceptions stack on MSP."""
+    if alignment not in (0, ALIGN_BYTES) or not handlers:
+        raise ValueError("expected an interrupt and a valid alignment allowance")
+    for used in (thread_peak, *handlers):
+        if type(used) is not int or used < 0 or used % 4:
+            raise ValueError("invalid SP displacement")
+    frame = FRAME_BYTES + alignment
+    thread = thread_peak + frame
+    irq = sum(handlers) + (len(handlers) - 1) * frame
+    if thread > THREAD_BYTES or irq > IRQ_BYTES:
+        raise ValueError("modeled interrupt crosses stack guard")
+    return dict(depth=len(handlers), frame_bytes=frame, thread_bytes=thread, irq_bytes=irq,
+                thread_free=THREAD_BYTES - thread, irq_free=IRQ_BYTES - irq,
+                thread_level=budget(thread, THREAD_BYTES), irq_level=budget(irq, IRQ_BYTES))
+
+
 class Profile:
     """Track live SP decrements. Names describe compiled code, including inlining."""
     def __init__(self, top, listing):
@@ -35,6 +58,7 @@ class Profile:
         self.peaks = {}
         self.instructions = {}
         self.handler_bytes = 0
+        self.handler_calls = 0
         self.begin()
 
     def begin(self):
@@ -78,6 +102,19 @@ class Profile:
                     irq_bytes=IRQ_BYTES, irq_peak=None, entries=self.peaks,
                     emulated_handler_bytes=self.handler_bytes,
                     max_thumb_instructions=self.instructions)
+        if folder := os.getenv("MW_TRACE_REPORT"):
+            peak = max(entry["bytes"] for entry in self.peaks.values())
+            models = []
+            if self.handler_calls:
+                for depth in (1, 2):
+                    models.append(interrupt_budget(peak, [self.handler_bytes] * depth))
+            row = dict(build=build, protocol=protocol, handler_calls=self.handler_calls,
+                       body_bytes=self.handler_bytes if self.handler_calls else None,
+                       thread_peak=peak, target_irq_peak=None, models=models,
+                       irq_limit=IRQ_BYTES, thread_limit=THREAD_BYTES, guard_bytes=GUARD_BYTES)
+            path = Path(folder) / "interrupts"
+            path.mkdir(parents=True, exist_ok=True)
+            (path / f"{build}-{protocol}.json").write_text(json.dumps(row, indent=2) + "\n")
         print("Stack profile", json.dumps(data))
         if folder := os.getenv("MW_STACK_REPORT"):
             path = Path(folder)

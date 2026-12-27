@@ -1,7 +1,7 @@
 name: M0 stock and mixed linkage
 on:
   push:
-    branches: [master, mountweazle-dev]
+    branches: [master, mountweazle-dev, profiler-dev]
   pull_request:
   workflow_dispatch:
 
@@ -66,6 +66,10 @@ jobs:
           emu="$RUNNER_TEMP/m1-emulator"
           bash .github/ci/python.sh "$emu" emulator
           "$emu/bin/python" -B "$probe/test_stack_profile.py"
+          "$emu/bin/python" -B "$probe/test_profile_trace.py"
+          if [[ "$GITHUB_REF_NAME" == profiler-dev || "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            export MW_TRACE_REPORT="$RUNNER_TEMP/m2-traces"
+          fi
           "$emu/bin/python" -B "$probe/test_settings_evidence.py"
           python3 -B mountweazle/probes/usb-pma/test_sram_window.py
           python3 -B mountweazle/probes/usb-pma/test_reset_trace.py
@@ -86,10 +90,14 @@ jobs:
           unicorn=$("$emu" -B -c 'import unicorn; print(unicorn.__version__)')
           rust=$(cd "$probe" && rustc --version)
           gcc=$(arm-none-eabi-gcc -dumpfullversion)
-          workload=$(sha256sum "$probe"/emulate_*.py "$probe"/stack_profile.py "$probe"/probe_window.py | sha256sum | cut -d' ' -f1)
+          workload=$(sha256sum "$probe"/emulate_*.py "$probe"/stack_profile.py "$probe"/probe_window.py \
+            "$probe"/profile_{trace,events}.py | sha256sum | cut -d' ' -f1)
           python3 -B "$probe/profile_report.py" capture "$RUNNER_TEMP/m1-stacks" \
             --revision "$GITHUB_SHA" --workload "$workload" \
             --toolchain "$rust / ARM GCC $gcc / Unicorn $unicorn" > "$RUNNER_TEMP/profile-report.json"
+          if [[ "$GITHUB_REF_NAME" == profiler-dev || "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            python3 -B "$probe/profile_evidence.py" "$RUNNER_TEMP/profile-report.json" "$RUNNER_TEMP/m2-traces"
+          fi
       - name: Retain build evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -99,6 +107,7 @@ jobs:
             ${{ runner.temp }}/m1-thumb.log
             ${{ runner.temp }}/m1-stacks/*.json
             ${{ runner.temp }}/profile-report.json
+            ${{ runner.temp }}/m2-traces/**/*.json
             ${{ runner.temp }}/m0-proof/validation.log
             ${{ runner.temp }}/m0-proof/link.su
             ${{ runner.temp }}/m0-proof/*/*.log
