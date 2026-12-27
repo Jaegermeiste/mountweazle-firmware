@@ -42,12 +42,17 @@ checks without hardware.
 ## Check trace fidelity before interpreting hot paths
 
 M2 [#79](https://github.com/Jaegermeiste/mountweazle-firmware/issues/79)
-lives on `profiler-dev`. Two independent Linux jobs use the same pinned
-Arm tools and source revision. Each has its own 20-minute replay limit.
+lives on `profiler-dev`. The linkage workflow uses the same pinned Arm tools
+and source revision across the jobs.
 
-* `at32f4` runs the full M1 replay with its original assertions and
-  instruction budgets. The `m0-link-evidence` artifact contains all 18
-  stack reports, the matching interrupt models and the comparison report.
+* `arm-replay (prod)` and `arm-replay (debug)` run independently, each
+  with nine cases, a 20-minute replay limit and the original instruction
+  budgets. A failure leaves the other job running. Inspect `m1-arm-prod`
+  or `m1-arm-debug` for logs and available reports, retained for seven days.
+* `at32f4` requires both jobs to succeed. It checks the source revision,
+  toolchain and workload identities, validates all cases and interrupt
+  models, then combines the logs in production/debug order. The existing
+  `m0-link-evidence` artifact contains the full 18-case report and link proof.
 * `profiler` runs in parallel on profiler branch pushes and manual linkage
   runs. It builds the read-only SCSI and shared-store links for each
   build and runs the two USB timelines and six paired journal trials.
@@ -55,7 +60,10 @@ Arm tools and source revision. Each has its own 20-minute replay limit.
   evidence on failure. A successful profiler job alone cannot qualify M1.
 
 For a local replay, use the isolated Unicorn environment from the
-linkage workflow. The trace output directory must be new.
+linkage workflow. By default `--emulate` still runs both builds. Add
+`--arm-build prod` or `--arm-build debug` to reproduce a single matrix
+job. Give each build its own output directories. Only a complete combined
+run qualifies for comparisons. The trace output directory must be new.
 
 ```sh
 probe=mountweazle/probes/journal-sram

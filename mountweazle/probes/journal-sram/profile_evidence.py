@@ -127,8 +127,11 @@ def check_pair(row, build, operation):
 
 
 def check_stacks(report, directory):
+    return check_models(validate(report), directory)
+
+
+def check_models(metrics, directory):
     models = {}
-    metrics = validate(report)
     for case, values in metrics.items():
         irq = read(directory / "interrupts" / f"{case}.json")
         require(case == f"{irq['build']}-{irq['protocol']}", "interrupt workload identity")

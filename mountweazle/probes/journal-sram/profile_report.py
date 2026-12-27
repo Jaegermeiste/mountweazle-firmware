@@ -50,10 +50,14 @@ def validate(report):
             raise ValueError(f"missing {key} identity")
     if not re.fullmatch("[0-9a-f]{40}", report["revision"]):
         raise ValueError("expected a full source commit ID")
-    if set(report["profiles"]) != {f"{b}-{p}" for b, p in CASES}:
+    return validate_profiles(report["profiles"], CASES)
+
+
+def validate_profiles(profiles, cases):
+    if set(profiles) != {f"{b}-{p}" for b, p in cases}:
         raise ValueError("incomplete or unexpected replay matrix")
     rows = {}
-    for case, profile in report["profiles"].items():
+    for case, profile in profiles.items():
         build, protocol = case.split("-", 1)
         if (profile["build"], profile["protocol"]) != (build, protocol):
             raise ValueError(f"misidentified profile {case}")

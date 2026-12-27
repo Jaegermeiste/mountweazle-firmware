@@ -9,7 +9,59 @@ permissions:
   contents: read
 
 jobs:
+  arm-replay:
+    strategy:
+      fail-fast: false
+      matrix:
+        build: [prod, debug]
+    env:
+      ARM_BUILD: ${{ matrix.build }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Prepare isolated build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y srecord
+          bash .github/ci/arm-tools.sh
+          bash .github/ci/python.sh "$RUNNER_TEMP/m1-emulator" emulator
+      - name: Emulate M1 Thumb memory helpers and BOT recovery plans
+        shell: bash
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          probe=mountweazle/probes/journal-sram
+          emu="$RUNNER_TEMP/m1-emulator/bin/python"
+          dest="$RUNNER_TEMP/replay"
+          mkdir "$dest"
+          export MW_IRQ_REPORT="$dest/m1-irq" MW_STACK_REPORT="$dest/m1-stacks"
+          "$emu" -Bu "$probe/probe_window.py" --emulate --arm-build "$ARM_BUILD" 2>&1 | tee "$dest/m1-thumb.log"
+          unicorn=$("$emu" -B -c 'import unicorn; print(unicorn.__version__)')
+          rust=$(cd mountweazle/crates/core && rustc --version)
+          gcc=$(arm-none-eabi-gcc -dumpfullversion)
+          workload=$(sha256sum "$probe"/emulate_*.py "$probe"/stack_profile.py "$probe"/probe_window.py \
+            "$probe"/profile_{trace,events}.py | sha256sum | cut -d' ' -f1)
+          python3 -B "$probe/profile_shards.py" --revision "$GITHUB_SHA" seal "$dest" \
+            --build "$ARM_BUILD" --workload "$workload" \
+            --toolchain "$rust / ARM GCC $gcc / Unicorn $unicorn"
+      - name: Retain per-build replay evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: m1-arm-${{ matrix.build }}
+          path: ${{ runner.temp }}/replay/
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 7
+
   at32f4:
+    needs: arm-replay
+    if: ${{ !cancelled() }}
     permissions:
       contents: read
       actions: read
@@ -42,6 +94,7 @@ jobs:
         working-directory: mountweazle/crates/core
         run: |
           bash ../../../.github/ci/python.sh "$RUNNER_TEMP/format-env" format
+          rustup show active-toolchain
           "$RUNNER_TEMP/format-env/bin/python" -B ../../quality/readability.py
           cargo clippy --frozen --all-targets -- -D warnings
           cargo test --frozen
@@ -53,9 +106,8 @@ jobs:
           rustup show active-toolchain
           shellcheck validate.sh
           MW_FORMAT_PYTHON="$RUNNER_TEMP/format-env/bin/python" bash validate.sh "$RUNNER_TEMP/m0-proof"
-      - name: Emulate M1 Thumb memory helpers and BOT recovery plans
+      - name: Check replay tooling and recovery fixtures
         shell: bash
-        timeout-minutes: 20
         run: |
           set -euo pipefail
           probe=mountweazle/probes/journal-sram
@@ -64,34 +116,26 @@ jobs:
           "$emu/bin/python" -B "$probe/test_stack_profile.py"
           # Keep fast trace unit tests on pull requests where the profiler job is skipped.
           "$emu/bin/python" -B "$probe/test_profile_trace.py"
-          export MW_IRQ_REPORT="$RUNNER_TEMP/m1-irq"
           "$emu/bin/python" -B "$probe/test_settings_evidence.py"
           python3 -B mountweazle/probes/usb-pma/test_sram_window.py
           python3 -B mountweazle/probes/usb-pma/test_reset_trace.py
-          export MW_STACK_REPORT="$RUNNER_TEMP/m1-stacks"
-          "$emu/bin/python" -Bu "$probe/probe_window.py" --emulate 2>&1 | tee "$RUNNER_TEMP/m1-thumb.log"
-          for profile in prod debug; do
-            for protocol in cdc-only scsi ufi scsi-ram diagnostic-ram store-scsi store-ufi store-cdc-only store-full; do
-              test -s "$MW_STACK_REPORT/$profile-$protocol.json"
-            done
-          done
-      - name: Capture comparable host profiles
+          python3 -B "$probe/test_profile_report.py"
+          python3 -B "$probe/test_profile_shards.py"
+      - name: Require both successful builds
+        env:
+          REPLAY_RESULT: ${{ needs.arm-replay.result }}
+        run: test "$REPLAY_RESULT" = success
+      - name: Retrieve separate ARM reports from this run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: m1-arm-*
+          path: ${{ runner.temp }}/arm-results
+      - name: Verify and combine all 18 ARM cases
         shell: bash
         run: |
           set -euo pipefail
-          probe=mountweazle/probes/journal-sram
-          python3 -B "$probe/test_profile_report.py"
-          emu="$RUNNER_TEMP/m1-emulator/bin/python"
-          unicorn=$("$emu" -B -c 'import unicorn; print(unicorn.__version__)')
-          rust=$(cd "$probe" && rustc --version)
-          gcc=$(arm-none-eabi-gcc -dumpfullversion)
-          workload=$(sha256sum "$probe"/emulate_*.py "$probe"/stack_profile.py "$probe"/probe_window.py \
-            "$probe"/profile_{trace,events}.py | sha256sum | cut -d' ' -f1)
-          python3 -B "$probe/profile_report.py" capture "$RUNNER_TEMP/m1-stacks" \
-            --revision "$GITHUB_SHA" --workload "$workload" \
-            --toolchain "$rust / ARM GCC $gcc / Unicorn $unicorn" > "$RUNNER_TEMP/profile-report.json"
-          python3 -B "$probe/profile_evidence.py" --stacks-only \
-            "$RUNNER_TEMP/profile-report.json" "$RUNNER_TEMP/m1-irq"
+          python3 -B mountweazle/probes/journal-sram/profile_shards.py --revision "$GITHUB_SHA" \
+            combine "$RUNNER_TEMP/arm-results" "$RUNNER_TEMP"
       - name: Compare with the exact parent replay
         if: github.event_name == 'push' && github.ref == 'refs/heads/profiler-dev'
         shell: bash

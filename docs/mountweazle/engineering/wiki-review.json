@@ -1,12 +1,12 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-27 · #52 reviewed #79 offline visualizations, CI comparisons and emulator diagnostics. Developer evidence only. No change to user-facing operation.",
+  "review": "2026-12-27 · #52 reviewed separate production and debug ARM replay jobs under #79. Developer evidence only. No change to user-facing operation.",
   "reviewed": {
     "artwork": "bda08df1d435747f2b2635a0729b49d41055b45b0c28782e94e590afa62bd848",
     "engineering": "fc86eb5ea19295927d286953be5ca72df1b05e6f825a36e2ecb21e0e28ea6d0a",
     "firmware": "25b1e05909b8935b3c815b738e50537ded0a9dffd028e0649422e3c332fd3eb3",
     "project and support": "8e24b53c2d5697062bad4a3f904adc2f568e03baed5efad50798df6e45d7c149",
-    "tools and delivery": "fd0d10f5bf7324ffc4533d1a8df0cfe3593e7664217c57c94d6e059c499933d4",
+    "tools and delivery": "dcba9618e2b3afe55f0232d2b10dea9d3b6077a8f5de1ca95e46aa2534005b3a",
     "wiki": "ded6bc0a3078acd653a69e6ec1d8bc2c94809805"
   },
   "media": {

@@ -567,7 +567,11 @@ if __name__ == "__main__":
                       help="run just the USB and paired maintenance traces for both builds")
     mode.add_argument("--emulate", action="store_true",
                         help="compare sizes and execute the compact Thumb link in Unicorn")
+    parser.add_argument("--arm-build", choices=("prod", "debug"),
+                        help="restrict --emulate to one build (default: both)")
     args = parser.parse_args()
+    if args.arm_build and not args.emulate:
+        parser.error("--arm-build requires --emulate")
     if not __debug__:
         parser.error("link and emulation checks require enabled assertions")
     if args.profile_only:
@@ -601,6 +605,7 @@ if __name__ == "__main__":
             HERE / "upper_adapter_test.c", "-o", root / "upper-adapter")
         run(root / "upper-adapter")
         compile_control(root, root, host=True)
-        for profile in ("prod", "debug"):
+        builds = (args.arm_build,) if args.arm_build else ("prod", "debug")
+        for profile in builds:
             build(root, profile, args.compare_size or args.emulate or bool(args.profile_only),
                   args.emulate, args.profile_only)
