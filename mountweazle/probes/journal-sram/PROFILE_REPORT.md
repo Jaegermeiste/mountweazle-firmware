@@ -536,10 +536,7 @@ flash times and watchdog waits agreed between backends.
 | Watchdog | 2,832,925 | 493,385 | 82.58% | 85 |
 
 Extending acceleration to incremental updates increased the previous
-image by 24 bytes in a separate comparison. Before supported-build
-adoption, verify short inputs and one-, two- and three-byte tails on
-silicon. The earlier batch used software tails. Its cycle counts apply
-only to that batch.
+image by 24 bytes in a separate comparison. The earlier batch used software tails. Its cycle counts apply only to that batch.
 
 Private awake image identities for comparison only. These hashes grant
 no permission to load an image.
@@ -554,3 +551,40 @@ no permission to load an image.
 | irq | 1124 | `c3960843212073aa262b5aa428600877846f94fa2b2d440cdac37375ebf0baa1` |
 | stacking | 1112 | `2708918bb5a0a6858ad18a4ef0fcb9ff46a67c64df3c3eeddaf9b8aff067c696` |
 | nmi | 928 | `778ce21e7c4eb89a22c7f5dd203b8ea9e184347502cc7bba91dcdf70832455ee` |
+
+### #93 · short inputs on GW V4.1 · 2026-12-29
+
+The private 2,040-byte SRAM fixture used the CRC implementation at
+`44fb32e` on mask code 2. The awake timing loop ran one pass over
+0–7 and 64–67 bytes, offsets 0–3, software first and hardware first.
+The deterministic input followed the existing timing pattern. All
+96 pairs agreed with host zlib. The exact image in emulation issued
+544 word writes, 144 byte writes and 96 CRC result reads.
+
+Net median cycles across eight observations per length, subtracting
+17 cycles per sample. The software column uses the compact bitwise
+fallback. The previous batch measured a lookup table.
+
+| Bytes | Software | Peripheral |
+| ---: | ---: | ---: |
+| 0 | 28 | 148 |
+| 1 | 246 | 169 |
+| 2 | 464 | 190 |
+| 3 | 682 | 211 |
+| 4 | 900 | 172.5 |
+| 5 | 1118 | 193.5 |
+| 6 | 1336 | 214.5 |
+| 7 | 1554 | 235.5 |
+| 64 | 13980 | 540 |
+| 65 | 14198 | 561 |
+| 66 | 14416 | 582 |
+| 67 | 14634 | 603 |
+
+The peripheral won all 88 nonempty comparisons. Empty input pays the
+setup cost. Dispatch stays independent of length. Image readback,
+guards, clock and debug restoration passed. Full 256 KiB comparisons
+against both archived stock reads passed before launch and after reset.
+No flash or option writes. Supported-build integration remains open.
+
+Private timing image SHA-256
+`d88563adf1c896fbe307528f8b03dc2630c0ea206ae1a876de66eda2006e1911`.

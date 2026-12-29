@@ -1,12 +1,12 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-29 · #52 reviewed SRAM bench evidence and #89/#93 private CRC implementation and replay defaults. No supported user-facing behavior, configuration or guide change.",
+  "review": "2026-12-29 · #52 reviewed #93 short-input CRC timing evidence. Private bench report only, no guide change.",
   "reviewed": {
     "artwork": "bda08df1d435747f2b2635a0729b49d41055b45b0c28782e94e590afa62bd848",
     "engineering": "fc86eb5ea19295927d286953be5ca72df1b05e6f825a36e2ecb21e0e28ea6d0a",
     "firmware": "e54bf7e41559f8d63f0f58717fb98d94028e3d5ec8bde7772c41ab3da556c63f",
     "project and support": "8e24b53c2d5697062bad4a3f904adc2f568e03baed5efad50798df6e45d7c149",
-    "tools and delivery": "355937b8cd4ed7feeaae312e21e386f87cc3852ec7942f173b26dfeef06f0326",
+    "tools and delivery": "7dc7b69e1def338d49ce6557af5f38fc6bf44957b8ab8c23c56736e2e6fab56e",
     "wiki": "ded6bc0a3078acd653a69e6ec1d8bc2c94809805"
   },
   "media": {
