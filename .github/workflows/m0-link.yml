@@ -1,7 +1,7 @@
 name: M0 stock and mixed linkage
 on:
   push:
-    branches: [master, mountweazle-dev]
+    branches: [master, mountweazle-dev, profiler-dev]
   pull_request:
   workflow_dispatch:
 
@@ -9,7 +9,62 @@ permissions:
   contents: read
 
 jobs:
+  arm-replay:
+    strategy:
+      fail-fast: false
+      matrix:
+        build: [prod, debug]
+    env:
+      ARM_BUILD: ${{ matrix.build }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Prepare isolated build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y srecord
+          bash .github/ci/arm-tools.sh
+          bash .github/ci/python.sh "$RUNNER_TEMP/m1-emulator" emulator
+      - name: Emulate M1 Thumb memory helpers and BOT recovery plans
+        shell: bash
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          probe=mountweazle/probes/journal-sram
+          emu="$RUNNER_TEMP/m1-emulator/bin/python"
+          dest="$RUNNER_TEMP/replay"
+          mkdir "$dest"
+          export MW_IRQ_REPORT="$dest/m1-irq" MW_STACK_REPORT="$dest/m1-stacks"
+          "$emu" -Bu "$probe/probe_window.py" --emulate --arm-build "$ARM_BUILD" 2>&1 | tee "$dest/m1-thumb.log"
+          unicorn=$("$emu" -B -c 'import unicorn; print(unicorn.__version__)')
+          rust=$(cd mountweazle/crates/core && rustc --version)
+          gcc=$(arm-none-eabi-gcc -dumpfullversion)
+          workload=$(sha256sum "$probe"/emulate_*.py "$probe"/stack_profile.py "$probe"/probe_window.py \
+            "$probe"/profile_{trace,events}.py | sha256sum | cut -d' ' -f1)
+          python3 -B "$probe/profile_shards.py" --revision "$GITHUB_SHA" seal "$dest" \
+            --build "$ARM_BUILD" --workload "$workload" \
+            --toolchain "$rust / ARM GCC $gcc / Unicorn $unicorn"
+      - name: Retain per-build replay evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: m1-arm-${{ matrix.build }}
+          path: ${{ runner.temp }}/replay/
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 7
+
   at32f4:
+    needs: arm-replay
+    if: ${{ !cancelled() }}
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -22,14 +77,7 @@ jobs:
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y srecord clang-format clang-tidy clang cppcheck shellcheck
-          bash .github/ci/python.sh "$RUNNER_TEMP/m0-venv" firmware
-          cd "$RUNNER_TEMP"
-          arm="arm-gnu-toolchain-14.2.rel1-x86_64-arm-none-eabi"
-          curl -fsSLO "https://developer.arm.com/-/media/Files/downloads/gnu/14.2.rel1/binrel/$arm.tar.xz"
-          echo "62a63b981fe391a9cbad7ef51b17e49aeaa3e7b0d029b36ca1e9c3b2a9b78823  $arm.tar.xz" | sha256sum -c -
-          tar -xf "$arm.tar.xz"
-          echo "$RUNNER_TEMP/$arm/bin" >> "$GITHUB_PATH"
-          echo "$RUNNER_TEMP/m0-venv/bin" >> "$GITHUB_PATH"
+          bash .github/ci/arm-tools.sh
       - name: Verify host recovery policy and interrupted persistence
         working-directory: docs/mountweazle/engineering
         shell: bash
@@ -48,36 +96,63 @@ jobs:
         working-directory: mountweazle/crates/core
         run: |
           bash ../../../.github/ci/python.sh "$RUNNER_TEMP/format-env" format
+          rustup show active-toolchain
           "$RUNNER_TEMP/format-env/bin/python" -B ../../quality/readability.py
           cargo clippy --frozen --all-targets -- -D warnings
           cargo test --frozen
           cargo test --frozen --release
           cargo build --frozen --release --target thumbv7em-none-eabi
+          cargo build --frozen --release --target thumbv7em-none-eabi --features at32f403a
       - name: Verify the pinned baseline and link-only proof
         run: |
           cd mountweazle/probes/m0-link
           rustup show active-toolchain
           shellcheck validate.sh
           MW_FORMAT_PYTHON="$RUNNER_TEMP/format-env/bin/python" bash validate.sh "$RUNNER_TEMP/m0-proof"
-      - name: Emulate M1 Thumb memory helpers and BOT recovery plans
+      - name: Check replay tooling and recovery fixtures
         shell: bash
-        timeout-minutes: 20
         run: |
           set -euo pipefail
           probe=mountweazle/probes/journal-sram
           emu="$RUNNER_TEMP/m1-emulator"
           bash .github/ci/python.sh "$emu" emulator
           "$emu/bin/python" -B "$probe/test_stack_profile.py"
+          "$emu/bin/python" -B "$probe/test_arm_crc.py"
+          "$emu/bin/python" -B "$probe/test_cpu_probe.py"
+          # Keep fast trace unit tests on pull requests where the profiler job is skipped.
+          "$emu/bin/python" -B "$probe/test_profile_trace.py"
           "$emu/bin/python" -B "$probe/test_settings_evidence.py"
           python3 -B mountweazle/probes/usb-pma/test_sram_window.py
           python3 -B mountweazle/probes/usb-pma/test_reset_trace.py
-          export MW_STACK_REPORT="$RUNNER_TEMP/m1-stacks"
-          "$emu/bin/python" -Bu "$probe/probe_window.py" --emulate 2>&1 | tee "$RUNNER_TEMP/m1-thumb.log"
-          for profile in prod debug; do
-            for protocol in cdc-only scsi ufi scsi-ram diagnostic-ram store-scsi store-ufi store-cdc-only store-full; do
-              test -s "$MW_STACK_REPORT/$profile-$protocol.json"
-            done
-          done
+          python3 -B "$probe/test_profile_report.py"
+          python3 -B "$probe/test_profile_shards.py"
+      - name: Require both successful builds
+        env:
+          REPLAY_RESULT: ${{ needs.arm-replay.result }}
+        run: test "$REPLAY_RESULT" = success
+      - name: Retrieve separate ARM reports from this run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: m1-arm-*
+          path: ${{ runner.temp }}/arm-results
+      - name: Verify and combine all 18 ARM cases
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B mountweazle/probes/journal-sram/profile_shards.py --revision "$GITHUB_SHA" \
+            combine "$RUNNER_TEMP/arm-results" "$RUNNER_TEMP"
+      - name: Compare with the exact parent replay
+        if: github.event_name == 'push' && github.ref == 'refs/heads/profiler-dev'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          parent=$(git rev-parse HEAD^1)
+          python3 -B mountweazle/probes/journal-sram/profile_regression.py \
+            "$RUNNER_TEMP/profile-report.json" --parent "$parent" --revision "$GITHUB_SHA" \
+            --repository "$GITHUB_REPOSITORY" --branch "$GITHUB_REF_NAME" \
+            --output "$RUNNER_TEMP/profile-delta.json" >> "$GITHUB_STEP_SUMMARY"
       - name: Retain build evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -86,11 +161,53 @@ jobs:
           path: |
             ${{ runner.temp }}/m1-thumb.log
             ${{ runner.temp }}/m1-stacks/*.json
+            ${{ runner.temp }}/profile-report.json
+            ${{ runner.temp }}/profile-delta.json
+            ${{ runner.temp }}/m1-irq/interrupts/*.json
             ${{ runner.temp }}/m0-proof/validation.log
             ${{ runner.temp }}/m0-proof/link.su
             ${{ runner.temp }}/m0-proof/*/*.log
             ${{ runner.temp }}/m0-proof/*/*.map
             ${{ runner.temp }}/m0-proof/*/*.txt
+
+  profiler:
+    if: github.ref == 'refs/heads/profiler-dev' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Prepare isolated profiler tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y srecord
+          bash .github/ci/arm-tools.sh
+          bash .github/ci/python.sh "$RUNNER_TEMP/profiler-env" emulator
+      - name: Verify USB timelines and paired Thumb traces
+        shell: bash
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          probe=mountweazle/probes/journal-sram
+          python="$RUNNER_TEMP/profiler-env/bin/python"
+          traces="$RUNNER_TEMP/m2-traces"
+          "$python" -Bu "$probe/probe_window.py" --profile-only "$traces" 2>&1 | tee "$RUNNER_TEMP/profiler.log"
+          "$python" -B "$probe/profile_evidence.py" --traces-only "$traces"
+          "$python" -B "$probe/profile_hook_check.py" > "$RUNNER_TEMP/hook-check.json"
+          "$python" -B "$probe/profile_view.py" "$traces" "$RUNNER_TEMP/replay.html"
+      - name: Retain profiler evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: profiler-evidence
+          path: |
+            ${{ runner.temp }}/profiler.log
+            ${{ runner.temp }}/hook-check.json
+            ${{ runner.temp }}/replay.html
+            ${{ runner.temp }}/m2-traces/*.json
 
   m1-diagnostic-volume:
     if: github.event_name != 'push'

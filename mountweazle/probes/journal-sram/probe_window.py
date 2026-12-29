@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Build two disposable stock ELFs with a flash-loaded IRQ19 journal window."""
 import argparse
+import json
 from pathlib import Path
 import re
 import shutil
@@ -133,7 +134,30 @@ def compile_control(root, app, host):
         print(run(bridge))
 
 
-def measure_services(root, app, make, profile, compare, emulate):
+def sized_core(crate, opt, *, hardware_crc=False):
+    features = ["--features", "at32f403a"] if hardware_crc else []
+    report = run("env", "CARGO_PROFILE_RELEASE_OPT_LEVEL=z", "CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1",
+                 "RUSTFLAGS=-Cembed-bitcode=yes -Cpanic=abort -Dwarnings", "cargo", "build", "--frozen",
+                 "--target", "thumbv7em-none-eabi", "--release", "--target-dir", opt,
+                 "--message-format=json-render-diagnostics", *features, cwd=crate)
+    if hardware_crc:
+        # The final C/Rust link invokes rustc directly. Ask Cargo for the exact
+        # adapter artifact instead of relying on its internal directory layout.
+        messages = map(json.loads, report.splitlines())
+        adapter, = (Path(filename) for msg in messages if msg["reason"] == "compiler-artifact"
+                    and msg["target"]["name"] == "at32_crc" for filename in msg["filenames"]
+                    if filename.endswith(".rlib"))
+        shutil.copyfile(adapter, opt / "thumbv7em-none-eabi/release/libat32_crc.rlib")
+
+
+def crc_core(root, crate):
+    """Build the board configuration in a directory separate from the portable controls."""
+    output = root / "crc-core"
+    sized_core(crate, output, hardware_crc=True)
+    return output
+
+
+def measure_services(root, app, make, profile, compare, emulate, traces, hardware_crc):
     # Retain operational paths without inventing an MCU flash backend or
     # enabling a new personality. Reserve simultaneous state in the same ELF.
     crate = REPO / "mountweazle/crates/core"
@@ -192,9 +216,7 @@ def measure_services(root, app, make, profile, compare, emulate):
     # Optimize the transitive library too. Preserve all operational roots,
     # the stock code, the physical update guard and the SRAM reservation.
     opt = root / "sized-core"
-    run("env", "CARGO_PROFILE_RELEASE_OPT_LEVEL=z", "CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1",
-        "RUSTFLAGS=-Cembed-bitcode=yes -Cpanic=abort", "cargo", "build", "--frozen",
-        "--target", "thumbv7em-none-eabi", "--release", "--target-dir", opt, cwd=crate)
+    sized_core(crate, opt)
     variants = [("z", None)]
     if compare:
         helpers = app / "compact_memory.o"
@@ -241,7 +263,7 @@ def measure_services(root, app, make, profile, compare, emulate):
         link_services(app, extra, profile, roots + ("device_recovery", "validation"),
                       accounted, upper, opt, "s", helpers)
 
-        if emulate:
+        if emulate or traces:
             # All stock checks above keep the original 48 KiB guard. Measure
             # the added panic paths only in a separate growth-envelope link.
             from emulate_services import verify_crash
@@ -259,8 +281,9 @@ def measure_services(root, app, make, profile, compare, emulate):
             extra[-1] += " -Wl,-u,mw_measure_crash,-u,mw_crash_report,-u,mw_crash_cold,-u,mw_measure_archive,-u,mw_measure_telemetry"
             link_services(app, extra, profile, roots + ("device_recovery", "validation", "crash", "archive", "telemetry"),
                           accounted, upper, opt, "s", helpers)
-            verify_crash(app, symbols(app / "services.elf"), APP_BASE, GROWTH_BYTES,
-                         SRAM_BASE, STATIC_BYTES, footprint)
+            if emulate:
+                verify_crash(app, symbols(app / "services.elf"), APP_BASE, GROWTH_BYTES,
+                             SRAM_BASE, STATIC_BYTES, footprint)
             # Compare against the same growth image, replacing only the
             # shared transport reservation. Retain both code paths for sizing.
             from emulate_split import verify_split
@@ -271,8 +294,13 @@ def measure_services(root, app, make, profile, compare, emulate):
                                    "archive", "telemetry", "split")
             script = app / "services.ld"
             template = script.read_text()
+            if hardware_crc:
+                opt = crc_core(root / profile, crate)
+                extra[-1] += " -Wl,--defsym=mw_crc_model=1"
             for writable, diagnostic_ram, store in ((False, False, False), (True, False, False),
                                                     (True, True, False), (False, False, True)):
+                if traces and writable:
+                    continue
                 if store:
                     build_busy = make.copy()
                     build_busy[build_busy.index("window.elf")] = "busy.o"
@@ -282,7 +310,8 @@ def measure_services(root, app, make, profile, compare, emulate):
                 link_services(app, extra, profile, split_roots, accounted, upper, opt, "s",
                               helpers, writable=writable, diagnostic_ram=diagnostic_ram, store=store)
                 verify_split(profile, app, symbols(app / "services.elf"), APP_BASE, GROWTH_BYTES,
-                             SRAM_BASE, STATIC_BYTES, writable=writable, diagnostic_ram=diagnostic_ram)
+                             SRAM_BASE, STATIC_BYTES, writable=writable, diagnostic_ram=diagnostic_ram,
+                             traces_only=traces)
 
 
 def link_services(app, extra, profile, roots, accounted, upper, opt, level, helpers, *, writable=False, diagnostic_ram=False, store=False):
@@ -296,9 +325,10 @@ def link_services(app, extra, profile, roots, accounted, upper, opt, level, help
         options.extend(["--cfg", "crash_probe", "--remap-path-prefix", f"{REPO}=."])
         capacity = GROWTH_BYTES
     if "split" in roots:
-        options.extend(["--cfg", "split_probe"])
+        options.extend(["--cfg", "split_probe", f"-Ldependency={opt}/thumbv7em-none-eabi/release"])
     if store:
         options.extend(["--cfg", "split_store"])
+
     if writable:
         assert "split" in roots
         options.extend(["--cfg", "split_ram"])
@@ -426,6 +456,8 @@ ASSERT(_thread_stacktop == _sbss, "stack painting overlaps BSS")
     assert APP_BASE < end <= limit
     if helpers:
         listing = run("arm-none-eabi-nm", "-C", app / "services.elf")
+        if ("at32_crc::compute" in listing) != ("mw_crc_model" in measured):
+            raise ValueError("linked CRC implementation disagrees with the requested board configuration")
         if "compiler_builtins::mem::" in listing:
             raise ValueError("duplicate Rust memory helper retained")
         for name in ("memset", "memcpy", "memmove", "memclr"):
@@ -438,7 +470,7 @@ ASSERT(_thread_stacktop == _sbss, "stack painting overlaps BSS")
           f"lower state {accounted}; upper storage {upper}; flash headroom {limit-end}")
 
 
-def build(root, profile, compare, emulate):
+def build(root, profile, compare, emulate, traces, hardware_crc):
     run("make", "-s", "-j4", profile + "-at32f4", cwd=root)
     app = root / "out/at32f4" / profile / "greaseweazle"
     baseline = symbols(app / "target.elf")
@@ -516,7 +548,7 @@ def build(root, profile, compare, emulate):
         try:
             floppy.write_text(guarded + "\n" + (HERE / "upper.c").read_text())
             run(*compile_floppy, cwd=app)
-            measure_services(root, app, make, profile, compare, emulate)
+            measure_services(root, app, make, profile, compare, emulate, traces, hardware_crc)
         finally:
             floppy.write_text(stock_floppy)
             run(*compile_floppy, cwd=app)
@@ -558,11 +590,25 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--compare-size", action="store_true",
                         help="also measure size tuning and isolated Arm memory helpers")
-    parser.add_argument("--emulate", action="store_true",
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--profile-only", type=Path, metavar="NEW_DIRECTORY",
+                      help="run just the USB and paired maintenance traces for both builds")
+    mode.add_argument("--emulate", action="store_true",
                         help="compare sizes and execute the compact Thumb link in Unicorn")
+    parser.add_argument("--arm-build", choices=("prod", "debug"),
+                        help="restrict --emulate to one build (default: both)")
+    parser.add_argument("--hardware-crc", action=argparse.BooleanOptionalAction,
+                        help="use AT32F403A CRC in split foreground builds (default on)")
     args = parser.parse_args()
+    if args.hardware_crc is not None and not (args.emulate or args.profile_only):
+        parser.error("--hardware-crc requires --emulate or --profile-only")
+    if args.arm_build and not args.emulate:
+        parser.error("--arm-build requires --emulate")
     if not __debug__:
         parser.error("link and emulation checks require enabled assertions")
+    if args.profile_only:
+        args.profile_only = args.profile_only.resolve()
+        args.profile_only.mkdir(parents=True, exist_ok=False)
     with tempfile.TemporaryDirectory() as work:
         root = Path(work)
         if args.compare_size:
@@ -591,5 +637,7 @@ if __name__ == "__main__":
             HERE / "upper_adapter_test.c", "-o", root / "upper-adapter")
         run(root / "upper-adapter")
         compile_control(root, root, host=True)
-        for profile in ("prod", "debug"):
-            build(root, profile, args.compare_size or args.emulate, args.emulate)
+        builds = (args.arm_build,) if args.arm_build else ("prod", "debug")
+        for profile in builds:
+            build(root, profile, args.compare_size or args.emulate or bool(args.profile_only),
+                  args.emulate, args.profile_only, args.hardware_crc is not False)

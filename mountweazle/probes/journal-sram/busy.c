@@ -41,11 +41,21 @@ enum outcome {
 
 #define WINDOW __attribute__((section(".journal_window"), __noinline__))
 
+// RM 2.06 §3.7, §4.3.3. The isolated boot owner must supply an already
+// settled monitor. Highest threshold for simulation only. Never enable
+// monitoring and assume a good sample in the same admission call.
+enum { pvm_enabled_high = 0xf0, pvm_low = 1u << 2, clock_failed = 1u << 7 };
+
 // Volatile reads at planning, claim and every controller unlock.
-static inline __attribute__((__always_inline__)) unsigned int clocks_quiet(void)
+static inline __attribute__((__always_inline__)) unsigned int maintenance_ready(void)
 {
+    uint32_t clocks = rcc->apb1enr;
+
     return !(rcc->ahbenr & (RCC_AHBENR_DMA1EN | RCC_AHBENR_DMA2EN))
-        && !(rcc->apb1enr & RCC_APB1ENR_USBEN);
+        && (clocks & (RCC_APB1ENR_USBEN | RCC_APB1ENR_PWREN)) == RCC_APB1ENR_PWREN
+        && !(rcc->cir & clock_failed)
+        && (pwr->cr & pvm_enabled_high) == pvm_enabled_high
+        && !(pwr->csr & pvm_low);
 }
 
 // Both callers enter masked. Only the single-operation control restores
@@ -54,7 +64,7 @@ static WINDOW unsigned int claim(uint32_t grant)
 {
     if ((grant != (quiet | settings) && grant != (quiet | journal))
         || claimed || (rcc->csr & WATCHDOG_FLAGS)
-        || !clocks_quiet()
+        || !maintenance_ready()
         || iwdg->sr || iwdg->pr || iwdg->rlr != max_count) {
         return rejected;
     }
@@ -241,7 +251,7 @@ static WINDOW unsigned int ready_to_plan(void)
         && (SYSCLK_MHZ == 144 || SYSCLK_MHZ == 216)
         && (stk->ctrl & (STK_CTRL_CLKSOURCE | STK_CTRL_ENABLE)) == STK_CTRL_ENABLE
         && stk->load == STK_MASK && BANK->cr == FLASH_CR_LOCK && !BANK->sr
-        && clocks_quiet()
+        && maintenance_ready()
         && !iwdg->sr && !iwdg->pr && iwdg->rlr == max_count;
 }
 
@@ -373,7 +383,7 @@ WINDOW void mw_maintenance_issue(volatile uint8_t *bytes,
 
     ticks      = stk_us(erase ? erase_us : program_us);
     // A grant cannot guarantee that the gates stayed off between pulses.
-    if (!clocks_quiet())
+    if (!maintenance_ready())
         await_watchdog();
 
     BANK->keyr = FLASH_UNLOCK_KEY1;

@@ -9,6 +9,12 @@ publish = false
 # Extra read-only synthetic geometries are for private ARM probes and host tests.
 geometry-probes = []
 
+# Explicit board selection. A generic Thumb build cannot assume an AT32 memory map.
+at32f403a = ["dep:at32-crc"]
+
+[target.thumbv7em-none-eabi.dependencies]
+at32-crc = { path = "../at32-crc", optional = true }
+
 [lints.clippy]
 min_ident_chars = "warn"
 

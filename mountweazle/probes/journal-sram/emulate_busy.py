@@ -13,10 +13,20 @@ BUSY, PROGRAM, PROTECT, DONE = 1, 4, 16, 32
 REJECT, TIMEOUT, ERROR, INCOMPLETE = 1, 2, 4, 8
 
 
+PWC, MONITOR, CLKINT = 0x40007000, 0x40007004, 0x40021008
+PWC_CLOCK = 1 << 28
+
+
 RESET, AHB, APB = 0x40021024, 0x40021014, 0x4002101C
 WDT, DIV, RELOAD, UPDATE = 0x40003000, 0x40003004, 0x40003008, 0x4000300C
 WDT_RESET = 1 << 29
 SETTINGS, JOURNAL = 15, 23
+
+
+def supply(cpu):
+    cpu.mem_map(PWC, 4096)
+    cpu.mem_write(APB, struct.pack("<I", PWC_CLOCK))
+    cpu.mem_write(PWC, struct.pack("<I", 0xf0))
 
 
 def verify_busy(blob, symbols):
@@ -35,6 +45,7 @@ def verify_busy(blob, symbols):
         cpu.mem_map(VTOR & ~4095, 4096)
         cpu.mem_map(RESET & ~4095, 4096)
         cpu.mem_map(WDT, 4096)
+        supply(cpu)
         cpu.mem_write(RELOAD, struct.pack("<I", 4095))
         if override:
             address, value = override
@@ -105,7 +116,7 @@ def verify_busy(blob, symbols):
             nonlocal observed, last, first
             if SRAM <= address < SRAM + 32768:
                 return
-            if address in (RESET, AHB, APB, DIV, RELOAD, UPDATE, VTOR):
+            if address in (RESET, AHB, APB, DIV, RELOAD, UPDATE, VTOR, PWC, MONITOR, CLKINT):
                 assert size == 4 and uc.reg_read(UC_ARM_REG_PRIMASK) == 1
                 return
             protected()
@@ -166,7 +177,8 @@ def verify_busy(blob, symbols):
                 trial(mask, [], REJECT, grant=grant, denied=True)
         trial(mask, [], REJECT, grant=0x8000000F, denied=True)
         for register in ((RESET, WDT_RESET), (RESET, 1 << 30), (AHB, 1), (AHB, 2),
-                         (APB, 1 << 23), (DIV, 1), (RELOAD, 4094), (UPDATE, 1), (UPDATE, 2)):
+                         (APB, PWC_CLOCK | (1 << 23)), (PWC, 0), (PWC, 0xd0),
+                         (APB, 0), (MONITOR, 4), (CLKINT, 128), (DIV, 1), (RELOAD, 4094), (UPDATE, 1), (UPDATE, 2)):
             trial(mask, [], REJECT, override=register, denied=True)
         trial(mask, [(DONE, 1)], 0, grant=JOURNAL)
         trial(mask, [], REJECT, ticks=0)

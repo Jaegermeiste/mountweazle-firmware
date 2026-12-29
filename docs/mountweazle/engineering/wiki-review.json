@@ -1,12 +1,12 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-27 · #69 and #70 reviewed the settings walkthrough regression. Host-only interruption coverage. No new supported user operation.",
+  "review": "2026-12-29 · #52 Reviewed profiler integration, supply checks, hardware CRC, private maintenance controls and SRAM bench evidence. No changes to user procedures or storage formats.",
   "reviewed": {
     "artwork": "bda08df1d435747f2b2635a0729b49d41055b45b0c28782e94e590afa62bd848",
-    "engineering": "877f2d9397be671e31328554792be8ff29084f8fe47e28f6bc0fb9ae761e7fd7",
-    "firmware": "25b1e05909b8935b3c815b738e50537ded0a9dffd028e0649422e3c332fd3eb3",
+    "engineering": "fc66154150729fc3e9167d4c718098eab443efd761bb42ec4dd496eae152ada8",
+    "firmware": "00027d81ba7e5e999d5ed32f9324091c158b89c2d78c352b17cf6d651b8edc0d",
     "project and support": "8e24b53c2d5697062bad4a3f904adc2f568e03baed5efad50798df6e45d7c149",
-    "tools and delivery": "c280ba8a7a6b6f92aa452664669f118bf132a4f40d0ed7afa7fe0b7028622634",
+    "tools and delivery": "a7763062845f809dcba57965230663bb1503468ec8cbadbf101f290b36492671",
     "wiki": "ded6bc0a3078acd653a69e6ec1d8bc2c94809805"
   },
   "media": {
