@@ -279,9 +279,10 @@ between builds.
 
 ### AT32F403A CRC comparison · #79 and #82
 
-The private shared-store link accepts `--hardware-crc` with either
-`--emulate` or `--profile-only`. The default replay, stock firmware and
-ordinary Cargo builds keep the software checksum. Use separate output
+The private shared-store replay uses the AT32 model by default with
+`--emulate` and `--profile-only`. Use `--no-hardware-crc` to rebuild
+with the software reference. Stock firmware and ordinary Cargo builds
+remain unchanged. Use separate output
 directories and identify the CRC backend when naming a workload. A change
 of backend is an intentional experiment, so keep it out of automatic
 like-for-like regression comparisons.
@@ -290,7 +291,7 @@ like-for-like regression comparisons.
 probe=mountweazle/probes/journal-sram
 out=$(mktemp -d)
 "$emu/bin/python" -B "$probe/test_arm_crc.py"
-"$emu/bin/python" -Bu "$probe/probe_window.py" --profile-only "$out/software"
+"$emu/bin/python" -Bu "$probe/probe_window.py" --profile-only "$out/software" --no-hardware-crc
 "$emu/bin/python" -Bu "$probe/probe_window.py" --profile-only "$out/peripheral" --hardware-crc
 MW_STACK_REPORT="$out/stacks" MW_IRQ_REPORT="$out/irq" \
     "$emu/bin/python" -Bu "$probe/probe_window.py" --emulate --hardware-crc
@@ -302,22 +303,27 @@ the flash sector checker. The local manual and ES0002 2.0.17 B/C hashes
 matched the reference manifest. The errata's SPI CRC discussion concerns
 a different block.
 
-For whole checksums of at least 64 bytes, the foreground enables the
-CRC clock, resets the unit with the ISO-HDLC polynomial and all-ones
-seed, and reverses each little-endian word with RBIT. It reverses the
-remainder, restores the clock, processes zero to three trailing bytes in
-software and applies the original final complement. No padding enters
-the checksum. The 64-byte cutoff is provisional. Small inputs, exception
-handlers, incremental crash records and an already enabled CRC clock
-use software. The image requires one privileged foreground owner of
+For every whole checksum, including empty and unaligned slices,
+`record::checksum` attempts the peripheral. This covers settings, backups
+and journal records. The foreground enables the clock, sets the ISO-HDLC
+polynomial and all-ones seed, and reverses each little-endian word with
+RBIT. Zero to three trailing bytes go through byte writes to DATA in
+address order, each bit-reversed (RM §10.3). The caller complements the
+reversed result after clock release. No padding enters the checksum.
+
+Exception context, a busy clock or a failed enable readback selects a
+table-free software loop. Incremental CRC in retained crash handling,
+diagnostic GPT assembly and status submission uses that loop directly.
+Crash capture can interrupt an active checksum without disturbing it.
+The image requires one privileged foreground owner of
 CRC and AHB clock changes. Revisit that assumption before adding other
 clock writers. This adapter is outside the safe core crate.
 
 The Unicorn model checks clock gating, register widths and initialization,
 and performs independent MSB-first polynomial division. It models only
-the operations used here. The standalone Thumb test checks 310 inputs
+the operations used here. The standalone Thumb test checks 325 inputs
 against host CRC-32, including unaligned slices, retained clock bits,
-busy-unit and exception fallbacks. The local comparison on `ba19c19`
+busy-unit, unavailable-clock and exception fallbacks. The local comparison on `ba19c19`
 gave the same instruction counts in production and debug.
 
 | Replay | Software | Peripheral | Reduction |
@@ -345,7 +351,7 @@ stock firmware. Keep synthetic results separate from silicon evidence.
 | --- | --- | --- |
 | #79 → #87 DWT discovery | Absent, stopped, running, wrap and restoration controls | Review isolated control. #89 owns silicon measurements. |
 | #79 → #88 bit-band gate | CRC parity and unrelated clock changes during a transfer | Review alias ownership. Check actual peripheral response in #89. |
-| #33 → #89 CRC timing | Both execution orders, input validation and a bounded batch | Measure on target and establish the actual crossover. |
+| #33 → #89 CRC timing | Both execution orders, input validation and a bounded batch | Accepted on target. See the #89 batch below. |
 | #27 → #67 → #90 supply admission | Journal and settings refusal before unlock, also blocking #68 | Qualify the supply monitor, settling time and voltage margin. |
 | #32 → #91 MPU guards | Ownership, region programming, modeled boundaries and fault entry | Test real protection, stacking faults, reset and post-reset evidence. |
 | #32 → #92 clock failure | Readiness, pending-source rejection, NMI acknowledgement and reset request | Qualify oscillator selection, safe outputs and actual recovery. |
@@ -361,7 +367,7 @@ probe=mountweazle/probes/journal-sram
 "$emu/bin/python" -B "$probe/test_cpu_probe.py"
 ```
 
-Run the full replay above both with and without `--hardware-crc`, using
+Run the full replay above with `--hardware-crc` and `--no-hardware-crc`, using
 fresh report directories. The alias at 0x42420298 selects only bit 6
 of CRM_AHBEN. It prevents a stale whole-word restore from clobbering
 other clock changes. It cannot arbitrate two owners of the CRC unit.
@@ -456,3 +462,95 @@ an invalid read after 3,983 observed instructions. Enabling both reads
 and writes reached the end but failed register comparison. Neither
 result is usable for profiling. Treat changes to observer ranges as a
 new experiment requiring fresh comparisons.
+
+## GW V4.1 consolidated bench record · 2026-12-29 UTC
+
+Direct Treedix over SWD with hardware reset. External supply, GW USB and floppy bus disconnected. No flash programming. Base commits 680f56d, e758a92 and c6c2afe. Private test controls only.
+
+| Issue | Observed result |
+|---|---|
+| #67, #68 | Stock hardware pulse reproduced SELECT fault. One sticky error clear restored the connection. Parked SRAM reset caught the stock boot vector and expected MSP. |
+| #87, #88, #89 | Cycle counter active. Atomic CRC clock path returned to initial clock setting. 96 CRC-32 samples verified. |
+| #90 | All 16 nominal supply readings clear. Watchdog marker and fresh reset flag observed. No threshold sweep or flash transaction. |
+| #91 | Foreground and interrupt guard faults at 0x200267C0 and 0x200277C0. Invalid stacking produced MemManage status 0x10. |
+| #92 | Clock detector armed. Software NMI returned via reset. Actual clock loss remains open. |
+
+### CRC-32/ISO-HDLC on SRAM code and synthetic input
+
+Medians in cycles after subtracting the 14-cycle sampling cost. Six pairs at each size and offset. The smallest tested size was 64 bytes.
+
+| Bytes | Software aligned | Peripheral aligned | Software offset 1 | Peripheral offset 1 |
+|---:|---:|---:|---:|---:|
+| 64 | 1756 | 451 | 1756 | 563 |
+| 65 | 1783 | 481 | 1783 | 593 |
+| 66 | 1810 | 511 | 1810 | 623 |
+| 67 | 1837 | 541 | 1837 | 653 |
+| 128 | 3484 | 739 | 3484 | 963 |
+| 512 | 13852 | 2467 | 13852 | 3363 |
+| 2042 | 55162 | 9403 | 55162 | 12973 |
+| 2048 | 55324 | 9379 | 55324 | 12963 |
+
+### Exception during the session
+
+The original WFI control returned repeated SRAM words and an invalid density reading while asleep. Hardware reset restored the original contents and a separate cleanup cleared debugger enable. The stock AHB configuration (RM 2.06 p. 68, SRAMEN) disables the SRAM clock in sleep. The awake comparison succeeded after replacing terminal WFI instructions with NOP. Treat this as evidence for awake capture only. Review the same issue before future low-power measurements.
+
+All eight awake controls independently passed their subsequent full 256 KiB comparisons against both stock archives. These private controls establish isolated hardware behavior. Integrated release firmware, actual voltage and clock loss, physical writes and crash durability require separate evidence.
+
+### Acceptance and reproduction limits
+
+The published source baseline is e758a920d5955542cb92d5d3342661db7dbe3170.
+The private controls differ from the published emulator fixtures. Their
+terminal loops stayed awake for SWD readback. The initial sleeping capture
+is excluded. The 14 ARM tests in test_cpu_probe.py and test_arm_crc.py
+passed again at review. [#87](https://github.com/Jaegermeiste/mountweazle-firmware/issues/87)
+and [#88](https://github.com/Jaegermeiste/mountweazle-firmware/issues/88)
+meet their offline criteria. Concurrent unrelated gate changes were
+injected in emulation. Silicon evidence covers the isolated clock path.
+
+For [#89](https://github.com/Jaegermeiste/mountweazle-firmware/issues/89),
+cycle_report.py checked the complete header, all checksums and both
+execution orders. The aligned 512-byte speedup was 5.61×. The measured
+range satisfied #89. No size threshold is required.
+
+### [#93](https://github.com/Jaegermeiste/mountweazle-firmware/issues/93) · all-length ARM replay
+
+The revised timing control accepts short inputs. The ARM tests check
+the actual DATA transfer widths at four alignments against host zlib,
+including a result read for the empty input. They also verify retained
+capture and recovery with the clock idle and busy.
+
+| Shared-store link | Previous accelerator | All lengths | Static SRAM |
+| --- | ---: | ---: | ---: |
+| Production | 93,016 B | 92,976 B | 24,184 B |
+| Debug | 94,624 B | 94,584 B | 24,312 B |
+
+The new link saves 40 bytes against the previous accelerator and 200
+bytes against the software-only link (93,176 / 94,784 bytes). Production
+and debug gave identical instruction counts. Modeled flash writes,
+flash times and watchdog waits agreed between backends.
+
+| Replay | Software instructions | AT32 instructions | Reduction | Calls to `at32_crc::compute` |
+| --- | ---: | ---: | ---: | ---: |
+| Critical | 699,457 | 396,693 | 43.29% | 11 |
+| Routine | 3,010,080 | 670,540 | 77.72% | 85 |
+| Watchdog | 2,832,925 | 493,385 | 82.58% | 85 |
+
+Extending acceleration to incremental updates increased the previous
+image by 24 bytes in a separate comparison. Before supported-build
+adoption, verify short inputs and one-, two- and three-byte tails on
+silicon. The earlier batch used software tails. Its cycle counts apply
+only to that batch.
+
+Private awake image identities for comparison only. These hashes grant
+no permission to load an image.
+
+| Control | Bytes | SHA-256 |
+|---|---:|---|
+| timing | 2160 | `236081fa010b1018d843af460fa33f634355fd17d7dde58ac510642ff319d5cb` |
+| park | 780 | `c6a03981afcdcc55d16e0c3d3801996221d7120dcf7aaf78b4fd7986931f615b` |
+| supply | 1008 | `b5f88f3f4f240d3cd0f03cbcca43f2a0d533cb388efac02fd8b49b75595491fe` |
+| watchdog | 1076 | `d0468a21b19d8929b190e8da440b90a6e472978585db6c3352d91645422cc084` |
+| thread | 1100 | `73fda6177eee0df705a2c5a6f62c06fcf40b575d36573ca44f24dd0baee322a3` |
+| irq | 1124 | `c3960843212073aa262b5aa428600877846f94fa2b2d440cdac37375ebf0baa1` |
+| stacking | 1112 | `2708918bb5a0a6858ad18a4ef0fcb9ff46a67c64df3c3eeddaf9b8aff067c696` |
+| nmi | 928 | `778ce21e7c4eb89a22c7f5dd203b8ea9e184347502cc7bba91dcdf70832455ee` |

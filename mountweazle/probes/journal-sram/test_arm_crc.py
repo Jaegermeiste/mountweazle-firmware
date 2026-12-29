@@ -15,7 +15,7 @@ FLASH = 0x08000000
 RAM = 0x20000000
 STOP = FLASH + 0xfffe
 
-ENTRY = """
+ENTRY = r"""
 #![no_std]
 #![no_main]
 #[panic_handler]
@@ -23,7 +23,17 @@ fn panic(_: &core::panic::PanicInfo<'_>) -> ! { loop {} }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn check(ptr: *const u8, len: usize) -> u32 {
     // SAFETY: test runner provides a readable, initialized RAM range.
-    mountweazle_core::record::checksum(unsafe { core::slice::from_raw_parts(ptr, len) })
+    let bytes = unsafe { core::slice::from_raw_parts(ptr, len) };
+    mountweazle_core::record::checksum(bytes)
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn capture() -> u32 {
+    use mountweazle_core::retained::{Retained, REPORT_BYTES};
+    let message = b"CRITICAL Rust panic test\r\nfixture\r\n";
+    let slot = Retained::empty();
+    let mut recovered = [0; REPORT_BYTES];
+    u32::from(slot.capture(message) && matches!(slot.recover(&mut recovered),
+        Ok(Some(report)) if report.text() == message))
 }
 """
 
@@ -40,10 +50,11 @@ class ArmCrc(unittest.TestCase):
             script = root / "test.ld"
             script.write_text("SECTIONS { .text 0x08000000 : { *(.text*) *(.rodata*) } }")
             run("rustc", "--edition=2024", "--target=thumbv7em-none-eabi", "-Cpanic=abort",
-                "-Copt-level=s", "-Clto=fat", "-Clink-arg=--entry=check", f"-Clink-arg=-T{script}",
+                "-Copt-level=s", "-Clto=fat", "-Clink-arg=--entry=check", "-Clink-arg=-ucapture", f"-Clink-arg=-T{script}",
                 f"-Ldependency={deps}", "--extern", f"mountweazle_core={deps}/libmountweazle_core.rlib",
                 root / "entry.rs", "-o", elf, cwd=crate)
             cls.entry = symbols(elf)["check"]
+            cls.capture = symbols(elf)["capture"]
             run("arm-none-eabi-objcopy", "-O", "binary", "-j", ".text", "-j", ".rodata", elf, root / "image")
             cls.image = (root / "image").read_bytes()
 
@@ -55,14 +66,18 @@ class ArmCrc(unittest.TestCase):
         cpu.mem_map(RAM, 16384)
         cpu.mem_map(AHB & ~4095, 4096)
         install(cpu)
-        self.words = 0
+        self.widths = []
+        self.results = 0
 
-        def count(*_):
-            self.words += 1
+        def count(machine, kind, address, size, value, context):
+            if kind == uc.UC_MEM_READ:
+                self.results += 1
+            else:
+                self.widths.append(size)
 
-        cpu.hook_add(uc.UC_HOOK_MEM_WRITE, count, begin=BASE, end=BASE + 3)
+        cpu.hook_add(uc.UC_HOOK_MEM_WRITE | uc.UC_HOOK_MEM_READ, count, begin=BASE, end=BASE + 3)
 
-    def check(self, data, offset=0, *, busy=False, exception=0, final_clocks=None):
+    def check(self, data, offset=0, *, busy=False, exception=0, denied=False, final_clocks=None):
         cpu = self.cpu
         clocks = 0x105 | (ENABLE if busy else 0)
         cpu.mem_write(AHB, WORD.pack(clocks))
@@ -72,13 +87,36 @@ class ArmCrc(unittest.TestCase):
         cpu.reg_write(arm.UC_ARM_REG_LR, STOP | 1)
         cpu.reg_write(arm.UC_ARM_REG_R0, RAM + offset)
         cpu.reg_write(arm.UC_ARM_REG_R1, len(data))
-        self.words = 0
+        self.widths = []
+        self.results = 0
         cpu.emu_start(self.entry | 1, STOP, count=500000)
         self.assertEqual(cpu.reg_read(arm.UC_ARM_REG_PC), STOP)
         self.assertEqual(cpu.reg_read(arm.UC_ARM_REG_R0), zlib.crc32(data))
         self.assertEqual(cpu.mem_read(AHB, 4), WORD.pack(clocks if final_clocks is None else final_clocks))
-        expected = 0 if busy or exception or len(data) < 64 else len(data) // 4
-        self.assertEqual(self.words, expected)
+        fallback = busy or exception or denied
+        self.assertEqual(self.results, int(not fallback))
+        expected = [] if fallback else [4] * (len(data) // 4) + [1] * (len(data) % 4)
+        self.assertEqual(self.widths, expected)
+
+    def test_crash_capture_never_acquires_crc(self):
+        cpu = self.cpu
+        for clocks in (0x105, 0x105 | ENABLE):
+            cpu.mem_write(AHB, WORD.pack(clocks))
+            cpu.reg_write(arm.UC_ARM_REG_SP, RAM + 16384)
+            cpu.reg_write(arm.UC_ARM_REG_LR, STOP | 1)
+            cpu.emu_start(self.capture | 1, STOP, count=500000)
+            self.assertEqual(cpu.reg_read(arm.UC_ARM_REG_PC), STOP)
+            self.assertEqual(cpu.reg_read(arm.UC_ARM_REG_R0), 1)
+            self.assertEqual(cpu.mem_read(AHB, 4), WORD.pack(clocks))
+            self.assertEqual(self.widths, [])
+            self.assertEqual(self.results, 0)
+
+    def test_clock_enable_did_not_latch(self):
+        def deny(cpu, *_):
+            cpu.mem_write(AHB, WORD.pack(0x105))
+
+        self.cpu.hook_add(uc.UC_HOOK_MEM_READ, deny, begin=AHB, end=AHB + 3)
+        self.check(b"123456789", denied=True)
 
     def test_alignment_and_tail(self):
         self.check(b"123456789")
@@ -102,7 +140,10 @@ class ArmCrc(unittest.TestCase):
         self.check(bytes(512), final_clocks=0x204)
 
     def test_software_fallback(self):
-        self.check(bytes(2042), busy=True)
+        for length in (1, 2, 3, 4, 63, 65, 2042):
+            data = bytes((i * 23 + 1) % 256 for i in range(length))
+            self.check(data, busy=True)
+            self.check(data, exception=3)
         self.check(b"\xff" * 2042, exception=3)
 
 

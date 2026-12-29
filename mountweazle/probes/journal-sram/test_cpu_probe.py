@@ -136,7 +136,7 @@ class Controls(unittest.TestCase):
                 self.put(COUNT, stamps.pop(0))
 
         self.cpu.hook_add(uc.UC_HOOK_MEM_READ, read, begin=COUNT, end=COUNT + 3)
-        for length in (64, 65, 66, 67, 128, 512, 2042, 2048):
+        for length in (0, 1, 2, 3, 4, 63, 64, 65, 66, 67, 128, 512, 2042, 2048):
             for offset in range(4):
                 for reverse in range(2):
                     stamps[:] = [10, 14, 0xfffffff0, 16, 20, 100]

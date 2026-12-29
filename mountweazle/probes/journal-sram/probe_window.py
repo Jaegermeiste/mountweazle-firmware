@@ -592,10 +592,10 @@ if __name__ == "__main__":
                         help="compare sizes and execute the compact Thumb link in Unicorn")
     parser.add_argument("--arm-build", choices=("prod", "debug"),
                         help="restrict --emulate to one build (default: both)")
-    parser.add_argument("--hardware-crc", action="store_true",
-                        help="model the AT32 CRC unit in the private store replay only")
+    parser.add_argument("--hardware-crc", action=argparse.BooleanOptionalAction,
+                        help="model AT32 CRC in the private store replay (default on)")
     args = parser.parse_args()
-    if args.hardware_crc and not (args.emulate or args.profile_only):
+    if args.hardware_crc is not None and not (args.emulate or args.profile_only):
         parser.error("--hardware-crc requires --emulate or --profile-only")
     if args.arm_build and not args.emulate:
         parser.error("--arm-build requires --emulate")
@@ -635,4 +635,4 @@ if __name__ == "__main__":
         builds = (args.arm_build,) if args.arm_build else ("prod", "debug")
         for profile in builds:
             build(root, profile, args.compare_size or args.emulate or bool(args.profile_only),
-                  args.emulate, args.profile_only, args.hardware_crc)
+                  args.emulate, args.profile_only, args.hardware_crc is not False)

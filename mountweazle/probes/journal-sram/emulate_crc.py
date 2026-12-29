@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""AT32F403A RM 2.06 chapter 10, word-only non-reflected CRC profile."""
+"""AT32F403A RM 2.06 chapter 10, word and byte non-reflected CRC profile."""
 import struct
 import unicorn as uc
 
@@ -17,7 +17,8 @@ def install(cpu):
 
     def access(machine, kind, address, size, value, _):
         nonlocal state
-        if size != 4 or not WORD.unpack(machine.mem_read(AHB, 4))[0] & ENABLE:
+        tail = kind == uc.UC_MEM_WRITE and address == BASE and size == 1
+        if (size != 4 and not tail) or not WORD.unpack(machine.mem_read(AHB, 4))[0] & ENABLE:
             raise AssertionError("ungated or narrow CRC access")
         offset = address - BASE
         if kind == uc.UC_MEM_READ:
@@ -33,8 +34,8 @@ def install(cpu):
             initialized.clear()
             state = 0xffffffff
         elif offset == 0 and state is not None:
-            state ^= value
-            for _ in range(32):
+            state ^= value << (32 - 8 * size)
+            for _ in range(8 * size):
                 state = ((state << 1) & 0xffffffff) ^ (0x04c11db7 if state >> 31 else 0)
         else:
             raise AssertionError("unexpected CRC operation")

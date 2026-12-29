@@ -89,7 +89,7 @@ pub unsafe extern "C" fn measure_crc(
     reverse: u32,
     output : *mut Sample,
 ) -> u32 {
-    if !(64..=2048).contains(&length) || offset > 3 || reverse > 1 {
+    if length > 2048 || offset > 3 || reverse > 1 {
         return 1;
     }
 
