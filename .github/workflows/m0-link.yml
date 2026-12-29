@@ -100,6 +100,7 @@ jobs:
           cargo test --frozen
           cargo test --frozen --release
           cargo build --frozen --release --target thumbv7em-none-eabi
+          cargo build --frozen --release --target thumbv7em-none-eabi --features at32f403a
       - name: Verify the pinned baseline and link-only proof
         run: |
           cd mountweazle/probes/m0-link

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Build two disposable stock ELFs with a flash-loaded IRQ19 journal window."""
 import argparse
+import json
 from pathlib import Path
 import re
 import shutil
@@ -133,23 +134,26 @@ def compile_control(root, app, host):
         print(run(bridge))
 
 
-def sized_core(crate, opt, *args):
-    command = "rustc" if args else "build"
-    run("env", "CARGO_PROFILE_RELEASE_OPT_LEVEL=z", "CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1",
-        "RUSTFLAGS=-Cembed-bitcode=yes -Cpanic=abort", "cargo", command, "--frozen",
-        "--target", "thumbv7em-none-eabi", "--release", "--target-dir", opt, *(("--", *args) if args else ()), cwd=crate)
+def sized_core(crate, opt, *, hardware_crc=False):
+    features = ["--features", "at32f403a"] if hardware_crc else []
+    report = run("env", "CARGO_PROFILE_RELEASE_OPT_LEVEL=z", "CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1",
+                 "RUSTFLAGS=-Cembed-bitcode=yes -Cpanic=abort -Dwarnings", "cargo", "build", "--frozen",
+                 "--target", "thumbv7em-none-eabi", "--release", "--target-dir", opt,
+                 "--message-format=json-render-diagnostics", *features, cwd=crate)
+    if hardware_crc:
+        # The final C/Rust link invokes rustc directly. Ask Cargo for the exact
+        # adapter artifact instead of relying on its internal directory layout.
+        messages = map(json.loads, report.splitlines())
+        adapter, = (Path(filename) for msg in messages if msg["reason"] == "compiler-artifact"
+                    and msg["target"]["name"] == "at32_crc" for filename in msg["filenames"]
+                    if filename.endswith(".rlib"))
+        shutil.copyfile(adapter, opt / "thumbv7em-none-eabi/release/libat32_crc.rlib")
 
 
 def crc_core(root, crate):
-    """Build a separate, size-optimized core without changing the normal Cargo artifact."""
+    """Build the board configuration in a directory separate from the portable controls."""
     output = root / "crc-core"
-    folder = output / "thumbv7em-none-eabi/release"
-    folder.mkdir(parents=True)
-    rust = ("rustc", "--edition=2024", "--crate-type=rlib", "--target", "thumbv7em-none-eabi",
-            "-Copt-level=z", "-Ccodegen-units=1", "-Cpanic=abort", "-Cembed-bitcode=yes",
-            "-Dwarnings", "--out-dir", folder)
-    run(*rust, HERE / "at32_crc.rs", cwd=crate)
-    sized_core(crate, output, "--cfg", "mw_at32_crc", "--extern", f"at32_crc={folder}/libat32_crc.rlib")
+    sized_core(crate, output, hardware_crc=True)
     return output
 
 
@@ -290,14 +294,14 @@ def measure_services(root, app, make, profile, compare, emulate, traces, hardwar
                                    "archive", "telemetry", "split")
             script = app / "services.ld"
             template = script.read_text()
+            if hardware_crc:
+                opt = crc_core(root / profile, crate)
+                extra[-1] += " -Wl,--defsym=mw_crc_model=1"
             for writable, diagnostic_ram, store in ((False, False, False), (True, False, False),
                                                     (True, True, False), (False, False, True)):
                 if traces and writable:
                     continue
                 if store:
-                    if hardware_crc:
-                        opt = crc_core(root / profile, crate)
-                        extra[-1] += " -Wl,--defsym=mw_crc_model=1"
                     build_busy = make.copy()
                     build_busy[build_busy.index("window.elf")] = "busy.o"
                     run(*build_busy, cwd=app)
@@ -321,11 +325,10 @@ def link_services(app, extra, profile, roots, accounted, upper, opt, level, help
         options.extend(["--cfg", "crash_probe", "--remap-path-prefix", f"{REPO}=."])
         capacity = GROWTH_BYTES
     if "split" in roots:
-        options.extend(["--cfg", "split_probe"])
+        options.extend(["--cfg", "split_probe", f"-Ldependency={opt}/thumbv7em-none-eabi/release"])
     if store:
         options.extend(["--cfg", "split_store"])
-        if (opt / "thumbv7em-none-eabi/release/libat32_crc.rlib").exists():
-            options.append(f"-Ldependency={opt}/thumbv7em-none-eabi/release")
+
     if writable:
         assert "split" in roots
         options.extend(["--cfg", "split_ram"])
@@ -453,6 +456,8 @@ ASSERT(_thread_stacktop == _sbss, "stack painting overlaps BSS")
     assert APP_BASE < end <= limit
     if helpers:
         listing = run("arm-none-eabi-nm", "-C", app / "services.elf")
+        if ("at32_crc::compute" in listing) != ("mw_crc_model" in measured):
+            raise ValueError("linked CRC implementation disagrees with the requested board configuration")
         if "compiler_builtins::mem::" in listing:
             raise ValueError("duplicate Rust memory helper retained")
         for name in ("memset", "memcpy", "memmove", "memclr"):
@@ -593,7 +598,7 @@ if __name__ == "__main__":
     parser.add_argument("--arm-build", choices=("prod", "debug"),
                         help="restrict --emulate to one build (default: both)")
     parser.add_argument("--hardware-crc", action=argparse.BooleanOptionalAction,
-                        help="model AT32 CRC in the private store replay (default on)")
+                        help="use AT32F403A CRC in split foreground builds (default on)")
     args = parser.parse_args()
     if args.hardware_crc is not None and not (args.emulate or args.profile_only):
         parser.error("--hardware-crc requires --emulate or --profile-only")

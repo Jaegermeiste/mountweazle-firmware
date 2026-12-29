@@ -16,7 +16,7 @@ COMPARE = {"==", "!=", "<", ">", ">=", "<="}
 
 
 def sources():
-    for directory in ("crates/core/src", "crates/core/tests", "crates/core/examples",
+    for directory in ("crates/at32-crc/src", "crates/core/src", "crates/core/tests", "crates/core/examples",
                       "probes", "quality"):
         for path in sorted((ROOT / directory).rglob("*")):
             if path.suffix in (".rs", ".c", ".h") and "target" not in path.relative_to(ROOT).parts:

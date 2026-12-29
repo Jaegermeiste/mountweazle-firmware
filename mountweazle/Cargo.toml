@@ -17,6 +17,7 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(crash_probe)", "cfg(device
 # Kani provides its own driver and runtime via quality/prove.sh.
 kani-driver = []
 register-planner = []
+at32f403a = ["mountweazle-core/at32f403a"]
 
 [[example]]
 name = "bot-proof"

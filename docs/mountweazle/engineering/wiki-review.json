@@ -1,12 +1,12 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-29 · #52 reviewed #93 short-input CRC timing evidence. Private bench report only, no guide change.",
+  "review": "2026-12-29 · #52 reviewed #93 AT32F403A Cargo selection, ARM tests and dependency inventory. Board build change only. No user settings, storage format or guide changes.",
   "reviewed": {
     "artwork": "bda08df1d435747f2b2635a0729b49d41055b45b0c28782e94e590afa62bd848",
-    "engineering": "fc86eb5ea19295927d286953be5ca72df1b05e6f825a36e2ecb21e0e28ea6d0a",
-    "firmware": "e54bf7e41559f8d63f0f58717fb98d94028e3d5ec8bde7772c41ab3da556c63f",
+    "engineering": "639625c9ea7db4bda12762e75a54d3e5b0ea3e662b7aa5d827719ea8df8295fb",
+    "firmware": "00027d81ba7e5e999d5ed32f9324091c158b89c2d78c352b17cf6d651b8edc0d",
     "project and support": "8e24b53c2d5697062bad4a3f904adc2f568e03baed5efad50798df6e45d7c149",
-    "tools and delivery": "7dc7b69e1def338d49ce6557af5f38fc6bf44957b8ab8c23c56736e2e6fab56e",
+    "tools and delivery": "fe20b8ecd0a4b32ea2e088faf26aefad7e1cb22c95ed88ee0f278cf2c4c0b5a4",
     "wiki": "ded6bc0a3078acd653a69e6ec1d8bc2c94809805"
   },
   "media": {

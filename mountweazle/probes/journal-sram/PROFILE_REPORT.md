@@ -279,10 +279,26 @@ between builds.
 
 ### AT32F403A CRC comparison · #79 and #82
 
-The private shared-store replay uses the AT32 model by default with
-`--emulate` and `--profile-only`. Use `--no-hardware-crc` to rebuild
-with the software reference. Stock firmware and ordinary Cargo builds
-remain unchanged. Use separate output
+#### Board build and rollback
+
+Select the AT32F403A explicitly when building the MountWeazle core for
+GW V4.1. The CPU target alone does not identify the register map.
+
+```sh
+cd mountweazle/crates/core
+cargo build --frozen --release --target thumbv7em-none-eabi --features at32f403a
+```
+
+The split foreground build selects this Cargo feature by default for
+read-only, writable, diagnostic staging and shared-store variants. The
+link checks for the actual `at32_crc::compute` symbol in each image.
+The [register adapter](../../crates/at32-crc/src/lib.rs) is a local
+dependency. Core retains `forbid(unsafe_code)`. The separate stock C
+build, portable size controls and host tests keep their existing paths.
+
+For rollback, omit the board feature and rebuild. For the replay use
+`--no-hardware-crc` with `--emulate` or `--profile-only`. Neither path
+changes the on-disk CRC format. From the repository root use separate output
 directories and identify the CRC backend when naming a workload. A change
 of backend is an intentional experiment, so keep it out of automatic
 like-for-like regression comparisons.
@@ -316,12 +332,15 @@ table-free software loop. Incremental CRC in retained crash handling,
 diagnostic GPT assembly and status submission uses that loop directly.
 Crash capture can interrupt an active checksum without disturbing it.
 The image requires one privileged foreground owner of
-CRC and AHB clock changes. Revisit that assumption before adding other
-clock writers. This adapter is outside the safe core crate.
+CRC and AHB clock changes. The [startup assignment](../../../src/mcu/at32f4/stm32.c)
+precedes foreground service. The [USB clock writes](../../../src/usb/hw_at32f4.c)
+are specific to AT32F415. Recheck ownership before enabling DMA, another
+clock writer or a second foreground owner. Detached flash-busy code
+must stay independent of the adapter and its clock.
 
 The Unicorn model checks clock gating, register widths and initialization,
 and performs independent MSB-first polynomial division. It models only
-the operations used here. The standalone Thumb test checks 325 inputs
+the operations used here. The standalone Thumb test checks 325 checksum inputs
 against host CRC-32, including unaligned slices, retained clock bits,
 busy-unit, unavailable-clock and exception fallbacks. The local comparison on `ba19c19`
 gave the same instruction counts in production and debug.
@@ -584,7 +603,33 @@ The peripheral won all 88 nonempty comparisons. Empty input pays the
 setup cost. Dispatch stays independent of length. Image readback,
 guards, clock and debug restoration passed. Full 256 KiB comparisons
 against both archived stock reads passed before launch and after reset.
-No flash or option writes. Supported-build integration remains open.
+No flash or option writes.
 
 Private timing image SHA-256
 `d88563adf1c896fbe307528f8b03dc2630c0ea206ae1a876de66eda2006e1911`.
+
+### #93 · Cargo integration on profiler-dev
+
+Rebuilding the private timing control with the board feature produced
+the same 2,040 bytes and SHA-256 as the GW trial above. No new board
+run was needed. The on-target result covers the timing control. The
+following measurements cover the integrated ARM links in emulation.
+
+| Foreground | Production flash | Debug flash | Saving per build vs software | Static SRAM, production / debug |
+| --- | ---: | ---: | ---: | ---: |
+| Read-only | 85,796 B | 87,404 B | 120 B | 27,320 / 27,448 B |
+| Writable floppies | 87,148 B | 88,756 B | 124 B | 21,152 / 21,280 B |
+| Diagnostic staging | 88,116 B | 89,724 B | 100 B | 21,152 / 21,280 B |
+| Shared store | 92,976 B | 94,584 B | 200 B | 24,184 / 24,312 B |
+
+Static SRAM was unchanged. The largest foreground stack observation
+across 18 cases was 2,108 of 4,096 bytes. IRQ depth remains modeled.
+Both backends passed two USB timelines and six paired workloads each.
+Production and debug repeated the #93 instruction counts above with
+identical modeled writes, flash times and watchdog waits.
+
+The ARM compatibility test consumes host-generated settings records
+from both schemas at four payload lengths. It compares exported MWBK
+bytes against an independent host encoder, checks imports for v1 and
+v2, and rejects damaged record and backup checksums. Each call must
+read the peripheral result and release its clock.

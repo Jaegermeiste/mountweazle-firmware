@@ -249,13 +249,14 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, pro
     sentinel = b"edge"
     cpu.mem_write(pma, sentinel)
     boot = selector
-    if saved is not None:
-        import emulate_store
+    if saved is not None or "mw_crc_model" in linked:
         from emulate_busy import RESET
         cpu.mem_map(RESET & ~4095, 4096)
-        if "mw_crc_model" in linked:
-            import emulate_crc
-            emulate_crc.install(cpu)
+    if "mw_crc_model" in linked:
+        import emulate_crc
+        emulate_crc.install(cpu)
+    if saved is not None:
+        import emulate_store
         cpu.mem_write(RESET, struct.pack("<I", reset_flags))
         boot = emulate_store.start(cpu, 1 if restart else selector, saved)
     if reset_flags or (restart and selector == 2):

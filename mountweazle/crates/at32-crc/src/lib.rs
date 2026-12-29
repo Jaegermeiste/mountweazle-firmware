@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: MIT
-//! AT32F403A shared-store experiment. Only linked into isolated ARM replays.
+//! AT32F403A CRC-32 register access for the privileged MountWeazle foreground.
 //! Only the foreground owns CRC. Other clock writers must use atomic aliases.
 #![no_std]
+
+#[cfg(not(all(target_arch = "arm", target_os = "none")))]
+compile_error!("AT32 CRC requires bare-metal ARM");
 
 use core::ptr::{read_volatile, write_volatile};
 

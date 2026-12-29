@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: MIT
 """Run the real ARM record checksum against an independent host oracle."""
 from pathlib import Path
+import hashlib
+import struct
 import tempfile
 import unittest
 import zlib
@@ -27,6 +29,20 @@ pub unsafe extern "C" fn check(ptr: *const u8, len: usize) -> u32 {
     mountweazle_core::record::checksum(bytes)
 }
 #[unsafe(no_mangle)]
+pub extern "C" fn backup(slot: &[u8; 256], out: &mut [u8; 256]) -> usize {
+    use mountweazle_core::snapshot;
+    let limits = [Some(8..=20), None];
+    let Ok(bytes) = snapshot::export([slot, &[0xff; 256]], [7; 3], &limits, out) else {
+        return 0;
+    };
+    bytes.len()
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn import_ok(input: &[u8; 256], length: usize) -> u32 {
+    let limits = [Some(8..=20), None];
+    u32::from(mountweazle_core::snapshot::import(&input[..length], &limits).is_ok())
+}
+#[unsafe(no_mangle)]
 pub extern "C" fn capture() -> u32 {
     use mountweazle_core::retained::{Retained, REPORT_BYTES};
     let message = b"CRITICAL Rust panic test\r\nfixture\r\n";
@@ -50,9 +66,12 @@ class ArmCrc(unittest.TestCase):
             script = root / "test.ld"
             script.write_text("SECTIONS { .text 0x08000000 : { *(.text*) *(.rodata*) } }")
             run("rustc", "--edition=2024", "--target=thumbv7em-none-eabi", "-Cpanic=abort",
-                "-Copt-level=s", "-Clto=fat", "-Clink-arg=--entry=check", "-Clink-arg=-ucapture", f"-Clink-arg=-T{script}",
+                "-Copt-level=s", "-Clto=fat", "-Clink-arg=--entry=check", "-Clink-arg=-ucapture",
+                "-Clink-arg=-ubackup", "-Clink-arg=-uimport_ok", f"-Clink-arg=-T{script}",
                 f"-Ldependency={deps}", "--extern", f"mountweazle_core={deps}/libmountweazle_core.rlib",
                 root / "entry.rs", "-o", elf, cwd=crate)
+            cls.backup = symbols(elf)["backup"]
+            cls.import_ok = symbols(elf)["import_ok"]
             cls.entry = symbols(elf)["check"]
             cls.capture = symbols(elf)["capture"]
             run("arm-none-eabi-objcopy", "-O", "binary", "-j", ".text", "-j", ".rodata", elf, root / "image")
@@ -117,6 +136,47 @@ class ArmCrc(unittest.TestCase):
 
         self.cpu.hook_add(uc.UC_HOOK_MEM_READ, deny, begin=AHB, end=AHB + 3)
         self.check(b"123456789", denied=True)
+
+    def test_settings_and_backup_compatibility(self):
+        # Supply committed records from the host, with CRCs independent of ARM.
+        def seal(body):
+            return body + WORD.pack(zlib.crc32(body))
+
+        def call(entry, first, second):
+            previous = self.results
+            cpu = self.cpu
+            cpu.reg_write(arm.UC_ARM_REG_SP, RAM + 16384)
+            cpu.reg_write(arm.UC_ARM_REG_LR, STOP | 1)
+            cpu.reg_write(arm.UC_ARM_REG_R0, first)
+            cpu.reg_write(arm.UC_ARM_REG_R1, second)
+            cpu.emu_start(entry | 1, STOP, count=500000)
+            self.assertEqual(cpu.reg_read(arm.UC_ARM_REG_PC), STOP)
+            self.assertGreater(self.results, previous, "expected a peripheral result read")
+            self.assertEqual(cpu.mem_read(AHB, 4), WORD.pack(0))
+            return cpu.reg_read(arm.UC_ARM_REG_R0)
+
+        origin = hashlib.sha256(b"MountWeazle/backup-origin/v1\0" + WORD.pack(7) * 3).digest()[:12]
+        out = RAM + 256
+        for schema in (1, 2):
+            for padding in range(4):
+                payload = (f"[system]\nschema_version={schema}\n[drive_a]\nphysical_unit=0\n"
+                           "profile=p\ninstance_id=test\n[profile.p]\nhead_settle_ms=12\n").encode() + b"\n" * padding
+                record = b"MWCF" + struct.pack("<HHI", 1, len(payload), 9) + payload
+                slot = seal(record.ljust(250, b"\xff")) + b"\0\0"
+                self.cpu.mem_write(RAM, slot)
+                length = call(self.backup, RAM, out)
+                self.assertEqual(length, len(payload) + 28)
+                for version in (2, 1):
+                    header = b"MWBK" + struct.pack("<HH", version, len(payload)) + origin + WORD.pack(9)
+                    backup = seal(header + payload)
+                    if version == 2:
+                        self.assertEqual(self.cpu.mem_read(out, length), backup)
+                    self.cpu.mem_write(out, backup)
+                    self.assertEqual(call(self.import_ok, out, length), 1)
+                    self.cpu.mem_write(out + length - 1, bytes([backup[-1] ^ 1]))
+                    self.assertEqual(call(self.import_ok, out, length), 0)
+                self.cpu.mem_write(RAM + 250, bytes([slot[250] ^ 1]))
+                self.assertEqual(call(self.backup, RAM, out), 0)
 
     def test_alignment_and_tail(self):
         self.check(b"123456789")
