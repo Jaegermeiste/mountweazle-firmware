@@ -138,7 +138,41 @@ def verify_history_limits(trial, command, baseline):
     return (("stale-epoch", damaged), ("exhausted", exhausted))
 
 
-def verify_maintenance(image, linked, profile, siblings, diagnostics=None, *, pairs_only=False):
+def shared_history(trial, archive):
+    """Carry one 55-page store across detached writes and fresh foreground boots."""
+    pages = b"\xff" * (MAILBOX - NOR)
+
+    def issue(command, boot, slot, generation, payload=b"", fault=""):
+        nonlocal pages
+        pages = trial(command, fault, resume=(pages, "shared"),
+                      intent=(boot, slot, generation, payload))
+
+    issue(PROVISION, 1, 0, 1, SCSI)
+    yield pages, False, (1, SCSI)
+    issue(3, 2, 8, 1)
+    issue(2, 3, 1, 2, UFI)
+    issue(4, 4, 12, 1)
+    yield pages, False, (2, UFI)
+
+    # Archive a retained report in the next critical slot. Use the actual
+    # foreground readback as the starting point for the rollback attempt.
+    pages = archive(pages)
+    issue(2, 6, 0, 3, SCSI, fault="marker")
+    assert pages[:PAGE] == committed(SCSI, 3)[:-2] + b"\xff\xff"
+    yield pages, True, (2, UFI)
+
+    # A watchdog restart may read but cannot authorize another operation.
+    # Supply an independent offer only on a subsequent clean boot.
+    trial(2, "reset-history", reset_flags=WDT_RESET, resume=(pages, "shared"),
+          intent=(7, 0, 3, SCSI))
+    issue(2, 8, 0, 3, SCSI)
+    issue(3, 9, 10, 3)
+    issue(4, 10, 13, 2)
+    yield pages, False, (3, SCSI)
+    print("Shared store: install, both rings, archive, failed marker and rollback passed")
+
+
+def verify_maintenance(image, linked, profile, siblings, diagnostics=None, *, archive, pairs_only=False):
     """Run each case on a fresh CPU. The caller reboots the returned pages."""
     base = linked["vector_table"]
     ram = 0x20000000
@@ -159,7 +193,7 @@ def verify_maintenance(image, linked, profile, siblings, diagnostics=None, *, pa
     checked_plans = []
 
     def trial(command, fault="", grant=None, mhz=144, rotated=False, retained=None, resume=None,
-              gate=None, inject_after=0, reset_flags=SOFTWARE, sample=None):
+              gate=None, inject_after=0, reset_flags=SOFTWARE, sample=None, intent=None):
         cpu = uc.Uc(uc.UC_ARCH_ARM, uc.UC_MODE_THUMB | uc.UC_MODE_MCLASS)
         cpu.ctl_set_cpu_model(arm.UC_CPU_ARM_CORTEX_M4)
         cpu.mem_map(base, 128 * 1024, uc.UC_PROT_READ | uc.UC_PROT_EXEC)
@@ -223,15 +257,20 @@ def verify_maintenance(image, linked, profile, siblings, diagnostics=None, *, pa
         slot = 0 if command == PROVISION else int(not rotated)
         if command in RINGS:
             slot = RINGS[command][0] + advance
+        if intent is not None:
+            assert resume is not None and retained is None and not rotated
+            boot_id, slot, generation, candidate = intent
+            expected = 0 if command in RINGS else generation - 1
         target = NOR + PAGE * slot
         predicted = None
         if retained is None:
             # Independent producer fixture, derived from known trial history.
             # Never use a value computed by the ARM planner as authority.
-            generation = expected + 1
-            if command in RINGS:
-                generation = MAX_GENERATION if last_generation else RINGS[command][1] + 1 + advance
-            if not fault:
+            if intent is None:
+                generation = expected + 1
+                if command in RINGS:
+                    generation = MAX_GENERATION if last_generation else RINGS[command][1] + 1 + advance
+            if not fault or intent is not None:
                 # Before publication, require the independent history scan to
                 # agree with the scripted intent. Never learn it from readback.
                 journal = command in RINGS
@@ -239,6 +278,8 @@ def verify_maintenance(image, linked, profile, siblings, diagnostics=None, *, pa
                 checked_slot, predicted = prepare(bytes(before), operations[command], generation,
                                                   payload, boot_id=boot_id if journal else None)
                 assert checked_slot == slot, (command, checked_slot, slot)
+                if fault:
+                    predicted = None  # Check the failed operation separately below.
             length = PAGE + 1 if fault == "oversized" else len(candidate)
             if fault == "journal-data":
                 # Even a matching grant cannot give a journal command a payload.
@@ -675,10 +716,9 @@ def verify_maintenance(image, linked, profile, siblings, diagnostics=None, *, pa
         else:
             assert requested and expired == (fault == "lost-reset"), (command, fault, launches, feeds)
             if command in (2, PROVISION, RECOVER_FIRST):
-                assert page == committed(UFI, expected + 1)
+                assert page == committed(candidate, expected + 1)
             else:
-                _, count, kind = RINGS[command]
-                generation = MAX_GENERATION if last_generation else count + 1 + advance
+                kind = RINGS[command][2]
                 assert page == journal_page(kind, generation, boot_id), (command, page[:30])
         if predicted is not None:
             assert page == predicted and before[(target - NOR):(target - NOR) + PAGE] != page
@@ -862,6 +902,7 @@ def verify_maintenance(image, linked, profile, siblings, diagnostics=None, *, pa
             healthy = 4 if command == 3 else 3
             trial(healthy, resume=(pages, point))
             siblings.append((command, pages))
+    yield from shared_history(trial, archive)
     assert set(checked_plans) == set(operations)
     print(f"Independent store plans: {len(checked_plans)} prior scans and exact pages across five commands")
     print("Detached isolation: four fresh grants committed only to the healthy pool")

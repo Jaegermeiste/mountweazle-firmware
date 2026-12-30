@@ -72,8 +72,17 @@ def verify_split(build, app, linked, base, capacity, ram, ram_bytes, *, writable
                 from profile_trace import Symbols
                 symbols = Symbols(run("arm-none-eabi-nm", "-nSC", app / "services.elf"))
                 diagnostics = folder, build, symbols
+
+            def archive(pages):
+                mailbox, record = emulate_store.crash_record(2)
+                expected = bytearray(pages)
+                expected[9 * emulate_store.PAGE:10 * emulate_store.PAGE] = record
+                return exercise(image, linked, base, capacity, ram, ram_bytes, 1, peaks, profile,
+                                False, False, pages, restart=(2, crc32(emulate_store.UFI)),
+                                archive=(mailbox, expected, False))
+
             replays = verify_maintenance(image, linked, profile, siblings, diagnostics,
-                                         pairs_only=bool(traces_only))
+                                         archive=archive, pairs_only=bool(traces_only))
             if traces_only:
                 # The generator must finish without producing any restart cases.
                 if next(replays, None) is not None:
@@ -703,16 +712,18 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, pro
                 store_usb()
                 assert cpu.mem_read(end, 5) == b"GUARD"
                 return
-        if archive is not None:
-            emulate_store.archive_replay(cpu, linked["MW_STORE_RETAINED"], store_turn, archive)
-            store_usb()
-            assert cpu.mem_read(end, 5) == b"GUARD"
-            return
         if restart:
             generation, crc = restart
             assert not export_pair(False)
             assert store_turn(5, emulate_store.MAILBOX, False) == generation
             assert store_turn(6, emulate_store.MAILBOX, False) == crc
+            assert cpu.mem_read(emulate_store.NOR, len(saved)) == saved
+        if archive is not None:
+            emulate_store.archive_replay(cpu, linked["MW_STORE_RETAINED"], store_turn, archive)
+            store_usb()
+            assert cpu.mem_read(end, 5) == b"GUARD"
+            return cpu.mem_read(emulate_store.NOR, len(saved))
+        if restart:
             store_usb()
             assert cpu.mem_read(emulate_store.NOR, len(saved)) == saved
             if degraded is not None:

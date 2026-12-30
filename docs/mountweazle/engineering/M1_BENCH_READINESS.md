@@ -69,7 +69,9 @@ authorized by this review.
    Check the pre-trial image and independently recoverable backups. The
    shared protection group spans application and store pages. The separate reset
    lead allowed [stock identification under reset](#direct-stock-reset-trial).
-   Repeatable reconnect and halt before application execution remain open.
+   The later [SRAM trial](../STATUS.md#consolidated-sram-evidence--2026-12-29-utc)
+   caught the stock reset vector after an intentional stall. This does
+   not establish recovery after a damaged boot path.
    A stock bootloader entry
    rehearsal does not prove restoration after damage to the boot path.
    Stop on a mismatch or an unknown controller state.
@@ -752,6 +754,82 @@ detached commands. Each passed both foreground ring loads and seven
 normal plus seven quarantined archive boots. All 18 stack reports
 matched the previous baseline byte for byte. These comparisons do
 not measure physical erase times or establish a safe target write path.
+
+### Shared journal and settings rehearsal
+
+2026-12-30 UTC · #67 and #68 · MW-LOG-01/02, MW-CFG-01/02 · base `d486a7e`.
+
+The [detached replay](../../../mountweazle/probes/journal-sram/emulate_maintenance.py)
+and [foreground restart](../../../mountweazle/probes/journal-sram/emulate_split.py)
+now carry one synthetic 55-page store from blank media through rollback.
+Each detached command has its own explicit page, generation and boot ID.
+The independent prior-image model checks the plan before the offer.
+Every restart constructs fresh CPU state and RAM, retaining only the
+specified inputs. The UFI selection exercises configuration recovery
+in the emulator. It does not change the default subclass on Windows.
+
+| Step | Expected change, store-relative | Check |
+|---|---|---|
+| 1 | Settings 0, generation 1 | Install SCSI and boot with its exact checksum. |
+| 2–4 | Critical 8, settings 1, routine 12 | Append the first event to each ring around the UFI edit. Recover UFI at generation 2. |
+| 5 | Critical 9, generation 2 | Archive the retained report. Reject competing settings work while busy. Verify the committed copy before retiring RAM. Pass actual foreground readback to the next command. |
+| 6 | Settings 0, generation 3 body only | Suppress the commit marker. The watchdog path retains UFI at generation 2. |
+| 7 | None | A fresh request with watchdog history must leave the controller locked and all bytes unchanged. |
+| 8–10 | Settings 0, critical 10, routine 13 | On a clean simulated boot restore SCSI at generation 3. Append to both rings without overwriting the archive, then verify the restored settings on restart. |
+
+A separate local comparison used the existing full-image checker with
+each simulated store and a fixed stock prefix. Production and debug
+matched at all ten steps. Eight commits matched the planned page.
+The incomplete marker and refusal matched their exact expected images.
+Flipping one unrelated byte in each of four locations per commit
+produced 32 refusals. The prefix is a fixture. These comparisons
+do not establish the physical flash address reached by a controller.
+
+From the repository root, use the CI emulator environment and run
+`python3 -Bu mountweazle/probes/journal-sram/probe_window.py --emulate --arm-build prod`
+and repeat with `--arm-build debug`. Use separate temporary directories
+for `MW_STACK_REPORT` and `MW_IRQ_REPORT`. Both builds passed 42 checks
+against the prior store, 10 cold and 10 watchdog settings boots, and
+seven normal plus seven quarantined archive boots. All 18 stack reports
+and 18 interrupt reports matched the #94 baseline byte for byte.
+This scenario adds no firmware code. Hardware acceptance still needs a qualified detached
+issuer and a physical cold restart after separately authorized writes.
+A retained report injected in emulation cannot substitute for cold
+readback of the archived record.
+
+### Read-only stock preflight for both stores
+
+2026-12-30 UTC · #67 and #68 · V4.1 AT32F403ACCT7, stock 1.6.
+The owner confirmed external power and direct Treedix SWD with GW USB
+and physical drives disconnected. Two independent 100 kHz SWD sessions
+read 256 KiB each. A used ascending 1 KiB windows and block transfers
+of up to 15 words. B reversed the window order and used individual
+reads grouped in transfers of up to 13 words. Both matched both archived
+images byte for byte. The recovery archive and backups also passed
+the private manifest and pristine stock comparison. Sector 72 (guard)
+and sectors 73–127 (all 55 proposed storage pages) were erased.
+
+| Observation | Result |
+|---|---|
+| Before and after each read | Bank 1 STS 0, CTRL 0x80, EPPS 0xffffffff, revision bits 2. Idle and locked on all four samples. |
+| Both sessions | USD 0x03fffffc, EOPB0 0x01fe, VTOR 0x08004000, advancing SysTick, debug pause register zero. |
+| Stock startup | Clock configuration 0xa869e40a and reset flags 0x0c000000 in both sessions. Neither required a sticky-error clear. |
+
+The access policy allowed debug-port setup and memory reads only.
+Both sessions closed without halting or resetting the core, loading
+SRAM, clearing reset flags or programming flash. Raw logs remain private.
+The 31 offline recovery, interruption and readback tests passed.
+
+**No write admission.** The controller lock and sector protection are
+separate. EPPS bit 31 leaves the entire upper group unprotected,
+including application sectors 62–71 and the guard. The prospective
+issuer must independently restrict each operation to its exact page.
+The observed stock clock and power-on history both fail the detached
+issuer's required 144 MHz and software-reset-only checks. Preserve this
+evidence. Do not clear flags to make a request pass. Recheck ownership,
+history, controller state and destination at the time of a future trial.
+See AT32F403A RM 2.06 §§4.3.10, 5.1 and 5.7 and the
+[controller review](M1_FLASH_HEADROOM.md#controller-and-recovery-review).
 
 ### Proposed shared evidence run after separate approvals
 

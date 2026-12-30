@@ -281,8 +281,8 @@ can start upon allocation and blocks release under [M8 #66](https://github.com/J
 The [joint settings and journal simulation](engineering/M1_FLASH_HEADROOM.md#shared-controller-simulation)
 completes the initial load comparison for #27.
 
-Six open packages plus parent #3. About 95% complete by estimated effort.
-Five top-level tasks remain plus #90 under #67, shared with #68. [#94](https://github.com/Jaegermeiste/mountweazle-firmware/issues/94) closed after hosted verification at `b1ab04c`. Issue estimates include completed work. The subtask estimates below cover only the remaining packages of work.
+Five open packages plus parent #3. About 95% complete by estimated effort.
+[#90](https://github.com/Jaegermeiste/mountweazle-firmware/issues/90) closed for best-effort M1 protection at [`d486a7e`](engineering/M1_FLASH_HEADROOM.md#best-effort-brownout-handling-and-interrupted-pages). Physical brownout behavior remains unmeasured. [#94](https://github.com/Jaegermeiste/mountweazle-firmware/issues/94) closed after hosted verification at `b1ab04c`. Issue estimates include completed work. The subtask estimates below cover only the remaining packages of work.
 These estimates do not change requirements, gates or issue status.
 
 | Issue | Estimate | Left | Remaining work | Cabling | Required UAC |
@@ -295,7 +295,7 @@ These estimates do not change requirements, gates or issue status.
 | #29 | 100% of SRAM scope | 0 | Experiment accepted with limitations, awaiting #26 | 0 | 0 |
 | #52 | 85% | 1 | Verify guide against supported build | 0 | 0 |
 | #11 | 65% | 2 | Reconcile evidence and outstanding limitations • owner exit review | 0 | 0 |
-| Total | ~95% | 5 + #90 | Shared physical setup below | Shared | 0 expected |
+| Total | ~95% | 5 | Shared physical setup below | Shared | 0 expected |
 
 The table at `6be3597` estimated 77% with 24 subtasks left. Nineteen now have
 private SRAM or offline evidence. [Integrated USB evidence](engineering/M1_SPLIT_USB.md)
@@ -345,6 +345,11 @@ and [the supply task](https://github.com/Jaegermeiste/mountweazle-firmware/issue
 Keep #26 integration in the #70 review and retain #29 limitations until
 that evidence is accepted. Estimates count the shared gate once.
 
+2026-12-30 UTC · #67 and #68 · [Read-only preflight](engineering/M1_BENCH_READINESS.md#read-only-stock-preflight-for-both-stores).
+Both live reads matched both backups. Controller idle and locked, guard
+and store blank. Stock clock and reset history correctly fall outside
+maintenance admission. Physical writes remain unapproved.
+
 #### Remaining M1 subtasks and operator involvement
 
 These are engineering estimates of effort completed within each open
@@ -354,9 +359,8 @@ with the work, including any change in expected operator involvement.
 
 | Parent issue | Blocking Task | Estimate | Evidence and next decision | Cable changes | Power cycles | UAC prompts |
 |---|---|---:|---|---|---|---|
-| [#27](https://github.com/Jaegermeiste/mountweazle-firmware/issues/27) | [#67](https://github.com/Jaegermeiste/mountweazle-firmware/issues/67) · Qualify journal writes and retained crash archive on target | 75% | Independent recovery passed. Verify page ownership, timing, both pools and cold archive after approval. | Shared setup | **Likely** | 0 expected |
-| [#28](https://github.com/Jaegermeiste/mountweazle-firmware/issues/28) | [#68](https://github.com/Jaegermeiste/mountweazle-firmware/issues/68) · Qualify durable activation, rollback and interrupted settings recovery | 80% | Reset catch passed. Verify trusted request binding, activation, rollback and interrupted recovery after approval. | Shared setup | **Likely** | 0 expected |
-| #67 under #27 | [#90](https://github.com/Jaegermeiste/mountweazle-firmware/issues/90) · Supply admission for both stores | 95% | [Best-effort warning and recovery](engineering/M1_FLASH_HEADROOM.md#best-effort-brownout-handling-and-interrupted-pages) passed locally. Review the page-local fault assumption and accept the M1 scope. Physical voltage timing remains unmeasured. | None for review | None | 0 |
+| [#27](https://github.com/Jaegermeiste/mountweazle-firmware/issues/27) | [#67](https://github.com/Jaegermeiste/mountweazle-firmware/issues/67) · Qualify journal writes and retained crash archive on target | 80% | [Shared store rehearsal](engineering/M1_BENCH_READINESS.md#shared-journal-and-settings-rehearsal) passed. Qualify physical page binding, both pools and cold archive after approval. | Shared setup | **Likely** | 0 expected |
+| [#28](https://github.com/Jaegermeiste/mountweazle-firmware/issues/28) | [#68](https://github.com/Jaegermeiste/mountweazle-firmware/issues/68) · Qualify durable activation, rollback and interrupted settings recovery | 85% | [Interrupted rollback](engineering/M1_BENCH_READINESS.md#shared-journal-and-settings-rehearsal) passed in ARM emulation. Verify trusted producer, restart and both physical slots after approval. | Shared setup | **Likely** | 0 expected |
 | [#52](https://github.com/Jaegermeiste/mountweazle-firmware/issues/52) | [#69](https://github.com/Jaegermeiste/mountweazle-firmware/issues/69) · Check settings and recovery guide against the supported build | 80% | Draft walkthrough passed with host libraries. Check the supported build and obtain publication approval. | None | None | 0 |
 | [#11](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11) | [#70](https://github.com/Jaegermeiste/mountweazle-firmware/issues/70) · Reconcile the exit evidence and limitations | 85% | All 15 test IDs reconciled once each. Add durable results and guide revision. | None planned | None | 0 |
 | [#11](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11) | [#71](https://github.com/Jaegermeiste/mountweazle-firmware/issues/71) · Obtain owner exit decision | 0% | **Owner decision required** after the evidence review. | None | None | 0 |
