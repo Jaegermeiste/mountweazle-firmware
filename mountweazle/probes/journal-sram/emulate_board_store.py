@@ -106,7 +106,7 @@ def verify_board(app, linked, build, restart_board):
     replay(app, linked, build, image, restart_board=restart_board)
 
 
-def replay(app, linked, build, image, loader=None, *, restart_board=None, caught=False):
+def replay(app, linked, build, image, loader=None, *, restart_board=None, caught=False, packets=False):
     task = sram.TASK if loader else TASK
     shadow = sram.SHADOW if loader else SHADOW
     base = sram.BASE if loader else APP
@@ -122,6 +122,7 @@ def replay(app, linked, build, image, loader=None, *, restart_board=None, caught
     # allocates an operation number for each attempt, including refusals.
     # Each independent scenario starts from a fictional clean prior boot.
     sequence = 100
+    steps = []
     predicted = b"\xff" * (END - STORE)
     nominal = PIN_POWER | SOFTWARE if caught else SOFTWARE
     stop_faults = ("lost-stop", "wrong-operation", "bad-inverse", "changed-cause", "live-owner",
@@ -213,6 +214,10 @@ def replay(app, linked, build, image, loader=None, *, restart_board=None, caught
                 request, issued = supervised(owner, current, request, fault)
             if not fault:
                 assert issued == offer
+                if caught and command != RECOVER_FIRST:
+                    # The physical host builds these bytes independently of the oracle.
+                    physical = Step(boot, operation, slot, generation, data)
+                    assert physical.envelope(DEVICE, predicted)[:2] == (request, offer)
             offer = issued.ljust(sram.PERMIT_BYTES, b"\0")
         if fault == "wrong-plan-boot":
             offer = offer[:36] + WORD.pack(boot - 1) + offer[40:]
@@ -373,7 +378,28 @@ def replay(app, linked, build, image, loader=None, *, restart_board=None, caught
 
         profile.begin()
         cpu.hook_add(uc.UC_HOOK_CODE, sample)
-        cpu.emu_start(entry, denial, count=5_000_000)
+        def execute(ram, core):
+            # Compare the actual transport output against the independent
+            # Unicorn placement before letting the packet model release PC.
+            assert core[15] == entry & ~1 and core[17] == top
+            assert core[16] == 1 << 24 and core[20] == 1
+            assert [core[i] for i in range(4)] == values
+            for address, length in ((base, len(image)), (task, sram.REQUEST_BYTES),
+                                    (shadow, sram.STORE_BYTES)):
+                offset = address - RAM
+                assert cpu.mem_read(address, length) == ram[offset:offset + length]
+            cpu.mem_write(RAM, bytes(ram))
+            cpu.emu_start(core[15] | 1, denial, count=5_000_000)
+            assert reset and not expired and not keys and not launches
+            ram[:] = cpu.mem_read(RAM, len(ram))
+
+        if packets and not fault and command != RECOVER_FIRST:
+            from test_maintenance_authority import Step as HostStep, exercise_link
+            step = HostStep(boot, operation, slot, generation, data)
+            exercise_link(image, DEVICE, history, tuple(steps), step, execute)
+            steps.append(step)
+        else:
+            cpu.emu_start(entry, denial, count=5_000_000)
         assert get(task) == 0 and cpu.reg_read(arm.UC_ARM_REG_PRIMASK)
         profile.finish("mw_board_start")
         bottom = linked["_thread_stackbottom"]
@@ -436,6 +462,9 @@ def replay(app, linked, build, image, loader=None, *, restart_board=None, caught
         # Separate fixture with a known first halfword of an interrupted install.
         predicted = b"MW" + blank[2:]
         trial(saved[:2] + blank[2:], RECOVER_FIRST)
+        if packets:
+            assert len(steps) == 5
+            print(f"{build} HID to Thumb: five single-use launches and stock returns passed")
         peak = profile.peaks["mw_board_start"]
         assert peak["level"] != "error", peak
         print(f"{build} supervised SRAM: 62 histories and {len(stop_faults)} controls denied, "

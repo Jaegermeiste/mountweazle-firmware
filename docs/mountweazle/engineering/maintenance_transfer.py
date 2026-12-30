@@ -311,6 +311,9 @@ class Session:
         self.stage = "stock reset"
         self._identity(baseline)
         self._pulse(baseline)
+        self._resume_stock(baseline, expected)
+
+    def _resume_stock(self, baseline, expected):
         require(self._read_bytes(FLASH, FLASH_BYTES) == expected, "stock changed before resume")
         self._caught()
         self._identity(baseline)
@@ -323,16 +326,14 @@ class Session:
         self._debug(DHCSR, DEBUG_KEY)
         self._stock(baseline, expected)
 
-    def _run(self, baseline, plan, after_reset, steps=None):
+    def _begin(self, baseline, expected, recovering, after_reset):
         require(self.stage == "new", "session consumed")
-        require(type(baseline) is Baseline and (steps is None or not plan), "recovery only")
-        expected = baseline.stock if steps is None else committed_image(baseline, steps)
         self.stage = "connect"
-        self._connect(not plan, after_reset)
+        self._connect(recovering, after_reset)
         self.stage = "preflight"
         self._read(DHCSR)  # consume historical reset indication
         self._identity(baseline)
-        if plan:
+        if not recovering:
             self._stock(baseline, expected)
         else:
             # Separate recovery call after an interrupted session. Never
@@ -351,14 +352,8 @@ class Session:
                 break
         else:
             raise RecoveryError("halt timeout")
-        matched = True
-        if plan:
-            self.stage = "placement reset"
-            self._pulse(baseline)
-            require(self.observations[-1].consistent(), "unexpected placement reset history")
-            self.stage = "placement"
-            matched = self._copy(plan, baseline)
-        self._restore(baseline, expected)
+
+    def _finish(self):
         self.stage = "disconnect"
         self._reg(TAR, self._tar)
         self._reg(CSW, CSW_IDLE)
@@ -368,6 +363,21 @@ class Session:
         self._reg(4, 0)
         require(self._cmd(3)[0] == 0, "disconnect")
         self.stage = "stock verified"
+
+    def _run(self, baseline, plan, after_reset, steps=None):
+        require(self.stage == "new", "session consumed")
+        require(type(baseline) is Baseline and (steps is None or not plan), "recovery only")
+        expected = baseline.stock if steps is None else committed_image(baseline, steps)
+        self._begin(baseline, expected, not plan, after_reset)
+        matched = True
+        if plan:
+            self.stage = "placement reset"
+            self._pulse(baseline)
+            require(self.observations[-1].consistent(), "unexpected placement reset history")
+            self.stage = "placement"
+            matched = self._copy(plan, baseline)
+        self._restore(baseline, expected)
+        self._finish()
         require(matched, "SRAM readback mismatch, recovered stock")
         # A history anomaly must not prevent an otherwise verified return
         # to stock. Report it after recovery, never as a successful trial.

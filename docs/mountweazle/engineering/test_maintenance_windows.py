@@ -54,6 +54,32 @@ class WindowsTests(unittest.TestCase):
         self.assertTrue(self.probe.power)
         self.assertEqual(self.kernel.CloseHandle.call_args.args[0].value, 11)
 
+    def test_shadow_windows_binding(self):
+        import maintenance_authority as authority
+        from hashlib import sha256
+        from test_maintenance_authority import INSTALL, SAMPLE, ShadowProbe
+
+        self.probe = ShadowProbe()
+        with tempfile.TemporaryDirectory() as folder:
+            template = Path(folder) / "shadow"
+            template.write_bytes(SAMPLE)
+            options = dict(uid=UID, recovery=None, first=None, second=None,
+                           template=template, prior=(), step=INSTALL, approve=lambda p: p)
+            with patch.object(Baseline, "verified", return_value=Baseline(UID, STOCK)):
+                with patch.object(windows, "_session") as usb:
+                    with self.assertRaises(RecoveryError):
+                        windows.run_shadow(PATH, **options)
+                    usb.assert_not_called()
+                with patch.object(authority, "DIGEST", sha256(SAMPLE).hexdigest()), \
+                        patch.object(windows, "os", name="nt") as platform, \
+                        patch.object(c, "WinDLL", create=True, side_effect=[self.kernel, self.hid]), \
+                        patch("maintenance_transfer.sleep"):
+                    platform.name = "nt"
+                    receipt = windows.run_shadow(PATH, **options)
+        self.assertEqual(receipt.number, INSTALL.number)
+        self.assertEqual((self.probe.starts, self.probe.resumes), (1, 1))
+        self.assertEqual(self.kernel.CloseHandle.call_args.args[0].value, 11)
+
     def test_io_failure_never_retries(self):
         operation = Mock(return_value=False)
         self.kernel.WaitForSingleObject.return_value = 258

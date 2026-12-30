@@ -176,3 +176,18 @@ class Step:
         if page != self.page:
             raise ValueError("different planned page")
         return store[:page * PAGE] + image + store[(page + 1) * PAGE:]
+
+    def envelope(self, uid, store):
+        """Encode one target offer after independently deriving its exact result."""
+        if type(uid) is not bytes or len(uid) != 12:
+            raise ValueError("invalid board identity")
+        result = self.apply(store)
+        supported = {"install": (5, 47), "replace": (2, 15), "critical": (3, 23), "routine": (4, 23)}
+        if self.operation not in supported:
+            raise ValueError("unsupported launch")
+        command, token = supported[self.operation]
+        previous = 0 if self.operation in RINGS else self.generation - 1
+        body = struct.pack("<3I", self.number, previous, len(self.candidate)) + self.candidate
+        address = 0x08024800 + self.page * PAGE
+        permit = uid + struct.pack("<6I", command, self.number, 7, address, self.page, self.generation)
+        return struct.pack("<2I", token, command) + body, permit + body, result

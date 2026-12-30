@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Standalone Unicorn reset fixture. No stock startup, flash copy or USB.
+// Standalone SRAM reset fixture. No stock startup, flash copy or USB.
 #define MW_SRAM_ONLY 1
 #include "board_store.c"
 

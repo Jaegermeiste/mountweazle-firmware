@@ -29,12 +29,12 @@ authorized by this review.
 test IDs agree between #11, TRACEABILITY.csv and the table below.
 The [shared cold restart](#shared-cold-restart-and-diagnostic-review)
 joins the previous offline results. The [observer review](#physical-boot-observer-and-protected-sequence-review)
-identifies the remaining design decision. Repeating the inert loader
-and clock trials cannot resolve it.
+explains why the private path uses one observed reset stop per decision.
+Repeating the inert loader and clock trials cannot establish durability.
 
 | Order | One deliverable | Exit condition |
 |---|---|---|
-| 1 | #67 and #68 together | Review the [single-operation design](#single-operation-approval-and-committed-recovery) and its deployment. Keep the physical issuer disabled pending review. |
+| 1 | #67 and #68 together | Qualify the [physical authorization path](#physical-authorization-for-the-sram-shadow) on SRAM after separate approval. Keep bank commands compiled out of that image. |
 | 2 | One board qualification, after separate approval | Use one setup and one shared cold restart. Compare both slots, both rings, the retained fault and the untouched flash. Keep each operation independently bounded. Use simulated cuts for interruption evidence and record the physical limitation for owner review. |
 | 3 | #26 and #29 | Check diagnostics against those same records. Apply the existing Windows disposition unless identity or descriptor behavior changed. Production PID remains #66 in M8. |
 | 4 | #69, #70 and #71 | Walk through the supported controls, attach the final guide revision and durable results, then request an explicit decision on #11. Record scope, date, conditions and any unresolved evidence before closing #3. |
@@ -1602,6 +1602,71 @@ link cannot issue bank commands. Keep the published template allowlist
 unchanged. Qualify the exact deployment and independent recovery
 before requesting bounded physical writes. Use one shared setup and
 one cold restart for both issues wherever possible.
+
+### Physical authorization for the SRAM shadow
+
+2026-12-30 UTC · #67 and #68 · MW-SEC-01 · Review of `171f575` and
+local changes. **Offline only.** The new host path can launch the
+reviewed SRAM payload over the direct Treedix. No operator grant, live
+session, physical durability result or independent human sign-off is
+implied. Keep #27 and #28 open through the shared physical evidence run.
+
+**Review finding.** The prior packet helper only inspected the stock
+PC and stack. Unicorn supplied the entry state separately. An arbitrary
+PC write or reusing a previous mailbox would bypass the approval
+boundary. The [new session](maintenance_authority.py) derives the
+complete launch from one decision and the [independent store plan](store_plan.py).
+The `media-authority` and `usb-lifetime` lessons apply by analogy.
+The operator and exclusive local debugger are trusted. Neither the
+proposal object nor a firmware checksum authenticates an untrusted host.
+
+| Stage | Required evidence and refusal behavior |
+|---|---|
+| Before opening USB | Verify the original distinct backup pair against the recovery archive, UID, pinned template, step order, page and generation. Accept only install, replace, critical or routine. Prior steps reconstruct synthetic SRAM contents only. The entire physical store must remain pristine. |
+| Halt and review | Check stock execution, flash, bank protections, pin reset catch, preserved causes and quiet owners. Present UID, causes, operation number, page, generation, candidate and image digests to the trusted caller. The reviewer must return that same proposal during that stop. A stale copy, timeout or refusal cannot issue the token. |
+| Stage once | Recheck the stop and full flash before placement. Clear the mailbox token, place the sealed template and shadow, zero unused request space and write the token last. Compare all 224 KiB of RAM. Verify the stop, UID, locks, reset register and full flash again. Reserve at least 180 seconds of the original 600-second budget before launch. |
+| Release once | With vector catch armed, set PRIMASK, MSP and R0–R3. Set the fixed PC last. Read back every selector and Thumb state. Check identity and history again and mark the session spent before issuing release. No retry after a missing reply. |
+| Return | Require a fresh software reset catch, retained cause bits, stock PC/MSP, consumed token, exact 55-page result and three unchanged guard regions. Compare all 256 KiB of flash before releasing stock and again after checking the running stock tick. |
+
+**Recovery rule.** Stop on every mismatch or lost observation. Keep
+power and wiring stable and preserve the last stage privately. A failed
+call may leave the target halted. Never resume a partial placement or
+repeat a release. Obtain separate authorization for an independently
+verified stock reset using a fresh session. An unexpected flash change
+requires inspection before recovery. No automatic repair is allowed.
+
+**Reproduction.** From the repository root use the pinned Unicorn
+interpreter and the normal production replay with
+`--emulate --arm-build prod --shadow-output NEW_FILE`. The output must
+be new and cannot be combined with `--maintenance-output` or software
+CRC. The approved shadow template is 24,268 bytes, SHA-256
+`a71ffadacca468550fd5331d2ebd4cd027880c57688fd43ab71ec2d782cf8c26`.
+The original inert digest and permissions remain unchanged. The
+[Windows binding](maintenance_windows.py) has no device discovery,
+automatic approval or arbitrary register interface.
+
+**Offline evidence.** The [HID model](test_maintenance_authority.py)
+runs the five installation, critical append, replacement, routine
+append and rollback transactions through the linked production Thumb
+code. The packet image, mailbox, seed, PC, stack and arguments agree
+with the separate emulator before release. Returned RAM must match the
+independent prediction. The hardware reset response and stock tick are
+simulated. Negative controls cover stale approval, changed history,
+lost stop, late reply, failed register readback, reset timeout, watchdog,
+incorrect page, altered guard and changed physical bytes. The mock
+Windows binding uses an exclusive handle and rejects the wrong image
+before open. No driver is loaded by the tests.
+
+**Bench planning.** The packet model counted 71,064 reports for one
+successful shadow transaction versus 54,663 for inert placement.
+Scaling the earlier 325.33-second observation gives about seven minutes
+per shadow transaction before operator review. Actual timing and reset
+behavior remain unmeasured. Keep the externally powered, isolated GW
+and direct debugger setup unchanged between successful trials. One
+journal and one settings control can share that setup with separate
+decisions and sessions. Neither requires a GW USB connection or UAC.
+Review the bank-enabled deployment separately before requesting any
+physical write. The shadow cannot qualify flash durability.
 
 ### Proposed shared evidence run after separate approvals
 

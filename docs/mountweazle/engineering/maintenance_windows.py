@@ -49,7 +49,7 @@ def _io(kernel, handle, operation, buffer):
 
 
 @contextmanager
-def _session(path):
+def _session(path, *, shadow=False):
     require(isinstance(path, str) and TREEDIX.fullmatch(path), "wrong Treedix interface")
     require(os.name == "nt" and c.sizeof(HANDLE) == 8, "64-bit Windows required")
     kernel = c.WinDLL("kernel32", use_last_error=True)
@@ -74,7 +74,11 @@ def _session(path):
             _io(kernel, handle, kernel.ReadFile, response)
             return response.raw
 
-        yield Session(exchange)
+        if shadow:
+            from maintenance_authority import ShadowSession
+            yield ShadowSession(exchange)
+        else:
+            yield Session(exchange)
     finally:
         kernel.CloseHandle(handle)
 
@@ -105,3 +109,15 @@ def recover_committed(path, *, uid, recovery, first, second, steps, after_reset=
     with _session(path) as session:
         session.recover_committed(baseline, steps, after_reset=after_reset)
         return session.observations
+
+
+def run_shadow(path, *, uid, recovery, first, second, template, prior, step, approve):
+    """Separate operator approval is required both for the session and at the halt."""
+    from maintenance_authority import prepare
+    with template.open("rb") as stream:
+        image = stream.read(IMAGE_BYTES + 1)
+    baseline = Baseline.verified(uid, recovery, first, second)
+    prepare(baseline, image, prior, step)
+    require(callable(approve), "missing operator review")
+    with _session(path, shadow=True) as session:
+        return session.run_shadow(baseline, image, prior, step, approve)

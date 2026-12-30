@@ -349,7 +349,11 @@ def verify_maintenance_sram(app, board, board_symbols, profile, hardware_crc):
         loader, image = Image.from_link(app, linked, board_symbols, stem=stem)
         if stem == "maintenance":
             qualify(loader, image)
-        replay(app, linked, profile, image, loader, caught=stem == "caught")
+        packets = stem == "caught" and hardware_crc and profile == "prod"
+        if packets:
+            import sys
+            sys.path.insert(0, str(REPO / "docs/mountweazle/engineering"))
+        replay(app, linked, profile, image, loader, caught=stem == "caught", packets=packets)
 
 
 def link_services(app, extra, profile, roots, accounted, upper, opt, level, helpers, *, writable=False, diagnostic_ram=False, store=False):
@@ -637,11 +641,15 @@ if __name__ == "__main__":
                         help="restrict --emulate to one build (default: both)")
     parser.add_argument("--hardware-crc", action=argparse.BooleanOptionalAction,
                         help="use AT32F403A CRC in split foreground builds (default on)")
-    parser.add_argument("--maintenance-output", type=Path, metavar="NEW_FILE",
-                        help="retain only the inert production SRAM template after a full replay")
+    output_group = parser.add_mutually_exclusive_group()
+    output_group.add_argument("--shadow-output", type=Path, metavar="NEW_FILE",
+                              help="retain only the pinned SRAM shadow template after a full replay")
+    output_group.add_argument("--maintenance-output", type=Path, metavar="NEW_FILE",
+                              help="retain only the inert production SRAM template after a full replay")
     args = parser.parse_args()
-    if args.maintenance_output and (not args.emulate or args.arm_build != "prod"
-                                    or args.hardware_crc is False or args.maintenance_output.exists()):
+    destination = args.maintenance_output or args.shadow_output
+    if destination and (not args.emulate or args.arm_build != "prod"
+                            or args.hardware_crc is False or destination.exists()):
         parser.error("maintenance output requires --emulate --arm-build prod, board CRC and a new file")
     if args.hardware_crc is not None and not (args.emulate or args.profile_only):
         parser.error("--hardware-crc requires --emulate or --profile-only")
@@ -685,13 +693,19 @@ if __name__ == "__main__":
             build(root, profile, args.compare_size or args.emulate or bool(args.profile_only),
                   args.emulate, args.profile_only, args.hardware_crc is not False)
 
-        if args.maintenance_output:
+        if destination:
             # The committed transfer policy independently pins the only approved
             # bytes. An ordinary replay never exports a hardware artifact.
             import sys
             sys.path.insert(0, str(REPO / "docs/mountweazle/engineering"))
             from maintenance_transfer import placement
-            template = (root / "out/at32f4/prod/greaseweazle/maintenance.bin").read_bytes()
-            placement(template)
-            with args.maintenance_output.open("xb") as output:
+            app = root / "out/at32f4/prod/greaseweazle"
+            if args.shadow_output:
+                from maintenance_authority import validate
+                template = (app / "caught.bin").read_bytes()
+                validate(template)
+            else:
+                template = (app / "maintenance.bin").read_bytes()
+                placement(template)
+            with destination.open("xb") as output:
                 output.write(template)

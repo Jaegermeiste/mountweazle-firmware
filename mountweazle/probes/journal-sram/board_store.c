@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// Private AT32F403ACCT7 board binding. Only linked in a disposable ARM
-// replay. No reset-vector registration, stock boot change or device loader.
+// Private AT32F403ACCT7 board binding. Used by the ARM bank replay and
+// pinned SRAM-only fixtures. No change to stock reset vectors or boot.
 #define MW_BOARD_REPLAY 1
 #include "busy.c"
 
@@ -23,7 +23,7 @@ _Static_assert(FLASH_BASE == 0x40022000, "bank one register layout");
 _Static_assert(request + task_bytes <= nor_base && nor_base <= 0x20018000, "base SRAM");
 _Static_assert(nor_base + store_pages * page_bytes <= 0x20028000, "detached stream scratch");
 
-// Deny by construction. Only the offline harness supplies the test fixture
+// Deny by construction. Only the trusted supervisor supplies the fixture
 // before sealing the read-only image. Neither retained RAM nor USB can populate it.
 struct board_permit {
     uint32_t             uid[3];
@@ -113,7 +113,7 @@ static unsigned int start_clock(void)
 // Dedicated reset entry with an initialized thread stack, before any stock
 // peripheral startup. Only the replay harness calls this entry. A refusal
 // returns to the harness masked and must never fall through to USB.
-// Only the board-address replay has a supervisor entry ABI. R0-R3 come
+// The bank replay and supervised shadow have distinct ABIs. R0-R3 come
 // from its independent reset observer, never from the retained mailbox.
 // The inert SRAM control has no physical issuer or new launch authority.
 #ifdef MW_CAUGHT_REPLAY

@@ -1,12 +1,12 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-30 · #52 #69 Private #67 and #68 halted-session simulations and committed-state recovery checks leave supported settings, controls and recovery instructions unchanged. Physical durability stays in M1. Wiki drafts remain local.",
+  "review": "2026-12-30 · #52 #69 Private #67 and #68 SWD shadow authorization, ARM replay and recovery checks leave supported settings, controls and recovery instructions unchanged. Physical durability stays in M1. Wiki drafts remain local.",
   "reviewed": {
     "artwork": "bda08df1d435747f2b2635a0729b49d41055b45b0c28782e94e590afa62bd848",
-    "engineering": "c9ca2ff6fab277075f738defe9d8a6ad4e42b5a7943b4dd5afbd0e67c7a33f10",
+    "engineering": "c6960d97c6cc6388179d6c284e7e5a23c31eb39df5be0228651329fc84a4b039",
     "firmware": "00027d81ba7e5e999d5ed32f9324091c158b89c2d78c352b17cf6d651b8edc0d",
     "project and support": "8e24b53c2d5697062bad4a3f904adc2f568e03baed5efad50798df6e45d7c149",
-    "tools and delivery": "bf833e0d2bff746d0c6bbbbd9dfc0b8f64d0403f0ee718f366bb06b929f5d12f",
+    "tools and delivery": "0406d9d8ce7095afe7beadfda426c9639b7809cffc1b574f9c0ce9822820fc67",
     "wiki": "ded6bc0a3078acd653a69e6ec1d8bc2c94809805"
   },
   "media": {
