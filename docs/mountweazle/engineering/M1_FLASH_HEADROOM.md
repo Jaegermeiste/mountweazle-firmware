@@ -1629,3 +1629,93 @@ four degraded startup trials and four activation boots. Both measured
 285,366 of 320,000 Thumb instructions for the longest archive scan in
 the store SCSI profile. The journal turn remained at 37,539 of 40,000.
 No measured stack peak changed from the preceding isolation replay.
+
+## Detached supply warnings and 144 MHz admission
+
+2026-12-30 UTC · [#94](https://github.com/Jaegermeiste/mountweazle-firmware/issues/94)
+under [#90](https://github.com/Jaegermeiste/mountweazle-firmware/issues/90)
+for #67 and #68 · MW-LOG-01, MW-CFG-02 · ADR-012 and ADR-015.
+
+This supersedes the earlier dual-frequency maintenance trials. Only the
+private detached transaction uses this gate. Ordinary USB operation and
+stock startup are unchanged. The issuer still targets synthetic NOR.
+
+### Clock and monitor ownership
+
+For the V4.1 AT32F403A, DS 2.04 tables 13–16 limit HCLK to 180 MHz
+below 3.1 V without SPIM. Even the highest monitor setting can trip
+as low as 2.66 V on a falling rail. The check cannot protect 216 MHz.
+The boot owner must establish 144 MHz before admission. The transaction
+never switches a live clock. It checks the reported frequency, PLL and
+crystal ready bits, bypass, the complete clock configuration and automatic
+stepping. The accepted profile uses the V4.1 8 MHz crystal, PLL ×18,
+AHB /1, APB1 and APB2 /2 and SysTick at HCLK /8 for the deadlines.
+Register agreement does not measure actual oscillator frequency.
+
+RM 2.06 §§3.4, 3.7, 4.3 and 8.3 describe the PVM, CRM and EXINT
+registers. The emulator supplies a settled monitor and an exclusively
+owned line 16 with both edges and interrupt detection enabled. Maintenance
+reads the level and pending flag and never clears the flag. Physical startup
+still needs to establish this ownership without a competing handler. The
+simulation injects status directly and assumes no analog response time.
+
+### Failure handling
+
+A low sample during a busy poll invalidates the result even if the next
+sample is clear. Stay in SRAM through busy, relock when idle, then wait
+for the independent watchdog. Check the gate again after the unlock
+keys, before each watchdog refresh and before normal reset. A recovered
+level with an edge still pending also fails. Before arming, invalid
+conditions consume the offer and refuse the operation.
+
+The previous code could refresh the watchdog after a warning and request
+normal reset after the final marker. The regression checks watchdog expiry,
+lock state, key and feed counts, and the entire store against the equivalent
+nominal cut. A final marker can already be durable. Recovery must scan
+the pages even after a watchdog reset.
+
+### Reproduction and limits
+
+Run each build from the repository root with the pinned emulator Python.
+
+```sh
+for build in prod debug; do
+    python3 -Bu mountweazle/probes/journal-sram/probe_window.py --emulate --arm-build "$build" || exit 1
+done
+```
+
+For settings replacement, both journal pools, provisioning and first
+installation recovery, inject a one-poll or sustained low during erase,
+first program and final program. Inject pending edges separately at final
+relock, readback and exit. The final operation number comes from the
+successful marker write. A separate injection after the unlock keys
+requires a relock without launching any operation.
+
+The checks are discrete observations. They cannot guarantee detection of
+a physical pulse between reads or eliminate the interval between a check
+and a register write. Before any real write, #90 requires independent
+verification of clock and flash timing, monitor settling, edge capture,
+warning response and rail hold-up. A 60 mV worst-case static margin above
+2.6 V gives no guarantee of energy for an in-flight erase. No physical
+voltage variation, firmware programming or target access was performed.
+
+### Local ARM results on the ecbc78b base
+
+Each build passed 30 busy-warning cases, 15 late warning cases, one
+warning between unlock and launch, 10 independent fast-clock refusals
+and 150 pre-operation gate failures. An additional local replay set
+both the reported clock and the PLL to 216 MHz for all five commands,
+then changed the PLL alone after unlock, during final verification and
+at exit. Both builds refused all five starts and took the watchdog path
+in all 15 late changes. The extra comparison used a local harness.
+
+All 18 stack and interrupt profiles passed. Peak measured thread use
+was 2,108 of 4,096 bytes and maintenance remained at 1,256 bytes.
+The isolated three-sample control took 194 of 256 allowed instructions.
+The linked store fixtures added 84 bytes of flash and 128 bytes of
+static SRAM relative to ecbc78b. No resource ceilings changed.
+
+| Store fixture | Flash bytes out of 131,072 | Static SRAM bytes out of 32,768 |
+|---|---:|---:|
+| Production | 93,264 | 26,448 |
+| Debug | 94,872 | 26,576 |

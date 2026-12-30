@@ -1,12 +1,12 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-29 · #52 Reviewed profiler integration, supply checks, hardware CRC, private maintenance controls and SRAM bench evidence. No changes to user procedures or storage formats.",
+  "review": "2026-12-30 · #52 Reviewed #94 warning recovery and #90 clock admission in the private emulator, limits and M1 evidence. No user settings, wiring instructions or guide changes.",
   "reviewed": {
     "artwork": "bda08df1d435747f2b2635a0729b49d41055b45b0c28782e94e590afa62bd848",
-    "engineering": "fc66154150729fc3e9167d4c718098eab443efd761bb42ec4dd496eae152ada8",
+    "engineering": "9c8b070d38b3ac45a3e4dd91fa25e11218bfdd796650df2a7b05399804583b18",
     "firmware": "00027d81ba7e5e999d5ed32f9324091c158b89c2d78c352b17cf6d651b8edc0d",
     "project and support": "8e24b53c2d5697062bad4a3f904adc2f568e03baed5efad50798df6e45d7c149",
-    "tools and delivery": "a7763062845f809dcba57965230663bb1503468ec8cbadbf101f290b36492671",
+    "tools and delivery": "70aaf56664c382fa4f6805c1e539a95fd15023c99029d2f27c1267c46bfaaf02",
     "wiki": "ded6bc0a3078acd653a69e6ec1d8bc2c94809805"
   },
   "media": {

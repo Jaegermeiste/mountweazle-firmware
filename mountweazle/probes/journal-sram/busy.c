@@ -46,16 +46,36 @@ enum outcome {
 // monitoring and assume a good sample in the same admission call.
 enum { pvm_enabled_high = 0xf0, pvm_low = 1u << 2, clock_failed = 1u << 7 };
 
-// Volatile reads at planning, claim and every controller unlock.
-static inline __attribute__((__always_inline__)) unsigned int maintenance_ready(void)
+// DS 2.04 tables 13 and 15: PVM cannot protect the 3.1 V floor at
+// 216 MHz. Accept only the V4.1 crystal profile from the detached owner.
+// RM 2.06 §4.3.2: 8 MHz HEXT x 18, no AHB division, both APBs /2.
+enum {
+    maintenance_mhz = 144,
+    ready_sources   = RCC_CR_HSEON | RCC_CR_HSERDY | RCC_CR_PLLON | RCC_CR_PLLRDY,
+    clock_profile   = RCC_CFGR_PLLRANGE_GT72MHZ | (1u << 29) | (1u << 18)
+                    | RCC_CFGR_PLLSRC_PREDIV1 | RCC_CFGR_SW_PLL | RCC_CFGR_SWS_PLL
+                    | RCC_CFGR_USBPSC_3 | RCC_CFGR_ADCPRE_DIV8
+                    | RCC_CFGR_APB2PSC_2 | RCC_CFGR_APB1PSC_2,
+    warning_line    = 1u << 16,
+};
+
+// RM §§3.4 and 8.3. The private owner arms both edges before admission.
+// Never acknowledge an edge here. A recovered level cannot erase history.
+static WINDOW unsigned int maintenance_ready(void)
 {
     uint32_t clocks = rcc->apb1enr;
 
-    return !(rcc->ahbenr & (RCC_AHBENR_DMA1EN | RCC_AHBENR_DMA2EN))
+    return SYSCLK_MHZ == maintenance_mhz
+        && (rcc->cr & (ready_sources | RCC_CR_HSEBYP)) == ready_sources
+        && rcc->cfgr == clock_profile
+        && !(*RCC_MISC2 & RCC_MISC2_AUTOSTEP_EN)
+        && !(rcc->ahbenr & (RCC_AHBENR_DMA1EN | RCC_AHBENR_DMA2EN))
         && (clocks & (RCC_APB1ENR_USBEN | RCC_APB1ENR_PWREN)) == RCC_APB1ENR_PWREN
         && !(rcc->cir & clock_failed)
         && (pwr->cr & pvm_enabled_high) == pvm_enabled_high
-        && !(pwr->csr & pvm_low);
+        && (exti->imr & exti->rtsr & exti->ftsr & warning_line)
+        && !(pwr->csr & pvm_low)
+        && !(exti->pr & warning_line);
 }
 
 // Both callers enter masked. Only the single-operation control restores
@@ -91,6 +111,10 @@ static WINDOW unsigned int finish_operation(volatile struct flash *bank,
         now     = stk_now();
         elapsed = stk_diff(last, now);
         last    = now;
+
+        // Remember even a single bad poll, but remain in SRAM until idle.
+        if (pwr->csr & pvm_low)
+            result |= faulted;
 
         if (status & (FLASH_SR_PGERR | FLASH_SR_WRPRTERR))
             result |= faulted;
@@ -248,7 +272,6 @@ static WINDOW unsigned int ready_to_plan(void)
 {
     return safe_boot() && !claimed && at32f4_series == AT32F403A
         && flash_kb == density_kib && FLASH_PAGE_SIZE == page_bytes
-        && (SYSCLK_MHZ == 144 || SYSCLK_MHZ == 216)
         && (stk->ctrl & (STK_CTRL_CLKSOURCE | STK_CTRL_ENABLE)) == STK_CTRL_ENABLE
         && stk->load == STK_MASK && BANK->cr == FLASH_CR_LOCK && !BANK->sr
         && maintenance_ready()
@@ -344,6 +367,8 @@ WINDOW unsigned int mw_maintenance_begin(uint32_t grant, uint32_t command,
         cpu_relax();
     if (!attempts || iwdg->pr != divide_16 || iwdg->rlr != max_count)
         await_watchdog();
+    if (!maintenance_ready())
+        await_watchdog();
     iwdg->kr = feed_wdt;
     cpu_sync();
     return 0;
@@ -388,8 +413,11 @@ WINDOW void mw_maintenance_issue(volatile uint8_t *bytes,
 
     BANK->keyr = FLASH_UNLOCK_KEY1;
     BANK->keyr = FLASH_UNLOCK_KEY2;
-    if (BANK->cr != 0)
+    if (BANK->cr != 0 || !maintenance_ready()) {
+        BANK->cr = FLASH_CR_LOCK;
+        cpu_sync();
         await_watchdog();
+    }
 
     last = stk_now();
     if (erase) {
@@ -418,13 +446,15 @@ WINDOW void mw_maintenance_issue(volatile uint8_t *bytes,
     } else if (*pair != value) {
         await_watchdog();
     }
+    if (!maintenance_ready())
+        await_watchdog();
     iwdg->kr = feed_wdt;
 }
 
 WINDOW __attribute__((noreturn)) void mw_maintenance_exit(uint32_t verified)
 {
     if (verified && claimed && next_offset == page_bytes
-        && BANK->cr == FLASH_CR_LOCK && !BANK->sr) {
+        && BANK->cr == FLASH_CR_LOCK && !BANK->sr && maintenance_ready()) {
         cpu_sync();
         scb->aircr = SCB_AIRCR_VECTKEY | SCB_AIRCR_SYSRESETREQ;
         cpu_sync();

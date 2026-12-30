@@ -8,6 +8,7 @@ from unicorn import arm_const as arm
 
 from emulate_busy import (AHB, APB, CLKINT, MONITOR, PWC, PWC_CLOCK, supply, BUSY, DIV, DONE, JOURNAL, PROGRAM, PROTECT, RELOAD, RESET,
                           SETTINGS, TICK, VTOR, WDT, WDT_RESET)
+from emulate_busy import CFG, CLOCK_144, CRM, FALLING, INTEN, MISC2, PENDING, RISING, WARNING
 from emulate_store import MAILBOX, NOR, PAGE, SCSI, UFI, committed, prepare, start
 
 # Only the relocated register page is mapped. The sector selector still
@@ -26,6 +27,12 @@ REFUSED = {
     "sram": (EXTENDED, 0xFF), "paused": (DEBUG, 1 << 8), "owned": (OWNED, 1),
     "mixed": (RESET, SOFTWARE | (1 << 26)), "bad-inverse": (EXTENDED, 0xFE),
     "dma": (AHB, 1), "dma2": (AHB, 2), "usb": (APB, PWC_CLOCK | (1 << 23)),
+    "pll-216": (CFG, CLOCK_144 ^ (11 << 18)),  # x18 -> x27
+    "no-pll": (CRM, 0x00030000), "bypass": (CRM, 0x03070000),
+    "ahb-div": (CFG, CLOCK_144 | 128), "apb-div": (CFG, CLOCK_144 ^ 1024),
+    "wrong-source": (CFG, CLOCK_144 ^ 4), "auto-step": (MISC2, 0x30),
+    "masked": (INTEN, 0), "no-rise": (RISING, 0), "no-fall": (FALLING, 0),
+    "pending": (PENDING, WARNING),
     "low": (MONITOR, 4), "clock-fail": (CLKINT, 128), "no-pwc": (APB, 0),
     "no-pvm": (PWC, 0), "wrong-level": (PWC, 0xd0),
     "divider": (DIV, 2), "sync": (WDT + 12, 1), "reload": (RELOAD, 1),
@@ -33,7 +40,10 @@ REFUSED = {
 PLAN_FIELDS = ("missing-plan", "missing-command", "different-boot", "different-page",
                "different-generation", "different-expected", "different-length")
 PLAN_REFUSALS = PLAN_FIELDS + ("different-data", "same-region", "oversized", "journal-data")
-ADMISSION_FAULTS = ("usb", "dma", "dma2", "low", "clock-fail", "no-pwc", "no-pvm", "wrong-level")
+ADMISSION_FAULTS = ("usb", "dma", "dma2", "low", "clock-fail", "no-pwc", "no-pvm", "wrong-level",
+                    "pll-216", "pending")
+BUSY_WARNINGS = ("pulse", "held")
+WARNINGS = BUSY_WARNINGS + ("edge", "verify-warning", "exit-warning")
 STORE = 0x08024800
 LOCK = 0x80
 AIRCR = VTOR + 4
@@ -124,12 +134,13 @@ def verify_maintenance(image, linked, profile, siblings, diagnostics=None, *, pa
     offer = linked["boot_command"]
     assert linked["_sbss"] <= offer <= linked["_ebss"] - 4
     snapshots = {}
+    final_launch = {}
 
     operations = {2: "replace", 3: "critical", 4: "routine",
                   PROVISION: "install", RECOVER_FIRST: "recover-first"}
     checked_plans = []
 
-    def trial(command, fault="", grant=None, mhz=216, rotated=False, retained=None, resume=None,
+    def trial(command, fault="", grant=None, mhz=144, rotated=False, retained=None, resume=None,
               gate=None, inject_after=0, reset_flags=SOFTWARE, sample=None):
         cpu = uc.Uc(uc.UC_ARCH_ARM, uc.UC_MODE_THUMB | uc.UC_MODE_MCLASS)
         cpu.ctl_set_cpu_model(arm.UC_CPU_ARM_CORTEX_M4)
@@ -231,7 +242,7 @@ def verify_maintenance(image, linked, profile, siblings, diagnostics=None, *, pa
         cpu.mem_write(RESET, WORD.pack(reset_flags))
         cpu.mem_write(USD, WORD.pack(0x03FFFFFC))
         cpu.mem_write(EPPS, WORD.pack(0xFFFFFFFF))
-        cpu.mem_write(REVISION, struct.pack("<4I", 0x1A if mhz == 144 else 0x25, 0x01FE, 0, 0))
+        cpu.mem_write(REVISION, struct.pack("<4I", 0x1A if rotated else 0x25, 0x01FE, 0, 0))
         if fault in REFUSED:
             register, number = REFUSED[fault]
             cpu.mem_write(register, WORD.pack(number))
@@ -262,11 +273,13 @@ def verify_maintenance(image, linked, profile, siblings, diagnostics=None, *, pa
         def capture(point):
             # Fork from the actual compiled transaction without modifying
             # the uninterrupted control. Never snapshot an in-flight write.
-            if sample or fault or rotated or mhz != 216 or resume is not None:
+            if sample or fault or rotated or mhz != 144 or resume is not None:
                 return
             assert not active and (command, point) not in snapshots
             mailbox = bytes(cpu.mem_read(MAILBOX, 3 * PAGE))
             assert WORD.unpack_from(mailbox)[0] == (grant if point == "before-clear" else 0)
+            if point == "committed":
+                final_launch[command] = launches
             snapshots[command, point] = bytes(cpu.mem_read(NOR, MAILBOX - NOR)), mailbox
 
         def clear_token(machine, access, address, length, value, data):
@@ -277,6 +290,17 @@ def verify_maintenance(image, linked, profile, siblings, diagnostics=None, *, pa
             capture("before-clear")
 
         at_injection = None
+        injected = False
+
+        def warn(machine):
+            nonlocal injected
+            assert not injected
+            injected = True
+            # Level-only injection tests the busy poll independently of
+            # edge capture. A pending-only case models a recovered rail.
+            register, bits = (MONITOR, 4) if fault in BUSY_WARNINGS else (PENDING, WARNING)
+            machine.mem_write(register, WORD.pack(bits))
+
 
         def redirect(machine, address, length, data):
             nonlocal at_injection
@@ -384,6 +408,11 @@ def verify_maintenance(image, linked, profile, siblings, diagnostics=None, *, pa
             if address == STATUS:
                 if active:
                     polls += 1
+                    if launches == inject_after:
+                        if polls == 1 and fault in BUSY_WARNINGS:
+                            warn(machine)
+                        elif polls == 2 and fault == "pulse":
+                            machine.mem_write(MONITOR, WORD.pack(0))
                     status = BUSY
                     if polls > 1 and fault != "stuck":
                         active = False
@@ -400,6 +429,8 @@ def verify_maintenance(image, linked, profile, siblings, diagnostics=None, *, pa
             if completed and target <= address < target + PAGE:
                 assert not status and machine.mem_read(CTRL, 4) == WORD.pack(LOCK)
                 assert address == target + (0 if launches == 1 else offset) + checked
+                if fault == "verify-warning" and launches == inject_after and not checked:
+                    warn(machine)
                 checked += length
 
         def write(machine, access, address, length, value, data):
@@ -444,12 +475,19 @@ def verify_maintenance(image, linked, profile, siblings, diagnostics=None, *, pa
                 assert value == (0xCDEF89AB if first_key else 0x45670123)
                 if first_key and fault != "unlock":
                     machine.mem_write(CTRL, bytes(4))
+                    if fault == "unlock-warning" and launches == 0:
+                        warn(machine)
                 first_key = not first_key
             elif address == ADDR:
                 assert not launches and value == STORE + target - NOR
                 assert machine.mem_read(CTRL, 4) == bytes(4)
             elif address == CTRL:
                 if value == LOCK:
+                    if fault in ("unlock", "unlock-warning"):
+                        assert keys == 2 and not (active or completed or launches or feeds)
+                        return
+                    if fault == "edge" and launches == inject_after:
+                        warn(machine)
                     assert completed and not active
                 else:
                     assert machine.mem_read(CTRL, 4) == bytes(4)
@@ -490,6 +528,9 @@ def verify_maintenance(image, linked, profile, siblings, diagnostics=None, *, pa
                 if fault != "lost-reset":
                     machine.emu_stop()
 
+        if fault == "exit-warning":
+            entry = linked["mw_maintenance_exit"]
+            cpu.hook_add(uc.UC_HOOK_CODE, lambda machine, *_: warn(machine), begin=entry, end=entry)
         cpu.hook_add(uc.UC_HOOK_CODE, step)
         cpu.hook_add(uc.UC_HOOK_MEM_WRITE, clear_token, begin=MAILBOX, end=MAILBOX + 3)
         if fault in ("late-clock", "same-region", "wrong-pool", "overflow", "redirect", "late-protection", "reset-after-erase"):
@@ -575,13 +616,24 @@ def verify_maintenance(image, linked, profile, siblings, diagnostics=None, *, pa
             assert not (armed or keys or launches or requested or expired) and before == after, (command, fault)
             assert cpu.mem_read(CTRL, 4) == WORD.pack(LOCK)
         refused_start = fault in (
-            "reset-history", "history", "retained", "wrong-command", "grant", "stale",
+            "fast-clock", "reset-history", "history", "retained", "wrong-command", "grant", "stale",
             "density", "geometry", "series", "source", "flags", "lock", "overflow",
             "wrong-pool", "stopped", "deadline", "cumulative", "mid-scan",
         )
         if refused_settings or refused_start or fault in PLAN_REFUSALS or fault in REFUSED:
             assert cpu.reg_read(arm.UC_ARM_REG_PC) == base and cpu.reg_read(arm.UC_ARM_REG_R0) == 5
             assert not armed and not keys and before == after
+        elif fault in WARNINGS:
+            assert injected and configured and expired and not requested and not active
+            assert cpu.mem_read(CTRL, 4) == WORD.pack(LOCK) and not status
+            assert keys == 2 * launches and launches == inject_after
+            assert feeds == launches - int(fault != "exit-warning")
+            if fault not in BUSY_WARNINGS:
+                assert cpu.mem_read(PENDING, 4) == WORD.pack(WARNING)
+            if launches == final_launch[command]:
+                assert after == snapshots[command, "committed"][0]
+            else:
+                assert after == snapshots[command, "erased" if launches == 1 else "partial"][0]
         elif fault == "late-clock":
             assert configured and expired and not requested and not unlocked
             assert cpu.mem_read(CTRL, 4) == WORD.pack(LOCK)
@@ -592,7 +644,9 @@ def verify_maintenance(image, linked, profile, siblings, diagnostics=None, *, pa
         elif fault == "reset-after-erase":
             assert expired and not requested and keys == 2 and launches == feeds == 1
             assert page == bytes([255]) * PAGE
-        elif fault in ("unlock", "unlock-fault"):
+        elif fault in ("unlock", "unlock-fault", "unlock-warning"):
+            if fault == "unlock-warning":
+                assert injected and keys == 2 and cpu.mem_read(CTRL, 4) == WORD.pack(LOCK)
             assert expired and not requested and not launches and before == after
         elif fault == "late-body":
             assert expired and not requested and feeds == launches
@@ -643,7 +697,7 @@ def verify_maintenance(image, linked, profile, siblings, diagnostics=None, *, pa
     for fault in ("late-protection", "density", "geometry", "series", "source", "flags", "lock",
                   "unlock", "clear", "protection", "erase-timeout", "write-timeout"):
         trial(2, fault)
-    trial(2, mhz=144)
+    trial(2, "unlock-warning")
     trial(2, rotated=True)
     trial(2, "unlock-fault")
     trial(2, "reset-after-erase")
@@ -739,6 +793,18 @@ def verify_maintenance(image, linked, profile, siblings, diagnostics=None, *, pa
     assert late == body + complete + rest
     recovered = trial(RECOVER_FIRST)
     assert recovered == partial[:PAGE] + complete + partial[2 * PAGE:]
+    # Derive the last operation from the nominal marker, never a fixed
+    # write count. A warning cannot undo bytes already committed to NOR.
+    for command in operations:
+        trial(command, "fast-clock", mhz=216)
+        trial(command, "pll-216")
+        final = final_launch[command]
+        for fault in BUSY_WARNINGS:
+            for position in (1, 2, final):
+                trial(command, fault, inject_after=position)
+        for fault in ("edge", "verify-warning", "exit-warning"):
+            trial(command, fault, inject_after=final)
+    print("144 MHz only: 10 fast-clock refusals, 30 busy and 15 late warning watchdog exits passed")
     yield recovered, False, (1, UFI)
     for point in points:
         retained = snapshots[RECOVER_FIRST, point]
