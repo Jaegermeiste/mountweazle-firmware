@@ -68,8 +68,8 @@ def prepare(baseline, image, prior, step):
     return plan, before, after
 
 
-class ShadowSession(t.Session):
-    """Only this path may redirect the CPU, exclusively to the pinned reset entry."""
+class StoppedSession(t.Session):
+    """Shared reset-catch checks. Each concrete launcher pins its own PC."""
 
     def _halted(self):
         require(self._read(t.DHCSR) & t.STATE == HALTED and self._read(t.DEMCR) == t.CATCH,
@@ -93,7 +93,7 @@ class ShadowSession(t.Session):
         # ARMv7-M packed special register 20 sets PRIMASK only. Keep the
         # Thumb state supplied by the hardware reset and install PC last.
         values = ((20, 1), (17, t.TOP), (0, number), (1, number ^ MASK),
-                  (2, history), (3, 7), (15, ENTRY))
+                  (2, history), (3, 7), (15, self.entry))
         for selector, value in values:
             self._halted()
             self._address(t.DCRDR)
@@ -103,6 +103,29 @@ class ShadowSession(t.Session):
             self._selector(selector)
             require(self._read(t.DCRDR) == value, "entry register mismatch")
 
+    def _completion(self, history):
+        # A denial breakpoint, running timeout or watchdog must never be
+        # mistaken for the verified software reset. No second release.
+        limit = monotonic() + 3
+        while monotonic() < limit:
+            self.completion_status = self._read(t.DHCSR)
+            status = self.completion_status & t.STATE
+            if status == t.RESET | HALTED:
+                self._caught()
+                self.completion_history = self._read(t.RESET_HISTORY)
+                require(self.completion_history & t.CAUSES == (history & t.CAUSES) | SOFTWARE,
+                        "unexpected completion cause")
+                return
+            require(status == t.ENABLE, "unexpected execution stop")
+            sleep(0.01)
+        raise t.RecoveryError("missing completion reset")
+
+
+class ShadowSession(StoppedSession):
+    """The shadow template is the only accepted payload on this path."""
+
+    entry = ENTRY
+
     def _verify_stop(self, baseline, history):
         self._caught()
         self._identity(baseline)
@@ -110,21 +133,6 @@ class ShadowSession(t.Session):
                 "changed reset clock or history")
         require(self._read_bytes(t.FLASH, t.FLASH_BYTES) == baseline.stock, "changed physical image")
         self._caught()
-
-    def _completion(self, history):
-        # A denial breakpoint, running timeout or watchdog must never be
-        # mistaken for the verified software reset. No second release.
-        limit = monotonic() + 3
-        while monotonic() < limit:
-            status = self._read(t.DHCSR) & t.STATE
-            if status == t.RESET | HALTED:
-                self._caught()
-                require(self._read(t.RESET_HISTORY) & t.CAUSES == (history & t.CAUSES) | SOFTWARE,
-                        "unexpected completion cause")
-                return
-            require(status == t.ENABLE, "unexpected execution stop")
-            sleep(0.01)
-        raise t.RecoveryError("missing completion reset")
 
     def run_shadow(self, baseline, image, prior, step, approve):
         plan, before, after = prepare(baseline, image, prior, step)

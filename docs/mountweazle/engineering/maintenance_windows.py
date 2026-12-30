@@ -49,7 +49,8 @@ def _io(kernel, handle, operation, buffer):
 
 
 @contextmanager
-def _session(path, *, shadow=False):
+def _session(path, *, shadow=False, physical=False):
+    require(not (shadow and physical), "ambiguous session")
     require(isinstance(path, str) and TREEDIX.fullmatch(path), "wrong Treedix interface")
     require(os.name == "nt" and c.sizeof(HANDLE) == 8, "64-bit Windows required")
     kernel = c.WinDLL("kernel32", use_last_error=True)
@@ -74,7 +75,10 @@ def _session(path, *, shadow=False):
             _io(kernel, handle, kernel.ReadFile, response)
             return response.raw
 
-        if shadow:
+        if physical:
+            from maintenance_physical import PhysicalSession
+            yield PhysicalSession(exchange)
+        elif shadow:
             from maintenance_authority import ShadowSession
             yield ShadowSession(exchange)
         else:
@@ -121,3 +125,25 @@ def run_shadow(path, *, uid, recovery, first, second, template, prior, step, app
     require(callable(approve), "missing operator review")
     with _session(path, shadow=True) as session:
         return session.run_shadow(baseline, image, prior, step, approve)
+
+
+def run_physical(path, *, uid, recovery, first, second, template, prior, step, previous, approve, evidence):
+    """Explicit bank-1 session. The operator must separately approve this halt.
+
+    Use the pristine pair for the initial operation, then supply the last
+    accepted after pair. Evidence goes in a new private directory.
+    """
+    from check_stock_backups import read_dump
+    from maintenance_physical import prepare
+
+    require(callable(approve) and not evidence.exists(), "missing review or existing evidence")
+    with template.open("rb") as stream:
+        image = stream.read(IMAGE_BYTES + 1)
+    baseline = Baseline.verified(uid, recovery, first, second)
+    _, prediction = prepare(baseline, image, prior, step)
+    require(type(previous) is tuple and len(previous) == 2
+            and all(item.is_file() for item in previous) and not previous[0].samefile(previous[1]),
+            "two distinct prior reads required")
+    require(all(read_dump(item) == prediction.before for item in previous), "wrong previous evidence")
+    with _session(path, physical=True) as session:
+        return session.run(baseline, image, prior, step, approve, evidence)

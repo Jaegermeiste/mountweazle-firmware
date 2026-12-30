@@ -331,7 +331,7 @@ class Session:
         self.stage = "connect"
         self._connect(recovering, after_reset)
         self.stage = "preflight"
-        self._read(DHCSR)  # consume historical reset indication
+        self.initial_status = self._read(DHCSR)  # retain the first, read-to-clear reset sample
         self._identity(baseline)
         if not recovering:
             self._stock(baseline, expected)

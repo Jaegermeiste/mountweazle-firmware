@@ -107,21 +107,27 @@ def verify_board(app, linked, build, restart_board):
     replay(app, linked, build, image, restart_board=restart_board)
 
 
-def replay(app, linked, build, image, loader=None, *, restart_board=None, caught=False, packets=False, bank=False):
+def replay(app, linked, build, image, loader=None, *, restart_board=None, caught=False, packets=False, bank=False,
+           physical=False):
     assert not bank or (caught and loader and not packets)
-    status_reg = MODEL_STATUS if bank else STATUS
+    assert not physical or bank
+    status_reg = MODEL_STATUS if bank and not physical else STATUS
     key_reg, control_reg, address_reg = status_reg - 8, status_reg + 4, status_reg + 8
     if bank:
         from emulate_bank import Snapshot, exercise_bank, reject_export, reject_selectors, verify_interruption
         from store_plan import Step as BankStep
         reject_export(image)
+        if physical:
+            from maintenance_physical import ENTRY, PERMIT, REPORT, TRAP, validate
+            validate(image)
+            assert (loader.reset, loader.permit, linked["mw_bank_report"], loader.trap) == (ENTRY, PERMIT, REPORT, TRAP)
 
     task = sram.TASK if loader else TASK
     shadow = sram.SHADOW if loader else SHADOW
     base = sram.BASE if loader else APP
     elf = "caught.elf" if caught else "maintenance.elf" if loader else "services.elf"
     if bank:
-        elf = "bank.elf"
+        elf = "physical.elf" if physical else "bank.elf"
     top = linked["_thread_stacktop"]
     assert top - linked["_thread_stackbottom"] == THREAD_BYTES
     profile = Profile(top, run("arm-none-eabi-nm", "-nC", elf, cwd=app))
@@ -172,7 +178,7 @@ def replay(app, linked, build, image, loader=None, *, restart_board=None, caught
         capacity = (96 if fault == "option" and not loader else 224) * 1024
         cpu.mem_map(RAM, capacity, uc.UC_PROT_READ | uc.UC_PROT_WRITE)
         window = linked["_journal_start"]
-        if bank:
+        if bank and not physical:
             cpu.mem_map(sram.CONTROLLER, sram.MAP_PAGE, sram.RW)
         if not loader:
             cpu.mem_map(ROM, END - ROM)
@@ -238,8 +244,8 @@ def replay(app, linked, build, image, loader=None, *, restart_board=None, caught
                 assert issued == offer
                 if caught and command != RECOVER_FIRST:
                     # The physical host builds these bytes independently of the oracle.
-                    physical = Step(boot, operation, slot, generation, data)
-                    assert physical.envelope(DEVICE, predicted)[:2] == (request, offer)
+                    planned = Step(boot, operation, slot, generation, data)
+                    assert planned.envelope(DEVICE, predicted)[:2] == (request, offer)
             offer = issued.ljust(sram.PERMIT_BYTES, b"\0")
         if fault == "wrong-plan-boot":
             offer = offer[:36] + WORD.pack(boot - 1) + offer[40:]
@@ -266,6 +272,10 @@ def replay(app, linked, build, image, loader=None, *, restart_board=None, caught
                 # Add a non-executable data bank only after all guards are set.
                 from test_maintenance_transfer import STOCK
                 prefix = STOCK[:STORE - ROM]
+                if physical:
+                    # Only Unicorn has a writable simulated bank at the device
+                    # address. All other SRAM templates keep read-only controls.
+                    cpu.mem_protect(sram.CONTROLLER, sram.MAP_PAGE, sram.RW)
                 cpu.mem_map(ROM, END - ROM, sram.RW)
                 cpu.mem_write(ROM, prefix + before)
             denial = linked["request_denied"]
@@ -447,7 +457,7 @@ def replay(app, linked, build, image, loader=None, *, restart_board=None, caught
 
         if bank and not fault and command != RECOVER_FIRST:
             step = BankStep(boot, operation, slot, generation, data)
-            exercise_bank(loader, image, DEVICE, history, tuple(steps), step, execute, cpu, cuts)
+            exercise_bank(loader, image, DEVICE, history, tuple(steps), step, execute, cpu, cuts, physical=physical)
             steps.append(step)
         elif packets and not fault and command != RECOVER_FIRST:
             from test_maintenance_authority import Step as HostStep, exercise_link
@@ -544,7 +554,8 @@ def replay(app, linked, build, image, loader=None, *, restart_board=None, caught
         assert peak["level"] != "error", peak
         if bank:
             assert len(steps) == 5
-            print(f"{build} supervised bank: six commits, five packet returns, 50 selector refusals, "
+            label = "device-address" if physical else "supervised"
+            print(f"{build} {label} bank: six commits, five packet returns, 50 selector refusals, "
                   f"four controller faults, 15 cuts and one interrupted install, stack {peak['bytes']}, code end {loader.code_end:#x}")
             return
         print(f"{build} supervised SRAM: 62 histories and {len(stop_faults)} controls denied, "

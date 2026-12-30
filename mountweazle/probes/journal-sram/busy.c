@@ -183,7 +183,7 @@ static WINDOW __attribute__((noreturn)) void await_watchdog(void)
 
 // Rust exclusively owns an SRAM snapshot in the board link. Its pointers
 // are never treated as bank addresses, even when page selection succeeds.
-#if defined(MW_SRAM_ONLY) || defined(MW_MODEL_BANK)
+#if defined(MW_SRAM_ONLY) || defined(MW_CAUGHT_REPLAY)
 #define MW_TASK_ADDRESS 0x20009000
 #else
 #define MW_TASK_ADDRESS 0x20008000
@@ -256,8 +256,8 @@ enum admission {
 };
 
 #ifdef MW_CAUGHT_REPLAY
-#if defined(MW_SRAM_ONLY) == defined(MW_MODEL_BANK)
-#error "Reset catch requires exactly one of shadow or synthetic controller"
+#if defined(MW_SRAM_ONLY) + defined(MW_MODEL_BANK) + defined(MW_PHYSICAL_BANK) != 1
+#error "Reset catch requires one explicit deployment policy"
 #endif
 static volatile uint32_t caught_history;
 #endif
@@ -463,6 +463,18 @@ WINDOW unsigned int mw_maintenance_begin(uint32_t grant, uint32_t command,
     return 0;
 }
 
+#ifdef MW_PHYSICAL_BANK
+// Cleared with BSS on entry. The final operation number is published
+// only after controller relock and full-store reconciliation.
+volatile struct bank_report {
+    uint32_t selector;
+    uint32_t erase_ticks;
+    uint32_t programs;
+    uint32_t max_program_ticks;
+    uint32_t completed;
+} mw_bank_report;
+#endif
+
 // One erase and strictly increasing aligned writes to the selected page.
 // The Rust owner selects the inactive record and checks its entire body.
 WINDOW void mw_maintenance_issue(volatile uint8_t *bytes,
@@ -475,6 +487,9 @@ WINDOW void mw_maintenance_issue(volatile uint8_t *bytes,
     uint32_t index;
 #ifndef MW_SRAM_ONLY
     uint32_t           ticks, last, outcome, status;
+#ifdef MW_PHYSICAL_BANK
+    uint32_t           elapsed;
+#endif
 #endif
     volatile uint16_t *pair = (volatile uint16_t *)bytes;
     volatile uint8_t  *physical = bytes;
@@ -557,6 +572,18 @@ WINDOW void mw_maintenance_issue(volatile uint8_t *bytes,
     if (outcome || status != FLASH_SR_EOP || BANK->cr != FLASH_CR_LOCK || BANK->sr)
         await_watchdog();
 
+#ifdef MW_PHYSICAL_BANK
+    // Include mode setup, polling and relock. Units are HCLK/8 ticks.
+    elapsed = stk_timesince(last);
+    if (erase) {
+        mw_bank_report.selector    = bound_selector;
+        mw_bank_report.erase_ticks = elapsed;
+    } else {
+        mw_bank_report.programs++;
+        if (elapsed > mw_bank_report.max_program_ticks)
+            mw_bank_report.max_program_ticks = elapsed;
+    }
+#endif
 #endif
     if (erase) {
         for (index = 0; index < page_bytes; index++)
@@ -588,6 +615,9 @@ WINDOW __attribute__((noreturn)) void mw_maintenance_exit(uint32_t verified)
                 await_watchdog();
         if (!bound_page(admitted_page) || !maintenance_ready())
             await_watchdog();
+#endif
+#ifdef MW_PHYSICAL_BANK
+        mw_bank_report.completed = OFFER->boot_id;
 #endif
         cpu_sync();
         scb->aircr = SCB_AIRCR_VECTKEY | SCB_AIRCR_SYSRESETREQ;

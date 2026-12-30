@@ -335,7 +335,10 @@ def verify_maintenance_sram(app, board, board_symbols, profile, hardware_crc):
     from emulate_board_store import replay
     from emulate_sram_loader import Image, qualify
 
-    for stem in ("maintenance", "caught", "bank"):
+    stems = ("maintenance", "caught", "bank")
+    if hardware_crc:
+        stems += ("physical",)
+    for stem in stems:
         name = f"{stem}_sram.o"
         compile_sram = board.copy()
         compile_sram[compile_sram.index("board_store.o")] = name
@@ -350,11 +353,11 @@ def verify_maintenance_sram(app, board, board_symbols, profile, hardware_crc):
         if stem == "maintenance":
             qualify(loader, image)
         packets = stem == "caught" and hardware_crc and profile == "prod"
-        if packets or stem == "bank":
+        if packets or stem in ("bank", "physical"):
             import sys
             sys.path.insert(0, str(REPO / "docs/mountweazle/engineering"))
         replay(app, linked, profile, image, loader, caught=stem != "maintenance", packets=packets,
-               bank=stem == "bank")
+               bank=stem in ("bank", "physical"), physical=stem == "physical")
 
 
 def link_services(app, extra, profile, roots, accounted, upper, opt, level, helpers, *, writable=False, diagnostic_ram=False, store=False):
@@ -647,8 +650,10 @@ if __name__ == "__main__":
                               help="retain only the pinned SRAM shadow template after a full replay")
     output_group.add_argument("--maintenance-output", type=Path, metavar="NEW_FILE",
                               help="retain only the inert production SRAM template after a full replay")
+    output_group.add_argument("--physical-output", type=Path, metavar="NEW_FILE",
+                              help="retain an empty-grant bank template after production replay only")
     args = parser.parse_args()
-    destination = args.maintenance_output or args.shadow_output
+    destination = args.maintenance_output or args.shadow_output or args.physical_output
     if destination and (not args.emulate or args.arm_build != "prod"
                             or args.hardware_crc is False or destination.exists()):
         parser.error("maintenance output requires --emulate --arm-build prod, board CRC and a new file")
@@ -679,7 +684,8 @@ if __name__ == "__main__":
         run("git", "archive", "-o", archive, STOCK, "--", "Makefile",
             "Rules.mk", "scripts", "inc", "src", cwd=REPO)
         run("tar", "-xf", archive, cwd=root)
-        for name in ("window.c", "busy.c", "board_store.c", "maintenance_sram.c", "caught_sram.c", "bank_sram.c", "adapter.c", "adapter.h", "pma_ep0.c"):
+        for name in ("window.c", "busy.c", "board_store.c", "maintenance_sram.c", "caught_sram.c", "bank_sram.c",
+                     "physical_sram.c", "adapter.c", "adapter.h", "pma_ep0.c"):
             shutil.copyfile(HERE / name, root / "src" / name)
         run("cc", "-std=c99", "-Wall", "-Wextra", "-Werror", HERE / "upper_test.c",
             "-o", root / "upper-test")
@@ -701,7 +707,11 @@ if __name__ == "__main__":
             sys.path.insert(0, str(REPO / "docs/mountweazle/engineering"))
             from maintenance_transfer import placement
             app = root / "out/at32f4/prod/greaseweazle"
-            if args.shadow_output:
+            if args.physical_output:
+                from maintenance_physical import validate
+                template = (app / "physical.bin").read_bytes()
+                validate(template)
+            elif args.shadow_output:
                 from maintenance_authority import validate
                 template = (app / "caught.bin").read_bytes()
                 validate(template)

@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Supervised bank rehearsal. Only the packet model can run this fixture."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import emulate_sram_loader as sram
@@ -47,7 +49,7 @@ def reject_selectors(trial, blank, saved):
         trial(prior, command, generation, "selector", selector=other, coherent=True)
 
 
-def exercise_bank(loader, image, uid, history, prior, step, execute, cpu, cuts):
+def exercise_bank(loader, image, uid, history, prior, step, execute, cpu, cuts, *, physical=False):
     """Bind the linked vectors, grant and packet bytes to this Unicorn instance."""
     baseline = transfer.Baseline(uid, packets.STOCK)
     prediction = Prediction.derive(baseline, prior, step)
@@ -74,49 +76,20 @@ def exercise_bank(loader, image, uid, history, prior, step, execute, cpu, cuts):
     probe = Model()
     probe.flash[:] = cpu.mem_read(sram.FLASH, transfer.FLASH_BYTES)
     probe.regs[transfer.RESET_HISTORY] = history & ~transfer.PIN_RESET
-    session = authority.ShadowSession(probe.exchange)
-
-    def capture():
-        session._caught()
-        session._identity(baseline)
-        assert session._read(transfer.RESET_HISTORY) == history
-        data = session._read_bytes(sram.FLASH, transfer.FLASH_BYTES)
-        session._identity(baseline)
-        assert session._read(transfer.RESET_HISTORY) == history
-        session._caught()
-        return data
-
     with patch.object(transfer, "sleep"), patch.object(packets, "UID", uid):
-        session._begin(baseline, prediction.before, False, False)
-        session._pulse(baseline)
-        assert session.observations[-1].consistent()
-        assert capture() == prediction.before
-        guards = [(start, session._read_bytes(start, end - start))
-                  for start, end in ((sram.GUARD, sram.BOTTOM), (sram.TOP, sram.BUFFERS),
-                                     (sram.END - sram.MAP_PAGE, sram.END))]
-        assert session._copy(plan, baseline)
-        assert capture() == prediction.before
-        # The real launcher retains its pinned shadow PC. Use the verified
-        # model vector only on this local fake probe.
-        for selector, value in ((20, 1), (17, sram.TOP), (0, step.number),
-                                (1, step.number ^ authority.MASK), (2, history),
-                                (3, 7), (15, loader.reset)):
-            session._address(transfer.DCRDR)
-            session._reg(transfer.DRW, value)
-            session._selector(0x10000 | selector)
-            session._selector(selector)
-            assert session._read(transfer.DCRDR) == value
-
-        session._debug(transfer.DHCSR, transfer.DEBUG_KEY | transfer.ENABLE)
-        session._completion(history)
-        history |= authority.SOFTWARE
-        assert prediction.classify(capture(), capture()) is Outcome.COMMITTED
-        assert session._read(sram.TASK) == 0
-        assert session._read_bytes(sram.SHADOW, len(result)) == result
-        assert all(session._read_bytes(start, len(data)) == data for start, data in guards)
-        session._resume_stock(baseline, prediction.after)
-        session._finish()
-        assert probe.resumes == 1
+        if physical:
+            from maintenance_physical import PhysicalSession
+            with TemporaryDirectory() as folder:
+                destination = Path(folder) / "reads"
+                session = PhysicalSession(probe.exchange)
+                receipt = session.run(baseline, image, prior, step, lambda approval: approval, destination)
+                assert receipt.history == history and receipt.address == transfer.FLASH + prediction.start
+                assert session.stage == "stock verified" and probe.resumes == 1
+                for side, expected in (("before", prediction.before), ("after", prediction.after)):
+                    for copy in ("A", "B"):
+                        assert (destination / f"{side}-{copy}.bin").read_bytes() == expected
+        else:
+            exercise_model(probe, baseline, prediction, history, plan, loader, step, result)
 
         # Each cut is a frozen copy of the bank, independent of later execution.
         assert len(cuts) == 3
@@ -171,3 +144,48 @@ def verify_interruption(uid, history, step, pair):
             else:
                 raise AssertionError("accepted interrupted install")
             assert not (fresh.pulses or fresh.resumes or fresh.written)
+
+
+def exercise_model(probe, baseline, prediction, history, plan, loader, step, result):
+    session = authority.ShadowSession(probe.exchange)
+
+    def capture():
+        session._caught()
+        session._identity(baseline)
+        assert session._read(transfer.RESET_HISTORY) == history
+        data = session._read_bytes(sram.FLASH, transfer.FLASH_BYTES)
+        session._identity(baseline)
+        assert session._read(transfer.RESET_HISTORY) == history
+        session._caught()
+        return data
+
+    session._begin(baseline, prediction.before, False, False)
+    session._pulse(baseline)
+    assert session.observations[-1].consistent()
+    assert capture() == prediction.before
+    guards = [(start, session._read_bytes(start, end - start))
+              for start, end in ((sram.GUARD, sram.BOTTOM), (sram.TOP, sram.BUFFERS),
+                                 (sram.END - sram.MAP_PAGE, sram.END))]
+    assert session._copy(plan, baseline)
+    assert capture() == prediction.before
+    # The real launcher retains its pinned shadow PC. Use the verified
+    # model vector only on this local fake probe.
+    for selector, value in ((20, 1), (17, sram.TOP), (0, step.number),
+                            (1, step.number ^ authority.MASK), (2, history),
+                            (3, 7), (15, loader.reset)):
+        session._address(transfer.DCRDR)
+        session._reg(transfer.DRW, value)
+        session._selector(0x10000 | selector)
+        session._selector(selector)
+        assert session._read(transfer.DCRDR) == value
+
+    session._debug(transfer.DHCSR, transfer.DEBUG_KEY | transfer.ENABLE)
+    session._completion(history)
+    history |= authority.SOFTWARE
+    assert prediction.classify(capture(), capture()) is Outcome.COMMITTED
+    assert session._read(sram.TASK) == 0
+    assert session._read_bytes(sram.SHADOW, len(result)) == result
+    assert all(session._read_bytes(start, len(data)) == data for start, data in guards)
+    session._resume_stock(baseline, prediction.after)
+    session._finish()
+    assert probe.resumes == 1

@@ -54,6 +54,32 @@ class WindowsTests(unittest.TestCase):
         self.assertTrue(self.probe.power)
         self.assertEqual(self.kernel.CloseHandle.call_args.args[0].value, 11)
 
+    def test_physical_windows_binding(self):
+        import maintenance_physical as bank
+        from hashlib import sha256
+        from test_maintenance_physical import BankProbe, IMAGE as template_bytes, STEPS
+
+        self.probe = BankProbe()
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            template = root / "device"
+            template.write_bytes(template_bytes)
+            reads = (root / "first", root / "second")
+            for path in reads:
+                path.write_bytes(STOCK)
+            with patch.object(Baseline, "verified", return_value=Baseline(UID, STOCK)), \
+                    patch.object(bank, "DIGEST", sha256(template_bytes).hexdigest()), \
+                    patch.object(windows, "os", name="nt") as platform, \
+                    patch.object(c, "WinDLL", create=True, side_effect=[self.kernel, self.hid]), \
+                    patch("maintenance_transfer.sleep"):
+                platform.name = "nt"
+                receipt = windows.run_physical(PATH, uid=UID, recovery=None, first=reads[0], second=reads[1],
+                                               template=template, prior=(), step=STEPS[0], previous=reads,
+                                               approve=lambda review: review, evidence=root / "reads")
+        self.assertEqual(receipt.address, 0x08024800)
+        self.assertEqual((self.probe.starts, self.probe.resumes), (1, 1))
+        self.assertEqual(self.kernel.CloseHandle.call_args.args[0].value, 11)
+
     def test_shadow_windows_binding(self):
         import maintenance_authority as authority
         from hashlib import sha256

@@ -7,10 +7,6 @@ import struct
 from zipfile import ZipFile
 import zlib
 
-from intelhex import IntelHex
-
-import crcmod.predefined
-
 
 BASE = 0x08000000
 APP = BASE + 16384
@@ -51,6 +47,10 @@ def packaged_erase_end(kind, length):
 
 
 def check_full_images(archive, payloads, recovery):
+    # Raw bank readers share geometry only. Archive validation still
+    # requires both pinned parsers and fails if either is unavailable.
+    from intelhex import IntelHex
+
     for name in archive.namelist():
         if not name.endswith(".hex"):
             continue
@@ -83,6 +83,8 @@ def check_full_images(archive, payloads, recovery):
 
 
 def inspect(path, expected):
+    import crcmod.predefined
+
     with path.open("rb") as stream:
         if hashlib.file_digest(stream, "sha256").hexdigest() != expected:
             raise ValueError("Archive digest mismatch")

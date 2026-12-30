@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* Emulator-only, with a read-only executable mapping and separate data. */
+/* Private SRAM links. Separate executable code from mutable data. */
 ENTRY(maintenance_reset)
 PHDRS {
     code PT_LOAD FLAGS(5);
@@ -34,7 +34,7 @@ SECTIONS {
     ASSERT(_ebss <= 0x20009000, "maintenance state overlaps mailbox")
 
     /* Mailbox and consumed request occupy three pages before the 55-page
-       simulated store. Leave one inaccessible page below the stack. */
+       store snapshot. Leave one inaccessible page below the stack. */
     _thread_stackbottom = 0x20027000;
     _thread_stacktop    = 0x20028000;
     mw_split_buffers    = 0x20030000;

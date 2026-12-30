@@ -1,12 +1,12 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-30 · #52 #69 Reviewed integrated #67 #68 bank emulation and interrupted recovery evidence. The model has no device export, and the supported user controls, backup format and recovery procedure are unchanged. Wiki drafts stay local.",
+  "review": "2026-12-30 · #52 #69 Reviewed the private #67 #68 device-address link, Windows verifier and evidence. The new path requires explicit authorization and changes no supported user controls, backup format or wiki instructions. No physical qualification is claimed.",
   "reviewed": {
     "artwork": "bda08df1d435747f2b2635a0729b49d41055b45b0c28782e94e590afa62bd848",
-    "engineering": "f5a8b7af5d8eb98082b1279e534b3b8c1144bf4929d101c88ec3568f511b1946",
+    "engineering": "9af3c6f2563805f4a75cd927f3e92682aa5ae7d6ee68d6d0bf2737d719a79e15",
     "firmware": "00027d81ba7e5e999d5ed32f9324091c158b89c2d78c352b17cf6d651b8edc0d",
     "project and support": "8e24b53c2d5697062bad4a3f904adc2f568e03baed5efad50798df6e45d7c149",
-    "tools and delivery": "9e2aa70f097c78831c64539f9c6a76e51baba867810874f0d0f378b4f025979d",
+    "tools and delivery": "4da1ee60e04b3d97190da534d526a66b81dd68635d927210a427fc80a2d4a466",
     "wiki": "ded6bc0a3078acd653a69e6ec1d8bc2c94809805"
   },
   "media": {

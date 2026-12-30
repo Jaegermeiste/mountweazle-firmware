@@ -143,7 +143,7 @@ uint32_t mw_board_start(STARTUP_ARGS)
     *(volatile uint32_t *)request = *(volatile uint32_t *)mailbox;
     *(volatile uint32_t *)mailbox = 0;
     cpu_sync();
-#if !defined(MW_SRAM_ONLY) && !defined(MW_MODEL_BANK)
+#if !defined(MW_SRAM_ONLY) && !defined(MW_CAUGHT_REPLAY)
     // Consume the token even if the prior boot was interrupted. Require
     // two distinct consecutive observations and forbid counter wrap.
     if (!previous || !current || current != previous + 1
@@ -167,7 +167,7 @@ uint32_t mw_board_start(STARTUP_ARGS)
 
     caught_history = history & reset_mask;
 #endif
-#if !defined(MW_SRAM_ONLY) && !defined(MW_MODEL_BANK)
+#if !defined(MW_SRAM_ONLY) && !defined(MW_CAUGHT_REPLAY)
     journal_copy_window();
 #endif
 

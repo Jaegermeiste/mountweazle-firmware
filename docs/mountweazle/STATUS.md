@@ -420,8 +420,8 @@ with the work, including any change in expected operator involvement.
 
 | Parent issue | Blocking Task | Estimate | Evidence and next decision | Cable changes | Power cycles | UAC prompts |
 |---|---|---:|---|---|---|---|
-| [#27](https://github.com/Jaegermeiste/mountweazle-firmware/issues/27) | [#67](https://github.com/Jaegermeiste/mountweazle-firmware/issues/67) · Qualify journal writes and retained crash archive on target | 90% | [Warm archive and cold recovery](engineering/M1_BENCH_READINESS.md#shared-cold-restart-and-diagnostic-review) passed. The supervised critical append passed in SRAM. Verify both physical pools and cold archive after approval. | Shared setup | **Likely** | 0 expected |
-| [#28](https://github.com/Jaegermeiste/mountweazle-firmware/issues/28) | [#68](https://github.com/Jaegermeiste/mountweazle-firmware/issues/68) · Qualify durable activation, rollback and interrupted settings recovery | 94% | [Rollback and cold startup](engineering/M1_BENCH_READINESS.md#shared-cold-restart-and-diagnostic-review) passed in ARM emulation. Supervised settings replacement passed in SRAM. Verify activation, rollback and both physical slots after approval. | Shared setup | **Likely** | 0 expected |
+| [#27](https://github.com/Jaegermeiste/mountweazle-firmware/issues/27) | [#67](https://github.com/Jaegermeiste/mountweazle-firmware/issues/67) · Qualify journal writes and retained crash archive on target | 92% | [Warm archive and cold recovery](engineering/M1_BENCH_READINESS.md#shared-cold-restart-and-diagnostic-review) passed. The supervised critical append passed in SRAM. Verify both physical pools and cold archive after approval. | Shared setup | **Likely** | 0 expected |
+| [#28](https://github.com/Jaegermeiste/mountweazle-firmware/issues/28) | [#68](https://github.com/Jaegermeiste/mountweazle-firmware/issues/68) · Qualify durable activation, rollback and interrupted settings recovery | 95% | [Rollback and cold startup](engineering/M1_BENCH_READINESS.md#shared-cold-restart-and-diagnostic-review) passed in ARM emulation. Supervised settings replacement passed in SRAM. Verify activation, rollback and both physical slots after approval. | Shared setup | **Likely** | 0 expected |
 | [#52](https://github.com/Jaegermeiste/mountweazle-firmware/issues/52) | [#69](https://github.com/Jaegermeiste/mountweazle-firmware/issues/69) · Check settings and recovery guide against the supported build | 80% | Draft walkthrough passed with host libraries. Check the supported build and obtain publication approval. | None | None | 0 |
 | [#11](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11) | [#70](https://github.com/Jaegermeiste/mountweazle-firmware/issues/70) · Reconcile the exit evidence and limitations | 90% | All 15 test IDs reconciled once each. Add durable results and guide revision. | None planned | None | 0 |
 | [#11](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11) | [#71](https://github.com/Jaegermeiste/mountweazle-firmware/issues/71) · Obtain owner exit decision | 0% | **Owner decision required** after the evidence review. | None | None | 0 |
@@ -434,8 +434,9 @@ passed on one setup. All ten full flash comparisons matched, stock is
 running and both debugger sessions closed. The [integrated bank replay](engineering/M1_BENCH_READINESS.md#integrated-supervised-bank-replay)
 passed both full ARM profiles. Each verified five full-image transitions,
 stopped an interrupted install and recovered into the spare slot on a
-fresh CPU. Next, pair the physical image with its host verifier and review
-the authorization, timing and recovery limits before any hardware write.
+fresh CPU. The [device-address image and host verifier](engineering/M1_BENCH_READINESS.md#device-address-deployment-and-host-verifier)
+now have offline evidence. Review the exact link, grant, timing and
+recovery path independently before requesting any physical operation.
 Flash durability remains in M1 and needs separate authorization.
 
 For continuity, distribute the remaining 23 percentage points at that

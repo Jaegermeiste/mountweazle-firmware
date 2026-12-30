@@ -34,7 +34,7 @@ Repeating the inert loader and clock trials cannot establish durability.
 
 | Order | One deliverable | Exit condition |
 |---|---|---|
-| 1 | #67 and #68 together | The [live SRAM trials](#live-journal-and-settings-authorization) passed. The [integrated bank replay](#integrated-supervised-bank-replay) covers the paired image and host in emulation. Review the physical pair separately. |
+| 1 | #67 and #68 together | The [live SRAM trials](#live-journal-and-settings-authorization) passed. The [integrated bank replay](#integrated-supervised-bank-replay) covers the paired image and host in emulation. Independently review the [device link and verifier](#device-address-deployment-and-host-verifier) before hardware access. |
 | 2 | One board qualification, after separate approval | Use one setup and one shared cold restart. Compare both slots, both rings, the retained fault and the untouched flash. Keep each operation independently bounded. Use simulated cuts for interruption evidence and record the physical limitation for owner review. |
 | 3 | #26 and #29 | Check diagnostics against those same records. Apply the existing Windows disposition unless identity or descriptor behavior changed. Production PID remains #66 in M8. |
 | 4 | #69, #70 and #71 | Walk through the supported controls, attach the final guide revision and durable results, then request an explicit decision on #11. Record scope, date, conditions and any unresolved evidence before closing #3. |
@@ -1475,7 +1475,7 @@ mixed history, missing witnesses and uncertain resets as before.
 physical writer by filling a mailbox. Its controller operations are
 compiled out and its permit must be empty. The archived production
 ELF reproduced the [pinned template](#measured-image-and-transaction)
-digest. Section sizes leave 876 bytes before data (24,064 minus
+digest. Section sizes leave 880 bytes before data (24,064 minus
 23,173 text, three padding and eight exception-index bytes) and 992
 bytes before the request (12,288 minus 204 data, 200 retained and
 10,892 BSS). Measure a dedicated link before choosing a deployment.
@@ -1734,7 +1734,7 @@ ownership and geometry. Never seed a simulated predecessor on this path.
 A temporary offline comparison redirected controller accesses to an
 emulated register block. Both profiles reproduced the pinned SRAM image
 before substitution. In the comparison, text grew by 296 bytes to 23,565.
-Alignment and unwind data left 484 bytes before data. BSS ended 992 bytes
+Alignment and unwind data left 488 bytes before data. BSS ended 992 bytes
 below the request and observed stack use peaked at 1,264 of 4,096 bytes.
 The entry, exception trap and permit moved despite identical file length.
 Derive and review a separate manifest from the exact final link, including
@@ -1818,7 +1818,7 @@ loader accepts the model and no output option exports it.
 **Measured in emulation.** Both focused builds used a 24,268-byte
 model image with SHA-256
 `2f9ddd873ff56f00eaafe0c0ccc713050cd959f8d0a354024af3d51cb61f00a7`.
-The earlier 484-byte code margin and 992-byte static margin held.
+The earlier 488-byte code margin and 992-byte static margin held.
 The peak thread stack was 1,264 of 4,096 bytes. The shadow image
 retained its pinned digest. No new application flash, heap, USB, IRQ,
 DMA, timer or drive resource is allocated on the supported target.
@@ -1859,6 +1859,111 @@ a write, review the exact hardware image and matching host together,
 including authorization bound to the full prior and proposed images,
 capture before intervention, timing, watchdog and a separate recovery
 decision. Keep unexpected bytes and uncertain controller states stopped.
+
+### Device-address deployment and host verifier
+
+2026-12-30 UTC · #27/#67, #28/#68 · MW-SEC-01, MW-LOG-01/02,
+MW-CFG-01/02, T-CFG-02, ADR-019. Based on `8b478af`.
+**Offline qualification only.** No board access, permit issuance to a
+device, persistent changes or permission for physical writes. The
+[physical recovery gate](M1_FLASH_HEADROOM.md#recovery-gate-before-any-physical-experiment)
+still applies. Keep the existing SRAM-only controls separate.
+
+**Measured link.** The [dedicated SRAM entry](../../../mountweazle/probes/journal-sram/physical_sram.c)
+binds bank 1 at `0x40022000` and the first store page at `0x08024800`.
+The same 24,268 bytes run in Unicorn with emulated registers. Unsealed
+SHA-256 is `9a9d366c5267ce8d24b8dfc98424f9ec209b574b78510a23d659ae20ffabb3b0`.
+The Thumb entry is `0x20001029`, exception vector `0x20000C79`, empty
+permit `0x20004BCC` and timing report `0x20007220`. The host compares
+the exact empty template before substituting a single reviewed grant.
+The production replay has a distinct opt-in `--physical-output` for
+a new file only. Ordinary builds retain no deployable template. Never
+substitute the simulated controller, inert image or shadow template.
+
+| ELF load extent | Controller model | Device address |
+|---|---:|---:|
+| Exclusive end of executable segment | `0x20005E18` | `0x20005E58` |
+| Gap to data at `0x20006000` | 488 bytes | 424 bytes |
+| Exclusive static end | `0x20008C20` | `0x20008C38` |
+| Gap to mailbox at `0x20009000` | 992 bytes | 968 bytes |
+
+These gaps use the actual load headers, including alignment and unwind
+data. Earlier manual subtraction understated the code gaps by four bytes.
+The device link uses 64 extra code bytes and 24 extra static bytes.
+Thread peak remained 1,264 of 4,096 bytes. No heap, additional peripherals,
+IRQ or USB work, drive access or supported stock application growth.
+The 55-page scratch remains exclusive while detached.
+
+**One operation.** The [Windows binding](maintenance_windows.py)
+requires the exact probe path, V4.1 identity, original stock pair and
+archive, ordered committed decisions and two distinct prior reads.
+The [host verifier](maintenance_physical.py) independently predicts
+all bytes before and after. It admits only initial settings, replacement
+(including rollback at a new generation), or one critical or routine
+event. The torn-prefix spare-slot scenario remains emulator-only.
+
+1. Use a fresh private evidence directory and a separately authorized
+   session. Preserve the initial reset indication and caught reset
+   history. Compare the entire running and halted bank with the
+   predicted prior image. Never manufacture prior settings in SRAM.
+2. Bind the stopped review to UID, reset history, operation, candidate,
+   page, generation, address and the three image digests. Only the
+   same proposal returned within that session can proceed. The
+   operator must confirm physical isolation. Software cannot inspect
+   leads, power quality or physical drive connections.
+3. Repeat the halted capture, place the sealed image with the token
+   last and compare the complete SRAM and flash before release.
+   The startup consumes the request before admission. Keep the
+   [page-binding checks](#physical-page-binding) through the last pulse.
+4. Preserve observed terminal state and two complete post-reset reads.
+   Require clean idle status, relock, exact predicted bytes, unchanged
+   guards, consumed token and a matching 55-page snapshot. Reopen the
+   evidence with `verify_evidence` before stock release. That function
+   can also check the saved transition offline with independently
+   supplied baseline, history and step. It cannot prove stock execution.
+   The live host separately compares the full bank before and after
+   stock resume and checks the advancing tick.
+
+**Timing and limits.** The five 32-bit report words contain the selector,
+erase ticks, programmed halfword count, maximum program ticks and
+completed operation number. Completion is set only after full-store
+reconciliation. At 144 MHz the HCLK/8 timer advances at 18 ticks/µs.
+Intervals include setup, polling and relock. The host refuses zero or
+at least 9,900,000 erase ticks or 4,500 program ticks. The controller
+keeps its own [deadline and watchdog gates](M1_FLASH_HEADROOM.md#timing-budget).
+Emulated ticks do not demonstrate silicon timing or analog supply margin.
+Allow 240 seconds within the 600-second session for final verification.
+
+**Recovery boundary.** Stop on any unexpected observation, incomplete
+record, storage error or lost connection. A host failure can occur after
+a successful write. Preserve existing evidence and inspect the board
+before any new action. No automatic retry, reset, erase or resume.
+The [fresh recovery path](#single-operation-approval-and-committed-recovery)
+requires separate authorization and an exact known image. A partial
+page, uncertain controller or damaged boot path needs independent review.
+Keep all raw reads, UID, settings and debugger paths private.
+
+**Verified locally.** Production (7m47s) and debug (7m46s) each
+passed six emulated commits, five packet-driven returns, 50 incorrect
+selectors, four controller faults, 15 intermediate snapshots and the
+interrupted installation. Nine resource profiles passed per build.
+The exported empty production template matched the pinned hash and
+both older loaders rejected it. Host checks passed for C and Rust.
+The 105 engineering tests include the mocked Win64 HID binding,
+tampered observations, failed storage, timing limits and refused
+approvals. These tests do not involve a physical probe.
+
+The initial isolated replay exposed an indirect dependency on the
+Intel HEX parser. Raw bank reads use the standard library. Only the
+archive checks load the pinned Intel HEX and CRC packages. All 30
+raw-read, outcome and deployment tests passed with site packages
+disabled. The stock archive and both pristine reads passed separately
+with the firmware dependencies installed.
+
+**Outstanding.** Independently review this exact link, the host grant
+and recovery procedure together before requesting the first disposable
+page. Physical timing, persistence through cold restart, retained crash
+retirement, settings activation and rollback remain open.
 
 ### Proposed shared evidence run after separate approvals
 
