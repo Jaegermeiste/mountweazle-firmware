@@ -435,8 +435,9 @@ running and both debugger sessions closed. The [integrated bank replay](engineer
 passed both full ARM profiles. Each verified five full-image transitions,
 stopped an interrupted install and recovered into the spare slot on a
 fresh CPU. The [device-address image and host verifier](engineering/M1_BENCH_READINESS.md#device-address-deployment-and-host-verifier)
-now have offline evidence. Review the exact link, grant, timing and
-recovery path independently before requesting any physical operation.
+now have offline evidence. The [independent review](engineering/M1_BENCH_READINESS.md#independent-deployment-review)
+matched both templates. Hold physical writes until the host preserves
+uncertain release evidence and verifies halted flash before recovery reset.
 Flash durability remains in M1 and needs separate authorization.
 
 For continuity, distribute the remaining 23 percentage points at that

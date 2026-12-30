@@ -1960,10 +1960,46 @@ raw-read, outcome and deployment tests passed with site packages
 disabled. The stock archive and both pristine reads passed separately
 with the firmware dependencies installed.
 
-**Outstanding.** Independently review this exact link, the host grant
-and recovery procedure together before requesting the first disposable
-page. Physical timing, persistence through cold restart, retained crash
-retirement, settings activation and rollback remain open.
+### Independent deployment review
+
+2026-12-30 UTC · #27/#67 and #28/#68 · `0331c8e` · Offline only.
+**Hold the first physical write.** No probe or board was used.
+
+Reconstructed both images directly from ELF load segments without the
+host verifier. Both matched the archived 24,268-byte template and digest
+above. The vector table, empty permit, segment permissions and both gaps
+matched. All 1,416 decoded direct branch targets checked per build were
+inside SRAM code. This check does not cover indirect transfers. The
+[bank window](../../../mountweazle/probes/journal-sram/busy.c) checks
+the boot plan, grant, page and physical selector. The host excludes the
+spare-slot recovery command. No page-selection discrepancy was found.
+
+Two changes are needed before requesting a disposable page.
+
+1. **Preserve authorization and reset evidence across transport loss.**
+   In the [physical session](maintenance_physical.py), simulate a timeout
+   at the release transfer immediately before and immediately after the
+   packet model executes the command. Zero and one simulated commits
+   left byte-identical directories, with no terminal record. Neither
+   resumed stock. Persist a one-use intent before release and include
+   the release transfer in failure handling. Treat missing confirmation
+   as unknown, never as permission to retry. In a separate run, a prior
+   watchdog flag blocked execution but left only `initial.bin` after
+   one pin reset. Preserve the pre-pulse history before asserting reset
+   and the observed result before testing it.
+2. **Compare again while halted before a recovery reset.** In both
+   [fresh recovery paths](maintenance_transfer.py), change the final bank
+   byte at the halt request after a matching running read. Both issued
+   one pin reset, then rejected the image before stock resume. Preserve
+   two matching full reads and controller and reset observations while
+   halted before authorizing a reset. Require zero pulses and zero
+   resumes on mismatch. Keep the post-reset comparison as well.
+
+Repeat these packet cases alongside normal completion, refusal and
+independent recovery. An intent alone cannot establish a commit. Keep
+partial or unexpected images stopped for review. Physical timing, cold
+persistence, crash retirement, settings activation and rollback remain
+open and require separate authorization.
 
 ### Proposed shared evidence run after separate approvals
 
