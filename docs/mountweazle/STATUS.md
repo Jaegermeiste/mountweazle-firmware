@@ -441,6 +441,11 @@ passed offline qualification for uncertain release and halted recovery.
 Both ARM profiles passed with the unchanged deployment image.
 Operation 911 installed generation 1 on physical settings page 0. Operation 912 appended one synthetic critical event to page 8. Operations 913–915 installed generation 2, appended a routine record and restored the original payload at generation 3. Stock resumed with both slots and both journals intact. Further durability work remains in M1 and needs separate authorization.
 
+2026-12-30 UTC · #67 and #68 · [Shared cold restart](engineering/M1_BENCH_READINESS.md#shared-cold-restart-and-incomplete-readback).
+Both pre-shutdown reads matched 915. Two cold boots reached stock but
+the debugger timed out during both bank reads. Cold persistence remains
+unverified. Restore probe communication before further bench work.
+
 For continuity, distribute the remaining 23 percentage points at that
 baseline evenly across its 24 subtasks. With 5 left, 100 − 23 × 5 / 24
 rounds to 95%. This is a planning approximation. Durability work may

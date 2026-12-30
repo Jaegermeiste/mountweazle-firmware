@@ -2184,6 +2184,33 @@ Stock firmware does not exercise MountWeazle settings activation.
 Cold recovery, interrupted updates, logging policy and retained crash
 retirement still need evidence. No further operation was authorized.
 
+### Shared cold restart and incomplete readback
+
+2026-12-30 UTC · #67 and #68 · V4.1 running stock 1.6, review commit
+`2fcb455`, Windows, directly connected Treedix over SWD. No target
+writes, debugger resets or halts. Two independent 256 KiB reads before
+shutdown matched both accepted 915 captures and the reconstruction
+from pristine stock and 911–915. Reset history was `0x1c000000`.
+Offline decoding verified the commit markers and CRCs on settings
+pages 0 and 1 and journal pages 8 and 12. The other 51 store pages
+were blank.
+
+On each of two supervised cycles the operator safely removed the
+debugger, powered both boards down for at least 30 seconds and restored
+GW power before reconnecting the debugger. Both starts reported
+`0x0c000000`, the expected identity, locked controller, stock vectors
+and clock, and an advancing tick. Both Windows HID reads timed out
+during the first full bank transfer. Neither produced a complete dump.
+Each fresh recovery session timed out on probe identification before
+SWD access, so the shorter paced transfer was never exercised.
+Windows still listed the probe without a device problem.
+
+**Blocked.** No cold byte comparison is available. Keep the warm pair
+and the 915 reference. Resolve probe communication before collecting
+two new complete reads. Compare both against the warm pair and 915
+before claiming cold persistence. Leave activation, interrupted writes
+and retained crash recovery open.
+
 ### Proposed shared evidence run after separate approvals
 
 Keep drives and physical media out. Group readback and restart evidence
