@@ -451,11 +451,44 @@ class TransferTests(unittest.TestCase):
             transfer.Session(probe.exchange).transfer(other, IMAGE)
         self.assertEqual((probe.pulses, probe.written), (0, 0))
 
+    def test_inherited_power_only_on_independent_recovery(self):
+        for committed in (False, True):
+            probe = Probe()
+            probe.power = True
+            probe.regs[transfer.DHCSR] = 0x30003
+            probe.regs[transfer.DEMCR] = 1
+            probe.csw = transfer.CSW_IDLE | transfer.WIDTH | transfer.INCREMENT
+            session = transfer.Session(probe.exchange)
+            if committed:
+                probe.flash[:] = transfer.committed_image(BASELINE, STEPS)
+                session.recover_committed(BASELINE, STEPS)
+            else:
+                session.recover(BASELINE)
+            self.assertFalse(probe.power)
+            self.assertEqual((probe.pulses, probe.resumes, probe.written), (1, 1, 0))
+
+        for bit in (None, *range(32)):
+            probe = Probe()
+            probe.power = True
+            status = 0xF0000040 if bit is None else 0xF0000040 ^ (1 << bit)
+            def exchange(report):
+                answer = probe.exchange(report)
+                if report[1:5] == bytes((5, 0, 1, 6)):
+                    return answer[:4] + WORD.pack(status) + answer[8:]
+                return answer
+            session = transfer.Session(exchange)
+            with self.assertRaises(transfer.RecoveryError):
+                if bit is None:
+                    session.transfer(BASELINE, IMAGE)
+                else:
+                    session.recover(BASELINE)
+            self.assertEqual((probe.pulses, probe.resumes, probe.written), (0, 0, 0))
+
     def test_separate_recovery(self):
         probe = Probe("timeout")
         with self.assertRaises(TimeoutError):
             transfer.Session(probe.exchange).transfer(BASELINE, IMAGE)
-        probe.power = False
+        self.assertTrue(probe.power)
         session = transfer.Session(probe.exchange)
         session.recover(BASELINE)
         self.assertEqual(len(session.observations), 1)

@@ -701,6 +701,9 @@ on failure. Do not retry a transport timeout.
 
 1. Require DPIDR 0x2BA01477. Select bank zero and read CTRL/STAT.
    An ordinary success requires 0x40 and performs no clear.
+   Only [independent recovery from a stopped session](#live-stop-before-release)
+   can inherit two consecutive 0xF0000040 readings after successful
+   selection. No flag clear or SELECT retry applies in that case.
 2. Only on the first connection after a known reset, allow a SELECT
    response of zero transfers and FAULT (00 04). Require status 0x60
    before writing only STKERRCLR to DP ABORT. Verify 0x40, retry SELECT
@@ -2040,6 +2043,35 @@ classified as unchanged or committed as expected. Both Thumb profiles
 repeated six commits, five returns, 50 selector refusals, four controller
 faults, 15 cuts and an interrupted install with 1,264 bytes peak stack.
 These checks do not measure real flash timing or cold persistence.
+
+### Live stop before release
+
+2026-12-30 UTC · #67 and #68 · `009a738` plus local recovery changes.
+Direct Treedix, pin 15 reset, external GW power, USB data and drives
+detached. Two independent 256 KiB reads matched pristine stock 1.6.
+Operation 901 reached halted review at 97.46 seconds. The operator
+decision arrived at 179.87 seconds. After SRAM placement and comparison,
+the remaining session budget fell below the required 240 seconds.
+The host stopped before entry setup and CPU release. No bank command
+ran. Preserve the 600-second total and 240-second verification reserve.
+The review callback timeout alone overstates the available decision
+time. Never reuse a stopped session or its approval.
+
+The first independent recovery stopped at debug port status before
+memory access. A separate diagnostic read observed ID 0x2BA01477 and
+CTRL/STAT 0xF0000040 twice. Both debug power requests remained asserted
+and acknowledged. The earlier packet fixture had cleared power by hand.
+The revised fixture keeps it outstanding. A fresh recovery can accept
+the exact stable signature after successful SELECT only. A changed
+confirmation, ordinary launch, single-bit variant or simultaneous
+post-reset fault exception is refused. All 136 engineering tests passed.
+
+With separate approval, the corrected recovery compared pristine stock
+before halt confirmation and twice at halt, caught one pin reset with
+unchanged 0x1C000000 cause flags and compared again before and after
+stock resume. The tick advanced and the session closed. This establishes
+recovery from the pre-release stop only. It provides no evidence of
+durability or recovery from partial programming.
 
 ### Proposed shared evidence run after separate approvals
 

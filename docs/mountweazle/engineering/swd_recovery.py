@@ -19,6 +19,7 @@ FAULT = b"\x00\x04"
 
 DPIDR = 0x2BA01477
 READ_OK = 1 << 6
+POWERED_IDLE = 0xF0000040  # Both DP power request/ack pairs, READOK only.
 STICKY_ERROR = 1 << 5
 
 # Cortex-M DHCSR status bits. Reading DHCSR consumes the reset indication.
@@ -56,7 +57,7 @@ class Reconnect:
             raise RecoveryError(f"{name}: failed or malformed transfer")
         return WORD.unpack_from(reply, 2)[0] if size == 6 else True
 
-    def select_hid(self, exchange, *, after_reset=False):
+    def select_hid(self, exchange, *, after_reset=False, recovering=False):
         """Use one bounded Windows report exchange per transfer, without discovery."""
         def transfer(request):
             report = (HID_PREFIX + request).ljust(HID_BYTES, b"\x00")
@@ -65,9 +66,9 @@ class Reconnect:
                 raise RecoveryError("short, oversized or unrelated HID report")
             return reply[len(HID_PREFIX):]
 
-        return self.select(transfer, after_reset=after_reset)
+        return self.select(transfer, after_reset=after_reset, recovering=recovering)
 
-    def select(self, transfer, *, after_reset=False):
+    def select(self, transfer, *, after_reset=False, recovering=False):
         """Return True only if one observed SELECT fault was cleared and verified."""
         if self._used:
             raise RecoveryError("reconnect already consumed")
@@ -78,6 +79,12 @@ class Reconnect:
                                   allow_fault=after_reset is True)
         status = self._exchange(transfer, "status", READ_STATUS)
         if selected:
+            # A stopped session can own both power requests until _finish.
+            # Only a fresh recovery may inherit this exact stable state.
+            if recovering is True and after_reset is False and status == POWERED_IDLE:
+                if self._exchange(transfer, "confirm power", READ_STATUS) != POWERED_IDLE:
+                    raise RecoveryError("unstable inherited debug power")
+                return False
             if status != READ_OK:
                 raise RecoveryError("unexpected initial status")
             return False

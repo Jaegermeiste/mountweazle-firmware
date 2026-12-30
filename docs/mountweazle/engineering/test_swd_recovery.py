@@ -39,6 +39,18 @@ class ReconnectTests(unittest.TestCase):
         self.assertEqual(len(session.trace), len(sent))
         return session.trace
 
+    def test_inherited_power_requires_two_matching_reads(self):
+        powered = bytes.fromhex("0101400000f0")
+        for post, second in ((False, CLEAN[2]), (True, powered), (False, RECOVERY[2])):
+            replies = iter([*CLEAN[:2], powered, second])
+            sent = []
+            def transfer(payload):
+                sent.append(payload)
+                return next(replies)
+            with self.assertRaises(RecoveryError):
+                Reconnect().select(transfer, recovering=True, after_reset=post)
+            self.assertEqual(sent, REQUESTS[:3] if post else REQUESTS[:3] + [REQUESTS[2]])
+
     def test_clean_select_never_clears(self):
         for post in (False, True):
             self.replay(CLEAN, post=post)

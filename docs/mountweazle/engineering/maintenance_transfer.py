@@ -185,7 +185,7 @@ class Session:
         for command, payload in ((17, WORD.pack(CLOCK)), (4, bytes([2, 8, 0, 0, 0])),
                                  (19, b"\0"), (18, b"\x90" + b"\xff" * 7 + b"\x9e\xe7" + b"\xff" * 7 + bytes(2))):
             require(self._cmd(command, payload)[0] == 0, "SWD setup")
-        self.reconnect.select_hid(self._exchange, after_reset=after_reset)
+        self.reconnect.select_hid(self._exchange, after_reset=after_reset, recovering=recovering)
         self._reg(4, 0x50000000)
         for _ in range(8):
             if self._reg(6) & 0xF0000000 == 0xF0000000:
