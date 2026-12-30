@@ -34,7 +34,7 @@ Repeating the inert loader and clock trials cannot establish durability.
 
 | Order | One deliverable | Exit condition |
 |---|---|---|
-| 1 | #67 and #68 together | The [live SRAM trials](#live-journal-and-settings-authorization) passed. Review the bank-enabled deployment, page binding and independent recovery before requesting physical writes. |
+| 1 | #67 and #68 together | The [live SRAM trials](#live-journal-and-settings-authorization) passed. The [deployment review](#flash-deployment-and-independent-recovery-review) calls for one paired image and host replay before physical authorization. |
 | 2 | One board qualification, after separate approval | Use one setup and one shared cold restart. Compare both slots, both rings, the retained fault and the untouched flash. Keep each operation independently bounded. Use simulated cuts for interruption evidence and record the physical limitation for owner review. |
 | 3 | #26 and #29 | Check diagnostics against those same records. Apply the existing Windows disposition unless identity or descriptor behavior changed. Production PID remains #66 in M8. |
 | 4 | #69, #70 and #71 | Walk through the supported controls, attach the final guide revision and durable results, then request an explicit decision on #11. Record scope, date, conditions and any unresolved evidence before closing #3. |
@@ -59,7 +59,7 @@ Repeating the inert loader and clock trials cannot establish durability.
 | T-CFG-02 | #28 [schema conversion](M1_SCHEMA_2.md), [backup provenance](../../../mountweazle/crates/core/tests/snapshot.rs) and torn writes have offline evidence. First installation and interrupted retry passed in emulation. Verify target recovery from an independently validated backup. |
 | T-SEC-01 | M1 input and ownership checks include malformed BOT traffic, invalid candidates and refused maintenance. Confirm target isolation and absence of unintended writes. Keep later media and Flux tests in their respective milestones. |
 
-### What still prevents a board trial
+### What still prevents a physical write trial
 
 1. **First settings record on target.** The [core replacement planner](../../../mountweazle/crates/core/src/persistence.rs)
    distinguishes no generation from a stale generation. It checks that
@@ -72,7 +72,7 @@ Repeating the inert loader and clock trials cannot establish durability.
    recovery plan. Keep a torn record,
    conflicting generations and unknown contents distinct from a blank
    device. Never infer permission to erase from failed recovery.
-2. **Physical ownership.** The detached fixture supplies synthetic pages,
+2. **Physical ownership.** The supervised SRAM fixture supplies synthetic pages,
    clock samples and a trusted grant. Bind the one intended page to
    independently read geometry and controller state. The detached commands
    currently select settings or one of two synthetic journal events.
@@ -1712,6 +1712,91 @@ They do not measure physical erase or program timing, durability,
 activation after restart, rollback, interrupted writes or cold crash
 recovery. Review the exact bank-enabled deployment and nonblank
 recovery controls before requesting separate write authorization.
+
+### Flash deployment and independent recovery review
+
+2026-12-30 UTC · #27/#67 and #28/#68 · Offline review of `b8b5a97`.
+**Hold physical writes.** The supervised loader and the controller
+implementation have separate evidence. No reviewed image yet combines
+them. The next deliverable is one bank-aware ARM replay with a matching
+host verifier. Keep the qualified SRAM control intact.
+
+#### Deployment boundary
+
+The [caught entry](../../../mountweazle/probes/journal-sram/caught_sram.c)
+requires the SRAM-only build. The existing board replay places code in
+flash over stock and uses a different handoff. Its mailbox and snapshot
+start at `0x20008000` and `0x20009800`. The caught layout uses
+`0x20009000` and `0x2000A800`. Preserve the caught reset witness, single
+approval and guards. Copy the real store into scratch only after checking
+ownership and geometry. Never seed a simulated predecessor on this path.
+
+A temporary offline comparison redirected controller accesses to an
+emulated register block. Both profiles reproduced the pinned SRAM image
+before substitution. In the comparison, text grew by 296 bytes to 23,565.
+Alignment and unwind data left 484 bytes before data. BSS ended 992 bytes
+below the request and observed stack use peaked at 1,264 of 4,096 bytes.
+The entry, exception trap and permit moved despite identical file length.
+Derive and review a separate manifest from the exact final link, including
+vectors, reachable code, data, stack guards, permit, hashes and addresses.
+Repeat fault and timing checks on that build. The sizing comparison is
+temporary evidence only and cannot authorize a transfer.
+
+#### Physical page binding
+
+On the reviewed 256 KiB geometry, store page `p` is sector `73 + p` at
+`0x08024800 + 2048 * p`. Validate the index before arithmetic. Settings
+can use 0–1, critical events 8–11 and routine events 12–52. Exclude
+staging 2–7, receipts 53–54, guard sector 72 and all earlier sectors.
+The Rust planner must independently select the same page and generation
+from the observed contents. Keep the [controller checks](../../../mountweazle/probes/journal-sram/busy.c)
+on ownership, selector and page before keys and again before launch.
+
+The pinned AT32F403A reference manual V2.06 assigns sectors 62 onward
+to one protection bit (EPP3 bit 7). That includes application, guard
+and store. Hardware protection cannot confine an erase to one page.
+Bank 1 FLASH_ADDR is write-only (§5.7.6). An emulator tracing the
+address does not establish hardware readback. Check the intended
+address before issue, then require idle, clean status, relock and two
+independent full reads matching the predicted result, including all
+bytes outside the approved page. Preserve timing and watchdog evidence.
+
+Each temporary ARM profile accepted install 0, critical 8, replacement 1,
+routine 12, rollback 0 and spare-slot recovery 1 from a known torn prefix.
+It denied 62 reset histories, 11 handoff faults and 50 selector mutations
+before keys. Ten mutations per command included a consistent but wrong
+page and address. Four additional cases covered ownership loss after
+keys, erase failure, programming failure and a late sibling change.
+These checks cover the model only. Carry them into the permanent replay.
+
+#### Recovery boundary
+
+The [supervised host](maintenance_authority.py) expects pristine flash
+at the stop and on return. It would reject even a correct first physical
+commit and could not admit the next one. Retain the two pristine backups
+unchanged. Derive exact before and after images independently from those
+backups, the previously verified history and one approved operation.
+Require the observed before image to match before release. Never accept
+a new baseline learned from the device after a failed session.
+
+Offline, both archived full reads passed the pristine stock check.
+A separate record encoder reproduced five successive images for
+operations 801–805. For each, [committed recovery](maintenance_transfer.py)
+in a fresh packet model issued one reset and resumed stock without an
+upload. Cuts after two bytes and before the commit marker were refused
+against both histories. One changed byte in each of 128 sectors, a busy
+controller, missing lock and changed protection each prevented reset
+and resume. The 63 engineering tests also passed.
+
+A fresh session still shares the same reset code and requires intact
+stock. It cannot restore damaged boot code or classify arbitrary torn
+pages. The current preflight consumes the historical debug reset flag
+and compares flash before halt. For an interruption, capture the first
+observations before any reset, establish idle and a stable stop, and
+preserve two matching reads for independent classification. Distinguish
+unchanged, exactly committed, known partial and unexplained images.
+Stop on uncertainty. Never automatically erase, retry or reset. Rehearse
+the recovery decision separately before seeking physical authorization.
 
 ### Proposed shared evidence run after separate approvals
 

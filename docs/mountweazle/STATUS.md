@@ -431,8 +431,10 @@ the reset lead and USB path before reconnecting. The EP-0243 is retired.
 The number of power cycles depends on the approved recovery procedure.
 Both [live SRAM trials](engineering/M1_BENCH_READINESS.md#live-journal-and-settings-authorization)
 passed on one setup. All ten full flash comparisons matched, stock is
-running and both debugger sessions closed. Next, review the bank-enabled
-deployment, physical page binding and independent recovery together.
+running and both debugger sessions closed. The [offline review](engineering/M1_BENCH_READINESS.md#flash-deployment-and-independent-recovery-review)
+found two linked gaps. Pair the exact bank-aware image with a host that
+checks the approved before and after images. Rehearse interruption
+classification and independent recovery in that same ARM work package.
 Flash durability remains in M1 and needs separate authorization.
 
 For continuity, distribute the remaining 23 percentage points at that
