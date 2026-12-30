@@ -245,22 +245,27 @@ static WINDOW unsigned int safe_boot(void)
         && BOOT->watchdog_owned == 0;
 }
 
-// One private attempt per boot. The retained mailbox grant is consumed
-// before any fallible planning. Rewriting it cannot rearm the BSS latch.
-// The emulator models a trusted producer explicitly arming one command
-// after BSS initialization. Retained RAM alone cannot authorize a command.
-// No board startup code populates this private word.
-// The emulator fills the private plan before publishing boot_command.
-// After publication the producer must relinquish the entire plan through
-// reset. Layout shared with split_store.rs. No pointer into retained RAM.
+// The synthetic startup owner provides an immutable, non-retained handoff.
+// Keep the numeric bank selector separate from the emulated NOR pointer.
+// Only the copied plan is shared with split_store.rs.
 struct boot_plan {
     uint32_t page, generation, boot_id, expected, length;
     uint8_t  data[page_bytes];
 };
+struct startup_offer {
+    uint32_t         command, boot_id, owners, selector;
+    struct boot_plan plan;
+};
+
+#define OFFER ((volatile const struct startup_offer *)(register_base + 0x1000))
+
+_Static_assert(sizeof(struct startup_offer) == 36 + page_bytes, "startup ABI");
+_Static_assert(store_address == 0x08024800,                     "first storage sector");
+
 struct boot_plan         mw_boot_plan;
-static volatile uint32_t boot_command;
+static uint32_t          bound_selector;
 static uint32_t          pending_page;
-static uint32_t          attempted;
+static volatile uint32_t attempted;
 static uint32_t          pending_command;
 static uint32_t          startup_clock;
 static uint32_t          startup_last;
@@ -268,36 +273,75 @@ static uint32_t          startup_left;
 
 enum { startup_us = 100000, provision = 5, recover_first = 6 };
 
+// Range check before multiplication. EPPS covers application and guard
+// sectors too, so an unprotected group never identifies the intended page.
+static WINDOW unsigned int bound_page(uint32_t page)
+{
+    return page < store_pages && page == mw_boot_plan.page
+        && bound_selector == store_address + page * page_bytes
+        && bound_selector == OFFER->selector && OFFER->owners == quiet
+        && safe_boot() && at32f4_series == AT32F403A
+        && flash_kb == density_kib && FLASH_PAGE_SIZE == page_bytes;
+}
+
 static WINDOW unsigned int ready_to_plan(void)
 {
-    return safe_boot() && !claimed && at32f4_series == AT32F403A
-        && flash_kb == density_kib && FLASH_PAGE_SIZE == page_bytes
+    return !claimed && bound_page(pending_page)
         && (stk->ctrl & (STK_CTRL_CLKSOURCE | STK_CTRL_ENABLE)) == STK_CTRL_ENABLE
         && stk->load == STK_MASK && BANK->cr == FLASH_CR_LOCK && !BANK->sr
         && maintenance_ready()
         && !iwdg->sr && !iwdg->pr && iwdg->rlr == max_count;
 }
 
+static WINDOW unsigned int permitted(uint32_t grant, uint32_t command, uint32_t page)
+{
+    return (command == 2 && grant == (quiet | settings) && page < settings_end)
+        || (command == recover_first && grant == (quiet | settings | recovery)
+             && page == 1)
+        || (command == provision && grant == (quiet | settings | initial)
+             && page == 0)
+        || (command == 3 && grant == (quiet | journal)
+             && page >= journal_first && page < routine_first)
+        || (command == 4 && grant == (quiet | journal)
+             && page >= routine_first && page < journal_end);
+}
+
+// Consume both opportunities before any fallible step. An invalid startup
+// cannot be repaired by rewriting the retained token within the same boot.
 WINDOW unsigned int mw_maintenance_take(volatile uint32_t *token, uint32_t command)
 {
-    uint32_t flags, grant, offered;
+    uint32_t flags, grant, prior, index, length;
     IRQ_global_save(flags);
-    offered      = boot_command;
-    boot_command = 0;
-    cpu_sync();
-    grant  = *token;
-    *token = 0;
+    prior     = attempted;
+    attempted = 1;
+    grant     = *token;
+    *token    = 0;
     cpu_sync();
 
-    if (attempted || offered != command || !ready_to_plan()
-        || !((command == 2 && grant == (quiet | settings))
-             || (command == recover_first && grant == (quiet | settings | recovery))
-             || (command == provision && grant == (quiet | settings | initial))
-             || ((command == 3 || command == 4) && grant == (quiet | journal)))) {
-        grant = 0;
+    if (prior) {
+        pending_command = 0;
+        IRQ_global_restore(flags);
+        return 0;
     }
-    attempted       = 1;
-    pending_page    = mw_boot_plan.page;
+
+    pending_page   = OFFER->plan.page;
+    bound_selector = OFFER->selector;
+    length         = OFFER->plan.length;
+    if (OFFER->command != command || !OFFER->boot_id
+        || OFFER->plan.boot_id != OFFER->boot_id || length > page_bytes
+        || !permitted(grant, command, pending_page)) {
+        grant = 0;
+    } else {
+        mw_boot_plan.page       = pending_page;
+        mw_boot_plan.generation = OFFER->plan.generation;
+        mw_boot_plan.boot_id    = OFFER->boot_id;
+        mw_boot_plan.expected   = OFFER->plan.expected;
+        mw_boot_plan.length     = length;
+        for (index = 0; index < length; index++)
+            mw_boot_plan.data[index] = OFFER->plan.data[index];
+        if (!ready_to_plan())
+            grant = 0;
+    }
     pending_command = grant ? command : 0;
     if (grant) {
         startup_clock = SYSCLK_MHZ;
@@ -334,16 +378,7 @@ WINDOW unsigned int mw_maintenance_begin(uint32_t grant, uint32_t command,
 {
     uint32_t flags, attempts = sync_limit;
     IRQ_global_save(flags);
-    // Check the index before multiplication or any key write.
-    if (!(command == 2 && grant == (quiet | settings) && destination < settings_end)
-        && !(command == recover_first && grant == (quiet | settings | recovery)
-             && destination == 1)
-        && !(command == provision && grant == (quiet | settings | initial)
-             && destination == 0)
-        && !(command == 3 && grant == (quiet | journal)
-             && destination >= journal_first && destination < routine_first)
-        && !(command == 4 && grant == (quiet | journal)
-             && destination >= routine_first && destination < journal_end)) {
+    if (!permitted(grant, command, destination)) {
         pending_command = 0;
         IRQ_global_restore(flags);
         return rejected;
@@ -367,7 +402,7 @@ WINDOW unsigned int mw_maintenance_begin(uint32_t grant, uint32_t command,
         cpu_relax();
     if (!attempts || iwdg->pr != divide_16 || iwdg->rlr != max_count)
         await_watchdog();
-    if (!maintenance_ready())
+    if (!bound_page(admitted_page) || !maintenance_ready())
         await_watchdog();
     iwdg->kr = feed_wdt;
     cpu_sync();
@@ -386,7 +421,7 @@ WINDOW void mw_maintenance_issue(volatile uint8_t *bytes,
     uint32_t           ticks, last, outcome, status, index;
     volatile uint16_t *pair = (volatile uint16_t *)bytes;
 
-    if (page != admitted_page || !safe_boot()
+    if (page != admitted_page || !bound_page(page)
         || (claimed != (quiet | settings) && claimed != (quiet | journal))
         || (claimed == (quiet | settings)
                      ? page >= settings_end
@@ -413,7 +448,7 @@ WINDOW void mw_maintenance_issue(volatile uint8_t *bytes,
 
     BANK->keyr = FLASH_UNLOCK_KEY1;
     BANK->keyr = FLASH_UNLOCK_KEY2;
-    if (BANK->cr != 0 || !maintenance_ready()) {
+    if (BANK->cr != 0 || BANK->sr || !bound_page(page) || !maintenance_ready()) {
         BANK->cr = FLASH_CR_LOCK;
         cpu_sync();
         await_watchdog();
@@ -421,7 +456,7 @@ WINDOW void mw_maintenance_issue(volatile uint8_t *bytes,
 
     last = stk_now();
     if (erase) {
-        BANK->ar = store_address + relative;
+        BANK->ar = bound_selector;
         BANK->cr = FLASH_CR_PER | FLASH_CR_STRT;
     } else {
         BANK->cr = FLASH_CR_PG;
@@ -446,14 +481,14 @@ WINDOW void mw_maintenance_issue(volatile uint8_t *bytes,
     } else if (*pair != value) {
         await_watchdog();
     }
-    if (!maintenance_ready())
+    if (!bound_page(admitted_page) || !maintenance_ready())
         await_watchdog();
     iwdg->kr = feed_wdt;
 }
 
 WINDOW __attribute__((noreturn)) void mw_maintenance_exit(uint32_t verified)
 {
-    if (verified && claimed && next_offset == page_bytes
+    if (verified && claimed && bound_page(admitted_page) && next_offset == page_bytes
         && BANK->cr == FLASH_CR_LOCK && !BANK->sr && maintenance_ready()) {
         cpu_sync();
         scb->aircr = SCB_AIRCR_VECTKEY | SCB_AIRCR_SYSRESETREQ;

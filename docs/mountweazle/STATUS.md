@@ -350,6 +350,11 @@ Both live reads matched both backups. Controller idle and locked, guard
 and store blank. Stock clock and reset history correctly fall outside
 maintenance admission. Physical writes remain unapproved.
 
+2026-12-30 UTC · #67 and #68 · [Startup and page binding](engineering/M1_BENCH_READINESS.md#maintenance-startup-and-exact-page-binding).
+Both ARM profiles passed 290 page decisions each. Four post-unlock
+changes per build forced relock before erase. A changed plan after
+erase blocked programming. The startup offer is still synthetic.
+
 #### Remaining M1 subtasks and operator involvement
 
 These are engineering estimates of effort completed within each open
@@ -359,7 +364,7 @@ with the work, including any change in expected operator involvement.
 
 | Parent issue | Blocking Task | Estimate | Evidence and next decision | Cable changes | Power cycles | UAC prompts |
 |---|---|---:|---|---|---|---|
-| [#27](https://github.com/Jaegermeiste/mountweazle-firmware/issues/27) | [#67](https://github.com/Jaegermeiste/mountweazle-firmware/issues/67) · Qualify journal writes and retained crash archive on target | 80% | [Shared store rehearsal](engineering/M1_BENCH_READINESS.md#shared-journal-and-settings-rehearsal) passed. Qualify physical page binding, both pools and cold archive after approval. | Shared setup | **Likely** | 0 expected |
+| [#27](https://github.com/Jaegermeiste/mountweazle-firmware/issues/27) | [#67](https://github.com/Jaegermeiste/mountweazle-firmware/issues/67) · Qualify journal writes and retained crash archive on target | 80% | [Shared store rehearsal](engineering/M1_BENCH_READINESS.md#shared-journal-and-settings-rehearsal) passed. Review physical issuer, then qualify both pools and cold archive after approval. | Shared setup | **Likely** | 0 expected |
 | [#28](https://github.com/Jaegermeiste/mountweazle-firmware/issues/28) | [#68](https://github.com/Jaegermeiste/mountweazle-firmware/issues/68) · Qualify durable activation, rollback and interrupted settings recovery | 85% | [Interrupted rollback](engineering/M1_BENCH_READINESS.md#shared-journal-and-settings-rehearsal) passed in ARM emulation. Verify trusted producer, restart and both physical slots after approval. | Shared setup | **Likely** | 0 expected |
 | [#52](https://github.com/Jaegermeiste/mountweazle-firmware/issues/52) | [#69](https://github.com/Jaegermeiste/mountweazle-firmware/issues/69) · Check settings and recovery guide against the supported build | 80% | Draft walkthrough passed with host libraries. Check the supported build and obtain publication approval. | None | None | 0 |
 | [#11](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11) | [#70](https://github.com/Jaegermeiste/mountweazle-firmware/issues/70) · Reconcile the exit evidence and limitations | 85% | All 15 test IDs reconciled once each. Add durable results and guide revision. | None planned | None | 0 |

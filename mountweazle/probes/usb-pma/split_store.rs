@@ -360,7 +360,7 @@ struct Maintenance {
     request: Request,
 }
 
-// Private BSS populated only by the emulator. The producer supplies an
+// Private BSS populated by the startup gate. The producer supplies an
 // independently planned successor and the exact settings, never a digest
 // or an address selected by the mailbox. Journal events have no input.
 #[repr(C)]
@@ -489,8 +489,8 @@ extern "C" fn mw_store_maintain(
         return REJECTED;
     }
 
-    // SAFETY: the emulator writes this initialized C object before issuing
-    // the one-shot offer. The issuer and planner only read it until reset.
+    // SAFETY: the one-shot startup gate copied the private plan into BSS
+    // before returning a grant. The issuer and planner only read it until reset.
     let raw_plan = &raw const mw_boot_plan;
     let plan     =  unsafe { &*raw_plan };
     let settings =  owner & SETTINGS != 0;

@@ -831,6 +831,71 @@ history, controller state and destination at the time of a future trial.
 See AT32F403A RM 2.06 §§4.3.10, 5.1 and 5.7 and the
 [controller review](M1_FLASH_HEADROOM.md#controller-and-recovery-review).
 
+### Maintenance startup and exact page binding
+
+2026-12-30 UTC · #67 and #68 · MW-SEC-01, MW-LOG-01/02, MW-CFG-01/02.
+Offline changes based on `d76cb47`. **Physical writes remain blocked.**
+
+The [ARM harness](../../../mountweazle/probes/journal-sram/emulate_maintenance.py)
+now supplies an independent, non-retained startup offer instead of writing
+the private BSS plan or command. The [compiled gate](../../../mountweazle/probes/journal-sram/busy.c)
+consumes the one attempt and clears the retained grant under interrupt
+masking, even on refusal. It requires matching command and nonzero boot
+identity, positive USB detach, DMA drain and Flux stop observations, a
+bounded plan and a permitted destination. It copies at most one page of
+candidate bytes into the existing private plan. Rust checks the retained
+request against that copy and independently derives the successor and
+destination from storage. A fresh boot without an offer cannot replay a
+retained grant.
+
+The bank selector is numeric evidence only. Range-check the index before
+multiplication, then require the exact start of that 2,048-byte page
+within the [approved layout](M1_FLASH_HEADROOM.md#admission-findings).
+The issuer checks the synthetic pointer against the admitted page,
+rechecks the selector, geometry, protection and ownership before and
+after unlocking, and checks again before feeding the watchdog or asking
+for reset. On loss of authority after unlock it locks the bank and waits
+for the watchdog. The real controller remains unmapped.
+
+Run both [offline ARM profiles](#reproduce-offline). Each profile checks
+
+* 290 gate decisions across five commands, all 55 pages, one past the
+  end, a wrapping index and the guard. Gate acceptance permits planning
+  only. No decision in this matrix may start the watchdog or write a key.
+* The observed stock clock and mixed power-on and pin reset flags,
+  independently. Both must refuse. Preserve the cause for inspection.
+* Four changes after the second key and before erase. Redirecting to
+  the other settings slot, changing density, removing protection
+  permission or losing ownership must relock with zero launches.
+  Changing the copied page after erase must prevent the first program.
+
+Unicorn crashed when a callback tried to change permissions on a live
+read-only mapping. Only the two host mutations of the offer use writable
+backing with a separate trap for guest stores. The remaining offers use
+read-only mappings.
+
+| Private store link | Image / 131,072 B | Lower SRAM / 32,768 B |
+|---|---:|---:|
+| Production | 93,516 B | 26,640 B |
+| Debug | 95,124 B | 26,768 B |
+
+Each link adds 252 image bytes and 192 lower SRAM bytes over the prior
+rehearsal. The independent offer is emulator input outside these budgets.
+All 18 stack and interrupt reports passed. Peak thread stack remained
+2,108 of 4,096 bytes. In each profile, maximum startup cost rose from
+161,932 to 163,159 Thumb instructions and the longest planning step
+rose from 12,568 to 12,595. The limits remain 1,600,000 and 40,000
+respectively. These are instruction counts in the replay.
+
+Both full replays passed, including 42 independent storage plans per
+build. The 290-case matrix was also run separately against each linked
+image. Two USB timelines and six paired traces passed local validation.
+
+A board implementation still needs a reviewed source of fresh authority,
+measured quiescence, a qualified clock and reset transition, and a
+separately reviewed physical issuer and recovery procedure. This test
+does not authenticate the producer or qualify real flash timing.
+
 ### Proposed shared evidence run after separate approvals
 
 Keep drives and physical media out. Group readback and restart evidence
