@@ -67,6 +67,24 @@ def journal_page(kind, generation, boot_id, sequence=1):
     return body + struct.pack("<IH", zlib.crc32(body), 0)
 
 
+def interrupted_destinations(snapshots, command):
+    """Model damage confined to the selected page. Never disturb its siblings."""
+    start = PAGE * (RINGS[command][0] if command in RINGS else 1)
+    before, mailbox = snapshots[command, "before-clear"]
+    end = start + PAGE
+    old = before[start:end]
+    new = snapshots[command, "committed"][0][start:end]
+    assert old[-2:] == new[-2:] == bytes(2) and old != new
+    # A partial erase can leave a valid-looking stamp. A partial program
+    # can leave a torn body pair or just one unprogrammed marker bit.
+    erased = bytes(value | 0x55 for value in old[:-2]) + old[-2:]
+    body = new[:2] + bytes(value | 0x55 for value in new[2:4]) + b"\xff" * (PAGE - 4)
+    marker = new[:-2] + b"\x01\x00"
+    for damaged in (erased, body, marker):
+        assert damaged not in (old, new)
+        yield before[:start] + damaged + before[end:], mailbox
+
+
 def check_history(pages, command, point):
     """Check both rings after refusing a stale mailbox and before a new offer."""
     for pool, (first, count, kind) in RINGS.items():
@@ -826,6 +844,16 @@ def verify_maintenance(image, linked, profile, siblings, diagnostics=None, *, pa
                 # Issue an independent grant on a new CPU. The trial verifies
                 # the entire new record and every byte outside its one page.
                 trial(command, resume=(pages, point))
+    for command in (2, 3, 4):
+        for interrupted in interrupted_destinations(snapshots, command):
+            pages = trial(command, "retained", retained=interrupted)
+            assert pages == interrupted[0]
+            if command == 2:
+                yield pages, True, (1, SCSI)
+            # The independent planner and ARM implementation must agree
+            # on the exact page and generation for a fresh authorization.
+            trial(command, resume=(pages, "damaged"))
+    print("Nine damaged destinations: refused replay and recovered under fresh grants")
     for command in RINGS:
         histories = verify_history_limits(trial, command, snapshots[command, "before-clear"][0])
         for point, pages in histories:

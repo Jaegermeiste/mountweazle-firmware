@@ -1744,3 +1744,91 @@ flash pulse. Clock values come from register settings. No rail or oscillator
 timing was measured. #90 still blocks #67 and #68 pending a separately
 reviewed fixture for monitor settling, real trip and release edges, clock
 margin and hold-up, including any backfeed through SWD.
+
+### Best-effort brownout handling and interrupted pages
+
+2026-12-30 UTC · #90, #67 and #68 · MW-LOG-01, MW-CFG-02.
+This follow-up on `ff35c4d` limits the M1 review to detection and
+fault containment. Keep the existing refusal checks. No additional
+ADC driver, flash format change or new board dependency is needed.
+A physical guarantee through loss of power remains outside the evidence.
+The preceding physical qualification plan describes the tests that would
+be needed to make that stronger claim.
+
+#### Timed SRAM control
+
+The private 2,024-byte image (SHA-256
+`cb76b5771225e9b49e3e776a2ae68d2a62f9de5b9b4681f3cbe95972163b6f70`)
+ran once on V4.1 with direct SWD, fixed external power, GW USB and
+drives disconnected. The monitor flag was clear before enable, on the
+first read after enable and at all 16 later samples. That observation
+cannot bound settling time. The AT32F403A DS 2.04 table 54 reference
+range of 1.16–1.24 V would introduce about ±110 mV of uncertainty at
+3.3 V if interpreted as 1.20 V without calibration. We omitted the ADC.
+
+The control refused the stock 216 MHz profile and stale frequency report.
+At the matching 144 MHz profile it measured the existing admission
+predicate using the core cycle counter. It then armed the watchdog,
+checked admission before each of 32 SRAM additions (sum 496), issued
+the EXINT16 software trigger and immediately polled again.
+
+| Interval | Raw cycles | Approximate time at 144 MHz |
+|---|---:|---:|
+| Back-to-back counter reads | 1 | 0.007 µs |
+| Accepted check, range over 32 samples | 176–178 | 1.22–1.24 µs |
+| Trigger through barrier and first refusal | 215 | 1.49 µs |
+| Second refusal | 178 | 1.24 µs |
+
+No overhead was subtracted. The last two intervals are single observations.
+The timing excludes analog detection and time waiting for a polling
+opportunity. EXINT16 remained pending with PVMOF clear. The counter
+state was restored and deliberate non-service of the watchdog returned
+to stock (reset flags 0x0c000000 → 0x2c000000). Before and after, all
+262,144 bytes matched both backups. No flash operation ran on hardware.
+
+#### Recovery boundary
+
+The settings writer selects the other slot and checks the page before
+and after the final marker. Each journal rotates within its own pool.
+The critical archive retires a retained crash only after finding a
+verified copy. Volatile pending records can still be lost on power loss.
+No extra on-device recovery code was required.
+
+The ARM regression combines three damaged destinations with each of
+settings replacement, critical append and routine append. It models
+a partial erase leaving the old stamp intact, a torn second body pair
+and one bit missing from the new stamp. Each damaged image is deliberately
+paired with a stale intact mailbox. Boot must refuse replay without
+unlocking. A fresh grant must match the independent page plan and preserve
+every other byte. Settings also boot after watchdog reset with the previous
+generation and payload checksum. These are synthetic, page-local faults.
+They do not prove that a real power failure confines damage to one page.
+
+For M1 acceptance, distinguish the demonstrated best-effort response
+from guaranteed operation below the specified voltage. Preserve the
+144 MHz restriction, require a valid monitor and independent recovery,
+and refuse further work after a detected warning. A warning cannot undo
+a completed marker or guarantee completion of an in-flight erase.
+Any physical programming remains a separate decision under #67 and #68.
+
+Local checks used the existing #94 production and debug store images,
+unchanged by the documentation commit. Each passed the full detached
+maintenance generator and all 22 resulting foreground restarts, including
+10 with watchdog flags. The nine new damaged images accounted for three
+settings restarts in each build. Host checks passed all 41 cases with
+`cargo test --offline --locked --test journal_pools --test persistence`
+from `mountweazle/crates/core`. The private timing control passed 16
+emulated cases and 22 loader checks. Only the emulator regression is
+part of the supported test suite. No linked firmware bytes changed.
+
+#### Grouping future SRAM checks
+
+Keep both boards powered together during supervised, compatible trials.
+Close the SWD session and verify stock between images. Schedule the
+watchdog test last. The current loader refuses a pre-existing watchdog
+flag so the new reset can be attributed to the run. An ordinary reset
+does not establish a new power-on baseline. RM 2.06 §4.3.10 documents
+software clearing via RSTFC. This trial never cleared the flags. Preserve
+the evidence and qualify any such change separately before using it.
+Reserve physical interventions for cold-start evidence, changes to the
+wiring or USB connection under test, recovery, and final shutdown.

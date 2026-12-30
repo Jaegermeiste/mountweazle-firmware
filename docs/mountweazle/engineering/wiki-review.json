@@ -1,12 +1,12 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-30 · #52 Fixed-supply SRAM evidence and M1 estimates only. No change to user setup or supported behavior.",
+  "review": "2026-12-30 · #52 Best-effort SRAM timing, supervised grouped trials and emulated torn-page recovery only. No change to user setup or supported firmware.",
   "reviewed": {
     "artwork": "bda08df1d435747f2b2635a0729b49d41055b45b0c28782e94e590afa62bd848",
-    "engineering": "a8bd26f04638e7f761081b22b0f8a33dc06e85bc237b7ee5e6d9a8a29ff7acbe",
+    "engineering": "3ee61b3d017f0e8b3876acc40c7b5bdd966f8d69709a84646ed5111c5fd6d27b",
     "firmware": "00027d81ba7e5e999d5ed32f9324091c158b89c2d78c352b17cf6d651b8edc0d",
     "project and support": "8e24b53c2d5697062bad4a3f904adc2f568e03baed5efad50798df6e45d7c149",
-    "tools and delivery": "70aaf56664c382fa4f6805c1e539a95fd15023c99029d2f27c1267c46bfaaf02",
+    "tools and delivery": "9eaa4804541c3ad2a43a67c8ac0ba095ccfe02a66cf999cf56dd2ae133430458",
     "wiki": "ded6bc0a3078acd653a69e6ec1d8bc2c94809805"
   },
   "media": {
