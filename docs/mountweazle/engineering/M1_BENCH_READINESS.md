@@ -2251,6 +2251,47 @@ cause or qualify a change to the write path. Stock boot does not
 exercise MountWeazle activation, interrupted updates, journal policy
 or retained crash archive recovery.
 
+### ARM continuation from the 915 store
+
+2026-12-30 UTC · #27/#67 MW-LOG-01/02 and #28/#68 MW-CFG-01/02.
+The [continuity replay](../../../mountweazle/probes/journal-sram/emulate_continuity.py)
+reconstructs all 55 store pages from the synthetic 911–915 decisions.
+A private offline comparison against each cold read agreed byte for byte.
+The replay requires no dump or hardware. Run the regular
+`probe_window.py --emulate --arm-build prod` and `debug` jobs.
+
+Both ARM profiles passed these checks with the actual foreground writer
+and modeled NOR. The generation 4 change and subsequent journal writes
+exist only in emulation. The board remains at generation 3.
+
+| Boundary | Observed behavior |
+|---|---|
+| Admission | Stale, invalid and truncated requests left the entire store unchanged. The writer accepted the complete generation 4 UFI candidate and refused a competing request. |
+| Erase, half body, full body without marker | Each captured store matched the predicted prefix with an erased suffix. Fresh normal and watchdog boots recovered generation 3 SCSI at all three cuts. |
+| Marker present before acknowledgement | Both restart paths recovered generation 4 UFI. The existing attachment still used generation 3 after the write completed. |
+| Queue pressure during the update | Each pool received 34 events. The critical pool kept 32 and dropped two. The routine pool suppressed one repeat, kept 31 and dropped two. The counters survived draining. |
+| Arbitration | Routine arrived first. Critical page 9 committed before routine page 13 started programming. Both carried generation 2. Record order, time, distinct sequence numbers and untouched pages matched. |
+| Crash recovery | The retained report survived until archive verification on critical page 10. A repeated warm handoff caused no duplicate. With empty retained RAM, the cold diagnostic snapshot matched the complete text and rejected a shortened comparison. |
+
+The extra counters and report comparison are private emulator queries.
+No USB request or physical grant was added. A watchdog boot proves
+selection under quarantine, without authorizing any resumed write.
+
+The production and debug foreground test links used 94,108 and 95,716
+flash bytes and 26,640 and 26,768 static SRAM bytes respectively.
+Both peaked at 2,108 of 4,096 thread stack bytes during initialization
+and 1,016 bytes in the store poll. These are observed emulator peaks.
+Both separate device-address replays passed the existing deployment
+template digest check with a 1,264-byte maintenance stack peak.
+
+For physical follow-up, separate the read-only startup observer from the
+writer. First compare the board's selected generation, settings digest and
+attachment with the 915 reference. A later supervised batch or crash
+operation needs a reviewed payload and page binding. The existing
+single-event commands cannot authorize those writes. Independently verify
+the archive before retirement and again after a cold restart. Keep
+interruption of a real write outside this rehearsal.
+
 ### Proposed shared evidence run after separate approvals
 
 Keep drives and physical media out. Group readback and restart evidence

@@ -1,12 +1,12 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-30 · #52 #69 Reviewed the private V4.1 cold persistence and paced readback evidence. No supported settings, user recovery steps or guide changes.",
+  "review": "2026-12-30 · #52 #69 Reviewed the ARM-only settings interruption, queue pressure and cold archive regression. No supported settings, user recovery steps or guide changes.",
   "reviewed": {
     "artwork": "bda08df1d435747f2b2635a0729b49d41055b45b0c28782e94e590afa62bd848",
-    "engineering": "44d73a54856177a1a13dcf960f21cadea270756a7d97d173eed8144be1afc06a",
+    "engineering": "aaa27cc7efffe97b7947677429e1696ba03ddb6652a6c1703b306ae57601c551",
     "firmware": "00027d81ba7e5e999d5ed32f9324091c158b89c2d78c352b17cf6d651b8edc0d",
     "project and support": "8e24b53c2d5697062bad4a3f904adc2f568e03baed5efad50798df6e45d7c149",
-    "tools and delivery": "4da1ee60e04b3d97190da534d526a66b81dd68635d927210a427fc80a2d4a466",
+    "tools and delivery": "b884f8ecf87bde30fc3a336a92ba09b362b4dd3b7dcb625aaf7847827151aef6",
     "wiki": "ded6bc0a3078acd653a69e6ec1d8bc2c94809805"
   },
   "media": {

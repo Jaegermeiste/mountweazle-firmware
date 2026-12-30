@@ -450,6 +450,12 @@ After another cold cycle, two paced 256 KiB reads matched the warm
 pair and 915 exactly. Both settings slots and both synthetic journal
 records survived. The HID timeout cause remains open.
 
+2026-12-30 UTC · #67 and #68 · [ARM continuation from 915](engineering/M1_BENCH_READINESS.md#arm-continuation-from-the-915-store).
+Both profiles verified settings selection across four interruption points,
+critical priority, overflow and repeat counters, and cold retrieval of
+a verified crash archive. Physical activation and journal policy remain
+open. No additional board operations occurred.
+
 For continuity, distribute the remaining 23 percentage points at that
 baseline evenly across its 24 subtasks. With 5 left, 100 − 23 × 5 / 24
 rounds to 95%. This is a planning approximation. Durability work may

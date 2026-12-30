@@ -335,7 +335,28 @@ extern "C" fn mw_store_poll(
         5     => return store.generation,
         6     => return mountweazle_core::record::checksum(store.active),
         7     => return startup_archive(store, log),
-        _     => return 0,
+        // Read counters without advancing either queue or the settings writer.
+         8    => return log.pools.service(Pool::Critical).dropped(),
+         9    => return log.pools.service(Pool::Routine).dropped(),
+        10    => return log.suppressed().1,
+
+        // Compare the recovered diagnostic text against the host fixture.
+        // No page addresses or raw reports cross the probe boundary.
+        11 => {
+            if store.quarantined || store.writer.reserved() {
+                return BUSY;
+            }
+
+            let view    = store.device.journal();
+            let scratch = (&mut store.journal[..REPORT_BYTES]).try_into().unwrap();
+
+            return match log.pools.crash_snapshot(&view, scratch) {
+                Ok(text) if input.data.get(..input.length as usize) == Some(text) => COMMITTED,
+                _                                                                 => REJECTED,
+            };
+        }
+
+        _ => return 0,
     }
 
     match store.poll(log, command != 0, (command == 2).then_some(input)) {

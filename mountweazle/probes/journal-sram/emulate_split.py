@@ -98,6 +98,14 @@ def verify_split(build, app, linked, base, capacity, ram, ram_bytes, *, writable
                 if next(replays, None) is not None:
                     raise RuntimeError("unexpected restart in profiler job")
                 return
+            # Run the shared persistence check on the foreground link only.
+            from emulate_continuity import verify_continuity
+
+            def boot_store(pages, mode, **options):
+                return exercise(image, linked, base, capacity, ram, ram_bytes, mode,
+                                peaks, profile, False, False, pages, **options)
+
+            verify_continuity(boot_store, reset_flags)
             for pages, watchdog, expected in replays:
                 # A first installation can also activate UFI at generation 1.
                 generation, payload = expected
@@ -157,7 +165,7 @@ def verify_split(build, app, linked, base, capacity, ram, ram_bytes, *, writable
     return restart_board
 
 
-def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, profile, writable, diagnostic_ram, saved, restart=None, archive=None, reset_flags=0, blocked=None, degraded=None, evidence=None, timeline=None, cold_archive=False):
+def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, profile, writable, diagnostic_ram, saved, restart=None, archive=None, reset_flags=0, blocked=None, degraded=None, evidence=None, timeline=None, cold_archive=False, continuation=None):
     ufi = selector == 1
     cpu = uc.Uc(uc.UC_ARCH_ARM, uc.UC_MODE_THUMB | uc.UC_MODE_MCLASS)
     cpu.ctl_set_cpu_model(arm.UC_CPU_ARM_CORTEX_M4)
@@ -690,10 +698,10 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, pro
 
         def store_turn(command, mailbox, journal):
             role = "journal" if journal else "settings"
-            if command == 7:
+            if command in (7, 11):
                 role = "archive_scan"
             result = call("mw_store_poll", state, log, command, mailbox, workload=role)
-            if command == 7:
+            if command in (7, 11):
                 limit = emulate_store.ARCHIVE_LIMIT
             elif journal:
                 limit = emulate_store.JOURNAL_LIMIT
@@ -745,6 +753,10 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, pro
         if restart:
             store_usb()
             assert cpu.mem_read(emulate_store.NOR, len(saved)) == saved
+            if continuation is not None:
+                result = continuation(cpu, store_turn, store_usb, advance_clock)
+                assert cpu.mem_read(end, 5) == b"GUARD"
+                return result
             if degraded is not None:
                 pages = emulate_store.degraded_replay(cpu, linked["MW_STORE_RETAINED"], store_turn,
                                                        degraded, saved, generation == 2)
