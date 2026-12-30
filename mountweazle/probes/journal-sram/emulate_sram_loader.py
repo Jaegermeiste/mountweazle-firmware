@@ -105,7 +105,7 @@ class Image:
         sealed = raw[:offset] + offer + raw[offset + PERMIT_BYTES:]
         return ((BASE, sealed), (TASK, request), (SHADOW, store))
 
-    def load(self, cpu, raw, request, offer, store, slot, *, inert=False):
+    def load(self, cpu, raw, request, offer, store, slot, *, inert=False, snapshot=None):
         # The full bank-address model and a live stock session are both
         # ineligible. A failed transfer requires a fresh machine.
         regions = list(cpu.mem_regions())
@@ -128,7 +128,7 @@ class Image:
         cpu.mem_protect(CONTROLLER, MAP_PAGE, uc.UC_PROT_READ)
         for start, end in ((GUARD, BOTTOM), (TOP, BUFFERS), (END - MAP_PAGE, END)):
             cpu.mem_protect(start, end - start, uc.UC_PROT_NONE)
-        self.monitor(cpu, slot)
+        self.monitor(cpu, slot, snapshot)
         cpu.reg_write(arm.UC_ARM_REG_PRIMASK, 1)
         cpu.reg_write(arm.UC_ARM_REG_SP, TOP)
         cpu.reg_write(arm.UC_ARM_REG_PC, self.reset | 1)
@@ -144,13 +144,16 @@ class Image:
                 and cpu.reg_read(arm.UC_ARM_REG_SP) == TOP
                 and cpu.reg_read(arm.UC_ARM_REG_PRIMASK) == 1, "entry readback")
 
-    def monitor(self, cpu, slot):
+    def monitor(self, cpu, slot, snapshot=None):
         page = SHADOW + slot * PAGE
         writable = ((DATA, self.static_end), (TASK, TASK + 4),
                     (TASK + REQUEST_BYTES, TASK + 2 * REQUEST_BYTES),
                     (page, page + PAGE), (BOTTOM, TOP), (BUFFERS, self.buffer_end))
 
         def protect(machine, access, address, width, value, context):
+            if snapshot is not None and SHADOW <= address < GUARD and snapshot.remaining:
+                snapshot.accept(address, width, value)
+                return
             require(any(start <= address and address + width <= end for start, end in writable),
                     f"write outside maintenance regions at {address:#x}")
 

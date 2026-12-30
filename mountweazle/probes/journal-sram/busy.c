@@ -183,10 +183,16 @@ static WINDOW __attribute__((noreturn)) void await_watchdog(void)
 
 // Rust exclusively owns an SRAM snapshot in the board link. Its pointers
 // are never treated as bank addresses, even when page selection succeeds.
-#ifdef MW_SRAM_ONLY
+#if defined(MW_SRAM_ONLY) || defined(MW_MODEL_BANK)
 #define MW_TASK_ADDRESS 0x20009000
 #else
 #define MW_TASK_ADDRESS 0x20008000
+#endif
+
+#ifdef MW_MODEL_BANK
+#define MW_REGISTER_BASE 0x60020000
+#else
+#define MW_REGISTER_BASE FLASH_BASE
 #endif
 
 enum geometry {
@@ -195,7 +201,7 @@ enum geometry {
     // Keep the mailbox and consumed request below the 96 KiB boundary.
     mailbox       = MW_TASK_ADDRESS,
     nor_base      = mailbox + 3 * page_bytes,
-    register_base = FLASH_BASE,
+    register_base = MW_REGISTER_BASE,
 #else
     nor_base      = 0x60000000,
     register_base = 0x60020000,
@@ -250,8 +256,8 @@ enum admission {
 };
 
 #ifdef MW_CAUGHT_REPLAY
-#ifndef MW_SRAM_ONLY
-#error "Reset-catch experiments require the SRAM shadow and no bank writes"
+#if defined(MW_SRAM_ONLY) == defined(MW_MODEL_BANK)
+#error "Reset catch requires exactly one of shadow or synthetic controller"
 #endif
 static volatile uint32_t caught_history;
 #endif

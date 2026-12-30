@@ -13,7 +13,7 @@ import emulate_crc
 import emulate_sram_loader as sram
 from emulate_busy import (AHB, APB, BUSY, CFG, CLOCK_144, CRM, DONE, INTEN, MISC2, MONITOR, PROGRAM,
                           PENDING, PWC, RELOAD, RESET, STATUS, TICK, VTOR, WARNING, WDT)
-from emulate_maintenance import (AIRCR, INITIAL, JOURNAL, LOCK, PROVISION, RECOVERY,
+from emulate_maintenance import (STATUS as MODEL_STATUS, AIRCR, INITIAL, JOURNAL, LOCK, PROVISION, RECOVERY,
                                  RECOVER_FIRST, RESET_REQUEST, SETTINGS, SOFTWARE, STORE, WORD)
 from emulate_store import PAGE, SCSI, UFI, Step, prepare
 from size_layout import run
@@ -22,7 +22,7 @@ from stack_profile import GUARD_BYTES, THREAD_BYTES, Profile
 ROM, APP, END = 0x08000000, 0x08004000, 0x08040000
 RAM, TASK = 0x20000000, 0x20008000
 SHADOW = TASK + 3 * PAGE
-KEY, CTRL, ADDR = STATUS - 8, STATUS + 4, STATUS + 8
+CTRL = STATUS + 4
 ID, SIZE, UID, OPTION = 0xE0042000, 0x1FFFF7E0, 0x1FFFF7E8, 0x1FFFF810
 # Fictional device. Neither production UID nor live request is needed.
 DEVICE = struct.pack("<3I", 1, 2, 0x07002000)
@@ -39,6 +39,7 @@ REFUSALS = {
 }
 
 
+BANK_FAULTS = ("lost-owner", "erase", "sibling", "program")
 HANDOFF_FAULTS = ("owner-lost", "offer-spent", "reset-again", "store-changed", "retained-edit",
                   "expired-request")
 
@@ -106,11 +107,21 @@ def verify_board(app, linked, build, restart_board):
     replay(app, linked, build, image, restart_board=restart_board)
 
 
-def replay(app, linked, build, image, loader=None, *, restart_board=None, caught=False, packets=False):
+def replay(app, linked, build, image, loader=None, *, restart_board=None, caught=False, packets=False, bank=False):
+    assert not bank or (caught and loader and not packets)
+    status_reg = MODEL_STATUS if bank else STATUS
+    key_reg, control_reg, address_reg = status_reg - 8, status_reg + 4, status_reg + 8
+    if bank:
+        from emulate_bank import Snapshot, exercise_bank, reject_export, reject_selectors, verify_interruption
+        from store_plan import Step as BankStep
+        reject_export(image)
+
     task = sram.TASK if loader else TASK
     shadow = sram.SHADOW if loader else SHADOW
     base = sram.BASE if loader else APP
     elf = "caught.elf" if caught else "maintenance.elf" if loader else "services.elf"
+    if bank:
+        elf = "bank.elf"
     top = linked["_thread_stacktop"]
     assert top - linked["_thread_stackbottom"] == THREAD_BYTES
     profile = Profile(top, run("arm-none-eabi-nm", "-nC", elf, cwd=app))
@@ -128,7 +139,8 @@ def replay(app, linked, build, image, loader=None, *, restart_board=None, caught
     stop_faults = ("lost-stop", "wrong-operation", "bad-inverse", "changed-cause", "live-owner",
                    "spent-token", "old-request", "missing-offer", "wrong-plan-boot", "uid", "dma")
 
-    def trial(before, command=PROVISION, generation=1, fault="", *, history=nominal, replacement=UFI):
+    def trial(before, command=PROVISION, generation=1, fault="", *, history=nominal,
+              replacement=UFI, selector=None, coherent=False):
         nonlocal sequence, predicted
         prior = Boot(sequence, SOFTWARE, DEVICE, 7, before)
         operation, token = OPERATIONS[command]
@@ -141,7 +153,7 @@ def replay(app, linked, build, image, loader=None, *, restart_board=None, caught
         owner = None
         if caught:
             stopped = Boot(boot, history, DEVICE, 7, before)
-            if not fault or fault in ("lost-stop", "old-request"):
+            if not fault or fault in ("lost-stop", "old-request", "cut"):
                 handle = object()
                 owner = HaltedSession(handle, stopped, uid=DEVICE, expected_store=predicted)
                 result = owner.approve(Approval(operation, slot, generation, data))
@@ -160,6 +172,8 @@ def replay(app, linked, build, image, loader=None, *, restart_board=None, caught
         capacity = (96 if fault == "option" and not loader else 224) * 1024
         cpu.mem_map(RAM, capacity, uc.UC_PROT_READ | uc.UC_PROT_WRITE)
         window = linked["_journal_start"]
+        if bank:
+            cpu.mem_map(sram.CONTROLLER, sram.MAP_PAGE, sram.RW)
         if not loader:
             cpu.mem_map(ROM, END - ROM)
             cpu.mem_write(APP, image)
@@ -167,7 +181,7 @@ def replay(app, linked, build, image, loader=None, *, restart_board=None, caught
             cpu.mem_protect(RAM, 0x8000, uc.UC_PROT_ALL)
         # Execute relocation and zeroing on the CPU, including stale latch bytes.
         cpu.mem_write(RAM, b"\xa5" * capacity)
-        for page in (SIZE, ID, VTOR, CRM, STATUS, PWC, INTEN, WDT):
+        for page in (SIZE, ID, VTOR, CRM, status_reg, PWC, INTEN, WDT):
             cpu.mem_map(page & ~4095, 4096, sram.RW if loader else uc.UC_PROT_ALL)
         if "mw_crc_model" in linked:
             emulate_crc.install(cpu)
@@ -180,17 +194,25 @@ def replay(app, linked, build, image, loader=None, *, restart_board=None, caught
 
         cpu.mem_write(UID, DEVICE)
         for address, value in ((ID, 0x70050242), (SIZE, 256), (OPTION, 0x1FE), (RESET, history),
-                               (CRM, 0x83), (AHB, 0x14), (MISC2, 13), (RELOAD, 4095), (CTRL, LOCK), (STATUS + 16, 0x03FFFFFC),
-                               (STATUS + 20, 0xFFFFFFFF)):
+                               (CRM, 0x83), (AHB, 0x14), (MISC2, 13), (RELOAD, 4095), (control_reg, LOCK), (status_reg + 16, 0x03FFFFFC),
+                               (status_reg + 20, 0xFFFFFFFF)):
             put(address, value)
         if fault in REFUSALS:
-            put(*REFUSALS[fault])
+            register, value = REFUSALS[fault]
+            if bank and sram.CONTROLLER <= register < sram.CONTROLLER + sram.MAP_PAGE:
+                register += status_reg - STATUS
+            put(register, value)
         target = STORE + slot * PAGE
         header = struct.pack("<3I", boot, 0 if journal else generation - 1, len(data))
         request = struct.pack("<2I", 0 if fault == "replay" else token, command) + header + data
         if fault == "mismatch":
             request = request[:8] + WORD.pack(boot + 1) + request[12:]
         address = STORE - PAGE if fault == "guard" else target
+        if selector is not None:
+            assert bank and fault == "selector"
+            address = selector
+            if coherent:
+                slot = (selector - STORE) // PAGE
         offer = DEVICE + struct.pack("<6I", command, boot, 7, address, slot, generation) + header + data
         if owner is not None:
             # Use separate target observations. The other negative controls
@@ -202,7 +224,7 @@ def replay(app, linked, build, image, loader=None, *, restart_board=None, caught
                     request = request[:8] + WORD.pack(boot - 1) + request[12:]
                 issued = owner.consume(object() if fault == "lost-stop" else handle, current, request)
                 assert not owner.consume(handle, current, request)
-                if fault:
+                if fault and fault != "cut":
                     assert not issued
             elif isinstance(owner, Recovery):
                 if fault == "expired-request":
@@ -212,7 +234,7 @@ def replay(app, linked, build, image, loader=None, *, restart_board=None, caught
                     assert not issued
             else:
                 request, issued = supervised(owner, current, request, fault)
-            if not fault:
+            if not fault or fault == "cut":
                 assert issued == offer
                 if caught and command != RECOVER_FIRST:
                     # The physical host builds these bytes independently of the oracle.
@@ -234,8 +256,18 @@ def replay(app, linked, build, image, loader=None, *, restart_board=None, caught
             assert loader
             request = offer = b""
         if loader:
+            snapshot = Snapshot(before) if bank else None
+            scratch = sram.POISON * len(before) if bank else before
             entry = loader.load(cpu, image, request.ljust(sram.REQUEST_BYTES, b"\0"),
-                                offer.ljust(sram.PERMIT_BYTES, b"\0"), before, slot, inert=inert)
+                                offer.ljust(sram.PERMIT_BYTES, b"\0"), scratch, slot, inert=inert,
+                                snapshot=snapshot)
+            if bank:
+                # The normal loader refuses any pre-existing flash mapping.
+                # Add a non-executable data bank only after all guards are set.
+                from test_maintenance_transfer import STOCK
+                prefix = STOCK[:STORE - ROM]
+                cpu.mem_map(ROM, END - ROM, sram.RW)
+                cpu.mem_write(ROM, prefix + before)
             denial = linked["request_denied"]
             if caught:
                 values = [boot, boot ^ 0xffffffff, history, 7]
@@ -262,7 +294,7 @@ def replay(app, linked, build, image, loader=None, *, restart_board=None, caught
         # transiently. Check writes rather than just the final contents.
         early = fault in HANDOFF_FAULTS + WITNESS_FAULTS + (
             "inert", "history", "absent", "replay", "uid", "clock", "stock", "missing-boot", "active-owner")
-        early = early or (caught and bool(fault))
+        early = early or (caught and bool(fault) and fault not in BANK_FAULTS + ("selector", "cut", "protection"))
         transitions = []
 
         def startup_write(machine, access, address, width, value, context):
@@ -274,6 +306,11 @@ def replay(app, linked, build, image, loader=None, *, restart_board=None, caught
                     transitions.append((address, value))
 
         cpu.hook_add(uc.UC_HOOK_MEM_WRITE, startup_write, begin=sram.END, end=0xFFFFFFFF)
+        cuts = []
+
+        def capture_cut():
+            cuts.append(tuple(bytes(cpu.mem_read(ROM, END - ROM)) for _ in range(2)))
+
         keys = launches = feeds = polls = 0
         armed = reset = expired = False
         clearing = False
@@ -292,10 +329,10 @@ def replay(app, linked, build, image, loader=None, *, restart_board=None, caught
                 put(CFG, get(CFG) | 8)
             elif address == TICK:
                 put(TICK, (get(TICK) - 17) & 0xFFFFFF)
-            elif address == STATUS and polls:
+            elif address == status_reg and polls:
                 polls -= 1
                 failed = fault == "program" and launches == 2
-                put(STATUS, BUSY if polls else PROGRAM if failed else DONE)
+                put(status_reg, BUSY if polls else PROGRAM if failed else DONE)
             elif ROM <= address < END:
                 assert not polls, "main flash read while busy"
 
@@ -305,71 +342,82 @@ def replay(app, linked, build, image, loader=None, *, restart_board=None, caught
         def write(machine, access, address, width, value, context):
             nonlocal keys, launches, feeds, armed, polls, reset, last, clearing
             assert cpu.reg_read(arm.UC_ARM_REG_PRIMASK)
-            if address == KEY:
-                assert armed and not polls and get(CTRL) == LOCK and not get(STATUS)
+            if address == key_reg:
+                assert not bank or not snapshot.remaining
+                assert armed and not polls and get(control_reg) == LOCK and not get(status_reg)
                 assert value == (0x45670123, 0xCDEF89AB)[keys % 2]
                 keys += 1
                 if not keys % 2:
-                    put(CTRL, 0)
+                    put(control_reg, 0)
                     if fault == "lost-owner":
                         put(AHB, 1)
-            elif address == ADDR:
-                assert get(CTRL) == 2 and value == target and not launches
-            elif address == CTRL:
+            elif address == address_reg:
+                assert get(control_reg) == 2 and value == target and not launches
+            elif address == control_reg:
                 assert not polls
                 if value == 0x42:
-                    assert get(ADDR) == target and get(CTRL) == 2 and not launches
+                    assert get(address_reg) == target and get(control_reg) == 2 and not launches
                     cpu.mem_write(target, b"\xff" * PAGE)
                     if fault == "erase":
                         cpu.mem_write(target, b"\x00")
                     launches, polls = 1, 2
                 else:
                     assert value in (0, 1, 2, LOCK)
-            elif address == STATUS:
+            elif address == status_reg:
                 assert value == (PROGRAM if fault == "program" and launches == 2 else DONE)
-                assert get(CTRL) == LOCK and get(STATUS) == value
+                assert get(control_reg) == LOCK and get(status_reg) == value
                 clearing = True
             elif ROM <= address < END:
-                assert not polls and get(CTRL) == 1 and launches
+                assert not polls and get(control_reg) == 1 and launches
                 assert width == 2 and target <= address < target + PAGE and address % 2 == 0
                 assert address > last and cpu.mem_read(address, width) == b"\xff\xff"
                 assert value == int.from_bytes(expected[address - target:address - target + 2], "little")
                 launches += 1
+                if bank and address == target + PAGE - 2:
+                    capture_cut()
                 last, polls = address, 2
             elif address == WDT:
                 if value == 0xCCCC:
                     assert not armed and get(CFG) == CLOCK_144 and get(VTOR) == window
                     armed = True
                 elif value == 0xAAAA:
-                    assert armed and get(CTRL) == LOCK and not polls
+                    assert armed and get(control_reg) == LOCK and not polls
                     feeds += 1
+                    if bank and launches in (1, 2):
+                        capture_cut()
+                    if fault == "cut" and launches == 2:
+                        cpu.emu_stop()
                     if fault == "sibling" and feeds == 2:
                         cpu.mem_write(END - 1, b"\x00")
             elif address == AIRCR:
-                assert value == RESET_REQUEST and armed and not polls and get(CTRL) == LOCK
+                assert value == RESET_REQUEST and armed and not polls and get(control_reg) == LOCK
                 reset = True
                 cpu.emu_stop()
             else:
                 raise AssertionError(hex(address))
+
+        def write_only(machine, access, address, width, value, context):
+            raise AssertionError("firmware read write-only erase selector")
 
         def clear(machine, access, address, width, value, context):
             # Apply terminal W1C on the next read, after Unicorn's store.
             nonlocal clearing
             if clearing:
                 clearing = False
-                put(STATUS, 0)
+                put(status_reg, 0)
 
         def stop(machine, address, size, context):
             nonlocal expired
             expired = True
             cpu.emu_stop()
 
-        for address in (CRM, CFG, TICK, STATUS):
+        cpu.hook_add(uc.UC_HOOK_MEM_READ, write_only, begin=address_reg, end=address_reg + 3)
+        for address in (CRM, CFG, TICK, status_reg):
             cpu.hook_add(uc.UC_HOOK_MEM_READ, read, begin=address, end=address)
-        cpu.hook_add(uc.UC_HOOK_MEM_READ, clear, begin=STATUS, end=STATUS)
+        cpu.hook_add(uc.UC_HOOK_MEM_READ, clear, begin=status_reg, end=status_reg)
         cpu.hook_add(uc.UC_HOOK_MEM_READ, read, begin=ROM, end=END - 1)
         cpu.hook_add(uc.UC_HOOK_BLOCK, fetch, begin=ROM, end=END - 1)
-        for start, end in ((ROM, END - 1), (STATUS - 12, STATUS + 35), (WDT, WDT), (AIRCR, AIRCR)):
+        for start, end in ((ROM, END - 1), (status_reg - 12, status_reg + 35), (WDT, WDT), (AIRCR, AIRCR)):
             cpu.hook_add(uc.UC_HOOK_MEM_WRITE, write, begin=start, end=end)
         halt = linked["await_watchdog"]
         cpu.hook_add(uc.UC_HOOK_CODE, stop, begin=halt, end=halt)
@@ -390,10 +438,18 @@ def replay(app, linked, build, image, loader=None, *, restart_board=None, caught
                 assert cpu.mem_read(address, length) == ram[offset:offset + length]
             cpu.mem_write(RAM, bytes(ram))
             cpu.emu_start(core[15] | 1, denial, count=5_000_000)
-            assert reset and not expired and not keys and not launches
+            assert reset and not expired
+            if bank:
+                assert launches and keys == 2 * launches
+            else:
+                assert not keys and not launches
             ram[:] = cpu.mem_read(RAM, len(ram))
 
-        if packets and not fault and command != RECOVER_FIRST:
+        if bank and not fault and command != RECOVER_FIRST:
+            step = BankStep(boot, operation, slot, generation, data)
+            exercise_bank(loader, image, DEVICE, history, tuple(steps), step, execute, cpu, cuts)
+            steps.append(step)
+        elif packets and not fault and command != RECOVER_FIRST:
             from test_maintenance_authority import Step as HostStep, exercise_link
             step = HostStep(boot, operation, slot, generation, data)
             exercise_link(image, DEVICE, history, tuple(steps), step, execute)
@@ -404,9 +460,13 @@ def replay(app, linked, build, image, loader=None, *, restart_board=None, caught
         profile.finish("mw_board_start")
         bottom = linked["_thread_stackbottom"]
         assert cpu.mem_read(bottom - GUARD_BYTES, GUARD_BYTES) == b"\xa5" * GUARD_BYTES
-        after = bytes(cpu.mem_read(shadow if loader else STORE, END - STORE))
+        after = bytes(cpu.mem_read(shadow if loader and not bank else STORE, END - STORE))
         if loader:
-            assert keys == launches == 0 and get(VTOR) == window
+            assert get(VTOR) == window
+            if bank:
+                assert prefix == cpu.mem_read(ROM, STORE - ROM)
+            else:
+                assert keys == launches == 0
         else:
             assert prefix == cpu.mem_read(ROM, STORE - ROM)
         assert get(RESET) == (0x0C000000 if fault == "stock" else history)
@@ -417,8 +477,12 @@ def replay(app, linked, build, image, loader=None, *, restart_board=None, caught
                 (CRM, 0x00010083), (CFG, CLOCK_144 & ~15), (CRM, 0x01030083),
                 (MISC2, 0x3D), (CFG, CLOCK_144 & ~12), (MISC2, 0x0D),
             ], transitions
-        if fault in ("lost-owner", "erase", "sibling", "program"):
-            assert expired and not reset and get(CTRL) == LOCK
+        if fault == "cut":
+            assert bank and armed and not (reset or expired or polls)
+            assert launches == 2 and keys == 4 and get(control_reg) == LOCK
+            verify_interruption(DEVICE, history, BankStep(boot, operation, slot, generation, data), cuts[-1])
+        elif fault in BANK_FAULTS:
+            assert expired and not reset and get(control_reg) == LOCK
             if fault == "program":
                 assert keys == 4 and launches == feeds == 2 and after[PAGE - 2:PAGE] == b"\xff\xff"
             elif fault == "sibling":
@@ -430,8 +494,8 @@ def replay(app, linked, build, image, loader=None, *, restart_board=None, caught
             assert before == after
         else:
             assert reset and not expired and armed
-            if loader:
-                assert feeds >= 3 and get(CTRL) == LOCK
+            if loader and not bank:
+                assert feeds >= 3 and get(control_reg) == LOCK
             else:
                 assert keys == launches * 2 and feeds == launches + 1, (
                     command, keys, launches, feeds, expired, hex(cpu.reg_read(arm.UC_ARM_REG_PC)))
@@ -454,19 +518,35 @@ def replay(app, linked, build, image, loader=None, *, restart_board=None, caught
                 trial(blank, fault="history", history=flags << 26)
         for fault in stop_faults:
             trial(blank, fault=fault)
+        if bank:
+            for fault in ("protection", "unlock", "dirty"):
+                trial(blank, fault=fault)
+            for fault in BANK_FAULTS:
+                trial(blank, fault=fault)
         saved = trial(blank, history=PIN_POWER)
+        if bank:
+            reject_selectors(trial, blank, saved)
         saved = trial(saved, 3)
         saved = trial(saved, 2, 2)
         saved = trial(saved, 4)
         trial(saved, 2, 3, replacement=SCSI)
         # Separate fixture with a known first halfword of an interrupted install.
+        predicted = blank
+        torn = trial(blank, fault="cut") if bank else saved[:2] + blank[2:]
         predicted = b"MW" + blank[2:]
-        trial(saved[:2] + blank[2:], RECOVER_FIRST)
+        assert torn == predicted
+        # A separate, explicitly approved spare-slot scenario on a fresh CPU.
+        trial(torn, RECOVER_FIRST)
         if packets:
             assert len(steps) == 5
             print(f"{build} HID to Thumb: five single-use launches and stock returns passed")
         peak = profile.peaks["mw_board_start"]
         assert peak["level"] != "error", peak
+        if bank:
+            assert len(steps) == 5
+            print(f"{build} supervised bank: six commits, five packet returns, 50 selector refusals, "
+                  f"four controller faults, 15 cuts and one interrupted install, stack {peak['bytes']}, code end {loader.code_end:#x}")
+            return
         print(f"{build} supervised SRAM: 62 histories and {len(stop_faults)} controls denied, "
               f"six commits in shadow only, stack {peak['bytes']}, code end {loader.code_end:#x}")
         return

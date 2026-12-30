@@ -1,12 +1,12 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-30 · #52 #69 Reviewed the #67 and #68 deployment, page binding and offline recovery findings. These are private engineering gates. No supported controls, recovery steps or wiki content changed.",
+  "review": "2026-12-30 · #52 #69 Reviewed integrated #67 #68 bank emulation and interrupted recovery evidence. The model has no device export, and the supported user controls, backup format and recovery procedure are unchanged. Wiki drafts stay local.",
   "reviewed": {
     "artwork": "bda08df1d435747f2b2635a0729b49d41055b45b0c28782e94e590afa62bd848",
-    "engineering": "a9c49338f2682b4f4c812a7ca5af31084269bfc54c6aeefe6737dc2849c7333f",
+    "engineering": "f5a8b7af5d8eb98082b1279e534b3b8c1144bf4929d101c88ec3568f511b1946",
     "firmware": "00027d81ba7e5e999d5ed32f9324091c158b89c2d78c352b17cf6d651b8edc0d",
     "project and support": "8e24b53c2d5697062bad4a3f904adc2f568e03baed5efad50798df6e45d7c149",
-    "tools and delivery": "0406d9d8ce7095afe7beadfda426c9639b7809cffc1b574f9c0ce9822820fc67",
+    "tools and delivery": "9e2aa70f097c78831c64539f9c6a76e51baba867810874f0d0f378b4f025979d",
     "wiki": "ded6bc0a3078acd653a69e6ec1d8bc2c94809805"
   },
   "media": {

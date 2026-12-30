@@ -335,7 +335,7 @@ def verify_maintenance_sram(app, board, board_symbols, profile, hardware_crc):
     from emulate_board_store import replay
     from emulate_sram_loader import Image, qualify
 
-    for stem in ("maintenance", "caught"):
+    for stem in ("maintenance", "caught", "bank"):
         name = f"{stem}_sram.o"
         compile_sram = board.copy()
         compile_sram[compile_sram.index("board_store.o")] = name
@@ -350,10 +350,11 @@ def verify_maintenance_sram(app, board, board_symbols, profile, hardware_crc):
         if stem == "maintenance":
             qualify(loader, image)
         packets = stem == "caught" and hardware_crc and profile == "prod"
-        if packets:
+        if packets or stem == "bank":
             import sys
             sys.path.insert(0, str(REPO / "docs/mountweazle/engineering"))
-        replay(app, linked, profile, image, loader, caught=stem == "caught", packets=packets)
+        replay(app, linked, profile, image, loader, caught=stem != "maintenance", packets=packets,
+               bank=stem == "bank")
 
 
 def link_services(app, extra, profile, roots, accounted, upper, opt, level, helpers, *, writable=False, diagnostic_ram=False, store=False):
@@ -678,7 +679,7 @@ if __name__ == "__main__":
         run("git", "archive", "-o", archive, STOCK, "--", "Makefile",
             "Rules.mk", "scripts", "inc", "src", cwd=REPO)
         run("tar", "-xf", archive, cwd=root)
-        for name in ("window.c", "busy.c", "board_store.c", "maintenance_sram.c", "caught_sram.c", "adapter.c", "adapter.h", "pma_ep0.c"):
+        for name in ("window.c", "busy.c", "board_store.c", "maintenance_sram.c", "caught_sram.c", "bank_sram.c", "adapter.c", "adapter.h", "pma_ep0.c"):
             shutil.copyfile(HERE / name, root / "src" / name)
         run("cc", "-std=c99", "-Wall", "-Wextra", "-Werror", HERE / "upper_test.c",
             "-o", root / "upper-test")

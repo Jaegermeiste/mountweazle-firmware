@@ -91,6 +91,7 @@ jobs:
           python3 -B test_swd_recovery.py -v
           python3 -B test_maintenance_transfer.py -v
           python3 -B test_maintenance_authority.py -v
+          python3 -B test_maintenance_outcome.py -v
           python3 -B test_maintenance_windows.py -v
           python3 -B test_store_readback.py -v
           python3 -B test_persistence_cuts.py -v

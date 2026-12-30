@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Standalone SRAM reset fixture. No stock startup, flash copy or USB.
+#ifndef MW_MODEL_BANK
 #define MW_SRAM_ONLY 1
+#endif
 #include "board_store.c"
 
 unsigned int flash_kb, sysclk_mhz, FLASH_PAGE_SIZE, at32f4_series;

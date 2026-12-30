@@ -34,7 +34,7 @@ Repeating the inert loader and clock trials cannot establish durability.
 
 | Order | One deliverable | Exit condition |
 |---|---|---|
-| 1 | #67 and #68 together | The [live SRAM trials](#live-journal-and-settings-authorization) passed. The [deployment review](#flash-deployment-and-independent-recovery-review) calls for one paired image and host replay before physical authorization. |
+| 1 | #67 and #68 together | The [live SRAM trials](#live-journal-and-settings-authorization) passed. The [integrated bank replay](#integrated-supervised-bank-replay) covers the paired image and host in emulation. Review the physical pair separately. |
 | 2 | One board qualification, after separate approval | Use one setup and one shared cold restart. Compare both slots, both rings, the retained fault and the untouched flash. Keep each operation independently bounded. Use simulated cuts for interruption evidence and record the physical limitation for owner review. |
 | 3 | #26 and #29 | Check diagnostics against those same records. Apply the existing Windows disposition unless identity or descriptor behavior changed. Production PID remains #66 in M8. |
 | 4 | #69, #70 and #71 | Walk through the supported controls, attach the final guide revision and durable results, then request an explicit decision on #11. Record scope, date, conditions and any unresolved evidence before closing #3. |
@@ -1797,6 +1797,68 @@ preserve two matching reads for independent classification. Distinguish
 unchanged, exactly committed, known partial and unexplained images.
 Stop on uncertainty. Never automatically erase, retry or reset. Rehearse
 the recovery decision separately before seeking physical authorization.
+
+### Integrated supervised bank replay
+
+2026-12-30 UTC · #67/#27 and #68/#28 · MW-SEC-01, MW-LOG-01/02,
+MW-CFG-01/02, T-CFG-02, ADR-019. Local work based on `2b8475c`.
+The [deployment review](#flash-deployment-and-independent-recovery-review)
+now has a repeatable ARM regression. **Emulation only.** No physical
+programming, board access or change to the approved stock backups.
+
+**Boundary.** The [new link](../../../mountweazle/probes/journal-sram/bank_sram.c)
+uses the caught reset ABI and real page selectors in Unicorn. The
+controller is synthetic at `0x60020000`. The actual controller mapping
+is read-only. The main bank is non-executable data. A firmware read of
+the write-only erase selector fails the test. The issuer must copy all
+55 pages in order into poisoned scratch before the first key. The
+monitor then confines changes to the selected page. Neither physical
+loader accepts the model and no output option exports it.
+
+**Measured in emulation.** Both focused builds used a 24,268-byte
+model image with SHA-256
+`2f9ddd873ff56f00eaafe0c0ccc713050cd959f8d0a354024af3d51cb61f00a7`.
+The earlier 484-byte code margin and 992-byte static margin held.
+The peak thread stack was 1,264 of 4,096 bytes. The shadow image
+retained its pinned digest. No new application flash, heap, USB, IRQ,
+DMA, timer or drive resource is allocated on the supported target.
+The roughly 40 seconds per local focused replay measure host runtime,
+not target timing.
+
+| Per ARM build | Required result |
+|---|---|
+| Five [packet-to-Thumb operations](../../../mountweazle/probes/journal-sram/emulate_bank.py) | Install 0, critical 8, replacement 1, routine 12, rollback 0. Compare the complete 256 KiB before transfer and release, twice after completion, and through stock return. Reconstruct each committed history again in a fresh packet session without uploading anything. |
+| Admission | Refuse 62 reset histories, 11 handoff faults, three controller states and 50 wrong selectors before keys. Include consistent but incorrect page/address pairs. |
+| Faults | Loss of ownership after keys, erase failure, programming failure and sibling corruption all park for the watchdog without reporting success. |
+| Interruption | Sample after erase, after the first halfword and before the marker for all five operations. Also stop an independent installation after its first halfword. Preserve initial debug and reset observations in a fresh packet model and compare two halted reads. Both pristine and committed recovery must refuse the partial image without reset, resume or upload. |
+| Separate sixth commit | On a fresh CPU, explicitly approve recovery into spare slot 1 using the interrupted bytes. Preserve slot 0. This separate ARM scenario does not authorize a host launch from arbitrary torn inputs. |
+
+The [offline verifier](maintenance_outcome.py) reconstructs both full
+images from a pristine baseline and ordered decisions. It distinguishes
+unchanged bytes, exact commitment, a possible programmed prefix and
+unexplained changes. Matching an erased spare cannot prove whether an
+erase occurred. A matching prefix alone never permits replay. The
+[independent tests](test_maintenance_outcome.py) cover 5,120 pre-commit
+halfword boundaries, malformed evidence and one changed byte in each
+of 128 sectors. No mismatch allows stock recovery.
+
+Reproduce with `probe_window.py --emulate --arm-build prod` and repeat
+with `debug` in the pinned emulator environment. Run
+`python3 -B test_maintenance_outcome.py` from this engineering directory.
+Both full local runs passed (production 8m11s, debug 8m13s). The
+resource checks accepted nine profiles per build. All 67 engineering
+tests passed, along with the C and Rust host checks.
+The existing ARM matrix exercises the model. The linkage job runs
+the independent encoder and recovery tests.
+
+**Still open.** The physical supervisor remains restricted to pristine
+stock. The model tests transport and decision logic with simulated
+registers and intact boot code. It cannot establish physical pulse
+timing, cold persistence or recovery from boot damage. Before requesting
+a write, review the exact hardware image and matching host together,
+including authorization bound to the full prior and proposed images,
+capture before intervention, timing, watchdog and a separate recovery
+decision. Keep unexpected bytes and uncertain controller states stopped.
 
 ### Proposed shared evidence run after separate approvals
 
