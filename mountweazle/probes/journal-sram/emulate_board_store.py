@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Offline board-address replay only. No debugger or file-backed NOR."""
 from dataclasses import replace
+from pathlib import Path
 import struct
 
 import unicorn as uc
@@ -95,16 +96,17 @@ def interrupted(prior, approval):
     return supervisor
 
 
-def verify_board(app, linked, build):
+def verify_board(app, linked, build, restart_board):
     run("arm-none-eabi-objcopy", "-O", "binary", "services.elf", "board.bin", cwd=app)
     image = (app / "board.bin").read_bytes()
     assert APP + len(image) <= STORE - PAGE and linked["_ebss"] <= TASK
     assert SHADOW + END - STORE <= linked["mw_split_buffers"]
     assert linked["mw_split_buffer_end"] <= RAM + 224 * 1024
-    replay(app, linked, build, image)
+    assert callable(restart_board)
+    replay(app, linked, build, image, restart_board=restart_board)
 
 
-def replay(app, linked, build, image, loader=None):
+def replay(app, linked, build, image, loader=None, *, restart_board=None):
     task = sram.TASK if loader else TASK
     shadow = sram.SHADOW if loader else SHADOW
     base = sram.BASE if loader else APP
@@ -120,12 +122,12 @@ def replay(app, linked, build, image, loader=None):
     # Each independent scenario starts from a fictional clean prior boot.
     sequence = 100
 
-    def trial(before, command=PROVISION, generation=1, fault="", *, history=SOFTWARE):
+    def trial(before, command=PROVISION, generation=1, fault="", *, history=SOFTWARE, replacement=UFI):
         nonlocal sequence
         prior = Boot(sequence, SOFTWARE, DEVICE, 7, before)
         operation, token = OPERATIONS[command]
         journal = command in (3, 4)
-        data = b"" if journal else UFI if command == 2 else SCSI
+        data = b"" if journal else replacement if command == 2 else SCSI
         boot = prior.sequence + 1
         event = struct.pack("<HIIQ", 3 if command == 3 else 2, boot, 1, 0)
         slot, expected = prepare(before, operation, generation, event if journal else data,
@@ -410,8 +412,32 @@ def replay(app, linked, build, image, loader=None):
         print(f"{build} guarded handoff: 63 reset histories and three inert placements refused")
     saved = authorized(saved, 3)
     saved = authorized(saved, 2, 2)
-    authorized(saved, 4)
+    both = authorized(saved, 4)
     authorized(saved[:2] + blank[2:], RECOVER_FIRST)
+    if restart_board is not None:
+        # The board model and the foreground only exchange store bytes.
+        # The last critical append must follow the archive, without reusing
+        # its page or overwriting either settings slot.
+        archived = restart_board(both, warm=True)
+        from emulate_store import crash_record
+        _, record = crash_record(2)
+        assert archived == both[:9 * PAGE] + record + both[10 * PAGE:]
+        restored = trial(archived, 2, 3, replacement=SCSI)
+        appended = trial(restored, 3, 3)
+        final = trial(appended, 4, 2)
+        restart_board(final, warm=False)
+        # Pass only simulated NOR across the language boundary. The host
+        # test independently recovers both settings slots and FAT reports.
+        path = app / "cold-store.bin"
+        path.write_bytes(final)
+        crate = Path(__file__).resolve().parents[2] / "crates/core"
+        result = run("env", f"MW_BOARD_STORE={path.resolve()}", "cargo", "test", "--frozen",
+                     "--target-dir", app / "cold-host", "--test", "settings_walkthrough", "--",
+                     "--ignored", "--exact", "mount_after_board_rollback", cwd=crate)
+        if "test result: ok. 1 passed;" not in result:
+            raise RuntimeError("missing cold-store diagnostic walkthrough")
+        print(f"{build} cold-store FAT: both event snapshots, crash, active settings, backup and regeneration passed")
+        print(f"{build} shared board and foreground: warm archive, rollback, both appends and cold USB passed")
     peak = profile.peaks["mw_board_start"]
     assert peak["level"] != "error", peak
     label = "guarded SRAM" if loader else "board address"

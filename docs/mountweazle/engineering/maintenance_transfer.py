@@ -33,6 +33,9 @@ UID = 0x1FFFF7E8
 DHCSR, DCRSR, DCRDR, DEMCR = 0xE000EDF0, 0xE000EDF4, 0xE000EDF8, 0xE000EDFC
 DEBUG_KEY = 0xA05F0000
 ENABLE, STOP, READY = 1, 2, 1 << 16
+RESET_HISTORY = 0x40021024
+CAUSES = 0xfc000000
+PIN_RESET = 1 << 26
 STATE = RESET | HALT | LOCKUP | 15
 CATCH = 1
 NRST = 128
@@ -105,12 +108,27 @@ class Baseline:
                 and self.stock[-56 * PAGE:] == b"\xff" * (56 * PAGE), "stock geometry")
 
 
+@dataclass(frozen=True)
+class ResetObservation:
+    """Raw evidence only. Multiple resets may coalesce into one observation."""
+
+    stage: str
+    before: int
+    caught: int
+    after: int
+
+    def consistent(self):
+        return (self.caught & STATE == RESET | HALT | ENABLE | STOP
+                and self.after & CAUSES == (self.before & CAUSES) | PIN_RESET)
+
+
 class Session:
     """Single-use CMSIS-DAP v1 transaction. Exceptions forbid retry or resume."""
 
     def __init__(self, exchange):
         self._exchange = exchange
         self.stage = "new"
+        self.observations = ()
         self.reconnect = Reconnect()
         self._deadline = monotonic() + SESSION_SECONDS
 
@@ -231,6 +249,7 @@ class Session:
 
         require(self._read(DEMCR) in (0, CATCH) and self._read(DHCSR) & STATE == HALT | ENABLE | STOP,
                 "unsafe reset intervention")
+        before = self._read(RESET_HISTORY)
         self._debug(DEMCR, CATCH)
         require(self._read(DEMCR) == CATCH, "catch unavailable")
         level(True)
@@ -241,7 +260,11 @@ class Session:
             # Release the line even when assertion could not be confirmed.
             level(True)
         sleep(0.1)
-        require(self._read(DHCSR) & STATE == RESET | HALT | ENABLE | STOP, "missed reset catch")
+        # Preserve the existing first DHCSR read. A second read loses
+        # S_RESET_ST. Neither sampled register is a protected boot count.
+        caught = self._read(DHCSR)
+        require(caught & STATE == RESET | HALT | ENABLE | STOP, "missed reset catch")
+        self.observations += (ResetObservation(self.stage, before, caught, self._read(RESET_HISTORY)),)
         self._caught()
         self._identity(baseline)
 
@@ -315,6 +338,7 @@ class Session:
         if plan:
             self.stage = "placement reset"
             self._pulse(baseline)
+            require(self.observations[-1].consistent(), "unexpected placement reset history")
             self.stage = "placement"
             matched = self._copy(plan, baseline)
         self._restore(baseline)
@@ -328,6 +352,9 @@ class Session:
         require(self._cmd(3)[0] == 0, "disconnect")
         self.stage = "stock verified"
         require(matched, "SRAM readback mismatch, recovered stock")
+        # A history anomaly must not prevent an otherwise verified return
+        # to stock. Report it after recovery, never as a successful trial.
+        require(self.observations[-1].consistent(), "unexpected recovery reset history")
 
     def transfer(self, baseline, image):
         self._run(baseline, placement(image), False)

@@ -45,6 +45,7 @@ def verify_split(build, app, linked, base, capacity, ram, ram_bytes, *, writable
         run("arm-none-eabi-objcopy", "--dump-section", ".window=busy.bin",
             "services.elf", cwd=app)
         reset_flags = verify_busy((app / "busy.bin").read_bytes(), linked)
+    restart_board = None
     selectors = (2, 0, 1, 3) if saved is not None else (2, 0, 1)
     for selector in ((0,) if writable or traces_only else selectors):
         profile = Profile(linked["_thread_stacktop"], run("arm-none-eabi-nm", "-nC", app / "services.elf"))
@@ -73,13 +74,22 @@ def verify_split(build, app, linked, base, capacity, ram, ram_bytes, *, writable
                 symbols = Symbols(run("arm-none-eabi-nm", "-nSC", app / "services.elf"))
                 diagnostics = folder, build, symbols
 
-            def archive(pages):
+            # Preserve this foreground link and profile across the temporary
+            # board link. Each invocation still constructs fresh CPU and RAM.
+            def archive(pages, profile=profile):
                 mailbox, record = emulate_store.crash_record(2)
                 expected = bytearray(pages)
                 expected[9 * emulate_store.PAGE:10 * emulate_store.PAGE] = record
                 return exercise(image, linked, base, capacity, ram, ram_bytes, 1, peaks, profile,
                                 False, False, pages, restart=(2, crc32(emulate_store.UFI)),
                                 archive=(mailbox, expected, False))
+
+            def restart_board(pages, *, warm, profile=profile):
+                if warm:
+                    return bytes(archive(pages))
+                exercise(image, linked, base, capacity, ram, ram_bytes, 0, peaks, profile,
+                         False, False, pages, restart=(3, crc32(emulate_store.SCSI)), cold_archive=True)
+                profile.report(build, "store-scsi")
 
             replays = verify_maintenance(image, linked, profile, siblings, diagnostics,
                                          archive=archive, pairs_only=bool(traces_only))
@@ -138,12 +148,16 @@ def verify_split(build, app, linked, base, capacity, ram, ram_bytes, *, writable
         protocol = ("scsi", "ufi", "cdc-only", "full")[selector]
         if saved is not None:
             protocol = "store-" + protocol
-        profile.report(build, "diagnostic-ram" if diagnostic_ram else "scsi-ram" if writable else protocol)
+        # Report the store SCSI peaks only after the shared cold boot.
+        if saved is None or selector != 0:
+            profile.report(build, "diagnostic-ram" if diagnostic_ram else "scsi-ram" if writable else protocol)
     print(f"Thumb split peaks {peaks} B, thread budget "
           f"{linked['_thread_stacktop'] - linked['_thread_stackbottom']} B")
 
+    return restart_board
 
-def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, profile, writable, diagnostic_ram, saved, restart=None, archive=None, reset_flags=0, blocked=None, degraded=None, evidence=None, timeline=None):
+
+def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, profile, writable, diagnostic_ram, saved, restart=None, archive=None, reset_flags=0, blocked=None, degraded=None, evidence=None, timeline=None, cold_archive=False):
     ufi = selector == 1
     cpu = uc.Uc(uc.UC_ARCH_ARM, uc.UC_MODE_THUMB | uc.UC_MODE_MCLASS)
     cpu.ctl_set_cpu_model(arm.UC_CPU_ARM_CORTEX_M4)
@@ -723,6 +737,11 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, pro
             store_usb()
             assert cpu.mem_read(end, 5) == b"GUARD"
             return cpu.mem_read(emulate_store.NOR, len(saved))
+        if cold_archive:
+            # No retained mailbox is injected on the cold boot. Discovery
+            # must find nothing to retire and must leave the archive alone.
+            assert cpu.mem_read(linked["MW_STORE_RETAINED"], 4) == bytes(4)
+            assert store_turn(7, emulate_store.MAILBOX, False) == 1
         if restart:
             store_usb()
             assert cpu.mem_read(emulate_store.NOR, len(saved)) == saved

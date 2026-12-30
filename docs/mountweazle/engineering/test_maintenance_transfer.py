@@ -27,7 +27,7 @@ class Probe:
             0x4002200C: 0, 0x40022010: 128, 0x4002201C: 0x03FFFFFC, 0x40022020: 0xFFFFFFFF,
             0x1FFFF7E0: 256, 0x1FFFF810: 510, 0xE000EDF0: 0x10000, 0xE000EDFC: 0,
             0xE000ED08: 0x08004000, 0x40021004: 0xA869E40A, 0xE000E018: 100,
-            0x40021014: 1, 0x40021018: 0, 0x4002101C: 0, 0xE000E010: 0,
+            0x40021024: 0x18000003, 0x40021014: 1, 0x40021018: 0, 0x4002101C: 0, 0xE000E010: 0,
         }
         for offset in (0, 4, 8):
             self.regs[0xE000E100 + offset] = self.regs[0xE000E200 + offset] = 0
@@ -42,6 +42,11 @@ class Probe:
         assert mask == 128 and wait == 10000
         if level and not self.pin:
             self.pulses += 1
+            self.regs[0x40021024] |= 1 << 26
+            if self.fault == "lost-history":
+                self.regs[0x40021024] &= ~(1 << 28)
+            if self.fault == "watchdog" and self.pulses == 2:
+                self.regs[0x40021024] |= 1 << 29
             assert self.regs[0xE000EDFC] == 1
             self.regs[0xE000EDF0] = 0x02030003
             if self.fault == "miss" or (self.fault == "late" and self.pulses == 2):
@@ -197,6 +202,37 @@ class TransferTests(unittest.TestCase):
         self.assertEqual(probe.flash, STOCK)
         self.assertFalse(probe.power)
 
+        self.assertEqual(session.observations, (
+            transfer.ResetObservation("placement reset", 0x18000003, 0x02030003, 0x1c000003),
+            transfer.ResetObservation("stock reset", 0x1c000003, 0x02030003, 0x1c000003)))
+
+    def test_coalesced_pin_resets_have_identical_evidence(self):
+        # Both indications are sticky. Two pin releases before the next
+        # DHCSR read cannot establish how many boots actually occurred.
+        captures = []
+        for pulses in (1, 2):
+            probe = Probe()
+            probe.regs[0xE000EDFC] = 1
+            for _ in range(pulses):
+                for level in (0, 128):
+                    probe._pin(struct.pack("<BBI", level, 128, 10000))
+            probe.tar = 0xE000EDF0
+            reads = tuple(probe._single(bytes([0, 1, 15]) + bytes(4)) for _ in range(2))
+            self.assertNotEqual(*reads)
+            self.assertEqual(probe.pulses, pulses)
+            captures.append((reads, probe.regs[0x40021024]))
+        self.assertEqual(*captures)
+
+    def test_unexpected_history(self):
+        for fault, written, resumes in (("lost-history", 0, 0), ("watchdog", 143052, 1)):
+            probe = Probe(fault)
+            session = transfer.Session(probe.exchange)
+            with self.assertRaisesRegex(transfer.RecoveryError, "reset history"):
+                session.transfer(BASELINE, IMAGE)
+            self.assertFalse(session.observations[-1].consistent())
+            self.assertEqual((probe.written, probe.resumes), (written, resumes))
+            self.assertEqual(probe.flash, STOCK)
+
     def test_invalid_image_never_contacts_probe(self):
         probe = Probe()
         for offset in (0, 4, 508, 1024, 0x4804, len(IMAGE) - 1):
@@ -275,6 +311,8 @@ class TransferTests(unittest.TestCase):
         probe.power = False
         session = transfer.Session(probe.exchange)
         session.recover(BASELINE)
+        self.assertEqual(len(session.observations), 1)
+        self.assertEqual(session.observations[0].stage, "stock reset")
         self.assertEqual((probe.pulses, probe.resumes, probe.written), (2, 1, 56))
         self.assertEqual(session.stage, "stock verified")
 

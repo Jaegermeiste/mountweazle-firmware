@@ -87,6 +87,7 @@ def transfer(path, *, uid, recovery, first, second, template):
     baseline = Baseline.verified(uid, recovery, first, second)
     with _session(path) as session:
         session.transfer(baseline, image)
+        return session.observations
 
 
 def recover(path, *, uid, recovery, first, second, after_reset=False):
@@ -94,3 +95,4 @@ def recover(path, *, uid, recovery, first, second, after_reset=False):
     baseline = Baseline.verified(uid, recovery, first, second)
     with _session(path) as session:
         session.recover(baseline, after_reset=after_reset)
+        return session.observations

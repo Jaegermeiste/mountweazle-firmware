@@ -309,9 +309,10 @@ def measure_services(root, app, make, profile, compare, emulate, traces, hardwar
                 script.write_text(template)
                 link_services(app, extra, profile, split_roots, accounted, upper, opt, "s",
                               helpers, writable=writable, diagnostic_ram=diagnostic_ram, store=store)
-                verify_split(profile, app, symbols(app / "services.elf"), APP_BASE, GROWTH_BYTES,
-                             SRAM_BASE, STATIC_BYTES, writable=writable, diagnostic_ram=diagnostic_ram,
-                             traces_only=traces)
+                restart_board = verify_split(
+                    profile, app, symbols(app / "services.elf"), APP_BASE, GROWTH_BYTES,
+                    SRAM_BASE, STATIC_BYTES, writable=writable, diagnostic_ram=diagnostic_ram,
+                    traces_only=traces)
 
                 if store and not traces:
                     # Independent temporary link. Never replace stock startup
@@ -326,7 +327,7 @@ def measure_services(root, app, make, profile, compare, emulate, traces, hardwar
                     run(*command, cwd=app)
                     load_headers(app / "services.elf")
                     board_symbols = symbols(app / "services.elf")
-                    verify_board(app, board_symbols, profile)
+                    verify_board(app, board_symbols, profile, restart_board)
                     verify_maintenance_sram(app, board, board_symbols, profile, hardware_crc)
 
 

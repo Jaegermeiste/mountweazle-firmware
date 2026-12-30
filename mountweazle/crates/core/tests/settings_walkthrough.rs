@@ -164,3 +164,124 @@ fn edit_and_restore_publish_one_generation_at_every_halfword_boundary() {
         check_mount([&slots[0], &slots[1]], prior + 1, PAGE_BYTES as u32 + 7);
     }
 }
+
+#[path = "support/diagnostic_root.rs"]
+pub mod diagnostic_root;
+#[path = "support/editor.rs"]
+mod editor;
+
+/// The ARM harness supplies exactly one simulated store, with no retained RAM.
+/// Verify the host FAT renderer against actual Thumb output on both profiles.
+#[test]
+#[ignore = "requires the temporary store from the ARM board replay"]
+fn mount_after_board_rollback() {
+    use mountweazle_core::{
+        composite::Composite, diagnostic_disk::DISK_SECTORS, diagnostic_fat::Error, events,
+        flash_layout::STORE_PAGES, retained,
+    };
+    let path  = std::env::var_os("MW_BOARD_STORE").unwrap();
+    let store = std::fs::read(path).unwrap();
+    assert_eq!(store.len(), STORE_PAGES * PAGE_BYTES);
+    let pages                = store.as_chunks::<PAGE_BYTES>().0;
+    let limits               = [Some(8..=20), Some(8..=20)];
+    let (generation, active) = settings::recover(&pages[0], &pages[1], &limits)
+                                   .unwrap()
+                                   .unwrap();
+    assert_eq!(generation,               3);
+    assert_eq!(active.floppy_subclass(), settings::FloppySubclass::Scsi);
+    assert_eq!(active.diagnostics,       settings::Diagnostics::Letterless);
+    let attachment = Composite::default()
+                         .plan_diagnostics([&pages[0], &pages[1]], &limits, [1; 16], [2; 16])
+                         .unwrap();
+    let layout     = attachment.layout().unwrap();
+    let selected   = record::latest_settings(&pages[0], &pages[1])
+                         .unwrap()
+                         .unwrap();
+    assert_eq!(
+        selected.payload,
+        record::inspect(&pages[0], record::Store::Settings)
+            .unwrap()
+            .unwrap()
+            .payload
+    );
+    let mut buffer   = [0; PAGE_BYTES + 32];
+    let     backup   =
+        snapshot::export([&pages[0], &pages[1]], CONTROLLER, &limits, &mut buffer).unwrap();
+    let     restored = snapshot::import_same_controller(backup, CONTROLLER, &limits).unwrap();
+    assert_eq!(restored.origin.generation, generation);
+    assert_eq!(restored.candidate,         active);
+
+    // The archive precedes the latest critical event. Do not substitute
+    // an event for a crash report or synthesize a new fault at cold boot.
+    let crash = retained::archived(&pages[9]).unwrap().unwrap();
+    assert_eq!(crash, b"CRITICAL Rust panic fixture\r\nsynthetic fault\r\n");
+    assert_eq!(retained::archived(&pages[10]).unwrap(), None);
+
+    for (page, header, kind) in [(10, "00000003", "0003"), (13, "00000002", "0002")] {
+        let mut output   = [0; 512];
+        let     snapshot = events::page_report(&pages[page], &mut output).unwrap();
+        let     text     = std::str::from_utf8(snapshot).unwrap();
+        assert!(text.starts_with(&format!("MWLOG1 gen={header} omitted=00000000")));
+        assert!(
+            text.lines()
+                .nth(2)
+                .unwrap()
+                .starts_with(&format!("{kind},"))
+        );
+        let mut reports = Reports {
+            boot_id: 1,
+            generation,
+            ..Reports::default()
+        };
+        reports.set_crash(crash);
+        reports.files[5] = snapshot;
+        reports.set_config_result(Ok(&active));
+        let mut workspace = Workspace::empty();
+        let mut volume    =
+            Volume::with_reports(b"fixture", selected.payload, reports, &mut workspace).unwrap();
+
+        for _ in 0..2 {
+            // Check the no-letter policy on both GPT copies from recovered settings.
+            for header in [1, DISK_SECTORS - 1] {
+                let mut sector = [0; 512];
+                layout.read(&volume, header, &mut sector).unwrap();
+                let table = u32::from_le_bytes(sector[72..76].try_into().unwrap());
+                layout.read(&volume, table, &mut sector).unwrap();
+                assert_eq!(sector[16..32], [2; 16]);
+                assert_eq!(
+                    u64::from_le_bytes(sector[48..56].try_into().unwrap()),
+                    1 << 63
+                );
+            }
+
+            let root      = read(&volume, 2);
+            let directory = read(
+                                &volume,
+                                1 + u32::from(u16::from_le_bytes([root[90], root[91]])),
+                            );
+            assert_eq!(file(&volume, &root, b"ACTIVE  INI"),      selected.payload);
+            assert_eq!(file(&volume, &directory, b"EVENTS  LOG"), snapshot);
+            assert_eq!(file(&volume, &directory, b"CRASH   TXT"), crash);
+            assert_eq!(
+                file(&volume, &directory, b"SNAPSHOTBIN"),
+                b"MWS1\x01\0\0\0\x03\0\0\0"
+            );
+            // Reject a self-linked two-sector candidate and a protected write.
+            let mut damaged = root;
+            editor::file(
+                &mut damaged[diagnostic_root::CONFIG_ENTRY..],
+                b"CONFIG  INI",
+                7,
+                513,
+            );
+            volume.write(2, &damaged).unwrap();
+            let mut fat = read(&volume, 1);
+            editor::fat12(&mut fat, 7, 7);
+            volume.write(1, &fat).unwrap();
+            assert_eq!(volume.candidate(&mut [0; 1024]), Err(Error::Corrupt));
+            assert_eq!(volume.write(4, &[0; 512]),       Err(Error::Protected));
+            volume.regenerate();
+            assert_eq!(volume.candidate(&mut []), Ok(0));
+        }
+    }
+}

@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import patch
 import zlib
 
-from check_store_readback import main, verify
+from check_store_readback import check_files, main, verify
 from store_plan import KINDS, prepare
 
 PAGE = 2048
@@ -145,6 +145,72 @@ class Readback(unittest.TestCase):
             prepare(store, "install", True, DATA)
         with self.assertRaises(ValueError):
             verify(image(), replace(image(), 0, encode()), "install", False, 1, DATA)
+
+    def test_grouped_cold_readback(self):
+        # Construct independent expected reads. Only an event batch carries
+        # a boot argument. Settings return to the old values at generation 3.
+        edited = DATA + b"[diagnostics]\nvisibility=Letterless\n"
+        crash = b"MWC1" + b"CRITICAL Rust panic fixture\r\nsynthetic fault\r\n".ljust(192, bytes(1))
+        critical = CRITICAL + struct.pack("<HIIQ", 3, 2, 2, 1)
+        routine = ROUTINE + struct.pack("<HIIQ", 2, 2, 3, 2)
+        operations = (
+            ("install", 0, 1, DATA, None),
+            ("critical-batch", 8, 1, critical, 2),
+            ("routine-batch", 12, 1, routine, 2),
+            ("replace", 1, 2, edited, None),
+            ("crash", 9, 2, crash, None),
+            ("replace", 0, 3, DATA, None),
+        )
+        with TemporaryDirectory() as tmp:
+            def pair(name, data):
+                files = [Path(tmp) / (name + suffix) for suffix in ("-a", "-b")]
+                for path in files:
+                    path.write_bytes(data)
+                return files
+
+            current = image()
+            previous = pair("baseline", current)
+            for number, (operation, slot, generation, data, boot) in enumerate(operations):
+                before = pair(f"before-{number}", current)
+                payload = Path(tmp) / f"payload-{number}"
+                payload.write_bytes(data)
+                page = encode(data, generation, b"MWCF" if slot < 2 else b"MWEV")
+                current = replace(current, slot, page)
+                after = pair(f"after-{number}", current)
+                address, _, _ = check_files(before, after, payload, operation, slot, generation,
+                                            boot_id=boot, previous=previous)
+                self.assertEqual(address, BASE + slot * PAGE)
+                previous = after
+            before, cold = pair("warm", current), pair("cold", current)
+            args = before, cold, None, "unchanged", None, None
+            self.assertIsNone(check_files(*args, previous=previous)[0])
+            # A plausible cold record with the previous generation is still
+            # a change, even if both cold reads agree.
+            for path in cold:
+                path.write_bytes(replace(current, 0, encode(DATA, 1)))
+            with self.assertRaisesRegex(ValueError, "expected unchanged"):
+                check_files(*args, previous=previous)
+
+    def test_continuity_between_operations(self):
+        with TemporaryDirectory() as tmp:
+            paths = [Path(tmp) / str(i) for i in range(7)]
+            previous, before, after = paths[:2], paths[2:4], paths[4:6]
+            active = replace(image(), 0, encode())
+            final = replace(active, 8, encode(CRITICAL, 1, b"MWEV"))
+            for path, data in zip(paths, (active, active, active, active, final, final, CRITICAL)):
+                path.write_bytes(data)
+            args = before, after, paths[6], "critical", 8, 1
+            self.assertEqual(check_files(*args, previous=previous)[0], BASE + 8 * PAGE)
+            with self.assertRaisesRegex(ValueError, "distinct files"):
+                check_files(*args, previous=before)
+            # A matching pair of wrong baselines can pass a single step.
+            for position in (0, 72 * PAGE, 73 * PAGE, len(active) - 1):
+                for path in previous:
+                    path.write_bytes(flip(active, position))
+                    with self.assertRaisesRegex(ValueError, "last accepted"):
+                        check_files(*args, previous=previous)
+                for path in previous:
+                    path.write_bytes(active)
 
     def test_cli_pins_later_boot(self):
         with TemporaryDirectory() as tmp:

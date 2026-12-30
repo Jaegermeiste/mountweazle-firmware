@@ -23,6 +23,22 @@ A deliberate interruption during programming tests a different failure
 and needs a separate decision. No write, restore or interruption is
 authorized by this review.
 
+### Decision for the remaining M1 work
+
+2026-12-30 UTC · #70 and #71 · **Hold for target evidence.** All 15
+test IDs agree between #11, TRACEABILITY.csv and the table below.
+The [shared cold restart](#shared-cold-restart-and-diagnostic-review)
+joins the previous offline results. The [observer review](#physical-boot-observer-and-protected-sequence-review)
+identifies the remaining design decision. Repeating the inert loader
+and clock trials cannot resolve it.
+
+| Order | One deliverable | Exit condition |
+|---|---|---|
+| 1 | #67 and #68 together | Decide how the private entry receives a fresh approval and recovers after an authorized nonblank store. Keep the physical issuer disabled pending review. |
+| 2 | One board qualification, after separate approval | Use one setup and one shared cold restart. Compare both slots, both rings, the retained fault and the untouched flash. Keep each operation independently bounded. Use simulated cuts for interruption evidence and record the physical limitation for owner review. |
+| 3 | #26 and #29 | Check diagnostics against those same records. Apply the existing Windows disposition unless identity or descriptor behavior changed. Production PID remains #66 in M8. |
+| 4 | #69, #70 and #71 | Walk through the supported controls, attach the final guide revision and durable results, then request an explicit decision on #11. Record scope, date, conditions and any unresolved evidence before closing #3. |
+
 ### Evidence against the 15 M1 tests
 
 | Test | Evidence and disposition |
@@ -1422,6 +1438,111 @@ flags. Before a live trial, review the protected observer, interruption
 points around any proposed acknowledgement and independent recovery.
 The earlier mixed V4.1 evidence remains ineligible.
 
+### Physical boot observer and protected sequence review
+
+2026-12-30 UTC · #67, #68, MW-SEC-01 · local work on
+[`05fdd9c`](https://github.com/Jaegermeiste/mountweazle-firmware/commit/05fdd9cc86338ac6817ef7f5a7188d8c7e509499).
+Same V4.1, AT32F403ACCT7 and [reset evidence](#direct-stock-reset-trial).
+All 29 pinned reference digests matched. This was an offline review.
+
+**Decision.** The current debugger can witness a reset catch. It cannot
+prove how many resets happened between reads. Keep the physical image
+inert. No proposed history acknowledgement or change to admission rules
+is approved here.
+
+| Source | Evidence and limit |
+|---|---|
+| Treedix SWJ Pins | Command and observed level for NRST. The [prior measurement](#standalone-treedix-reset-output) established the electrical response of this probe. No count of other reset sources. |
+| First DHCSR read | The [packet regression](test_maintenance_transfer.py) models the observed read-to-clear indication. One and two pin releases before the read give identical DHCSR pairs and cause flags. A missed catch or another reset while halted stops placement. |
+| CRM reset history | The [clock trial](#live-reset-clock-to-144-mhz) preserved `0x1C000000`. The [inert session](maintenance_transfer.py) now records the complete cause register before and after the catch alongside the first DHCSR sample. Prior cause bits must remain and only PIN may be added. A lost cause blocks SRAM placement. An unexpected cause on the final recovery pulse fails the trial after otherwise verified stock recovery. The helper never clears the register. |
+| UID, retained bytes, CRC, page generation | Identify a board, bytes or committed state. None advances on every boot. A restart with no store change defeats a sequence derived from the latest page. |
+| Host log and R0–R3 | A host can count its own actions. Loss of the host, an unseen reset or a replayed snapshot breaks continuity. The temporary board link assumes a trusted caller. The guarded placement entry has no such ABI. |
+
+**Shortest path under current criteria.** Separate an operation number
+from an actual boot count. The [M2 time requirement](../REQUIREMENTS.md#mw-log-03--time)
+does not require building the production time service in M1. A candidate
+private design would allow exactly one externally approved transaction
+in one continuously supervised, halted session. Bind the UID, full
+before image, target, payload, generation and recovery image before
+release. Consume permission before executing. Never restore it from
+retained RAM, a log or a reconnect. Require a new independent inspection
+and decision after any loss of observation. This design would change the
+two-software-boot contract. Review that change explicitly before any
+implementation that could issue a physical permit. Until then reject
+mixed history, missing witnesses and uncertain resets as before.
+
+**Deployment sizing.** The existing guarded template cannot become a
+physical writer by filling a mailbox. Its controller operations are
+compiled out and its permit must be empty. The archived production
+ELF reproduced the [pinned template](#measured-image-and-transaction)
+digest. Section sizes leave 876 bytes before data (24,064 minus
+23,173 text, three padding and eight exception-index bytes) and 992
+bytes before the request (12,288 minus 204 data, 200 retained and
+10,892 BSS). Measure a dedicated link before choosing a deployment.
+Do not count the inaccessible gap or stack guard as spare capacity.
+Avoid replacing the stock application solely to run this experiment.
+
+**Recovery constraint.** The stock `Baseline` requires an erased guard
+and all 55 store pages erased. Its full-image equality check cannot
+recover a changed store. Keep both pristine backups immutable. A future
+post-write recovery path must independently validate the boot and
+application prefix, guard and exact authorized store delta, and stop on
+an unexplained byte. A partial transaction requires separate inspection.
+Never substitute a fresh target dump for the trusted baseline.
+
+For offline checks, the [readback tool](check_store_readback.py) accepts
+`--previous first.bin second.bin` alongside the normal fresh before and
+after pairs. Supply the last accepted pair, starting with the protected
+baseline. All files must be distinct. Both previous images must equal
+both fresh before images in full. Use `unchanged` across cold restart.
+This closes a gap where two individually valid comparisons could start
+from different stores. It grants no authority to write or resume a CPU.
+
+The [grouped readback regression](test_store_readback.py) used distinct
+files for each pair. It carried first installation, both event batches,
+replacement, crash and rollback through six single-page comparisons.
+A clean simulated cold restart passed. Two matching cold reads that
+reverted a valid record to an earlier generation failed. Separate
+controls rejected a changed boot byte, guard, settings or final store
+byte between operations. All 47 related engineering tests passed,
+including the Treedix packet model and the independent comparison.
+These fixtures check byte continuity. They cannot authenticate a file
+or establish target identity.
+
+### Shared cold restart and diagnostic review
+
+**Offline evidence for #26, #27 and #28.** The temporary board-address
+and foreground links now exchange one 55-page store. Reproduce with
+both [ARM profiles](#offline-reproduction-and-limitations). The
+[board harness](../../../mountweazle/probes/journal-sram/emulate_board_store.py)
+runs the additional [host walkthrough](../../../mountweazle/crates/core/tests/settings_walkthrough.rs)
+explicitly. Ordinary Cargo runs omit this case because its input is
+created during ARM emulation.
+
+1. Provision generation 1, append a critical event, replace settings at
+   generation 2 and append a routine event. Pass those bytes to a new
+   foreground CPU. Inject the warm retained report and verify the
+   committed archive before retiring its RAM marker.
+2. Pass the resulting store back to the board replay. Restore the original
+   values at generation 3. Append to both rings again. Require the critical
+   append to follow the archive and preserve its complete record.
+3. Start another foreground CPU with no retained report. Check the
+   selected generation and checksum, empty mailbox, USB service and
+   unchanged store. Recover the prior crash from storage alone.
+4. Give the host Rust renderer the resulting bytes. Check backup round
+   trip, both letterless GPT tables, ACTIVE.INI, SNAPSHOT.BIN, CRASH.TXT
+   and EVENTS.LOG. Render each ring separately in the single event slot.
+   Reject a self-linked CONFIG.INI chain and a protected write. Regenerate
+   the volume and repeat the file and layout checks.
+
+**Limits.** The emulator supplies independent synthetic boot observations
+per transaction. The crash writer runs in the foreground flash model.
+The host supplies report selection and a synthetic snapshot boot ID.
+These are separate links with a shared store, not a deployed board image.
+No flash programming, physical cold restart, new Windows observation or
+end-user release is claimed. Real batching, drop counters, busy intervals
+and repair-event provenance still require target evidence.
+
 ### Proposed shared evidence run after separate approvals
 
 Keep drives and physical media out. Group readback and restart evidence
@@ -1497,6 +1618,13 @@ All 15 M1 rows in [traceability](../TRACEABILITY.csv) occur once in the
 table above. To finish the review, tie T-DIAG-02 and T-DIAG-05 to the
 selected generation and recovered snapshot, record the #67 and #68
 results separately and list untested power-loss cases for #71.
+
+**2026-12-30 recheck at `05fdd9c`.** The wiki base remains `ded6bc0`.
+The digest above covers the three drafts and four SVGs. All 17 settings
+messages still match. The guide links and SVGs resolve locally, including
+navigation from Home and the sidebar. The guide still needs the supported
+way to access a letterless volume, apply an edit and perform backup or
+restore. The host test cannot supply those user actions. No publication.
 
 ### Closure order
 
