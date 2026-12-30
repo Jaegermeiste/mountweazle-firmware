@@ -313,6 +313,20 @@ def measure_services(root, app, make, profile, compare, emulate, traces, hardwar
                              SRAM_BASE, STATIC_BYTES, writable=writable, diagnostic_ram=diagnostic_ram,
                              traces_only=traces)
 
+                if store and not traces:
+                    # Independent temporary link. Never replace stock startup
+                    # or give the normal synthetic replay physical addresses.
+                    from emulate_board_store import verify_board
+                    board = build_busy.copy()
+                    board[board.index("busy.o")] = "board_store.o"
+                    run(*board, cwd=app)
+                    command = extra.copy()
+                    command[-1] = replace_once(command[-1], " busy.o", " board_store.o -Wl,-u,mw_board_start")
+                    (app / "services.elf").unlink()
+                    run(*command, cwd=app)
+                    load_headers(app / "services.elf")
+                    verify_board(app, symbols(app / "services.elf"), profile)
+
 
 def link_services(app, extra, profile, roots, accounted, upper, opt, level, helpers, *, writable=False, diagnostic_ram=False, store=False):
     crate = REPO / "mountweazle/crates/core"
@@ -627,7 +641,7 @@ if __name__ == "__main__":
         run("git", "archive", "-o", archive, STOCK, "--", "Makefile",
             "Rules.mk", "scripts", "inc", "src", cwd=REPO)
         run("tar", "-xf", archive, cwd=root)
-        for name in ("window.c", "busy.c", "adapter.c", "adapter.h", "pma_ep0.c"):
+        for name in ("window.c", "busy.c", "board_store.c", "adapter.c", "adapter.h", "pma_ep0.c"):
             shutil.copyfile(HERE / name, root / "src" / name)
         run("cc", "-std=c99", "-Wall", "-Wextra", "-Werror", HERE / "upper_test.c",
             "-o", root / "upper-test")

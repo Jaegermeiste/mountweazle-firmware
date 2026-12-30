@@ -1,0 +1,244 @@
+# SPDX-License-Identifier: MIT
+"""Offline board-address replay only. No debugger, file-backed NOR or loader."""
+import struct
+
+import unicorn as uc
+from unicorn import arm_const as arm
+
+import emulate_crc
+from emulate_busy import (AHB, APB, BUSY, CFG, CLOCK_144, CRM, DONE, INTEN, MISC2, MONITOR, PROGRAM,
+                          PENDING, PWC, RELOAD, RESET, STATUS, TICK, VTOR, WARNING, WDT)
+from emulate_maintenance import (AIRCR, INITIAL, JOURNAL, LOCK, PROVISION, RECOVERY,
+                                 RECOVER_FIRST, RESET_REQUEST, SETTINGS, SOFTWARE, STORE, WORD)
+from emulate_store import PAGE, SCSI, UFI, prepare
+from size_layout import run
+from stack_profile import GUARD_BYTES, THREAD_BYTES, Profile
+
+ROM, APP, END = 0x08000000, 0x08004000, 0x08040000
+RAM, TASK = 0x20000000, 0x20008000
+SHADOW = TASK + 3 * PAGE
+KEY, CTRL, ADDR = STATUS - 8, STATUS + 4, STATUS + 8
+ID, SIZE, UID, OPTION = 0xE0042000, 0x1FFFF7E0, 0x1FFFF7E8, 0x1FFFF810
+# Fictional device. Neither production UID nor live request is needed.
+DEVICE = struct.pack("<3I", 1, 2, 0x07002000)
+OPERATIONS = {PROVISION: ("install", INITIAL), RECOVER_FIRST: ("recover-first", RECOVERY),
+              2: ("replace", SETTINGS), 3: ("critical", JOURNAL), 4: ("routine", JOURNAL)}
+REFUSALS = {
+    "stock": (RESET, 0x0C000000), "clock": (CFG, 0xA869E40A), "dma": (AHB, 1),
+    "usb": (APB, 1 << 23), "timer": (APB - 4, 1 << 11), "irq": (0xE000E100, 1),
+    "pending": (0xE000E208, 1), "debug": (ID + 4, 256), "identity": (ID, 0),
+    "uid": (UID, 3), "revision": (UID + 8, 0x07000000), "density": (SIZE, 128),
+    "option": (OPTION, 0x00FE), "protection": (STATUS + 20, 0),
+    "unlock": (CTRL, 0), "dirty": (STATUS, DONE), "low": (MONITOR, 4),
+    "edge": (PENDING, WARNING), "watchdog": (RELOAD, 0),
+}
+
+
+def verify_board(app, linked, build):
+    run("arm-none-eabi-objcopy", "-O", "binary", "services.elf", "board.bin", cwd=app)
+    image = (app / "board.bin").read_bytes()
+    assert APP + len(image) <= STORE - PAGE and linked["_ebss"] <= TASK
+    assert SHADOW + END - STORE <= linked["mw_split_buffers"]
+    assert linked["mw_split_buffer_end"] <= RAM + 224 * 1024
+    top = linked["_thread_stacktop"]
+    assert top - linked["_thread_stackbottom"] == THREAD_BYTES
+    profile = Profile(top, run("arm-none-eabi-nm", "-nC", "services.elf", cwd=app))
+    permit = linked["mw_board_permit"]
+    assert APP <= permit <= APP + len(image) - (48 + PAGE)
+    assert image[permit - APP:permit - APP + 48 + PAGE] == bytes(48 + PAGE)
+
+    def trial(before, command=PROVISION, generation=1, fault=""):
+        cpu = uc.Uc(uc.UC_ARCH_ARM, uc.UC_MODE_THUMB | uc.UC_MODE_MCLASS)
+        cpu.ctl_set_cpu_model(arm.UC_CPU_ARM_CORTEX_M4)
+        cpu.mem_map(ROM, END - ROM)
+        cpu.mem_write(APP, image)
+        cpu.mem_write(STORE, before)
+        capacity = (96 if fault == "option" else 224) * 1024
+        cpu.mem_map(RAM, capacity, uc.UC_PROT_READ | uc.UC_PROT_WRITE)
+        window = linked["_journal_start"]
+        cpu.mem_protect(RAM, 0x8000, uc.UC_PROT_ALL)
+        # Execute relocation and zeroing on the CPU, including stale latch bytes.
+        cpu.mem_write(RAM, b"\xa5" * capacity)
+        for page in (SIZE, ID, VTOR, CRM, STATUS, PWC, INTEN, WDT):
+            cpu.mem_map(page & ~4095, 4096)
+        if "mw_crc_model" in linked:
+            emulate_crc.install(cpu)
+
+        def put(address, value):
+            cpu.mem_write(address, WORD.pack(value))
+
+        def get(address):
+            return WORD.unpack(cpu.mem_read(address, 4))[0]
+
+        cpu.mem_write(UID, DEVICE)
+        for address, value in ((ID, 0x70050242), (SIZE, 256), (OPTION, 0x1FE), (RESET, SOFTWARE),
+                               (CRM, 0x83), (AHB, 0x14), (MISC2, 13), (RELOAD, 4095), (CTRL, LOCK), (STATUS + 16, 0x03FFFFFC),
+                               (STATUS + 20, 0xFFFFFFFF)):
+            put(address, value)
+        if fault in REFUSALS:
+            put(*REFUSALS[fault])
+        operation, token = OPERATIONS[command]
+        journal = command in (3, 4)
+        data = b"" if journal else UFI if command == 2 else SCSI
+        boot = command
+        event = struct.pack("<HIIQ", 3 if command == 3 else 2, boot, 1, 0)
+        slot, expected = prepare(before, operation, generation, event if journal else data,
+                                 boot_id=boot if journal else None)
+        target = STORE + slot * PAGE
+        header = struct.pack("<3I", boot, 0 if journal else generation - 1, len(data))
+        cpu.mem_write(TASK, struct.pack("<2I", token, command) + header + data)
+        if fault == "mismatch":
+            put(TASK + 8, boot + 1)
+        if fault == "replay":
+            put(TASK, 0)
+        if fault != "absent":
+            address = STORE - PAGE if fault == "guard" else target
+            offer = DEVICE + struct.pack("<6I", command, boot, 7, address, slot, generation)
+            cpu.mem_write(permit, offer + header + data)
+        prefix = cpu.mem_read(ROM, STORE - ROM)
+        keys = launches = feeds = polls = 0
+        armed = reset = expired = False
+        clearing = False
+        last = -2
+
+        def read(machine, access, address, width, value, context):
+            nonlocal polls
+            if address == CRM:
+                bits = get(CRM)
+                if bits & (1 << 16) and fault != "crystal":
+                    bits |= 1 << 17
+                if bits & (1 << 24) and fault != "pll":
+                    bits |= 1 << 25
+                put(CRM, bits)
+            elif address == CFG and get(CFG) & 3 == 2 and fault != "switch":
+                put(CFG, get(CFG) | 8)
+            elif address == TICK:
+                put(TICK, (get(TICK) - 17) & 0xFFFFFF)
+            elif address == STATUS and polls:
+                polls -= 1
+                failed = fault == "program" and launches == 2
+                put(STATUS, BUSY if polls else PROGRAM if failed else DONE)
+            elif ROM <= address < END:
+                assert not polls, "main flash read while busy"
+
+        def fetch(machine, address, width, context):
+            assert not polls, "bank instruction fetch while busy"
+
+        def write(machine, access, address, width, value, context):
+            nonlocal keys, launches, feeds, armed, polls, reset, last, clearing
+            assert cpu.reg_read(arm.UC_ARM_REG_PRIMASK)
+            if address == KEY:
+                assert armed and not polls and get(CTRL) == LOCK and not get(STATUS)
+                assert value == (0x45670123, 0xCDEF89AB)[keys % 2]
+                keys += 1
+                if not keys % 2:
+                    put(CTRL, 0)
+                    if fault == "lost-owner":
+                        put(AHB, 1)
+            elif address == ADDR:
+                assert get(CTRL) == 2 and value == target and not launches
+            elif address == CTRL:
+                assert not polls
+                if value == 0x42:
+                    assert get(ADDR) == target and get(CTRL) == 2 and not launches
+                    cpu.mem_write(target, b"\xff" * PAGE)
+                    if fault == "erase":
+                        cpu.mem_write(target, b"\x00")
+                    launches, polls = 1, 2
+                else:
+                    assert value in (0, 1, 2, LOCK)
+            elif address == STATUS:
+                assert value == (PROGRAM if fault == "program" and launches == 2 else DONE)
+                assert get(CTRL) == LOCK and get(STATUS) == value
+                clearing = True
+            elif ROM <= address < END:
+                assert not polls and get(CTRL) == 1 and launches
+                assert width == 2 and target <= address < target + PAGE and address % 2 == 0
+                assert address > last and cpu.mem_read(address, width) == b"\xff\xff"
+                assert value == int.from_bytes(expected[address - target:address - target + 2], "little")
+                launches += 1
+                last, polls = address, 2
+            elif address == WDT:
+                if value == 0xCCCC:
+                    assert not armed and get(CFG) == CLOCK_144 and get(VTOR) == window
+                    armed = True
+                elif value == 0xAAAA:
+                    assert armed and get(CTRL) == LOCK and not polls
+                    feeds += 1
+                    if fault == "sibling" and feeds == 2:
+                        cpu.mem_write(END - 1, b"\x00")
+            elif address == AIRCR:
+                assert value == RESET_REQUEST and armed and not polls and get(CTRL) == LOCK
+                reset = True
+                cpu.emu_stop()
+            else:
+                raise AssertionError(hex(address))
+
+        def clear(machine, access, address, width, value, context):
+            # Apply terminal W1C on the next read, after Unicorn's store.
+            nonlocal clearing
+            if clearing:
+                clearing = False
+                put(STATUS, 0)
+
+        def stop(machine, address, size, context):
+            nonlocal expired
+            expired = True
+            cpu.emu_stop()
+
+        for address in (CRM, CFG, TICK, STATUS):
+            cpu.hook_add(uc.UC_HOOK_MEM_READ, read, begin=address, end=address)
+        cpu.hook_add(uc.UC_HOOK_MEM_READ, clear, begin=STATUS, end=STATUS)
+        cpu.hook_add(uc.UC_HOOK_MEM_READ, read, begin=ROM, end=END - 1)
+        cpu.hook_add(uc.UC_HOOK_BLOCK, fetch, begin=ROM, end=END - 1)
+        for start, end in ((ROM, END - 1), (STATUS - 12, STATUS + 35), (WDT, WDT), (AIRCR, AIRCR)):
+            cpu.hook_add(uc.UC_HOOK_MEM_WRITE, write, begin=start, end=end)
+        halt = linked["await_watchdog"]
+        cpu.hook_add(uc.UC_HOOK_CODE, stop, begin=halt, end=halt)
+        def sample(machine, address, width, context):
+            profile.sample(machine.reg_read(arm.UC_ARM_REG_SP), address)
+
+        profile.begin()
+        cpu.hook_add(uc.UC_HOOK_CODE, sample)
+        cpu.reg_write(arm.UC_ARM_REG_SP, top)
+        cpu.reg_write(arm.UC_ARM_REG_LR, APP | 1)
+        cpu.emu_start(linked["mw_board_start"] | 1, APP, count=5_000_000)
+        assert get(TASK) == 0 and cpu.reg_read(arm.UC_ARM_REG_PRIMASK)
+        profile.finish("mw_board_start")
+        bottom = linked["_thread_stackbottom"]
+        assert cpu.mem_read(bottom - GUARD_BYTES, GUARD_BYTES) == b"\xa5" * GUARD_BYTES
+        after = bytes(cpu.mem_read(STORE, END - STORE))
+        assert prefix == cpu.mem_read(ROM, STORE - ROM)
+        assert get(RESET) == (0x0C000000 if fault == "stock" else SOFTWARE)
+        if fault in ("lost-owner", "erase", "sibling", "program"):
+            assert expired and not reset and get(CTRL) == LOCK
+            if fault == "program":
+                assert keys == 4 and launches == feeds == 2 and after[PAGE - 2:PAGE] == b"\xff\xff"
+            elif fault == "sibling":
+                assert launches > 2 and after[-1] == 0 and after[:PAGE] == expected
+            else:
+                assert keys == 2 and launches == int(fault == "erase") and feeds == 1
+        elif fault:
+            assert cpu.reg_read(arm.UC_ARM_REG_PC) == APP and not (keys or launches or armed or reset or expired), fault
+            assert before == after
+        else:
+            assert reset and not expired and keys == launches * 2 and feeds == launches + 1, (
+                command, keys, launches, feeds, expired, hex(cpu.reg_read(arm.UC_ARM_REG_PC)))
+            assert after == cpu.mem_read(SHADOW, END - STORE)
+            assert after == before[:slot * PAGE] + expected + before[(slot + 1) * PAGE:]
+        return after
+
+    blank = b"\xff" * (END - STORE)
+    saved = trial(blank)
+    faults = (*REFUSALS, "absent", "mismatch", "replay", "guard", "crystal", "pll", "switch",
+              "lost-owner", "erase", "sibling", "program")
+    for fault in faults:
+        trial(blank, fault=fault)
+    saved = trial(saved, 3)
+    saved = trial(saved, 2, 2)
+    trial(saved, 4)
+    trial(saved[:2] + blank[2:], RECOVER_FIRST)
+    peak = profile.peaks["mw_board_start"]
+    assert peak["level"] != "error", peak
+    print(f"{build} board address replay: five commands, {len(faults)} faults, "
+          f"{len(image)} B image, {linked['_ebss'] - RAM} B static, stack {peak}")

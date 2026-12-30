@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
-// Detached, exclusive-owner emulation only. No physical flash commands.
+// Detached maintenance. Only the separate board replay link uses bank 1.
+// The ordinary emulator must never map the physical controller.
 extern const unsigned long journal_vectors[];
 
 // Private maintenance boot only. These are independent facts supplied by
@@ -93,7 +94,7 @@ static WINDOW unsigned int claim(uint32_t grant)
     scb->vtor = (uint32_t)journal_vectors;
     cpu_sync();
 
-    // Emulator MMIO only. Use reset divider and reload. No refresh here
+    // Use reset divider and reload. No refresh here
     // or in the wait, even if SysTick and the flash controller both stall.
     iwdg->kr = start_wdt;
     cpu_sync();
@@ -172,7 +173,7 @@ WINDOW unsigned int mw_busy_trial(uint32_t ticks, uint32_t polls, uint32_t grant
     return result;
 }
 
-// All hardware registers below are supplied by the isolated emulator.
+// Both replay links use emulated register behavior.
 // A missed software deadline or failed reset must never resume USB.
 static WINDOW __attribute__((noreturn)) void await_watchdog(void)
 {
@@ -180,20 +181,26 @@ static WINDOW __attribute__((noreturn)) void await_watchdog(void)
         cpu_relax();
 }
 
-// The AT32 register layout is real. The only writable controller and
-// destination addresses in this issuer are in the emulator's synthetic map.
-// Never substitute FLASH_BASE or a physical destination in this probe.
+// Rust exclusively owns an SRAM snapshot in the board link. Its pointers
+// are never treated as bank addresses, even when page selection succeeds.
 enum geometry {
+    page_bytes    = 2048,
+#ifdef MW_BOARD_REPLAY
+    // Keep the mailbox and consumed request below the 96 KiB boundary.
+    mailbox       = 0x20008000,
+    nor_base      = mailbox + 3 * page_bytes,
+    register_base = FLASH_BASE,
+#else
     nor_base      = 0x60000000,
     register_base = 0x60020000,
-    page_bytes    = 2048,
-    pair_bytes    =    2,
-    settings_end  =    2,
-    journal_first =    8,
-    routine_first =   12,
-    journal_end   =   53,
-    store_pages   =   55,
-    density_kib   =  256,
+#endif
+    pair_bytes    =   2,
+    settings_end  =   2,
+    journal_first =   8,
+    routine_first =  12,
+    journal_end   =  53,
+    store_pages   =  55,
+    density_kib   = 256,
     store_address = 0x08000000 + density_kib * 1024 - store_pages * page_bytes,
 };
 
@@ -220,7 +227,13 @@ struct boot_evidence {
     uint32_t watchdog_owned;
 };
 
+#ifdef MW_BOARD_REPLAY
+static volatile struct boot_evidence observed;
+static volatile uint32_t             board_ready;
+#define BOOT (&observed)
+#else
 #define BOOT ((volatile const struct boot_evidence *)(register_base + 0x100))
+#endif
 
 enum admission {
     usd_mask     = 7, // nWDT_ATO_EN, FAP and USDERR
@@ -233,6 +246,14 @@ enum admission {
 static WINDOW unsigned int safe_boot(void)
 {
     uint32_t revision = (BOOT->revision_byte >> 4) & 7;
+
+#ifdef MW_BOARD_REPLAY
+    // HICK stays running for bank operations. No APB clients except PWC.
+    if (!board_ready || (rcc->cr & (RCC_CR_HSION | RCC_CR_HSIRDY)) != (RCC_CR_HSION | RCC_CR_HSIRDY)
+        || rcc->apb1enr != RCC_APB1ENR_PWREN || rcc->apb2enr
+        || (*(volatile uint32_t *)0xe0042004 & pause_wdt))
+        return 0;
+#endif
 
     // Only a clean software reset into the private fixture is eligible.
     // Reject mixed causes including NRSTF. Never clear sticky history.
@@ -257,7 +278,12 @@ struct startup_offer {
     struct boot_plan plan;
 };
 
+#ifdef MW_BOARD_REPLAY
+static volatile struct startup_offer private_offer;
+#define OFFER (&private_offer)
+#else
 #define OFFER ((volatile const struct startup_offer *)(register_base + 0x1000))
+#endif
 
 _Static_assert(sizeof(struct startup_offer) == 36 + page_bytes, "startup ABI");
 _Static_assert(store_address == 0x08024800,                     "first storage sector");
@@ -420,6 +446,7 @@ WINDOW void mw_maintenance_issue(volatile uint8_t *bytes,
     uint32_t           erase = length == page_bytes;
     uint32_t           ticks, last, outcome, status, index;
     volatile uint16_t *pair = (volatile uint16_t *)bytes;
+    volatile uint8_t  *physical = bytes;
 
     if (page != admitted_page || !bound_page(page)
         || (claimed != (quiet | settings) && claimed != (quiet | journal))
@@ -428,6 +455,12 @@ WINDOW void mw_maintenance_issue(volatile uint8_t *bytes,
                      : page < journal_first || page >= journal_end)
         || BANK->cr != FLASH_CR_LOCK || BANK->sr)
         await_watchdog();
+
+#ifdef MW_BOARD_REPLAY
+    // Compute the controller address only after validating the shadow page.
+    physical = (volatile uint8_t *)(bound_selector + offset);
+    pair     = (volatile uint16_t *)physical;
+#endif
 
     if (erase) {
         if (selected || offset)
@@ -456,6 +489,10 @@ WINDOW void mw_maintenance_issue(volatile uint8_t *bytes,
 
     last = stk_now();
     if (erase) {
+#ifdef MW_BOARD_REPLAY
+        // Match the vendor library and stock fpec_page_erase mode ordering.
+        BANK->cr = FLASH_CR_PER;
+#endif
         BANK->ar = bound_selector;
         BANK->cr = FLASH_CR_PER | FLASH_CR_STRT;
     } else {
@@ -467,6 +504,9 @@ WINDOW void mw_maintenance_issue(volatile uint8_t *bytes,
     // One poll per core cycle is a deliberately conservative fallback.
     // Stay in SRAM even after timeout until idle or independent reset.
     outcome  = finish_operation(BANK, ticks, ticks * 8, last);
+#ifdef MW_BOARD_REPLAY
+    BANK->cr = 0;
+#endif
     BANK->cr = FLASH_CR_LOCK;
     cpu_sync();
     status   = BANK->sr;
@@ -476,11 +516,16 @@ WINDOW void mw_maintenance_issue(volatile uint8_t *bytes,
 
     if (erase) {
         for (index = 0; index < page_bytes; index++)
-            if (bytes[index] != 0xff)
+            if (physical[index] != 0xff)
                 await_watchdog();
     } else if (*pair != value) {
         await_watchdog();
     }
+#ifdef MW_BOARD_REPLAY
+    // Publish only verified bytes to the exclusively borrowed Rust slice.
+    for (index = 0; index < length; index++)
+        bytes[index] = physical[index];
+#endif
     if (!bound_page(admitted_page) || !maintenance_ready())
         await_watchdog();
     iwdg->kr = feed_wdt;
@@ -490,6 +535,16 @@ WINDOW __attribute__((noreturn)) void mw_maintenance_exit(uint32_t verified)
 {
     if (verified && claimed && bound_page(admitted_page) && next_offset == page_bytes
         && BANK->cr == FLASH_CR_LOCK && !BANK->sr && maintenance_ready()) {
+#ifdef MW_BOARD_REPLAY
+        // Reconcile all pages, including untouched siblings, before success.
+        const volatile uint32_t *snapshot = (const volatile uint32_t *)nor_base;
+        const volatile uint32_t *storage  = (const volatile uint32_t *)store_address;
+        for (uint32_t i = 0; i < store_pages * page_bytes / sizeof(uint32_t); i++)
+            if (snapshot[i] != storage[i])
+                await_watchdog();
+        if (!bound_page(admitted_page) || !maintenance_ready())
+            await_watchdog();
+#endif
         cpu_sync();
         scb->aircr = SCB_AIRCR_VECTKEY | SCB_AIRCR_SYSRESETREQ;
         cpu_sync();

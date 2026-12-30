@@ -1,12 +1,12 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-30 · #52 Private startup offer and exact page checks in ARM emulation only. No user-facing changes or physical write support.",
+  "review": "2026-12-30 · #52 Private bank 1 controller and detached startup replay only. No stock integration, hardware operation or user-facing change.",
   "reviewed": {
     "artwork": "bda08df1d435747f2b2635a0729b49d41055b45b0c28782e94e590afa62bd848",
-    "engineering": "78195a67bbcecdb9a8a7e93e7c01457d937572fee69307a19c930456c044ec27",
+    "engineering": "b7e2da85a389cc29aa6cfb5008c5ff9b892d7840f396586291e8da2d9c9aca83",
     "firmware": "00027d81ba7e5e999d5ed32f9324091c158b89c2d78c352b17cf6d651b8edc0d",
     "project and support": "8e24b53c2d5697062bad4a3f904adc2f568e03baed5efad50798df6e45d7c149",
-    "tools and delivery": "b6d2b68070f82708b913cf37438a5087f05eb189a2c0e9ea6c381a534c7a432a",
+    "tools and delivery": "65f569687485a957fa30736bdaa1fadcd1d9426116f27d5a14da5d4742f283b3",
     "wiki": "ded6bc0a3078acd653a69e6ec1d8bc2c94809805"
   },
   "media": {

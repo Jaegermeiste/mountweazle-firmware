@@ -896,6 +896,77 @@ measured quiescence, a qualified clock and reset transition, and a
 separately reviewed physical issuer and recovery procedure. This test
 does not authenticate the producer or qualify real flash timing.
 
+### Detached board startup and bank 1 replay
+
+2026-12-30 UTC · #67 and #68 · MW-SEC-01, MW-LOG-01/02, MW-CFG-01/02.
+Base `6cf76ad`, pinned stock `e6396e9`, AT32F403ACCT7 on GW V4.1.
+**Offline only. No hardware programming approval.**
+
+The [private link](../../../mountweazle/probes/journal-sram/board_store.c)
+uses the MCU's bank 1 addresses. It is built only for the full
+[ARM replay](#reproduce-offline). The original synthetic link keeps
+the physical controller unmapped. Neither stock startup nor a USB
+command invokes the new entry. The emulator starts it with a valid
+thread stack and stale SRAM contents. The startup routine masks
+interrupts, consumes the retained grant, initializes DATA and BSS and
+copies the SRAM execution window before requesting controller ownership.
+
+The linked ROM permit is all zero and cannot authorize an operation.
+Only the [offline harness](../../../mountweazle/probes/journal-sram/emulate_board_store.py)
+substitutes an independent test permit with a fictional three-word
+device ID. The retained request cannot supply the permit. A UID selects
+a device. It does not authenticate the source or guarantee freshness.
+Before any target attempt, review the one-use authority source, disconnected
+drive and USB state, actual entry stack, reset path and recovery plan.
+Never enable writes by installing a permanent valid permit.
+
+* Require software reset alone, reset clock state, inactive peripheral
+  gates, no enabled or pending external IRQs, matching device and density,
+  approved revision and memory option, clean locked bank and watchdog
+  availability. Preserve reset history. Neither observed stock condition
+  (216 MHz and mixed reset flags) qualifies.
+* Enable and settle supply monitoring, bound the crystal, PLL and clock
+  switch waits and verify the 144 MHz profile. Keep HICK running. This
+  models the V4.1 crystal and reset conditions. Silicon settling time
+  and the actual transition from stock remain unqualified.
+* Reuse the idle stream reservation exclusively. Keep the mailbox and
+  consumed request in the first three pages at `0x20008000`, below the
+  96 KiB boundary. The 55-page shadow spans `[0x20009800, 0x20025000)`.
+  It is populated only after checking the extended SRAM option. Rust
+  borrows this shadow and never a mutable reference to mapped flash.
+* The SRAM issuer checks the exact page again after unlock. Follow
+  the vendor and stock sector sequence of mode, address and start,
+  program aligned halfwords and clear mode after busy ends. Relock,
+  check terminal flags and verify bytes before updating the shadow.
+  Compare all 55 pages again before requesting reset. The harness
+  independently compares the expected record, sibling pages and every
+  byte below the store. It traps bank reads and execution during busy.
+
+Reference review used the pinned RM 2.06 §§4.3 and 5.2, DS 2.04,
+ES0002, Artery library 2.2.3, Arm DUI 0553B and board package in the
+[manifest](reference-manifest.json). See the
+[controller review](M1_FLASH_HEADROOM.md#controller-and-recovery-review)
+for protection granularity, ordering and timing limitations.
+
+| Board replay | Image / 131,072 B | Lower SRAM / 32,768 B | Thread peak / 4,096 B |
+|---|---:|---:|---:|
+| Production | 99,896 B | 28,936 B | 1,256 B |
+| Debug | 101,504 B | 29,064 B | 1,256 B |
+
+Each build exercises installation, interrupted first-install recovery,
+replacement and both journal pools. Thirty negative cases include
+the 96 KiB-only map, missing permit, replayed token, wrong device,
+clock stalls, low supply, protected sectors, redirection to the guard,
+lost ownership after unlock, failed erase readback, program status
+error and a changed sibling. The watchdog stop is an emulator
+observation. It does not measure physical recovery latency.
+
+Both images exceed the 96 KiB SRAM loader and the stream shadow would
+overlap its code starting at `0x2000E000`. Raising the loader limit alone cannot qualify this
+layout. Keep live trials blocked pending a separate deployment design,
+independent review and explicit approval. Neither physical timing,
+retained crash archival on the board nor persistence is signed off.
+
 ### Proposed shared evidence run after separate approvals
 
 Keep drives and physical media out. Group readback and restart evidence
