@@ -1,9 +1,9 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-30 · #52 #69 Reviewed the private V4.1 halted recovery procedure and live pre-release stop. No supported settings, user recovery steps or guide changes.",
+  "review": "2026-12-30 · #52 #69 Reviewed the first private V4.1 settings page installation and warm readback. No supported settings, user recovery steps or guide changes.",
   "reviewed": {
     "artwork": "bda08df1d435747f2b2635a0729b49d41055b45b0c28782e94e590afa62bd848",
-    "engineering": "ff465052c51d96c7a1ccc5d632c84c6eed8d6ab4a397297e0c2231e9b073ff64",
+    "engineering": "8e0f057ea0515be99dca60fcb7ff17e95f22432317830cc7edbe36ccfc04f381",
     "firmware": "00027d81ba7e5e999d5ed32f9324091c158b89c2d78c352b17cf6d651b8edc0d",
     "project and support": "8e24b53c2d5697062bad4a3f904adc2f568e03baed5efad50798df6e45d7c149",
     "tools and delivery": "4da1ee60e04b3d97190da534d526a66b81dd68635d927210a427fc80a2d4a466",

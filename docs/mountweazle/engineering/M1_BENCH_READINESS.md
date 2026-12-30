@@ -2073,6 +2073,40 @@ stock resume. The tick advanced and the session closed. This establishes
 recovery from the pre-release stop only. It provides no evidence of
 durability or recovery from partial programming.
 
+### First physical settings installation
+
+2026-12-30 UTC · #28/#68 · MW-CFG-01/02 · `a982aee` · Operation 911.
+Direct Treedix, external GW power and separate pin reset. GW USB data,
+ribbon and drives stayed disconnected. The operator approved only the
+exact first installation. No repeat of 901 or later operation.
+
+Both pristine reads and the stopped comparison matched. The independent
+host reconstruction checked the board identity, 0x1C000000 reset cause,
+template, proposal and complete before and after images. The host accepted
+the decision at 104.99 seconds after reaching review at 97.45 seconds
+from session start. It repeated the comparison and verified SRAM before
+releasing the CPU. The private SRAM image programmed generation 1 of
+the schema 1 SCSI fixture on settings page 0, 0x08024800–0x08024FFF.
+
+| Device report | Observed |
+|---|---:|
+| Erase interval at 18 MHz | 282,161 ticks (15.676 ms) |
+| Programmed halfwords | 92 |
+| Longest halfword interval | 157 ticks (8.722 µs) |
+
+The software reset was caught and both 256 KiB post-reset reads matched
+the predicted image byte for byte. Exactly 183 bytes changed, all within
+page 0. The controller was locked and the bootloader, application, guard
+and other 54 store pages were unchanged. The host verified the complete
+bank before and after stock resume, confirmed an advancing tick and closed
+the session at 536.41 seconds. These timings describe one operation.
+
+Preserve the pristine backups separately. Future comparisons must use
+the reviewed 911 history and its accepted after pair. The board now
+contains that settings record. Cold persistence, activation by MountWeazle,
+replacement, rollback and interrupted programming remain open. No journal
+operation or power interruption was performed.
+
 ### Proposed shared evidence run after separate approvals
 
 Keep drives and physical media out. Group readback and restart evidence
