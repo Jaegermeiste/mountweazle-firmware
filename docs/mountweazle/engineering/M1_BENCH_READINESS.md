@@ -1163,9 +1163,34 @@ PC and MSP before stock release. That control did not place this image.
 
 The model cannot verify the Windows driver, real SWD timing, electrical
 isolation, actual reset effects, SRAM retention or watchdog behavior.
-The next physical gate is placement and stock recovery only. Execution
-of maintenance from SRAM, physical writes, retained crash archival and
-durable recovery require separate decisions and evidence.
+
+#### Live inert placement and stock recovery
+
+2026-12-30 UTC · #67 and #68 · MW-TST-01 · `c4222fb`. The owner
+confirmed the externally powered GW V4.1, direct Treedix connection
+and disconnected GW USB and drives. Approval covered a read-only
+identity check and two controlled resets. The earlier review describes
+the offline stage. No independent human code review is claimed.
+
+* Decoded the single historical stock USB serial using the three word
+  order in `src/usb/core.c`. Both block and individual word reads matched
+  this 12-byte UID. The separate preflight verified controller state,
+  clock, stock tick and all 256 KiB against both pristine backups.
+* One Windows HID session took 325.33 seconds, including verification.
+  The first NRST catch confirmed the stock PC and MSP. With the core
+  halted, 143,052 bytes were placed as listed above. All 229,376 SRAM
+  bytes matched, including 86,324 untouched bytes outside the spans.
+* The second NRST catch verified the stock vectors again. All 256 KiB
+  matched before release and again with stock running. The stock tick
+  advanced, the bank was locked and the debugger closed cleanly.
+  No retry, manual power cycle, elevation or cable change was needed.
+
+The template stayed inert. There was no flash programming, option change
+or intentional transfer interruption. Recovery after interrupted transfer
+remains model evidence. Next review the startup handoff, clock and
+fresh request authority before any execution trial. Physical persistence
+and interruption testing still require separate approval.
+
 ### Proposed shared evidence run after separate approvals
 
 Keep drives and physical media out. Group readback and restart evidence
