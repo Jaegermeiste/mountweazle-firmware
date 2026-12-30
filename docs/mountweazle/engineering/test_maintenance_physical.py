@@ -4,6 +4,7 @@ from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
+import json
 import struct
 import unittest
 from unittest.mock import patch
@@ -87,6 +88,7 @@ class PhysicalTests(unittest.TestCase):
             with self.subTest(fault=fault), self.assertRaises(t.RecoveryError):
                 self.launch(probe, approve)
             self.assertEqual((probe.starts, probe.resumes), (0, 0))
+            self.assertFalse((self.root / fault / "release-intent.json").exists())
 
     def test_stop_after_unknown_result(self):
         for fault in ("partial", "wdt", "guard", "flash", "wrong-page", "denied",
@@ -114,7 +116,7 @@ class PhysicalTests(unittest.TestCase):
         receipt = self.launch(probe)
         folder = self.root / "saved"
         self.assertEqual(bank.verify_evidence(folder, BASELINE, (), STEPS[0]), receipt)
-        for name in ("initial.bin", "reset.json", "proposal.json", "after-B.bin",
+        for name in ("initial.bin", "pre-reset.bin", "reset.json", "proposal.json", "release-intent.json", "after-B.bin",
                      "before-A.bin", "completion.bin", "stop.json"):
             with self.subTest(name=name):
                 path = folder / name
@@ -136,6 +138,59 @@ class PhysicalTests(unittest.TestCase):
         with patch.object(bank, "preserve", side_effect=OSError("storage full")), self.assertRaises(OSError):
             self.launch(probe)
         self.assertEqual((probe.pulses, probe.starts, probe.resumes), (0, 0, 0))
+
+    def test_release_reply_lost(self):
+        for executed in (False, True):
+            folder = self.root / str(executed)
+
+            class LostReply(BankProbe):
+                def _execute(inner):
+                    self.assertEqual((folder / "release-intent.json").read_bytes(),
+                                     (folder / "proposal.json").read_bytes())
+                    if executed:
+                        super()._execute()
+                    raise TimeoutError("release reply")
+
+            probe = LostReply(str(executed))
+            with self.assertRaisesRegex(TimeoutError, "release reply"):
+                self.launch(probe)
+            self.assertEqual((probe.starts, probe.resumes), (int(executed), 0))
+            self.assertEqual(json.loads((folder / "stop.json").read_bytes()),
+                             dict(status=None, history=None))
+            self.assertFalse((folder / "after-A.bin").exists())
+            with self.assertRaises(FileExistsError):
+                self.launch(probe)
+
+    def test_evidence_failure_before_release(self):
+        for name in ("pre-reset.bin", "reset.json", "release-intent.json"):
+            probe = BankProbe(name)
+            original = bank.preserve
+
+            def save(folder, path, data):
+                if path == name:
+                    raise OSError("full")
+                original(folder, path, data)
+
+            with patch.object(bank, "preserve", side_effect=save), patch.object(
+                    t, "preserve", side_effect=save), self.assertRaises(OSError):
+                self.launch(probe)
+            self.assertEqual((probe.pulses, probe.starts, probe.resumes),
+                             (int(name != "pre-reset.bin"), 0, 0))
+
+    def test_prior_watchdog_and_inconsistent_reset(self):
+        for fault in ("prior", "lost-history"):
+            probe = BankProbe(fault)
+            if fault == "prior":
+                probe.regs[t.RESET_HISTORY] |= 1 << 29
+            history = probe.regs[t.RESET_HISTORY]
+            with self.assertRaisesRegex(t.RecoveryError, "reset history"):
+                self.launch(probe)
+            folder = self.root / fault
+            self.assertEqual((folder / "pre-reset.bin").read_bytes(), t.WORD.pack(history))
+            self.assertEqual((probe.pulses, probe.starts), (int(fault != "prior"), 0))
+            if fault != "prior":
+                self.assertEqual(json.loads((folder / "reset.json").read_bytes())["before"], history)
+            self.assertFalse((folder / "release-intent.json").exists())
 
     def test_windows_preflight(self):
         template = self.root / "template"

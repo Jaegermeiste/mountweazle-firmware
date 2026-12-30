@@ -98,20 +98,22 @@ def transfer(path, *, uid, recovery, first, second, template):
         return session.observations
 
 
-def recover(path, *, uid, recovery, first, second, after_reset=False):
+def recover(path, *, uid, recovery, first, second, evidence, after_reset=False):
     """Separate approval and fresh session. No placement or previous command replay."""
     baseline = Baseline.verified(uid, recovery, first, second)
+    require(evidence is not None and not evidence.exists(), "fresh recovery evidence required")
     with _session(path) as session:
-        session.recover(baseline, after_reset=after_reset)
+        session.recover(baseline, after_reset=after_reset, evidence=evidence)
         return session.observations
 
 
-def recover_committed(path, *, uid, recovery, first, second, steps, after_reset=False):
+def recover_committed(path, *, uid, recovery, first, second, steps, evidence, after_reset=False):
     """Verify prior decisions before opening the probe. Never accept a replacement baseline."""
     baseline = Baseline.verified(uid, recovery, first, second)
     committed_image(baseline, steps)
+    require(evidence is not None and not evidence.exists(), "fresh recovery evidence required")
     with _session(path) as session:
-        session.recover_committed(baseline, steps, after_reset=after_reset)
+        session.recover_committed(baseline, steps, after_reset=after_reset, evidence=evidence)
         return session.observations
 
 

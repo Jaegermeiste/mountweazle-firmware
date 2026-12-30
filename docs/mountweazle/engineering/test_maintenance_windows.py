@@ -6,9 +6,10 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
+import maintenance_transfer as transfer
 import maintenance_windows as windows
 from maintenance_transfer import Baseline, RecoveryError
-from test_maintenance_transfer import IMAGE, Probe, STOCK, UID
+from test_maintenance_transfer import IMAGE, Probe, STEPS, STOCK, UID
 
 PATH = r"\\?\hid#vid_0d28&pid_0204&mi_03#7&abc&0&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}"
 
@@ -135,8 +136,39 @@ class WindowsTests(unittest.TestCase):
                 Baseline, "verified", return_value=Baseline(UID, STOCK)):
             with self.assertRaises(RecoveryError):
                 windows.recover_committed(PATH, uid=UID, recovery=None, first=None,
-                                          second=None, steps=(STOCK,))
+                                          second=None, steps=(STOCK,), evidence=None)
             session.assert_not_called()
+
+    def test_fresh_recovery_evidence(self):
+        baseline = Baseline(UID, STOCK)
+        for committed in (False, True):
+            self.probe = Probe()
+            if committed:
+                self.probe.flash[:] = transfer.committed_image(baseline, STEPS)
+            with tempfile.TemporaryDirectory() as root, patch.object(
+                    Baseline, "verified", return_value=baseline), patch.object(transfer, "sleep"):
+                folder = Path(root) / "private"
+                args = dict(uid=UID, recovery=None, first=None, second=None, evidence=folder)
+                recover = windows.recover
+                if committed:
+                    args["steps"] = STEPS
+                    recover = windows.recover_committed
+                with patch.object(windows, "os") as platform, patch.object(
+                        c, "WinDLL", create=True, side_effect=[self.kernel, self.hid]):
+                    platform.name = "nt"
+                    observations = recover(PATH, **args)
+                self.assertEqual(len(observations), 1)
+                self.assertTrue(observations[0].consistent())
+                for copy in "AB":
+                    self.assertEqual((folder / f"halted-{copy}.bin").read_bytes(), self.probe.flash)
+                with patch.object(windows, "_session") as usb:
+                    for path in (None, folder):
+                        args["evidence"] = path
+                        with self.assertRaises(RecoveryError):
+                            recover(PATH, **args)
+                    usb.assert_not_called()
+                self.assertEqual((self.probe.pulses, self.probe.resumes, self.probe.written), (1, 1, 0))
+                self.kernel.reset_mock()
 
     def test_backup_pair(self):
         with tempfile.TemporaryDirectory() as folder:

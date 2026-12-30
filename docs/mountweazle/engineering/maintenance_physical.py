@@ -3,14 +3,13 @@
 from dataclasses import asdict, dataclass
 from hashlib import sha256
 import json
-import os
 from struct import Struct
 from time import monotonic
 
 import maintenance_transfer as t
 from maintenance_authority import HALTED, PIN_POWER, SOFTWARE, StoppedSession
 from maintenance_outcome import Outcome, Prediction
-from maintenance_transfer import require
+from maintenance_transfer import preserve, require
 from store_plan import Step
 
 DIGEST = "9a9d366c5267ce8d24b8dfc98424f9ec209b574b78510a23d659ae20ffabb3b0"
@@ -69,16 +68,6 @@ def prepare(baseline, image, prior, step):
     return plan, prediction
 
 
-def preserve(folder, name, data):
-    """Never replace earlier observations, including on a failed launch."""
-    path = folder / name
-    with path.open("xb") as stream:
-        require(stream.write(data) == len(data), "short evidence write")
-        stream.flush()
-        os.fsync(stream.fileno())
-    require(path.read_bytes() == data, "evidence readback")
-
-
 def verify_report(raw, prediction, step):
     address, erase, programs, longest, completed = TIMING.unpack(raw)
     page = prediction.after[prediction.start:prediction.start + t.PAGE]
@@ -108,12 +97,15 @@ class PhysicalSession(StoppedSession):
         require(self.initial_status & (t.STATE & ~t.RESET) == 0, "not running at initial contact")
         preserve(folder, "initial.bin", t.WORD.pack(self.initial_status))
         self.stage = "physical reset"
-        self._pulse(baseline)
+        history = self._read(t.RESET_HISTORY)
+        preserve(folder, "pre-reset.bin", t.WORD.pack(history))
+        require((history | t.PIN_RESET) & t.CAUSES in (PIN_POWER, PIN_POWER | SOFTWARE),
+                "unsafe prior reset history")
+        self._pulse(baseline, history=history, evidence=folder)
         observation = self.observations[-1]
         history = observation.after
         require(observation.consistent() and history & t.CAUSES in (PIN_POWER, PIN_POWER | SOFTWARE),
                 "unsafe reset history")
-        preserve(folder, "reset.json", json.dumps(asdict(observation)).encode())
         first = self._capture(baseline, history)
         preserve(folder, "before-A.bin", first)
         require(first == prediction.before and self._read(0x40021004) == 0, "unexpected prior or clock")
@@ -135,12 +127,15 @@ class PhysicalSession(StoppedSession):
                 "changed before release")
         require(self._deadline - monotonic() >= VERIFY_SECONDS, "insufficient verification time")
         self._entry(step.number, history)
+        # A durable intent means execution is possible, even without a reply.
+        preserve(folder, "release-intent.json", record)
         self._identity(baseline)
         require(self._read(t.RESET_HISTORY) == history, "late reset change")
         self._halted()
+        require(self._deadline - monotonic() >= VERIFY_SECONDS, "release deadline")
         self.stage = "physical grant spent"
-        self._debug(t.DHCSR, t.DEBUG_KEY | t.ENABLE)
         try:
+            self._debug(t.DHCSR, t.DEBUG_KEY | t.ENABLE)
             self._completion(history)
         finally:
             # Never attempt more wire transfers to fill a missing observation.
@@ -169,6 +164,7 @@ class PhysicalSession(StoppedSession):
         self._finish()
         return proposal
 
+
 def verify_evidence(folder, baseline, prior, step):
     """Check preserved pairs against independent inputs, without a probe.
 
@@ -186,12 +182,14 @@ def verify_evidence(folder, baseline, prior, step):
     require(len(initial) == t.WORD.size and t.WORD.unpack(initial)[0] & (t.STATE & ~t.RESET) == 0,
             "invalid initial observation")
     reset = t.ResetObservation(**json.loads(load("reset.json", 512)))
-    require(reset.stage == "physical reset" and reset.consistent()
+    require(load("pre-reset.bin", t.WORD.size) == t.WORD.pack(reset.before)
+            and reset.stage == "physical reset" and reset.consistent()
             and reset.after & t.CAUSES in (PIN_POWER, PIN_POWER | SOFTWARE),
             "invalid reset observation")
     receipt = Review(baseline.uid, reset.after, step, t.FLASH + prediction.start, DIGEST,
                      sha256(prediction.before).hexdigest(), sha256(prediction.after).hexdigest())
     require(load("proposal.json", 8192) == encode(receipt), "wrong proposal")
+    require(load("release-intent.json", 8192) == encode(receipt), "wrong release intent")
     stop = json.loads(load("stop.json", 512))
     raw = load("completion.bin", t.WORD.size + TIMING.size)
     require(len(raw) == t.WORD.size + TIMING.size and type(stop.get("status")) is int

@@ -1575,8 +1575,9 @@ transaction and a return to stock after a committed transaction.
 5. **Recover independently.** The [Windows entry](maintenance_windows.py)
    `recover_committed` takes the pristine pair and a nonempty tuple of
    reviewed steps. The [packet helper](maintenance_transfer.py) compares
-   all 256 KiB before halting, at reset catch before resuming stock, and
-   after stock is running. Only reset and debug controls are available.
+   all 256 KiB before halting, twice while halted before pulsing reset,
+   at reset catch before resuming stock and after stock is running.
+   Both recovery calls require a fresh private evidence directory. Only reset and debug controls are available.
    No SRAM upload, erase, programming, automatic retry or acceptance of
    a replacement dump. A changed byte after resume fails verification.
    A torn or unknown result needs separate inspection. Do not add an
@@ -2000,6 +2001,45 @@ independent recovery. An intent alone cannot establish a commit. Keep
 partial or unexpected images stopped for review. Physical timing, cold
 persistence, crash retirement, settings activation and rollback remain
 open and require separate authorization.
+
+### Release uncertainty and independent recovery qualification
+
+2026-12-30 UTC · #27/#67 and #28/#68 · Host changes against `3b1bf40`.
+The two review findings above passed offline regression. The device
+image and firmware are unchanged. No device access or write approval.
+
+**Authorization.** The [launcher](maintenance_physical.py) saves the
+pre-reset history before the pin pulse. A prior watchdog indication
+stops the launch without a pulse. The caught observation is saved before
+checking it. After approval, placement and comparison, the host writes,
+flushes, syncs and reads back `release-intent.json` in a new directory.
+Its contents must match the approved proposal. A missing reply leaves
+an unknown outcome. The host attempts to save only observations already
+available in memory. Intent, a missing file or an incomplete stop record
+cannot establish success or justify retry. Stop even if persistence fails.
+
+**Fresh recovery.** Both [Windows calls](maintenance_windows.py) require
+a new private `evidence` path. Choose an independently reviewed history
+before opening the probe. Preserve initial status and cause, verified
+controller state, identity and two full halted reads. Both reads must
+match that history. A changed byte, lost halt, changed cause or controller
+mismatch blocks reset. An inconsistent recovery pulse blocks resume.
+Keep the comparisons at catch and after stock resumes. Never try histories
+on a device to discover which one matches. Ambiguous or partial images
+still require a separate read-only investigation and recovery decision.
+
+**Offline results.** All 134 engineering tests passed. The 50 maintenance
+tests also passed with site packages disabled. The original halt-drift
+injections now produced zero pulses and zero resumes on both paths.
+A separate packet replay dropped the release reply before and after
+each of five commands. All ten cases recorded intent and stopped. The
+records deliberately cannot distinguish these two physical outcomes.
+On independent copies, ten wrong histories stopped before reset and ten
+correct histories returned to stock with no upload. The saved pairs
+classified as unchanged or committed as expected. Both Thumb profiles
+repeated six commits, five returns, 50 selector refusals, four controller
+faults, 15 cuts and an interrupted install with 1,264 bytes peak stack.
+These checks do not measure real flash timing or cold persistence.
 
 ### Proposed shared evidence run after separate approvals
 

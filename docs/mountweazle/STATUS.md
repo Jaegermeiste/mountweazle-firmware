@@ -436,8 +436,9 @@ passed both full ARM profiles. Each verified five full-image transitions,
 stopped an interrupted install and recovered into the spare slot on a
 fresh CPU. The [device-address image and host verifier](engineering/M1_BENCH_READINESS.md#device-address-deployment-and-host-verifier)
 now have offline evidence. The [independent review](engineering/M1_BENCH_READINESS.md#independent-deployment-review)
-matched both templates. Hold physical writes until the host preserves
-uncertain release evidence and verifies halted flash before recovery reset.
+matched both templates. The [host safeguards](engineering/M1_BENCH_READINESS.md#release-uncertainty-and-independent-recovery-qualification)
+passed offline qualification for uncertain release and halted recovery.
+Both ARM profiles passed with the unchanged deployment image.
 Flash durability remains in M1 and needs separate authorization.
 
 For continuity, distribute the remaining 23 percentage points at that

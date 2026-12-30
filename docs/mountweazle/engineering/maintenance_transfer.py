@@ -4,8 +4,10 @@
 The caller supplies an exclusive, bounded 65-byte HID exchange for the verified
 Treedix probe. Each session needs separate authorization and a fresh connection.
 """
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from hashlib import sha256
+import json
+import os
 from struct import Struct
 from time import monotonic, sleep
 
@@ -62,6 +64,16 @@ IDENTITY = {0xE0042000: 0x70050242, 0xE000ED00: 0x410FC241,
 def require(ok, stage):
     if not ok:
         raise RecoveryError(stage)
+
+
+def preserve(folder, name, data):
+    """Never replace earlier observations, including on a failed launch."""
+    path = folder / name
+    with path.open("xb") as stream:
+        require(stream.write(data) == len(data), "short evidence write")
+        stream.flush()
+        os.fsync(stream.fileno())
+    require(path.read_bytes() == data, "evidence readback")
 
 
 def placement(image):
@@ -256,7 +268,31 @@ class Session:
             require(not self._read(0xE000E100 + offset) and not self._read(0xE000E200 + offset),
                     "interrupt not quiet")
 
-    def _pulse(self, baseline):
+    def _recovery_pair(self, baseline, expected, evidence):
+        """Validate two independent reads while halted, before touching reset."""
+        history = self.recovery_history
+        catch = self._read(DEMCR)
+
+        def check_state():
+            self._identity(baseline)
+            require(self._read(RESET_HISTORY) == history and self._read(DEMCR) == catch
+                    and catch in (0, CATCH) and self._read(DHCSR) & STATE == HALT | ENABLE | STOP,
+                    "unstable recovery state")
+
+        check_state()
+        if evidence is not None:
+            record = dict(uid=baseline.uid.hex(), history=history, catch=catch,
+                          controller=IDENTITY, expected=sha256(expected).hexdigest())
+            preserve(evidence, "halted.json", json.dumps(record).encode())
+        for copy in "AB":
+            data = self._read_bytes(FLASH, FLASH_BYTES)
+            if evidence is not None:
+                preserve(evidence, f"halted-{copy}.bin", data)
+            check_state()
+            require(data == expected, "halted recovery baseline")
+        return history
+
+    def _pulse(self, baseline, *, history=None, evidence=None):
         def level(high):
             want = NRST if high else 0
             result = self._cmd(16, bytes((want, NRST)) + WORD.pack(10000))
@@ -265,6 +301,7 @@ class Session:
         require(self._read(DEMCR) in (0, CATCH) and self._read(DHCSR) & STATE == HALT | ENABLE | STOP,
                 "unsafe reset intervention")
         before = self._read(RESET_HISTORY)
+        require(history is None or history == before, "changed pre-reset history")
         self._debug(DEMCR, CATCH)
         require(self._read(DEMCR) == CATCH, "catch unavailable")
         level(True)
@@ -278,8 +315,10 @@ class Session:
         # Preserve the existing first DHCSR read. A second read loses
         # S_RESET_ST. Neither sampled register is a protected boot count.
         caught = self._read(DHCSR)
-        require(caught & STATE == RESET | HALT | ENABLE | STOP, "missed reset catch")
         self.observations += (ResetObservation(self.stage, before, caught, self._read(RESET_HISTORY)),)
+        if evidence is not None:
+            preserve(evidence, "reset.json", json.dumps(asdict(self.observations[-1])).encode())
+        require(caught & STATE == RESET | HALT | ENABLE | STOP, "missed reset catch")
         self._caught()
         self._identity(baseline)
 
@@ -306,11 +345,14 @@ class Session:
         self._caught()
         return observed == expected
 
-    def _restore(self, baseline, expected):
+    def _restore(self, baseline, expected, *, recovering, evidence):
         # A second caught reset is mandatory even on a matching readback.
         self.stage = "stock reset"
         self._identity(baseline)
-        self._pulse(baseline)
+        history = self._recovery_pair(baseline, expected, evidence) if recovering else None
+        self._pulse(baseline, history=history, evidence=evidence)
+        if recovering:
+            require(self.observations[-1].consistent(), "unexpected recovery reset history")
         self._resume_stock(baseline, expected)
 
     def _resume_stock(self, baseline, expected):
@@ -326,18 +368,23 @@ class Session:
         self._debug(DHCSR, DEBUG_KEY)
         self._stock(baseline, expected)
 
-    def _begin(self, baseline, expected, recovering, after_reset):
+    def _begin(self, baseline, expected, recovering, after_reset, evidence=None):
         require(self.stage == "new", "session consumed")
         self.stage = "connect"
         self._connect(recovering, after_reset)
         self.stage = "preflight"
         self.initial_status = self._read(DHCSR)  # retain the first, read-to-clear reset sample
+        if evidence is not None:
+            preserve(evidence, "initial.bin", WORD.pack(self.initial_status))
         self._identity(baseline)
         if not recovering:
             self._stock(baseline, expected)
         else:
             # Separate recovery call after an interrupted session. Never
             # continue an earlier transfer, even if its bytes appear intact.
+            self.recovery_history = self._read(RESET_HISTORY)
+            if evidence is not None:
+                preserve(evidence, "preflight.bin", WORD.pack(self.recovery_history))
             require(self._read(DEMCR) in (0, CATCH)
                     and self._read(DHCSR) & STATE in (0, ENABLE, HALT | ENABLE | STOP),
                     "unrecognized recovery state")
@@ -364,11 +411,13 @@ class Session:
         require(self._cmd(3)[0] == 0, "disconnect")
         self.stage = "stock verified"
 
-    def _run(self, baseline, plan, after_reset, steps=None):
+    def _run(self, baseline, plan, after_reset, steps=None, evidence=None):
         require(self.stage == "new", "session consumed")
         require(type(baseline) is Baseline and (steps is None or not plan), "recovery only")
         expected = baseline.stock if steps is None else committed_image(baseline, steps)
-        self._begin(baseline, expected, not plan, after_reset)
+        if evidence is not None:
+            evidence.mkdir(mode=0o700)
+        self._begin(baseline, expected, not plan, after_reset, evidence)
         matched = True
         if plan:
             self.stage = "placement reset"
@@ -376,21 +425,21 @@ class Session:
             require(self.observations[-1].consistent(), "unexpected placement reset history")
             self.stage = "placement"
             matched = self._copy(plan, baseline)
-        self._restore(baseline, expected)
+        self._restore(baseline, expected, recovering=not plan, evidence=evidence)
         self._finish()
         require(matched, "SRAM readback mismatch, recovered stock")
-        # A history anomaly must not prevent an otherwise verified return
-        # to stock. Report it after recovery, never as a successful trial.
-        require(self.observations[-1].consistent(), "unexpected recovery reset history")
+        # Only inert placement defers a final history anomaly until stock runs.
+        if plan:
+            require(self.observations[-1].consistent(), "unexpected recovery reset history")
 
     def transfer(self, baseline, image):
         self._run(baseline, placement(image), False)
 
-    def recover(self, baseline, *, after_reset=False):
+    def recover(self, baseline, *, after_reset=False, evidence=None):
         """Separately authorized, fresh probe session. No SRAM payload."""
-        self._run(baseline, (), after_reset)
+        self._run(baseline, (), after_reset, evidence=evidence)
 
-    def recover_committed(self, baseline, steps, *, after_reset=False):
+    def recover_committed(self, baseline, steps, *, after_reset=False, evidence=None):
         """Reset to stock only with an independently reconstructed committed store."""
         require(steps is not None, "missing committed steps")
-        self._run(baseline, (), after_reset, steps)
+        self._run(baseline, (), after_reset, steps, evidence)

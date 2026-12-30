@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: MIT
 """Offline packet-level Treedix model. Never discover USB devices."""
 from hashlib import sha256
+from pathlib import Path
 import struct
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -192,6 +194,65 @@ class TransferTests(unittest.TestCase):
         digest = patch.object(transfer, "IMAGE_DIGEST", sha256(IMAGE).hexdigest())
         digest.start()
         self.addCleanup(digest.stop)
+
+    def test_recovery_history_change(self):
+        class ChangedAtHalt(Probe):
+            def _debug(self, address, value):
+                super()._debug(address, value)
+                if address == transfer.DHCSR and value == transfer.DEBUG_KEY | transfer.ENABLE | transfer.STOP:
+                    self.regs[transfer.RESET_HISTORY] |= 1 << 29
+
+        for probe, count in ((ChangedAtHalt(), 0), (Probe("lost-history"), 1)):
+            with TemporaryDirectory() as root:
+                folder = Path(root) / "recovery"
+                with self.assertRaises(transfer.RecoveryError):
+                    transfer.Session(probe.exchange).recover(BASELINE, evidence=folder)
+                self.assertTrue((folder / "preflight.bin").exists())
+                self.assertEqual((folder / "reset.json").exists(), bool(count))
+                self.assertEqual((probe.pulses, probe.resumes), (count, 0))
+
+    def test_halted_recovery_pair(self):
+        for committed in (False, True):
+            expected = transfer.committed_image(BASELINE, STEPS) if committed else STOCK
+            for fault in ("first", "second", "history", "controller", "disk", "none"):
+                with self.subTest(committed=committed, fault=fault), TemporaryDirectory() as root:
+                    folder = Path(root) / "attempt"
+                    probe = Probe()
+                    probe.flash[:] = expected
+                    session = transfer.Session(probe.exchange)
+                    save = transfer.preserve
+
+                    def capture(directory, name, data):
+                        if name == "halted.json" and fault == "first":
+                            probe.flash[-1] ^= 1
+                        if name == "halted-A.bin" and fault == "second":
+                            probe.flash[-1] ^= 1
+                        if name == "halted-B.bin":
+                            if fault == "disk":
+                                raise OSError("full")
+                            if fault == "history":
+                                probe.regs[transfer.RESET_HISTORY] |= 1 << 29
+                            if fault == "controller":
+                                probe.regs[0x40022010] = 0
+                        save(directory, name, data)
+
+                    def recover():
+                        if committed:
+                            session.recover_committed(BASELINE, STEPS, evidence=folder)
+                        else:
+                            session.recover(BASELINE, evidence=folder)
+
+                    with patch.object(transfer, "preserve", side_effect=capture):
+                        if fault == "none":
+                            recover()
+                            for copy in "AB":
+                                self.assertEqual((folder / f"halted-{copy}.bin").read_bytes(), expected)
+                            self.assertTrue((folder / "reset.json").exists())
+                        else:
+                            with self.assertRaises(OSError if fault == "disk" else transfer.RecoveryError):
+                                recover()
+                    count = int(fault == "none")
+                    self.assertEqual((probe.pulses, probe.resumes, probe.written), (count, count, 0))
 
     def test_committed_recovery(self):
         for n in range(1, len(STEPS) + 1):
