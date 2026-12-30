@@ -420,7 +420,7 @@ with the work, including any change in expected operator involvement.
 
 | Parent issue | Blocking Task | Estimate | Evidence and next decision | Cable changes | Power cycles | UAC prompts |
 |---|---|---:|---|---|---|---|
-| [#27](https://github.com/Jaegermeiste/mountweazle-firmware/issues/27) | [#67](https://github.com/Jaegermeiste/mountweazle-firmware/issues/67) · Qualify journal writes and retained crash archive on target | 92% | [Warm archive and cold recovery](engineering/M1_BENCH_READINESS.md#shared-cold-restart-and-diagnostic-review) passed. The supervised critical append passed in SRAM. Verify both physical pools and cold archive after approval. | Shared setup | **Likely** | 0 expected |
+| [#27](https://github.com/Jaegermeiste/mountweazle-firmware/issues/27) | [#67](https://github.com/Jaegermeiste/mountweazle-firmware/issues/67) · Qualify journal writes and retained crash archive on target | 92% | [Warm archive and cold recovery](engineering/M1_BENCH_READINESS.md#shared-cold-restart-and-diagnostic-review) passed. [Physical critical append and warm readback](engineering/M1_BENCH_READINESS.md#first-physical-critical-journal-append) passed. Verify the routine pool, batching, priority, drops and cold crash archive after approval. | Shared setup | **Likely** | 0 expected |
 | [#28](https://github.com/Jaegermeiste/mountweazle-firmware/issues/28) | [#68](https://github.com/Jaegermeiste/mountweazle-firmware/issues/68) · Qualify durable activation, rollback and interrupted settings recovery | 95% | [Rollback and cold startup](engineering/M1_BENCH_READINESS.md#shared-cold-restart-and-diagnostic-review) passed in ARM emulation. [Physical installation and warm readback](engineering/M1_BENCH_READINESS.md#first-physical-settings-installation) passed. Verify cold activation, rollback and interruption after approval. | Shared setup | **Likely** | 0 expected |
 | [#52](https://github.com/Jaegermeiste/mountweazle-firmware/issues/52) | [#69](https://github.com/Jaegermeiste/mountweazle-firmware/issues/69) · Check settings and recovery guide against the supported build | 80% | Draft walkthrough passed with host libraries. Check the supported build and obtain publication approval. | None | None | 0 |
 | [#11](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11) | [#70](https://github.com/Jaegermeiste/mountweazle-firmware/issues/70) · Reconcile the exit evidence and limitations | 90% | All 15 test IDs reconciled once each. Add durable results and guide revision. | None planned | None | 0 |
@@ -439,7 +439,7 @@ now have offline evidence. The [independent review](engineering/M1_BENCH_READINE
 matched both templates. The [host safeguards](engineering/M1_BENCH_READINESS.md#release-uncertainty-and-independent-recovery-qualification)
 passed offline qualification for uncertain release and halted recovery.
 Both ARM profiles passed with the unchanged deployment image.
-Operation 911 installed generation 1 on physical settings page 0. Stock firmware resumed with the record present. Further durability work remains in M1 and needs separate authorization.
+Operation 911 installed generation 1 on physical settings page 0. Operation 912 appended one synthetic critical event to page 8. Stock resumed with both records intact. Further durability work remains in M1 and needs separate authorization.
 
 For continuity, distribute the remaining 23 percentage points at that
 baseline evenly across its 24 subtasks. With 5 left, 100 − 23 × 5 / 24

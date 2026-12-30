@@ -2107,6 +2107,43 @@ contains that settings record. Cold persistence, activation by MountWeazle,
 replacement, rollback and interrupted programming remain open. No journal
 operation or power interruption was performed.
 
+### First physical critical journal append
+
+2026-12-30 UTC · #27/#67 · MW-LOG-01/02 · `fc00abb` · Operation 912.
+The GW remained externally powered after 911 with the direct Treedix
+connection, separate pin reset, USB data and physical drives disconnected.
+The operator authorized only the exact first critical append. The host
+reopened the 911 evidence, reconstructed the prior image from the pristine
+pair and checked both live images against it. At 97.46 seconds the CPU
+was halted at the stock reset vector with cause flags 0x1C000000. An
+independent reconstruction matched the board, template, proposal, blank
+destination and full before and after digests. Approval was accepted
+at 105.76 seconds. The host repeated the halted read and checked SRAM
+placement and the whole bank before release.
+
+The SRAM image appended one synthetic `UsbControllerFault` event
+(0x003, boot 912, sequence 1, uptime 0) to generation 1 of critical
+page 8 at 0x08028800–0x08028FFF. The event was a test input.
+
+| Device report | Observed |
+|---|---:|
+| Erase interval at 18 MHz | 234,176 ticks (13.010 ms) |
+| Programmed halfwords | 18 |
+| Longest halfword interval | 157 ticks (8.722 µs) |
+
+After the software reset, both 256 KiB reads matched the independently
+constructed bank including the event, checksum and commit marker.
+Exactly 36 bytes changed on page 8. Settings page 0, the routine ring
+and all other bytes remained intact. The controller was locked. The
+host verified the bank before and after stock resume, confirmed the
+advancing tick and closed the session at 537.11 seconds.
+
+Keep the pristine pair and the 911 and 912 evidence separately. Future
+comparisons require both reviewed operations and the accepted 912 after
+pair. Routine journal writes, batching, priority, drop counters, retained
+crash retirement and cold recovery still need physical evidence. No
+further operation, power interruption or cold restart was performed.
+
 ### Proposed shared evidence run after separate approvals
 
 Keep drives and physical media out. Group readback and restart evidence
