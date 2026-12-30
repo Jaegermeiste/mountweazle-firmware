@@ -1,9 +1,9 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-30 · #52 Reviewed #94 warning recovery and #90 clock admission in the private emulator, limits and M1 evidence. No user settings, wiring instructions or guide changes.",
+  "review": "2026-12-30 · #52 Fixed-supply SRAM evidence and M1 estimates only. No change to user setup or supported behavior.",
   "reviewed": {
     "artwork": "bda08df1d435747f2b2635a0729b49d41055b45b0c28782e94e590afa62bd848",
-    "engineering": "9c8b070d38b3ac45a3e4dd91fa25e11218bfdd796650df2a7b05399804583b18",
+    "engineering": "a8bd26f04638e7f761081b22b0f8a33dc06e85bc237b7ee5e6d9a8a29ff7acbe",
     "firmware": "00027d81ba7e5e999d5ed32f9324091c158b89c2d78c352b17cf6d651b8edc0d",
     "project and support": "8e24b53c2d5697062bad4a3f904adc2f568e03baed5efad50798df6e45d7c149",
     "tools and delivery": "70aaf56664c382fa4f6805c1e539a95fd15023c99029d2f27c1267c46bfaaf02",

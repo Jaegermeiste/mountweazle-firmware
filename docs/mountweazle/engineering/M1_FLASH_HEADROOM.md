@@ -1719,3 +1719,28 @@ static SRAM relative to ecbc78b. No resource ceilings changed.
 |---|---:|---:|
 | Production | 93,264 | 26,448 |
 | Debug | 94,872 | 26,576 |
+
+### Fixed-supply warning control
+
+On 2026-12-30 UTC, the private 1,688-byte SRAM control used the maintenance
+gate from `b1ab04c` on a V4.1 with direct SWD, external power and both
+the GW data cable and drives disconnected. The image SHA-256 was
+`d3b569b76d812a682a60e18474caec35932f1f91e40946c966d58d72d4b47529`.
+Offline checks covered nominal operation, 12 negative cases and 22 loader
+scenarios. No flash destination or programming routine was present.
+
+| Observation | Result |
+|---|---|
+| Monitor enabled at fixed supply | All 16 samples had the low-voltage flag clear. |
+| Stock clock configuration 0xa869e40a | Gate refused the 216 MHz profile. |
+| Temporary configuration 0xa845e40a | Gate refused a stale 216 MHz report, then accepted 144 MHz. |
+| Software trigger with interrupts masked | EXINT16 pending changed from zero to 0x10000 and stayed set across refusal. Live voltage status remained clear. |
+| Independent watchdog started before injection and left unserviced | Reset flags changed from 0x0c000000 to 0x2c000000. Stock resumed at VTOR 0x08004000 with the original clock configuration. |
+| Full reads before and after | All 262,144 bytes matched both independent stock backups. |
+
+This isolates the admission check and watchdog reset. The fixture deliberately
+withheld watchdog refresh. It did not exercise the full transaction during a
+flash pulse. Clock values come from register settings. No rail or oscillator
+timing was measured. #90 still blocks #67 and #68 pending a separately
+reviewed fixture for monitor settling, real trip and release edges, clock
+margin and hold-up, including any backfeed through SWD.
