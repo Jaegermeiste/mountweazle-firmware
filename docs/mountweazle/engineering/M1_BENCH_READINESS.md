@@ -34,7 +34,7 @@ Repeating the inert loader and clock trials cannot establish durability.
 
 | Order | One deliverable | Exit condition |
 |---|---|---|
-| 1 | #67 and #68 together | Qualify the [physical authorization path](#physical-authorization-for-the-sram-shadow) on SRAM after separate approval. Keep bank commands compiled out of that image. |
+| 1 | #67 and #68 together | The [live SRAM trials](#live-journal-and-settings-authorization) passed. Review the bank-enabled deployment, page binding and independent recovery before requesting physical writes. |
 | 2 | One board qualification, after separate approval | Use one setup and one shared cold restart. Compare both slots, both rings, the retained fault and the untouched flash. Keep each operation independently bounded. Use simulated cuts for interruption evidence and record the physical limitation for owner review. |
 | 3 | #26 and #29 | Check diagnostics against those same records. Apply the existing Windows disposition unless identity or descriptor behavior changed. Production PID remains #66 in M8. |
 | 4 | #69, #70 and #71 | Walk through the supported controls, attach the final guide revision and durable results, then request an explicit decision on #11. Record scope, date, conditions and any unresolved evidence before closing #3. |
@@ -1667,6 +1667,51 @@ journal and one settings control can share that setup with separate
 decisions and sessions. Neither requires a GW USB connection or UAC.
 Review the bank-enabled deployment separately before requesting any
 physical write. The shadow cannot qualify flash durability.
+
+### Live journal and settings authorization
+
+2026-12-30 UTC · #67 and #68 · MW-TST-01 and MW-SEC-01 ·
+[127f760](https://github.com/Jaegermeiste/mountweazle-firmware/commit/127f760dddb911e5078d1697c169c828c6ad04c6).
+Both supervised launches passed on the externally powered V4.1 with
+Windows 11 and the direct Treedix over four leads. GW USB, ribbon
+and drives stayed disconnected. The board owner confirmed the setup
+and approved each operation separately at reset catch. The
+[pinned SRAM image](#physical-authorization-for-the-sram-shadow) ran
+with physical bank commands compiled out.
+
+| Task | Synthetic operation | Verified result | Session time including review |
+|---|---|---|---:|
+| #67 journal | 802, append a critical event to page 8 | Generation 1 with the original settings preserved | 490.53 s |
+| #68 settings | 803, replace settings on page 1 | Generation 2 with page 0 and the critical event preserved | 479.11 s |
+
+Each fresh session reconstructed its own starting store in SRAM.
+The first used a synthetic installation on page 0. The second started
+from a reconstruction matching the verified first result. This checks
+continuity of the expected bytes without relying on RAM retention.
+The helper compared all 224 KiB after placement and verified every
+entry register. Each launch consumed one token, requested a software
+reset and returned to the stock reset vector. Cause bits stayed at
+`0x1C000000`. The fresh debug reset indication and vector catch were
+checked separately. Sticky flags alone cannot establish another reset.
+
+Both 55-page results matched byte for byte. A separate encoder also
+reproduced the SHA-256 digests below for the synthetic 112,640-byte
+stores. All three guard regions remained unchanged in each session.
+
+* Journal — `2081ea89a8dab0f2c0db41e0e452e8d5dd759776d50c76b85f3c15bf92d365d9`
+* Settings — `ae12470f5e78f5a07a8b610fcf4af3a1e8abb69f0cc242c15147c2e0a75e99b2`
+
+The helper compared all 256 KiB of flash five times per session
+against the verified pristine pair. Every comparison passed. Both
+sessions ended with stock running, advancing tick, locked controller
+and debugger closed. No extra recovery pulse, cable change, power
+cycle, UAC prompt, firmware flash or physical storage write occurred.
+
+**Still open.** These results qualify the supervised SRAM path.
+They do not measure physical erase or program timing, durability,
+activation after restart, rollback, interrupted writes or cold crash
+recovery. Review the exact bank-enabled deployment and nonblank
+recovery controls before requesting separate write authorization.
 
 ### Proposed shared evidence run after separate approvals
 

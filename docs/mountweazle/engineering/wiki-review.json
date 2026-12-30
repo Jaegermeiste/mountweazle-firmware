@@ -1,9 +1,9 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-30 · #52 #69 Private #67 and #68 SWD shadow authorization, ARM replay and recovery checks leave supported settings, controls and recovery instructions unchanged. Physical durability stays in M1. Wiki drafts remain local.",
+  "review": "2026-12-30 · #52 #69 Reviewed the live #67 and #68 SRAM evidence. Both private debugger trials preserved stock and changed no user controls, settings behavior or supported recovery instructions. Wiki drafts remain local.",
   "reviewed": {
     "artwork": "bda08df1d435747f2b2635a0729b49d41055b45b0c28782e94e590afa62bd848",
-    "engineering": "c6960d97c6cc6388179d6c284e7e5a23c31eb39df5be0228651329fc84a4b039",
+    "engineering": "fdea57c5d7979ce3abb9bdcdc4ac2825feaa6b79b8730eaaf6a1bbac679c1d1c",
     "firmware": "00027d81ba7e5e999d5ed32f9324091c158b89c2d78c352b17cf6d651b8edc0d",
     "project and support": "8e24b53c2d5697062bad4a3f904adc2f568e03baed5efad50798df6e45d7c149",
     "tools and delivery": "0406d9d8ce7095afe7beadfda426c9639b7809cffc1b574f9c0ce9822820fc67",
