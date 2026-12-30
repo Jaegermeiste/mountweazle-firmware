@@ -1191,6 +1191,56 @@ remains model evidence. Next review the startup handoff, clock and
 fresh request authority before any execution trial. Physical persistence
 and interruption testing still require separate approval.
 
+### Maintenance startup and authority review
+
+2026-12-30 UTC · #67 and #68 · MW-TST-01 · Local ARM replay on
+`e42cb3b`. Reviewed the same AT32F403ACCT7 and pinned references as
+the [board replay](#detached-board-startup-and-bank-1-replay). All 29
+reference digests passed. This review used the existing production and
+debug ELFs. No target access or firmware change.
+
+**Decision.** Keep the live placement image inert. The boot stack
+overlaps its contents. A second pin reset returns to stock and cannot
+launch maintenance. Redirecting the PC alone would also inherit the
+wrong stack. In the emulator a fresh CPU receives a masked thread entry,
+MSP from the SRAM vector and the Thumb reset handler. The handler installs
+VTOR and consumes the mailbox token before checking the reset state.
+With a zero token it clears BSS and denies the request before sampling
+the cause. The refusal path parks at a breakpoint and needs supervised
+recovery. It cannot serve as an unattended exit.
+
+| Check per profile | Result |
+|---|---|
+| Inert SRAM spans | Both plans matched the pinned physical policy byte for byte. Pin, pin plus power, and software reset each reached denial. |
+| Six sticky reset flags | With a valid fictional offer, all 63 masks other than software alone reached denial. No reset flags were written. |
+| Early refusals | Empty permit, missing boot ID, missing ownership bit, consumed token, UID mismatch and stock clock rejected. The only allowed peripheral or system write was VTOR. |
+| Successful synthetic transactions | All five commands retained HICK, enabled the crystal, configured and enabled the PLL, enabled stepping, selected PLL and removed stepping. Watchdog start required the 144 MHz profile and correct VTOR. |
+| Regression coverage | 51 loader refusals, 28 SRAM fault cases and 30 board-address fault cases passed. SRAM thread peak remained 1,264 B of 4,096 B. |
+
+Reproduce with the [full replay](#offline-reproduction-and-limitations)
+for each profile. The inert fixture zeros the entire three-page mailbox.
+Other cases retain poison in unused RAM to catch missing initialization.
+The harness observes register writes, so undoing a clock change or
+clearing and restoring reset flags cannot satisfy the early checks.
+
+**Next experiment.** Use a separate SRAM control with no store issuer,
+grant or flash controller writes. Exercise the reset-clock to 144 MHz
+transition and supply gate with bounded waits and a supervised return
+through stock reset. Earlier 216 to 144 MHz measurements cover a
+different starting state. Confirm stack, masked entry, vectors, reset
+cause, peripheral state and full stock readback. Require a new image
+review and operator authorization before any live execution.
+
+**Authorization remains open.** A physical issuer must distinguish a fresh
+owner-approved operation from retained bytes. Capture the original reset
+history before any planned transition. Reject mixed causes and never
+clear them just to pass admission. Bind one operation to the target,
+fresh boot, quiet owners, command, exact page, generation and content.
+Consume the opportunity before work and independently check the destination
+again before unlocking. Neither a USB request, a matching UID nor the
+emulator's substituted permit supplies this authority. A reset between
+admission and completion must return to inspection without replay.
+
 ### Proposed shared evidence run after separate approvals
 
 Keep drives and physical media out. Group readback and restart evidence

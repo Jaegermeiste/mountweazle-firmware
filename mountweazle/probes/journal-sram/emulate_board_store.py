@@ -56,7 +56,7 @@ def replay(app, linked, build, image, loader=None):
     assert base <= permit <= base + len(image) - (48 + PAGE)
     assert image[permit - base:permit - base + 48 + PAGE] == bytes(48 + PAGE)
 
-    def trial(before, command=PROVISION, generation=1, fault=""):
+    def trial(before, command=PROVISION, generation=1, fault="", *, history=SOFTWARE):
         cpu = uc.Uc(uc.UC_ARCH_ARM, uc.UC_MODE_THUMB | uc.UC_MODE_MCLASS)
         cpu.ctl_set_cpu_model(arm.UC_CPU_ARM_CORTEX_M4)
         capacity = (96 if fault == "option" and not loader else 224) * 1024
@@ -81,7 +81,7 @@ def replay(app, linked, build, image, loader=None):
             return WORD.unpack(cpu.mem_read(address, 4))[0]
 
         cpu.mem_write(UID, DEVICE)
-        for address, value in ((ID, 0x70050242), (SIZE, 256), (OPTION, 0x1FE), (RESET, SOFTWARE),
+        for address, value in ((ID, 0x70050242), (SIZE, 256), (OPTION, 0x1FE), (RESET, history),
                                (CRM, 0x83), (AHB, 0x14), (MISC2, 13), (RELOAD, 4095), (CTRL, LOCK), (STATUS + 16, 0x03FFFFFC),
                                (STATUS + 20, 0xFFFFFFFF)):
             put(address, value)
@@ -101,11 +101,19 @@ def replay(app, linked, build, image, loader=None):
             request = request[:8] + WORD.pack(boot + 1) + request[12:]
         address = STORE - PAGE if fault == "guard" else target
         offer = DEVICE + struct.pack("<6I", command, boot, 7, address, slot, generation) + header + data
+        if fault == "missing-boot":
+            offer = offer[:16] + WORD.pack(0) + offer[20:]
+        if fault == "active-owner":
+            offer = offer[:20] + WORD.pack(6) + offer[24:]
         if fault == "absent":
             offer = bytes(len(offer))
+        inert = fault == "inert"
+        if inert:
+            assert loader
+            request = offer = b""
         if loader:
             entry = loader.load(cpu, image, request.ljust(sram.REQUEST_BYTES, b"\0"),
-                                offer.ljust(sram.PERMIT_BYTES, b"\0"), before, slot)
+                                offer.ljust(sram.PERMIT_BYTES, b"\0"), before, slot, inert=inert)
             denial = linked["request_denied"]
         else:
             cpu.mem_write(task, request)
@@ -114,6 +122,22 @@ def replay(app, linked, build, image, loader=None):
             cpu.reg_write(arm.UC_ARM_REG_SP, top)
             cpu.reg_write(arm.UC_ARM_REG_LR, APP | 1)
             entry, denial = linked["mw_board_start"] | 1, APP
+        # An early refusal may install the SRAM vector table but must
+        # never touch clocks, watchdog, power monitoring or flash, even
+        # transiently. Check writes rather than just the final contents.
+        early = fault in ("inert", "history", "absent", "replay", "uid", "clock", "stock",
+                          "missing-boot", "active-owner")
+        transitions = []
+
+        def startup_write(machine, access, address, width, value, context):
+            if not RAM <= address < sram.END:
+                assert address != RESET, "reset cause overwritten"
+                if early:
+                    assert (address, width, value) == (VTOR, 4, window), (fault, hex(address))
+                if address in (CRM, CFG, MISC2):
+                    transitions.append((address, value))
+
+        cpu.hook_add(uc.UC_HOOK_MEM_WRITE, startup_write, begin=sram.END, end=0xFFFFFFFF)
         keys = launches = feeds = polls = 0
         armed = reset = expired = False
         clearing = False
@@ -228,7 +252,14 @@ def replay(app, linked, build, image, loader=None):
             assert keys == launches == 0 and get(VTOR) == window
         else:
             assert prefix == cpu.mem_read(ROM, STORE - ROM)
-        assert get(RESET) == (0x0C000000 if fault == "stock" else SOFTWARE)
+        assert get(RESET) == (0x0C000000 if fault == "stock" else history)
+        if not fault:
+            # HICK stays on. Set the PLL profile before enabling it and
+            # bracket the switch with automatic stepping.
+            assert transitions == [
+                (CRM, 0x00010083), (CFG, CLOCK_144 & ~15), (CRM, 0x01030083),
+                (MISC2, 0x3D), (CFG, CLOCK_144 & ~12), (MISC2, 0x0D),
+            ], transitions
         if fault in ("lost-owner", "erase", "sibling", "program"):
             assert expired and not reset and get(CTRL) == LOCK
             if fault == "program":
@@ -254,10 +285,22 @@ def replay(app, linked, build, image, loader=None):
     blank = b"\xff" * (END - STORE)
     saved = trial(blank)
     faults = (*REFUSALS, "absent", "mismatch", "replay", "guard", "crystal", "pll", "switch")
-    if not loader:
+    if loader:
+        faults += ("missing-boot", "active-owner")
+    else:
         faults += ("lost-owner", "erase", "sibling", "program")
     for fault in faults:
         trial(blank, fault=fault)
+    if loader:
+        # Each of the six sticky flags is independent. Even an otherwise
+        # valid fictional grant must fail on every non-software-only mask.
+        for flags in range(64):
+            history = flags << 26
+            if history != SOFTWARE:
+                trial(blank, fault="history", history=history)
+        for history in (1 << 26, 0x0C000000, SOFTWARE):
+            trial(blank, fault="inert", history=history)
+        print(f"{build} guarded handoff: 63 reset histories and three inert placements refused")
     saved = trial(saved, 3)
     saved = trial(saved, 2, 2)
     trial(saved, 4)

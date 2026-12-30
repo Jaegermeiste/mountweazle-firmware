@@ -90,16 +90,22 @@ class Image:
                 and raw[offset:offset + PERMIT_BYTES] == bytes(PERMIT_BYTES), "default grant")
         require(sha256(raw).digest() == self.digest, "changed payload")
 
-    def plan(self, raw, request, offer, store):
+    def plan(self, raw, request, offer, store, *, inert=False):
         self.validate(raw)
         require(len(request) == REQUEST_BYTES and len(offer) == PERMIT_BYTES
                 and len(store) == STORE_BYTES, "fixture extent")
+        if inert:
+            # Match the physical transfer including the consumed request and
+            # padding. The normal model deliberately poisons these gaps.
+            require(not any(request) and not any(offer) and store == b"\xff" * STORE_BYTES,
+                    "nonempty inert placement")
+            return ((BASE, raw), (TASK, bytes(SHADOW - TASK)), (SHADOW, store))
         # The independent fictional grant is the only permitted substitution.
         offset = self.permit - BASE
         sealed = raw[:offset] + offer + raw[offset + PERMIT_BYTES:]
         return ((BASE, sealed), (TASK, request), (SHADOW, store))
 
-    def load(self, cpu, raw, request, offer, store, slot):
+    def load(self, cpu, raw, request, offer, store, slot, *, inert=False):
         # The full bank-address model and a live stock session are both
         # ineligible. A failed transfer requires a fresh machine.
         regions = list(cpu.mem_regions())
@@ -109,7 +115,7 @@ class Image:
                     (arm.UC_ARM_REG_PC, arm.UC_ARM_REG_SP, arm.UC_ARM_REG_CONTROL, arm.UC_ARM_REG_IPSR))
                 and cpu.mem_read(RAM, END - RAM) == POISON * (END - RAM), "stale CPU or RAM")
         require(0 <= slot < STORE_BYTES // PAGE, "invalid slot")
-        plan = self.plan(raw, request, offer, store)
+        plan = self.plan(raw, request, offer, store, inert=inert)
         # The caller owns a newly created, stopped, poisoned emulator. Validate
         # all spans before touching memory, then verify every byte including gaps.
         expected = bytearray(POISON * (END - RAM))
@@ -159,10 +165,10 @@ def qualify(loader, raw):
     """Corrupt one boundary at a time before allowing a real replay."""
     rejected = 0
 
-    def refuse(check, *args):
+    def refuse(check, *args, **kwargs):
         nonlocal rejected
         try:
-            check(*args)
+            check(*args, **kwargs)
         except ValueError:
             rejected += 1
         else:
@@ -174,6 +180,12 @@ def qualify(loader, raw):
         refuse(loader.validate, bytes(changed))
     for invalid in (b"", raw[:-4], raw[:-1], raw + bytes(4)):
         refuse(loader.validate, invalid)
+
+    inert = [bytes(REQUEST_BYTES), bytes(PERMIT_BYTES), b"\xff" * STORE_BYTES]
+    for index, region in enumerate(inert):
+        changed = inert.copy()
+        changed[index] = region[:-1] + bytes([region[-1] ^ 1])
+        refuse(loader.plan, raw, *changed, inert=True)
 
     fixtures = [bytes(REQUEST_BYTES), bytes(PERMIT_BYTES), bytes(STORE_BYTES)]
     for index, region in enumerate(fixtures):

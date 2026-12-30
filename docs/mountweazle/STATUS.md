@@ -379,6 +379,12 @@ Both controlled resets passed on `c4222fb`. Full SRAM readback and
 stock flash comparisons passed in 325.33 seconds. The template never
 ran. Durable journal and settings acceptance remains open.
 
+2026-12-30 UTC · #67 and #68 · [Startup and authority review](engineering/M1_BENCH_READINESS.md#maintenance-startup-and-authority-review).
+Both ARM profiles refused 63 ineligible reset histories with a synthetic
+grant and all three inert handoffs. Verified the clock write sequence
+for all five synthetic operations. Next isolate the reset-clock transition
+from storage. Physical authorization and durable evidence remain open.
+
 #### Remaining M1 subtasks and operator involvement
 
 These are engineering estimates of effort completed within each open
@@ -397,7 +403,7 @@ with the work, including any change in expected operator involvement.
 Plan one shared bench setup for #27 and #28 where possible. Review
 the reset lead and USB path before reconnecting. The EP-0243 is retired.
 The number of power cycles depends on the approved recovery procedure.
-The placement session ended on verified stock. The next design review is offline.
+The placement session ended on verified stock. The next clock control can be prepared offline.
 
 For continuity, distribute the remaining 23 percentage points at that
 baseline evenly across its 24 subtasks. With 5 left, 100 − 23 × 5 / 24
