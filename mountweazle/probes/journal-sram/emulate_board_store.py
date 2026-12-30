@@ -1,9 +1,12 @@
 # SPDX-License-Identifier: MIT
 """Offline board-address replay only. No debugger or file-backed NOR."""
+from dataclasses import replace
 import struct
 
 import unicorn as uc
 from unicorn import arm_const as arm
+
+from emulate_authority import Approval, Boot, Owner
 
 import emulate_crc
 import emulate_sram_loader as sram
@@ -35,6 +38,46 @@ REFUSALS = {
 }
 
 
+HANDOFF_FAULTS = ("owner-lost", "offer-spent", "reset-again", "store-changed", "retained-edit")
+
+
+WITNESS_FAULTS = ("unwitnessed", "retained-both", "mixed-prior", "watchdog-prior",
+                  "counter-wrap", "same-boot", "lost-ownership", "wrong-plan-boot")
+
+
+def witness(prior, sequence, fault):
+    # These controls keep a matching mailbox and permit, except for the
+    # explicitly corrupted plan. They exercise the compiled gate directly.
+    return {
+        "unwitnessed": (0, 0, 0, 0),
+        "retained-both": (sequence, SOFTWARE, sequence + 1, 7),
+        "mixed-prior": (prior.sequence, 0x1c000000, sequence, 7),
+        "watchdog-prior": (prior.sequence, 1 << 29, sequence, 7),
+        "counter-wrap": (0xffffffff, SOFTWARE, 0, 7),
+        "same-boot": (sequence, SOFTWARE, sequence, 7),
+        "lost-ownership": (prior.sequence, SOFTWARE, sequence, 6),
+    }.get(fault, (prior.sequence, prior.history, sequence, prior.owners))
+
+
+def supervised(owner, current, request, fault):
+    """Run the independent supervisor before exposing any permit to Thumb code."""
+    if fault == "owner-lost":
+        owner = Owner(current)  # interrupted before delivery, no restored approval
+    elif fault == "offer-spent":
+        spent = owner.consume(current, request)
+        assert spent  # cut after delivery, before the CPU executes
+    elif fault == "reset-again":
+        current = replace(current, sequence=current.sequence + 1)
+    elif fault == "store-changed":
+        current = replace(current, store=current.store[:-1] + bytes([current.store[-1] ^ 1]))
+    elif fault == "retained-edit":
+        request = request[:8] + WORD.pack(current.sequence - 1) + request[12:]
+    permit = owner.consume(current, request)
+    assert bool(permit) == (not fault)
+    assert not owner.consume(current, request)
+    return request, permit
+
+
 def verify_board(app, linked, build):
     run("arm-none-eabi-objcopy", "-O", "binary", "services.elf", "board.bin", cwd=app)
     image = (app / "board.bin").read_bytes()
@@ -56,7 +99,29 @@ def replay(app, linked, build, image, loader=None):
     assert base <= permit <= base + len(image) - (48 + PAGE)
     assert image[permit - base:permit - base + 48 + PAGE] == bytes(48 + PAGE)
 
+    # A private supervisor counts observed boots outside retained CPU memory.
+    # Each independent scenario starts from a fictional clean prior boot.
+    sequence = 100
+
     def trial(before, command=PROVISION, generation=1, fault="", *, history=SOFTWARE):
+        nonlocal sequence
+        prior = Boot(sequence, SOFTWARE, DEVICE, 7, before)
+        operation, token = OPERATIONS[command]
+        journal = command in (3, 4)
+        data = b"" if journal else UFI if command == 2 else SCSI
+        boot = prior.sequence + 1
+        event = struct.pack("<HIIQ", 3 if command == 3 else 2, boot, 1, 0)
+        slot, expected = prepare(before, operation, generation, event if journal else data,
+                                 boot_id=boot if journal else None)
+        owner = None
+        if not fault or fault in HANDOFF_FAULTS:
+            owner = Owner(prior)
+            result = owner.approve(Approval(operation, slot, generation, data))
+            assert result == expected
+
+        # Only the supervisor survives the transition. Construct a new CPU
+        # after approval, then check its state before delivering any permit.
+        sequence += 1
         cpu = uc.Uc(uc.UC_ARCH_ARM, uc.UC_MODE_THUMB | uc.UC_MODE_MCLASS)
         cpu.ctl_set_cpu_model(arm.UC_CPU_ARM_CORTEX_M4)
         capacity = (96 if fault == "option" and not loader else 224) * 1024
@@ -87,13 +152,6 @@ def replay(app, linked, build, image, loader=None):
             put(address, value)
         if fault in REFUSALS:
             put(*REFUSALS[fault])
-        operation, token = OPERATIONS[command]
-        journal = command in (3, 4)
-        data = b"" if journal else UFI if command == 2 else SCSI
-        boot = command
-        event = struct.pack("<HIIQ", 3 if command == 3 else 2, boot, 1, 0)
-        slot, expected = prepare(before, operation, generation, event if journal else data,
-                                 boot_id=boot if journal else None)
         target = STORE + slot * PAGE
         header = struct.pack("<3I", boot, 0 if journal else generation - 1, len(data))
         request = struct.pack("<2I", 0 if fault == "replay" else token, command) + header + data
@@ -101,6 +159,17 @@ def replay(app, linked, build, image, loader=None):
             request = request[:8] + WORD.pack(boot + 1) + request[12:]
         address = STORE - PAGE if fault == "guard" else target
         offer = DEVICE + struct.pack("<6I", command, boot, 7, address, slot, generation) + header + data
+        if owner is not None:
+            # Use separate target observations. The other negative controls
+            # deliberately inject malformed offers to test the ARM gate itself.
+            observed = before if loader else bytes(cpu.mem_read(STORE, END - STORE))
+            current = Boot(sequence, get(RESET), bytes(cpu.mem_read(UID, 12)), 7, observed)
+            request, issued = supervised(owner, current, request, fault)
+            if not fault:
+                assert issued == offer
+            offer = issued.ljust(sram.PERMIT_BYTES, b"\0")
+        if fault == "wrong-plan-boot":
+            offer = offer[:36] + WORD.pack(boot - 1) + offer[40:]
         if fault == "missing-boot":
             offer = offer[:16] + WORD.pack(0) + offer[20:]
         if fault == "active-owner":
@@ -121,12 +190,15 @@ def replay(app, linked, build, image, loader=None):
             prefix = cpu.mem_read(ROM, STORE - ROM)
             cpu.reg_write(arm.UC_ARM_REG_SP, top)
             cpu.reg_write(arm.UC_ARM_REG_LR, APP | 1)
+            registers = (arm.UC_ARM_REG_R0, arm.UC_ARM_REG_R1, arm.UC_ARM_REG_R2, arm.UC_ARM_REG_R3)
+            for register, value in zip(registers, witness(prior, sequence, fault)):
+                cpu.reg_write(register, value)
             entry, denial = linked["mw_board_start"] | 1, APP
         # An early refusal may install the SRAM vector table but must
         # never touch clocks, watchdog, power monitoring or flash, even
         # transiently. Check writes rather than just the final contents.
-        early = fault in ("inert", "history", "absent", "replay", "uid", "clock", "stock",
-                          "missing-boot", "active-owner")
+        early = fault in HANDOFF_FAULTS + WITNESS_FAULTS + (
+            "inert", "history", "absent", "replay", "uid", "clock", "stock", "missing-boot", "active-owner")
         transitions = []
 
         def startup_write(machine, access, address, width, value, context):
@@ -283,7 +355,14 @@ def replay(app, linked, build, image, loader=None):
         return after
 
     blank = b"\xff" * (END - STORE)
-    saved = trial(blank)
+    interruptions = HANDOFF_FAULTS if loader else HANDOFF_FAULTS + WITNESS_FAULTS
+
+    def authorized(before, command=PROVISION, generation=1):
+        for interruption in interruptions:
+            trial(before, command, generation, interruption)
+        return trial(before, command, generation)
+
+    saved = authorized(blank)
     faults = (*REFUSALS, "absent", "mismatch", "replay", "guard", "crystal", "pll", "switch")
     if loader:
         faults += ("missing-boot", "active-owner")
@@ -301,12 +380,13 @@ def replay(app, linked, build, image, loader=None):
         for history in (1 << 26, 0x0C000000, SOFTWARE):
             trial(blank, fault="inert", history=history)
         print(f"{build} guarded handoff: 63 reset histories and three inert placements refused")
-    saved = trial(saved, 3)
-    saved = trial(saved, 2, 2)
-    trial(saved, 4)
-    trial(saved[:2] + blank[2:], RECOVER_FIRST)
+    saved = authorized(saved, 3)
+    saved = authorized(saved, 2, 2)
+    authorized(saved, 4)
+    authorized(saved[:2] + blank[2:], RECOVER_FIRST)
     peak = profile.peaks["mw_board_start"]
     assert peak["level"] != "error", peak
     label = "guarded SRAM" if loader else "board address"
+    print(f"{build} {label} authority: {len(OPERATIONS) * len(interruptions)} interrupted or changed offers denied")
     print(f"{build} {label} replay: five commands, {len(faults)} faults, "
           f"{len(image)} B image, {linked['_ebss'] - RAM} B static, stack {peak}")

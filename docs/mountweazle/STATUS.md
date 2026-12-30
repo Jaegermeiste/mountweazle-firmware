@@ -390,6 +390,12 @@ The isolated SRAM control passed on V4.1. Both resets and full stock
 verification passed. Mixed reset flags remained intact. The clock
 check closed one shared prerequisite for both target tasks.
 
+2026-12-30 UTC · #67 and #68 · [One-use startup authorization](engineering/M1_BENCH_READINESS.md#one-use-authorization-across-a-supervised-reset).
+The private ARM board and SRAM replays completed all five approved
+operations and refused 65 and 25 changed or interrupted handoffs per
+profile respectively. Live authorization remains blocked by mixed reset
+history and the absence of a trusted physical supervisor.
+
 #### Remaining M1 subtasks and operator involvement
 
 These are engineering estimates of effort completed within each open
@@ -399,8 +405,8 @@ with the work, including any change in expected operator involvement.
 
 | Parent issue | Blocking Task | Estimate | Evidence and next decision | Cable changes | Power cycles | UAC prompts |
 |---|---|---:|---|---|---|---|
-| [#27](https://github.com/Jaegermeiste/mountweazle-firmware/issues/27) | [#67](https://github.com/Jaegermeiste/mountweazle-firmware/issues/67) · Qualify journal writes and retained crash archive on target | 84% | [Shared store rehearsal](engineering/M1_BENCH_READINESS.md#shared-journal-and-settings-rehearsal) passed. Review deployment and issuer, then qualify both pools and cold archive after approval. | Shared setup | **Likely** | 0 expected |
-| [#28](https://github.com/Jaegermeiste/mountweazle-firmware/issues/28) | [#68](https://github.com/Jaegermeiste/mountweazle-firmware/issues/68) · Qualify durable activation, rollback and interrupted settings recovery | 89% | [Interrupted rollback](engineering/M1_BENCH_READINESS.md#shared-journal-and-settings-rehearsal) passed in ARM emulation. Verify fresh authority, restart and both physical slots after approval. | Shared setup | **Likely** | 0 expected |
+| [#27](https://github.com/Jaegermeiste/mountweazle-firmware/issues/27) | [#67](https://github.com/Jaegermeiste/mountweazle-firmware/issues/67) · Qualify journal writes and retained crash archive on target | 85% | [Shared store rehearsal](engineering/M1_BENCH_READINESS.md#shared-journal-and-settings-rehearsal) passed. Review deployment and issuer, then qualify both pools and cold archive after approval. | Shared setup | **Likely** | 0 expected |
+| [#28](https://github.com/Jaegermeiste/mountweazle-firmware/issues/28) | [#68](https://github.com/Jaegermeiste/mountweazle-firmware/issues/68) · Qualify durable activation, rollback and interrupted settings recovery | 90% | [Interrupted rollback](engineering/M1_BENCH_READINESS.md#shared-journal-and-settings-rehearsal) passed in ARM emulation. Verify fresh authority, restart and both physical slots after approval. | Shared setup | **Likely** | 0 expected |
 | [#52](https://github.com/Jaegermeiste/mountweazle-firmware/issues/52) | [#69](https://github.com/Jaegermeiste/mountweazle-firmware/issues/69) · Check settings and recovery guide against the supported build | 80% | Draft walkthrough passed with host libraries. Check the supported build and obtain publication approval. | None | None | 0 |
 | [#11](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11) | [#70](https://github.com/Jaegermeiste/mountweazle-firmware/issues/70) · Reconcile the exit evidence and limitations | 85% | All 15 test IDs reconciled once each. Add durable results and guide revision. | None planned | None | 0 |
 | [#11](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11) | [#71](https://github.com/Jaegermeiste/mountweazle-firmware/issues/71) · Obtain owner exit decision | 0% | **Owner decision required** after the evidence review. | None | None | 0 |
@@ -408,7 +414,7 @@ with the work, including any change in expected operator involvement.
 Plan one shared bench setup for #27 and #28 where possible. Review
 the reset lead and USB path before reconnecting. The EP-0243 is retired.
 The number of power cycles depends on the approved recovery procedure.
-The clock session ended on verified stock. Review fresh authorization offline.
+The clock session ended on verified stock. Review reset-history accounting and the physical supervisor offline.
 
 For continuity, distribute the remaining 23 percentage points at that
 baseline evenly across its 24 subtasks. With 5 left, 100 − 23 × 5 / 24

@@ -108,8 +108,17 @@ static unsigned int start_clock(void)
 // Dedicated reset entry with an initialized thread stack, before any stock
 // peripheral startup. Only the replay harness calls this entry. A refusal
 // returns to the harness masked and must never fall through to USB.
-uint32_t mw_board_start(void);
-uint32_t mw_board_start(void)
+// Only the board-address replay has a supervisor entry ABI. R0-R3 come
+// from its independent reset observer, never from the retained mailbox.
+// The inert SRAM control has no physical issuer or new launch authority.
+#ifdef MW_SRAM_ONLY
+#define STARTUP_ARGS void
+#else
+#define STARTUP_ARGS uint32_t previous, uint32_t history, uint32_t current, uint32_t owners
+#endif
+
+uint32_t mw_board_start(STARTUP_ARGS);
+uint32_t mw_board_start(STARTUP_ARGS)
 {
     const volatile uint32_t            *uid = (const volatile uint32_t *)unique_id;
     const volatile struct board_permit *permit = &mw_board_permit;
@@ -125,6 +134,14 @@ uint32_t mw_board_start(void)
     *(volatile uint32_t *)mailbox = 0;
     cpu_sync();
 #ifndef MW_SRAM_ONLY
+    // Consume the token even if the prior boot was interrupted. Require
+    // two distinct consecutive observations and forbid counter wrap.
+    if (!previous || !current || current != previous + 1
+        || (history & reset_mask) != RCC_CSR_SFTRSTF || owners != quiet
+        || current != permit->offer.boot_id || current != permit->offer.plan.boot_id
+        || current != *(volatile uint32_t *)(mailbox + 2 * sizeof(uint32_t)))
+        return rejected;
+
     memcpy(_sdat, _ldat, _edat - _sdat);
 #endif
     memset(_sbss, 0, _ebss - _sbss);

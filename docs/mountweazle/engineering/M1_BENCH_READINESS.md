@@ -1293,6 +1293,85 @@ a recorded prior boot and a fresh authorized operation, including
 interruptions. Never turn an old token or mixed history into permission.
 Storage execution and flash writes remain separate decisions.
 
+### One-use authorization across a supervised reset
+
+2026-12-30 UTC · #67 under #27 and #68 under #28 · MW-SEC-01,
+MW-LOG-01/02, MW-CFG-01/02 and MW-TST-01. Offline ARM replay based
+on `2d31960`. Scope is the private supervisor and board entry. No
+firmware was installed and no device was accessed. See the
+[clock run](#live-reset-clock-to-144-mhz) and AT32F403A RM 2.06
+§4.3.10 for the observed reset history and flag definitions.
+
+**Trust boundary.** The [supervisor](../../../mountweazle/probes/journal-sram/emulate_authority.py)
+owns the boot sequence and an independent prior observation in the
+test process. Each scenario starts with a fictional device and a clean
+software reset. The supervisor accepts one exact operation, page,
+generation and candidate before creating the next CPU. It checks the
+prior store with [the independent page model](store_plan.py). Journal
+payloads are generated internally. Neither the boot number in the
+mailbox nor a UID proves that an operator approved anything.
+
+1. Keep the prior history intact. Both observations must show software
+   reset alone, with USB detached, DMA drained and Flux stopped. Refuse
+   an absent observer, competing approval, exhausted sequence or
+   incomplete evidence. Require a new consecutive boot of the same UID.
+2. Consume the opportunity on the first delivery attempt, including
+   missing approval or refusal. Compare all 55 pages and the exact
+   request before supplying a permit. Late approval cannot reopen that
+   boot. Power loss or loss of supervision requires inspection and a
+   separate decision. No automatic retry.
+3. At the [board entry](../../../mountweazle/probes/journal-sram/board_store.c),
+   R0–R3 carry the previous sequence, previous cause, current sequence
+   and owner bits. Take the retained token first, even on rejection.
+   Check the sequence against the permit, plan and retained request
+   before clock setup. The existing detached startup checks the live
+   reset flags, UID and hardware. Rust independently scans the store
+   and the controller checks its destination again before unlocking.
+
+**Limits.** Entry registers are independent of retained memory only
+when a trusted caller supplies them. The emulator models that caller.
+The design does not authenticate a debugger or implement a persistent
+counter on the board. The pinned SRAM template still has an empty
+permit and no physical issuer. Only the board-address link accepts
+the four supervisor arguments. Direct malformed offers in fault tests
+deliberately exercise the inner checks independently of the supervisor.
+
+**Replay results.** Run `python3 -B mountweazle/probes/journal-sram/test_authority.py`
+and the [full ARM replay](#offline-reproduction-and-limitations) with
+each build. Eight focused tests exercise both reset masks, every byte of
+a sample install request, eligibility, exact destination, competing offers
+and expiry. The missed-handoff test originally reproduced late approval
+after an empty delivery. The first delivery now also closes enrollment.
+
+| Per ARM profile | Board addresses | Guarded SRAM |
+|---|---:|---:|
+| Exact approvals completed | 5 | 5 |
+| Changed or interrupted approvals denied | 65 | 25 |
+| Existing fault cases | 30 | 28 |
+| Peak thread stack, bytes | 1,256 | 1,264 |
+
+For each command the supervisor tests owner loss, an already spent
+offer, another reset, changed store and a changed retained request.
+The board model adds eight register or plan controls per command,
+including a matching old permit and mailbox on a later boot, mixed
+prior flags `0x1C000000`, watchdog history and sequence wrap. The
+refusals consume the token, preserve the store and never start a
+watchdog, unlock or request a reset. The board link grew by 56 bytes
+to 99,952 production and 101,560 debug, with unchanged static SRAM
+and stack peaks. The 24,268-byte SRAM template retained its pinned
+digest in both builds. The changes add no code to stock firmware.
+
+**Remaining physical prerequisite.** The actual V4.1 flags from the
+clock run are ineligible. A second pin reset cannot establish a clean
+software reset. Before physical deployment define a separate, read-only
+inspection and reset-history accounting procedure. Preserve the full
+original cause and discard every pending request. Any future history
+acknowledgement needs its own review, interruption tests and explicit
+approval. Never convert a prior refusal into a grant. The live boot
+observer, source of protected sequence numbers and a reviewed way to
+deploy the issuer remain open. No physical write or reset is authorized
+by the replay.
+
 ### Proposed shared evidence run after separate approvals
 
 Keep drives and physical media out. Group readback and restart evidence
