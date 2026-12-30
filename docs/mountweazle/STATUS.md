@@ -1,6 +1,6 @@
 # Status and evidence ledger
 
-Updated 2026-12-29. Requirements Baseline 1.0 was approved 2026-12-10. The owner accepted the M0 software feasibility gate. M1 is in durable storage qualification. The GitHub M0 milestone is closed with all eight items complete. Thirteen open destination issues retain the outstanding qualification work. [Closeout and verification checklists](https://github.com/Jaegermeiste/mountweazle-firmware/issues/2#issuecomment-7712565279) User-reported stock flux reads on GW A/B remain preliminary.
+Updated 2026-12-30. Requirements Baseline 1.0 was approved 2026-12-10. The owner accepted the M0 software feasibility gate. M1 is in durable storage qualification. The GitHub M0 milestone is closed with all eight items complete. Thirteen open destination issues retain the outstanding qualification work. [Closeout and verification checklists](https://github.com/Jaegermeiste/mountweazle-firmware/issues/2#issuecomment-7712565279) User-reported stock flux reads on GW A/B remain preliminary.
 
 ## M0 — Baseline and feasibility
 
@@ -360,6 +360,12 @@ Production and debug executed detached startup and five bank 1 transaction
 types in emulation. Thirty refusal or failure cases passed per build.
 The default permit is empty. Both the linked size and the SRAM shadow
 conflict with the existing SRAM loader. Physical qualification stays open.
+
+2026-12-30 UTC · #67 and #68 · [Guarded SRAM maintenance replay](engineering/M1_BENCH_READINESS.md#guarded-maintenance-loader-in-arm-emulation).
+The separate 24,268 B image fits alongside all 55 simulated pages.
+Both ARM profiles passed five operations, 26 refusals and 48 loader
+checks each. Peak stack use was 1,264 B. The existing USB loader and
+stock startup remain unchanged. Target qualification stays open.
 
 #### Remaining M1 subtasks and operator involvement
 

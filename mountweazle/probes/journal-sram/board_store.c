@@ -24,7 +24,7 @@ _Static_assert(request + task_bytes <= nor_base && nor_base <= 0x20018000, "base
 _Static_assert(nor_base + store_pages * page_bytes <= 0x20028000, "detached stream scratch");
 
 // Deny by construction. Only the offline harness supplies the test fixture
-// in its private ROM mapping. Neither retained RAM nor USB can populate it.
+// before sealing the read-only image. Neither retained RAM nor USB can populate it.
 struct board_permit {
     uint32_t             uid[3];
     struct startup_offer offer;
@@ -113,7 +113,9 @@ uint32_t mw_board_start(void)
 {
     const volatile uint32_t            *uid = (const volatile uint32_t *)unique_id;
     const volatile struct board_permit *permit = &mw_board_permit;
+#ifndef MW_SRAM_ONLY
     const volatile uint32_t            *src = (const volatile uint32_t *)store_address;
+#endif
     uint32_t                           *shadow = (uint32_t *)nor_base;
 
     asm volatile ("cpsid i" ::: "memory");
@@ -122,9 +124,13 @@ uint32_t mw_board_start(void)
     *(volatile uint32_t *)request = *(volatile uint32_t *)mailbox;
     *(volatile uint32_t *)mailbox = 0;
     cpu_sync();
+#ifndef MW_SRAM_ONLY
     memcpy(_sdat, _ldat, _edat - _sdat);
+#endif
     memset(_sbss, 0, _ebss - _sbss);
+#ifndef MW_SRAM_ONLY
     journal_copy_window();
+#endif
 
     if (!*(volatile uint32_t *)request || !detached_reset()
         || *(volatile uint32_t *)identity != part_id
@@ -153,8 +159,10 @@ uint32_t mw_board_start(void)
         || BANK->sr || BANK->cr != FLASH_CR_LOCK)
         return rejected;
 
+#ifndef MW_SRAM_ONLY
     for (unsigned int i = 0; i < store_pages * page_bytes / sizeof(uint32_t); i++)
         shadow[i] = src[i];
+#endif
 
     return mw_store_maintain(shadow, mw_split_buffers, mw_log_storage, (void *)request);
 }

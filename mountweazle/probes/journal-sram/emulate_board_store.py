@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: MIT
-"""Offline board-address replay only. No debugger, file-backed NOR or loader."""
+"""Offline board-address replay only. No debugger or file-backed NOR."""
 import struct
 
 import unicorn as uc
 from unicorn import arm_const as arm
 
 import emulate_crc
+import emulate_sram_loader as sram
 from emulate_busy import (AHB, APB, BUSY, CFG, CLOCK_144, CRM, DONE, INTEN, MISC2, MONITOR, PROGRAM,
                           PENDING, PWC, RELOAD, RESET, STATUS, TICK, VTOR, WARNING, WDT)
 from emulate_maintenance import (AIRCR, INITIAL, JOURNAL, LOCK, PROVISION, RECOVERY,
@@ -40,27 +41,36 @@ def verify_board(app, linked, build):
     assert APP + len(image) <= STORE - PAGE and linked["_ebss"] <= TASK
     assert SHADOW + END - STORE <= linked["mw_split_buffers"]
     assert linked["mw_split_buffer_end"] <= RAM + 224 * 1024
+    replay(app, linked, build, image)
+
+
+def replay(app, linked, build, image, loader=None):
+    task = sram.TASK if loader else TASK
+    shadow = sram.SHADOW if loader else SHADOW
+    base = sram.BASE if loader else APP
+    elf = "maintenance.elf" if loader else "services.elf"
     top = linked["_thread_stacktop"]
     assert top - linked["_thread_stackbottom"] == THREAD_BYTES
-    profile = Profile(top, run("arm-none-eabi-nm", "-nC", "services.elf", cwd=app))
+    profile = Profile(top, run("arm-none-eabi-nm", "-nC", elf, cwd=app))
     permit = linked["mw_board_permit"]
-    assert APP <= permit <= APP + len(image) - (48 + PAGE)
-    assert image[permit - APP:permit - APP + 48 + PAGE] == bytes(48 + PAGE)
+    assert base <= permit <= base + len(image) - (48 + PAGE)
+    assert image[permit - base:permit - base + 48 + PAGE] == bytes(48 + PAGE)
 
     def trial(before, command=PROVISION, generation=1, fault=""):
         cpu = uc.Uc(uc.UC_ARCH_ARM, uc.UC_MODE_THUMB | uc.UC_MODE_MCLASS)
         cpu.ctl_set_cpu_model(arm.UC_CPU_ARM_CORTEX_M4)
-        cpu.mem_map(ROM, END - ROM)
-        cpu.mem_write(APP, image)
-        cpu.mem_write(STORE, before)
-        capacity = (96 if fault == "option" else 224) * 1024
+        capacity = (96 if fault == "option" and not loader else 224) * 1024
         cpu.mem_map(RAM, capacity, uc.UC_PROT_READ | uc.UC_PROT_WRITE)
         window = linked["_journal_start"]
-        cpu.mem_protect(RAM, 0x8000, uc.UC_PROT_ALL)
+        if not loader:
+            cpu.mem_map(ROM, END - ROM)
+            cpu.mem_write(APP, image)
+            cpu.mem_write(STORE, before)
+            cpu.mem_protect(RAM, 0x8000, uc.UC_PROT_ALL)
         # Execute relocation and zeroing on the CPU, including stale latch bytes.
         cpu.mem_write(RAM, b"\xa5" * capacity)
         for page in (SIZE, ID, VTOR, CRM, STATUS, PWC, INTEN, WDT):
-            cpu.mem_map(page & ~4095, 4096)
+            cpu.mem_map(page & ~4095, 4096, sram.RW if loader else uc.UC_PROT_ALL)
         if "mw_crc_model" in linked:
             emulate_crc.install(cpu)
 
@@ -86,16 +96,24 @@ def verify_board(app, linked, build):
                                  boot_id=boot if journal else None)
         target = STORE + slot * PAGE
         header = struct.pack("<3I", boot, 0 if journal else generation - 1, len(data))
-        cpu.mem_write(TASK, struct.pack("<2I", token, command) + header + data)
+        request = struct.pack("<2I", 0 if fault == "replay" else token, command) + header + data
         if fault == "mismatch":
-            put(TASK + 8, boot + 1)
-        if fault == "replay":
-            put(TASK, 0)
-        if fault != "absent":
-            address = STORE - PAGE if fault == "guard" else target
-            offer = DEVICE + struct.pack("<6I", command, boot, 7, address, slot, generation)
-            cpu.mem_write(permit, offer + header + data)
-        prefix = cpu.mem_read(ROM, STORE - ROM)
+            request = request[:8] + WORD.pack(boot + 1) + request[12:]
+        address = STORE - PAGE if fault == "guard" else target
+        offer = DEVICE + struct.pack("<6I", command, boot, 7, address, slot, generation) + header + data
+        if fault == "absent":
+            offer = bytes(len(offer))
+        if loader:
+            entry = loader.load(cpu, image, request.ljust(sram.REQUEST_BYTES, b"\0"),
+                                offer.ljust(sram.PERMIT_BYTES, b"\0"), before, slot)
+            denial = linked["request_denied"]
+        else:
+            cpu.mem_write(task, request)
+            cpu.mem_write(permit, offer)
+            prefix = cpu.mem_read(ROM, STORE - ROM)
+            cpu.reg_write(arm.UC_ARM_REG_SP, top)
+            cpu.reg_write(arm.UC_ARM_REG_LR, APP | 1)
+            entry, denial = linked["mw_board_start"] | 1, APP
         keys = launches = feeds = polls = 0
         armed = reset = expired = False
         clearing = False
@@ -200,15 +218,16 @@ def verify_board(app, linked, build):
 
         profile.begin()
         cpu.hook_add(uc.UC_HOOK_CODE, sample)
-        cpu.reg_write(arm.UC_ARM_REG_SP, top)
-        cpu.reg_write(arm.UC_ARM_REG_LR, APP | 1)
-        cpu.emu_start(linked["mw_board_start"] | 1, APP, count=5_000_000)
-        assert get(TASK) == 0 and cpu.reg_read(arm.UC_ARM_REG_PRIMASK)
+        cpu.emu_start(entry, denial, count=5_000_000)
+        assert get(task) == 0 and cpu.reg_read(arm.UC_ARM_REG_PRIMASK)
         profile.finish("mw_board_start")
         bottom = linked["_thread_stackbottom"]
         assert cpu.mem_read(bottom - GUARD_BYTES, GUARD_BYTES) == b"\xa5" * GUARD_BYTES
-        after = bytes(cpu.mem_read(STORE, END - STORE))
-        assert prefix == cpu.mem_read(ROM, STORE - ROM)
+        after = bytes(cpu.mem_read(shadow if loader else STORE, END - STORE))
+        if loader:
+            assert keys == launches == 0 and get(VTOR) == window
+        else:
+            assert prefix == cpu.mem_read(ROM, STORE - ROM)
         assert get(RESET) == (0x0C000000 if fault == "stock" else SOFTWARE)
         if fault in ("lost-owner", "erase", "sibling", "program"):
             assert expired and not reset and get(CTRL) == LOCK
@@ -219,19 +238,24 @@ def verify_board(app, linked, build):
             else:
                 assert keys == 2 and launches == int(fault == "erase") and feeds == 1
         elif fault:
-            assert cpu.reg_read(arm.UC_ARM_REG_PC) == APP and not (keys or launches or armed or reset or expired), fault
+            assert cpu.reg_read(arm.UC_ARM_REG_PC) == denial and not (keys or launches or armed or reset or expired), fault
             assert before == after
         else:
-            assert reset and not expired and keys == launches * 2 and feeds == launches + 1, (
-                command, keys, launches, feeds, expired, hex(cpu.reg_read(arm.UC_ARM_REG_PC)))
-            assert after == cpu.mem_read(SHADOW, END - STORE)
+            assert reset and not expired and armed
+            if loader:
+                assert feeds >= 3 and get(CTRL) == LOCK
+            else:
+                assert keys == launches * 2 and feeds == launches + 1, (
+                    command, keys, launches, feeds, expired, hex(cpu.reg_read(arm.UC_ARM_REG_PC)))
+                assert after == cpu.mem_read(shadow, END - STORE)
             assert after == before[:slot * PAGE] + expected + before[(slot + 1) * PAGE:]
         return after
 
     blank = b"\xff" * (END - STORE)
     saved = trial(blank)
-    faults = (*REFUSALS, "absent", "mismatch", "replay", "guard", "crystal", "pll", "switch",
-              "lost-owner", "erase", "sibling", "program")
+    faults = (*REFUSALS, "absent", "mismatch", "replay", "guard", "crystal", "pll", "switch")
+    if not loader:
+        faults += ("lost-owner", "erase", "sibling", "program")
     for fault in faults:
         trial(blank, fault=fault)
     saved = trial(saved, 3)
@@ -240,5 +264,6 @@ def verify_board(app, linked, build):
     trial(saved[:2] + blank[2:], RECOVER_FIRST)
     peak = profile.peaks["mw_board_start"]
     assert peak["level"] != "error", peak
-    print(f"{build} board address replay: five commands, {len(faults)} faults, "
+    label = "guarded SRAM" if loader else "board address"
+    print(f"{build} {label} replay: five commands, {len(faults)} faults, "
           f"{len(image)} B image, {linked['_ebss'] - RAM} B static, stack {peak}")

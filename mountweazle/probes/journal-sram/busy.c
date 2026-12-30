@@ -183,11 +183,17 @@ static WINDOW __attribute__((noreturn)) void await_watchdog(void)
 
 // Rust exclusively owns an SRAM snapshot in the board link. Its pointers
 // are never treated as bank addresses, even when page selection succeeds.
+#ifdef MW_SRAM_ONLY
+#define MW_TASK_ADDRESS 0x20009000
+#else
+#define MW_TASK_ADDRESS 0x20008000
+#endif
+
 enum geometry {
     page_bytes    = 2048,
 #ifdef MW_BOARD_REPLAY
     // Keep the mailbox and consumed request below the 96 KiB boundary.
-    mailbox       = 0x20008000,
+    mailbox       = MW_TASK_ADDRESS,
     nor_base      = mailbox + 3 * page_bytes,
     register_base = FLASH_BASE,
 #else
@@ -440,11 +446,14 @@ WINDOW unsigned int mw_maintenance_begin(uint32_t grant, uint32_t command,
 WINDOW void mw_maintenance_issue(volatile uint8_t *bytes,
                                  uint32_t length, uint32_t value)
 {
-    uint32_t           relative = (uint32_t)bytes - nor_base;
-    uint32_t           page = relative / page_bytes;
-    uint32_t           offset = relative % page_bytes;
-    uint32_t           erase = length == page_bytes;
-    uint32_t           ticks, last, outcome, status, index;
+    uint32_t relative = (uint32_t)bytes - nor_base;
+    uint32_t page = relative / page_bytes;
+    uint32_t offset = relative % page_bytes;
+    uint32_t erase = length == page_bytes;
+    uint32_t index;
+#ifndef MW_SRAM_ONLY
+    uint32_t           ticks, last, outcome, status;
+#endif
     volatile uint16_t *pair = (volatile uint16_t *)bytes;
     volatile uint8_t  *physical = bytes;
 
@@ -456,7 +465,7 @@ WINDOW void mw_maintenance_issue(volatile uint8_t *bytes,
         || BANK->cr != FLASH_CR_LOCK || BANK->sr)
         await_watchdog();
 
-#ifdef MW_BOARD_REPLAY
+#if defined(MW_BOARD_REPLAY) && !defined(MW_SRAM_ONLY)
     // Compute the controller address only after validating the shadow page.
     physical = (volatile uint8_t *)(bound_selector + offset);
     pair     = (volatile uint16_t *)physical;
@@ -474,6 +483,18 @@ WINDOW void mw_maintenance_issue(volatile uint8_t *bytes,
         next_offset = offset + pair_bytes;
     }
 
+#ifdef MW_SRAM_ONLY
+    // Never issue a key, mode change or physical store in this link.
+    // Only the admitted page of the synthetic SRAM image is mutable.
+    if (!maintenance_ready())
+        await_watchdog();
+    if (erase) {
+        for (index = 0; index < page_bytes; index++)
+            bytes[index] = 0xff;
+    } else {
+        *pair = (uint16_t)value;
+    }
+#else
     ticks      = stk_us(erase ? erase_us : program_us);
     // A grant cannot guarantee that the gates stayed off between pulses.
     if (!maintenance_ready())
@@ -514,6 +535,7 @@ WINDOW void mw_maintenance_issue(volatile uint8_t *bytes,
     if (outcome || status != FLASH_SR_EOP || BANK->cr != FLASH_CR_LOCK || BANK->sr)
         await_watchdog();
 
+#endif
     if (erase) {
         for (index = 0; index < page_bytes; index++)
             if (physical[index] != 0xff)
@@ -521,7 +543,7 @@ WINDOW void mw_maintenance_issue(volatile uint8_t *bytes,
     } else if (*pair != value) {
         await_watchdog();
     }
-#ifdef MW_BOARD_REPLAY
+#if defined(MW_BOARD_REPLAY) && !defined(MW_SRAM_ONLY)
     // Publish only verified bytes to the exclusively borrowed Rust slice.
     for (index = 0; index < length; index++)
         bytes[index] = physical[index];
@@ -535,7 +557,7 @@ WINDOW __attribute__((noreturn)) void mw_maintenance_exit(uint32_t verified)
 {
     if (verified && claimed && bound_page(admitted_page) && next_offset == page_bytes
         && BANK->cr == FLASH_CR_LOCK && !BANK->sr && maintenance_ready()) {
-#ifdef MW_BOARD_REPLAY
+#if defined(MW_BOARD_REPLAY) && !defined(MW_SRAM_ONLY)
         // Reconcile all pages, including untouched siblings, before success.
         const volatile uint32_t *snapshot = (const volatile uint32_t *)nor_base;
         const volatile uint32_t *storage  = (const volatile uint32_t *)store_address;

@@ -967,6 +967,81 @@ layout. Keep live trials blocked pending a separate deployment design,
 independent review and explicit approval. Neither physical timing,
 retained crash archival on the board nor persistence is signed off.
 
+### Guarded maintenance loader in ARM emulation
+
+2026-12-30 UTC · #67 under #27 and #68 under #28 · MW-SEC-01,
+MW-LOG-01/02, MW-CFG-01/02, MW-TST-01. Base `b407b05`, stock
+`e6396e9`, AT32F403ACCT7 on GW V4.1. **Offline only.** The experiment
+uses the same controller references as the [board replay](#detached-board-startup-and-bank-1-replay).
+The 29 pinned reference files passed local digest verification.
+
+The [dedicated entry](../../../mountweazle/probes/journal-sram/maintenance_sram.c)
+links the detached startup and Rust storage owner against an SRAM-only
+page implementation. It omits stock startup, USB, the physical store copy,
+controller unlock and erase/program sequences. The 55-page simulation
+replaces the stream buffer while detached. The 32 KiB running-firmware
+limit and the separate 96 KiB USB loader stay unchanged. Never overlay
+this layout on a running stock session.
+
+**Measured local layout.** Addresses are offsets from `0x20000000`,
+with exclusive ends. The [linker](../../../mountweazle/probes/journal-sram/maintenance_sram.ld)
+separates code and writable state on a Unicorn page boundary. Padding
+to that boundary explains the increase from the 23,400 B feasibility link.
+
+| Range | Bytes | Use |
+|---|---:|---|
+| 00000–00200 | 512 | Untouched prefix |
+| 00200–06000 | 24,064 | Vectors, code, constants, padding and fictional permit |
+| 06000–08C20 | 11,296 | 204 B initialized data, retained state, BSS and logger |
+| 08C20–09000 | 992 | Margin before mailbox |
+| 09000–0A800 | 6,144 | Request, consumed copy and unused tail |
+| 0A800–26000 | 112,640 | 55 simulated 2 KiB pages |
+| 26000–27000 | 4,096 | Inaccessible guard |
+| 27000–28000 | 4,096 | Stack |
+| 28000–30000 | 32,768 | Inaccessible gap |
+| 30000–33820 | 14,368 | Shared buffers |
+| 33820–38000 | 18,400 | Unused tail, writes forbidden |
+
+**Trust boundary.** The [loader](../../../mountweazle/probes/journal-sram/emulate_sram_loader.py)
+accepts a fresh emulated CPU with a 224 KiB SRAM mapping and no application
+flash mapping. It checks ELF segments, vector targets, stack, data, logger
+and buffer bounds. The digest binds the transfer to the separately built
+template within this run. It is neither an external signature nor a live
+allowlist. The template must contain an empty permit. Only the harness
+supplies the independent fictional offer in that field before sealing.
+The retained mailbox cannot provide that authority.
+
+Every byte of SRAM, including untouched gaps, must match the planned
+transfer before release. The loader checks PC, SP and interrupt masking.
+The reset entry installs its own vector base. Controller registers are
+read-only. The emulator limits execution to code and checks writes against
+the state, token, request copy, independently selected page, stack and
+buffer boundaries. The guard and access hooks are emulator protections.
+A denial stops separately from an unexpected vector or watchdog wait.
+Every operation starts with a fresh CPU. The harness carries only the
+synthetic store forward and verifies all 112,640 bytes after each attempt.
+
+**Measured in each local production and debug run.** Both links produced
+the same 24,268 B transfer, with the first 35,872 B of SRAM occupied or
+reserved before the mailbox gap. The observed thread peak was 1,264 of
+4,096 B through settings validation, 8 B above the bank-address replay.
+The 48 negative checks cover malformed transfers, stale state, corrupted
+readback, permissions, invalid slots, unsafe writes and execution outside
+code. Installation, replacement, interrupted first-install recovery and
+both journal appends passed along with 26 refusal cases. No controller
+keys or launches were observed. The separate board replay retains the
+four physical-controller fault cases. Reproduce with both
+[full ARM builds](#reproduce-offline). Each job logs the image digest,
+case counts and stack chain.
+
+**Still open.** This does not test real probe transfer, hardware handoff,
+interrupt nesting, physical watchdog latency, flash timing, power loss or
+persistence. The 96 KiB-only memory configuration is rejected before
+transfer. An invalid option register is also tested independently on the
+full emulated mapping. Review the authority source, reset and recovery
+procedure and a separately bounded deployment plan before requesting any
+bench action. No device loader or hardware authorization is added here.
+
 ### Proposed shared evidence run after separate approvals
 
 Keep drives and physical media out. Group readback and restart evidence
