@@ -1336,7 +1336,7 @@ permit and no physical issuer. Only the board-address link accepts
 the four supervisor arguments. Direct malformed offers in fault tests
 deliberately exercise the inner checks independently of the supervisor.
 
-**Replay results.** Run `python3 -B mountweazle/probes/journal-sram/test_authority.py`
+**Original replay at `da3f962`.** Run `python3 -B mountweazle/probes/journal-sram/test_authority.py`
 and the [full ARM replay](#offline-reproduction-and-limitations) with
 each build. Eight focused tests exercise both reset masks, every byte of
 a sample install request, eligibility, exact destination, competing offers
@@ -1371,6 +1371,56 @@ approval. Never convert a prior refusal into a grant. The live boot
 observer, source of protected sequence numbers and a reviewed way to
 deploy the issuer remain open. No physical write or reset is authorized
 by the replay.
+
+### Reset accounting and interrupted authorization
+
+**#67 and #68 · MW-SEC-01 · private emulation only.** The
+[supervisor](../../../mountweazle/probes/journal-sram/emulate_authority.py)
+keeps the complete reset register for each valid observation, including
+unrelated bits. Sticky flags record causes since the last acknowledgement.
+They cannot establish the order or number of resets. Only the independent
+observer supplies the sequence. Losing that observer ends the session.
+
+1. On each observed reset, revoke the outstanding permission before
+   checking the evidence. Require the same device, consecutive sequence,
+   quiet owners and a complete 55-page snapshot. Stop on gaps, wrap,
+   incomplete reads or disagreement. Preserve the originals privately.
+2. Compare the entire store against the last observation and, only if
+   permission was delivered, the independently planned result. An
+   unchanged store spends the opportunity. An exact result records
+   completion once. Neither outcome initiates a retry.
+3. Any other difference blocks the session. Preserve both images for
+   independent review. For an interrupted first install, a new supervisor
+   can consider a separate recovery request only for a compatible prefix
+   and an erased spare. Keep the damaged source intact.
+4. Confirm the latest observation with a second, matching read. Require
+   a separate software-only boot before considering a new decision, then
+   the next software-only boot for delivery. A stale mailbox consumes
+   the new opportunity even when the payload is identical.
+
+**Reproduction.** Run the authorization tests and both ARM profiles
+as above. The host tests cover all 64 reset masks and all 1,023 interior
+halfword cuts in the first settings page. They reject a wrong prefix,
+a used spare, sibling changes and late approval. The ARM scenarios start
+with synthetic mixed flags `0x1C000000`, model a watchdog interruption
+before delivery, then compare a stale request with a fresh decision
+for each command. The next observation after the ARM reset request
+uses the resulting store and a synthetic reset cause.
+
+**Results.** All 17 host tests passed. In production and debug, both
+ARM replays completed all five fresh approvals. Per profile, the
+board-address replay denied 70 changed or interrupted handoffs and
+the guarded SRAM replay denied 30. Both totals include the five
+expired requests. Stack and IRQ reports matched the previous runs
+byte for byte. The guarded image retained its 24,268-byte length and
+pinned digest. All 51 loader rejection checks passed in each profile.
+
+**Deployment boundary.** The second read and clean resets are supplied
+by the test driver. This in-memory record cannot establish physical boot
+continuity or survive supervisor loss. No code acknowledges hardware
+flags. Before a live trial, review the protected observer, interruption
+points around any proposed acknowledgement and independent recovery.
+The earlier mixed V4.1 evidence remains ineligible.
 
 ### Proposed shared evidence run after separate approvals
 

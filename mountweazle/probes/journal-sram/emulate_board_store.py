@@ -6,7 +6,7 @@ import struct
 import unicorn as uc
 from unicorn import arm_const as arm
 
-from emulate_authority import Approval, Boot, Owner
+from emulate_authority import Approval, Boot, Owner, Recovery
 
 import emulate_crc
 import emulate_sram_loader as sram
@@ -38,7 +38,8 @@ REFUSALS = {
 }
 
 
-HANDOFF_FAULTS = ("owner-lost", "offer-spent", "reset-again", "store-changed", "retained-edit")
+HANDOFF_FAULTS = ("owner-lost", "offer-spent", "reset-again", "store-changed", "retained-edit",
+                  "expired-request")
 
 
 WITNESS_FAULTS = ("unwitnessed", "retained-both", "mixed-prior", "watchdog-prior",
@@ -78,6 +79,22 @@ def supervised(owner, current, request, fault):
     return request, permit
 
 
+def interrupted(prior, approval):
+    """Synthetic independent reads and resets, with a cut before delivery."""
+    mixed = replace(prior, sequence=prior.sequence - 3, history=0x1c000000)
+    supervisor = Recovery(mixed)
+    supervisor.review(replace(mixed))
+    supervisor.observe_clean_boot(replace(prior, sequence=prior.sequence - 2))
+    supervisor.approve(approval)
+    watchdog = replace(prior, sequence=prior.sequence - 1, history=1 << 29)
+    outcome = supervisor.inspect(watchdog)
+    assert outcome == "unchanged"
+    supervisor.review(replace(watchdog))
+    supervisor.observe_clean_boot(prior)
+    assert tuple(b.history for b in supervisor.observations) == (mixed.history, SOFTWARE, watchdog.history, SOFTWARE)
+    return supervisor
+
+
 def verify_board(app, linked, build):
     run("arm-none-eabi-objcopy", "-O", "binary", "services.elf", "board.bin", cwd=app)
     image = (app / "board.bin").read_bytes()
@@ -115,8 +132,9 @@ def replay(app, linked, build, image, loader=None):
                                  boot_id=boot if journal else None)
         owner = None
         if not fault or fault in HANDOFF_FAULTS:
-            owner = Owner(prior)
-            result = owner.approve(Approval(operation, slot, generation, data))
+            approval = Approval(operation, slot, generation, data)
+            owner = interrupted(prior, approval) if not fault or fault == "expired-request" else Owner(prior)
+            result = owner.approve(approval)
             assert result == expected
 
         # Only the supervisor survives the transition. Construct a new CPU
@@ -164,7 +182,14 @@ def replay(app, linked, build, image, loader=None):
             # deliberately inject malformed offers to test the ARM gate itself.
             observed = before if loader else bytes(cpu.mem_read(STORE, END - STORE))
             current = Boot(sequence, get(RESET), bytes(cpu.mem_read(UID, 12)), 7, observed)
-            request, issued = supervised(owner, current, request, fault)
+            if isinstance(owner, Recovery):
+                if fault == "expired-request":
+                    request = request[:8] + WORD.pack(boot - 2) + request[12:]
+                issued = owner.consume(current, request)
+                if fault:
+                    assert not issued
+            else:
+                request, issued = supervised(owner, current, request, fault)
             if not fault:
                 assert issued == offer
             offer = issued.ljust(sram.PERMIT_BYTES, b"\0")
@@ -352,6 +377,9 @@ def replay(app, linked, build, image, loader=None):
                     command, keys, launches, feeds, expired, hex(cpu.reg_read(arm.UC_ARM_REG_PC)))
                 assert after == cpu.mem_read(shadow, END - STORE)
             assert after == before[:slot * PAGE] + expected + before[(slot + 1) * PAGE:]
+            # Model the next independent observation after the ARM reset request.
+            outcome = owner.inspect(replace(current, sequence=boot + 1, store=after))
+            assert outcome == "completed"
         return after
 
     blank = b"\xff" * (END - STORE)

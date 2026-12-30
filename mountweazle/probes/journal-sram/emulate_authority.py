@@ -26,14 +26,16 @@ class Boot:
     owners: int
     store: bytes
 
-    def eligible(self):
+    def complete(self):
         return (type(self.sequence) is int and 0 < self.sequence <= 0xffffffff
                 and type(self.history) is int and 0 <= self.history <= 0xffffffff
-                and self.history & CAUSES == SOFTWARE
                 and type(self.uid) is bytes and len(self.uid) == 12
                 and self.uid[11] == 7 and (self.uid[9] >> 4) & 7 == 2
                 and type(self.owners) is int and self.owners == QUIET
                 and type(self.store) is bytes and len(self.store) == 55 * PAGE)
+
+    def eligible(self):
+        return self.complete() and self.history & CAUSES == SOFTWARE
 
 
 @dataclass(frozen=True)
@@ -97,4 +99,85 @@ class Owner:
                 or current.uid != prior.uid or current.store != prior.store
                 or type(mailbox) is not bytes or mailbox != request):
             return b""
+        return permit
+
+
+class Recovery:
+    """Independent, in-memory inspection log. No persisted permissions or flag writes.
+
+    The supervisor supplies every boot observation, including interruptions.
+    Loss of this log requires independent inspection outside the model.
+    """
+
+    def __init__(self, first):
+        if type(first) is not Boot or not first.complete():
+            raise ValueError("incomplete initial evidence")
+        self._log = [first]
+        self._state = "inspect"
+        self._owner = self._expected = None
+
+    @property
+    def observations(self):
+        return tuple(self._log)
+
+    def _transition(self, state):
+        self._state = state
+        self._owner = self._expected = None
+
+    def inspect(self, observed):
+        """Retire authority first, even when the new evidence is unusable."""
+        prior = self._log[-1]
+        expected = self._expected if self._state == "delivered" else None
+        blocked = self._state == "blocked"
+        self._transition("blocked")
+        if type(observed) is not Boot or not observed.complete():
+            raise ValueError("missing reset evidence")
+        self._log.append(observed)
+        if blocked or observed.uid != prior.uid or observed.sequence != prior.sequence + 1:
+            raise ValueError("lost boot continuity")
+        if observed.store != prior.store and observed.store != expected:
+            raise ValueError("unaccounted storage change")
+        self._transition("inspect")
+        return "unchanged" if observed.store == prior.store else "completed"
+
+    def review(self, confirmed):
+        """A separate full read of the latest boot can close inspection only."""
+        if (self._state != "inspect" or type(confirmed) is not Boot
+                or not confirmed.complete() or confirmed != self._log[-1]):
+            self._transition("blocked")
+            raise ValueError("inspection could not be confirmed")
+        self._transition("reviewed")
+
+    def observe_clean_boot(self, observed):
+        # Never derive a clean reset by masking the original cause.
+        reviewed = self._state == "reviewed"
+        self.inspect(observed)
+        if not reviewed or not observed.eligible():
+            raise ValueError("new inspection required")
+        self._transition("ready")
+
+    def approve(self, approval):
+        if self._state != "ready":
+            if self._state in ("pending", "reviewed"):
+                self._transition("inspect")
+            raise ValueError("no reviewed clean boot")
+        self._transition("inspect")
+        owner = Owner(self._log[-1])
+        page = owner.approve(approval)
+        store = self._log[-1].store
+        offset = approval.page * PAGE
+        self._transition("pending")
+        self._expected = store[:offset] + page + store[offset + PAGE:]
+        self._owner = owner
+        return page
+
+    def consume(self, current, mailbox):
+        owner, expected = self._owner, self._expected
+        self.inspect(current)
+        if owner is None:
+            return b""
+        permit = owner.consume(current, mailbox)
+        if permit:
+            self._transition("delivered")
+            self._expected = expected
         return permit

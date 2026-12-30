@@ -396,6 +396,12 @@ operations and refused 65 and 25 changed or interrupted handoffs per
 profile respectively. Live authorization remains blocked by mixed reset
 history and the absence of a trusted physical supervisor.
 
+2026-12-30 UTC · #67 and #68 · [Interrupted authorization](engineering/M1_BENCH_READINESS.md#reset-accounting-and-interrupted-authorization).
+The offline supervisor records raw reset history and revokes prior
+approval on every reset. Host checks covered 64 cause masks and 1,023
+first-install cuts. Physical reset accounting and durable results remain
+open. The estimates below still reflect those hardware dependencies.
+
 #### Remaining M1 subtasks and operator involvement
 
 These are engineering estimates of effort completed within each open
@@ -414,7 +420,7 @@ with the work, including any change in expected operator involvement.
 Plan one shared bench setup for #27 and #28 where possible. Review
 the reset lead and USB path before reconnecting. The EP-0243 is retired.
 The number of power cycles depends on the approved recovery procedure.
-The clock session ended on verified stock. Review reset-history accounting and the physical supervisor offline.
+The clock session ended on verified stock. Next review the physical boot observer and protected sequence source offline.
 
 For continuity, distribute the remaining 23 percentage points at that
 baseline evenly across its 24 subtasks. With 5 left, 100 − 23 × 5 / 24
