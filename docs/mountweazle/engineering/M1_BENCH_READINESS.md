@@ -2144,6 +2144,46 @@ pair. Routine journal writes, batching, priority, drop counters, retained
 crash retirement and cold recovery still need physical evidence. No
 further operation, power interruption or cold restart was performed.
 
+### Physical settings replacement, routine append and rollback
+
+2026-12-30 UTC · #27/#67 and #28/#68 · MW-LOG-01/02, MW-CFG-01/02 ·
+`d5fad10`. The V4.1 stayed externally powered after 912. The direct
+Treedix and four signal leads remained connected. GW USB data and
+drives stayed disconnected. No wiring change, UAC prompt or supply
+interruption was required.
+
+Each operation had separate conditional approval. Before each release
+the host verified the preceding evidence, board identity, reset catch,
+0x1C000000 history, full bank, template, candidate and destination.
+An independent reconstruction matched the halted proposal. Each
+session then repeated the bank check, verified SRAM placement and
+issued one page operation. After each software reset the controller
+was locked and both 256 KiB reads matched the predicted bank. Stock
+resumed with an advancing tick and matching bank before the host
+closed the debugger session. The next session depended on that result.
+
+| Operation | Page and record | Erase ticks at 18 MHz | Halfwords programmed | Bytes changed | Session |
+|---|---|---:|---:|---:|---:|
+| 913 | 1 · schema 2 UFI fixture, generation 2 | 382,424 | 123 | 245 | 540.78 s |
+| 914 | 12 · synthetic BotReset, generation 1 | 332,473 | 18 | 36 | 540.93 s |
+| 915 | 0 · original schema 1 SCSI fixture, generation 3 | 282,512 | 92 | 5 | 540.24 s |
+
+Maximum observed halfword interval in each run was 157 ticks (8.722 µs).
+No bytes changed outside the selected page. The routine event used
+kind 0x002, boot 914, sequence 1 and uptime 0. It was a test input.
+Operation 915 erased and reprogrammed the older slot. Its 165-byte
+payload matched 911 exactly. Only the generation byte at offset 8
+and the CRC bytes at offsets 2042–2045 differed from 914. Page 1 and
+both journal records remained intact. Independent decoding confirmed
+all four checksums and commit markers.
+
+Keep the pristine pair separately. Future comparisons must reconstruct
+the ordered 911–915 decisions and use the accepted 915 after pair.
+These warm checks establish storage and rollback of the payload.
+Stock firmware does not exercise MountWeazle settings activation.
+Cold recovery, interrupted updates, logging policy and retained crash
+retirement still need evidence. No further operation was authorized.
+
 ### Proposed shared evidence run after separate approvals
 
 Keep drives and physical media out. Group readback and restart evidence

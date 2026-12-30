@@ -1,9 +1,9 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-30 · #52 #69 Reviewed the first private V4.1 critical journal append and warm readback. No supported settings, user recovery steps or guide changes.",
+  "review": "2026-12-30 · #52 #69 Reviewed the private V4.1 settings replacement, routine journal append and rollback evidence. No supported settings, user recovery steps or guide changes.",
   "reviewed": {
     "artwork": "bda08df1d435747f2b2635a0729b49d41055b45b0c28782e94e590afa62bd848",
-    "engineering": "0fc356b63c31fc38f6730a584f28edc4e5529c2e265d7746957904d5b03a33e0",
+    "engineering": "366e749af208e0d1168ad8d127430365f37eecff377ec8c1e690b2550e1ff6fc",
     "firmware": "00027d81ba7e5e999d5ed32f9324091c158b89c2d78c352b17cf6d651b8edc0d",
     "project and support": "8e24b53c2d5697062bad4a3f904adc2f568e03baed5efad50798df6e45d7c149",
     "tools and delivery": "4da1ee60e04b3d97190da534d526a66b81dd68635d927210a427fc80a2d4a466",
