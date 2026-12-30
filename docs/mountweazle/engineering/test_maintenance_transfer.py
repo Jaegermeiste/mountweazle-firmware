@@ -1,0 +1,283 @@
+# SPDX-License-Identifier: MIT
+"""Offline packet-level Treedix model. Never discover USB devices."""
+from hashlib import sha256
+import struct
+import unittest
+from unittest.mock import patch
+
+import maintenance_transfer as transfer
+
+WORD = struct.Struct("<I")
+RAM = 0x20000000
+FLASH = 0x08000000
+UID = bytes.fromhex("010203040506070809200007")
+STOCK = struct.pack("<II", 0x20000630, 0x080009D1).ljust(262144, b"\xff")
+IMAGE = struct.pack("<128I", 0x20028000, 0x20000E61, *([0x20000B29] * 126)).ljust(24268, b"\0")
+BASELINE = transfer.Baseline(UID, STOCK)
+
+
+class Probe:
+    def __init__(self, fault=""):
+        self.fault = fault
+        self.ram = bytearray(b"\xA5" * 229376)
+        self.ram[:4] = bytes(4)
+        self.flash = bytearray(STOCK)
+        self.regs = {
+            0xE0042000: 0x70050242, 0xE000ED00: 0x410FC241, 0xE0042004: 0,
+            0x4002200C: 0, 0x40022010: 128, 0x4002201C: 0x03FFFFFC, 0x40022020: 0xFFFFFFFF,
+            0x1FFFF7E0: 256, 0x1FFFF810: 510, 0xE000EDF0: 0x10000, 0xE000EDFC: 0,
+            0xE000ED08: 0x08004000, 0x40021004: 0xA869E40A, 0xE000E018: 100,
+            0x40021014: 1, 0x40021018: 0, 0x4002101C: 0, 0xE000E010: 0,
+        }
+        for offset in (0, 4, 8):
+            self.regs[0xE000E100 + offset] = self.regs[0xE000E200 + offset] = 0
+        self.csw, self.tar, self.select = 0x23000040, 0, 0
+        self.power = False
+        self.pulses = self.resumes = self.written = self.reports = 0
+        self.last_write_reset = 0
+        self.pin = 128
+
+    def _pin(self, data):
+        level, mask, wait = struct.unpack_from("<BBI", data)
+        assert mask == 128 and wait == 10000
+        if level and not self.pin:
+            self.pulses += 1
+            assert self.regs[0xE000EDFC] == 1
+            self.regs[0xE000EDF0] = 0x02030003
+            if self.fault == "miss" or (self.fault == "late" and self.pulses == 2):
+                self.regs[0xE000EDF0] = 0x02010001
+            if self.fault == "dma":
+                self.regs[0x40021014] = 1
+            else:
+                self.regs[0x40021014] = 0x14
+            if self.fault == "changed" and self.pulses == 2:
+                self.flash[-1] ^= 1
+        self.pin = level
+        return bytes([128 if self.fault == "pin" else level])
+
+    def _debug(self, address, value):
+        if address == 0xE000EDF0:
+            assert value in (0xA05F0003, 0xA05F0001, 0xA05F0000)
+            if value == 0xA05F0001:
+                assert self.pulses > self.last_write_reset and self.regs[0xE000EDFC] == 0
+                self.resumes += 1
+            self.regs[address] = 0x10000 | (value & 3) | ((value & 2) << 16)
+        elif address == 0xE000EDFC:
+            assert value in (0, 1)
+            self.regs[address] = value
+        elif address == 0xE000EDF4:
+            self.regs[0xE000EDF8] = {15: 0x080009D0, 17: 0x20000630}[value]
+            if self.fault == "vector":
+                self.regs[0xE000EDF8] ^= 8
+        else:
+            raise AssertionError(f"unexpected single write {address:#x}")
+
+    def _single(self, data):
+        assert data[:2] == b"\x00\x01"
+        request = data[2]
+        word = WORD.unpack_from(data, 3)[0]
+        result = 0
+        if request == 2:
+            result = 0x2BA01477
+        elif request == 6:
+            result = 0xF0000040 if self.power else 0x40
+        elif request == 4:
+            self.power = bool(word)
+        elif request == 8:
+            self.select = word
+        elif request == 1:
+            self.csw = word
+        elif request == 3:
+            result = self.csw
+        elif request == 5:
+            self.tar = word
+        elif request == 7:
+            result = self.tar
+            if self.fault == "tar" and self.tar == RAM + 512:
+                result ^= 4
+        elif request == 13:
+            self._debug(self.tar, word)
+        elif request == 15:
+            if self.select == 240:
+                result = 0x24770011
+            elif self.tar == RAM:
+                result = WORD.unpack_from(self.ram)[0]
+            else:
+                result = self.regs[self.tar]
+                if self.tar == 0xE000EDF0:
+                    self.regs[self.tar] &= ~0x02000000
+                if self.tar == 0xE000E018:
+                    self.regs[self.tar] += 1
+        else:
+            raise AssertionError(request)
+        return b"\x01\x01" + WORD.pack(result)
+
+    def _block(self, data):
+        index, count, request = struct.unpack_from("<BHB", data)
+        size = count * 4
+        start = self.tar
+        assert index == 0 and self.csw == 0x23000052 and 0 < count <= 15
+        assert start % 1024 + size <= 1024
+        self.tar += size
+        result = b""
+        if request == 13:
+            assert count <= 14 and self.regs[0xE000EDF0] == 0x30003
+            assert self.pin and self.pulses and self.regs[0xE000EDFC] == 1
+            offset = start - RAM
+            assert 512 <= offset < offset + size <= 24780 or 36864 <= offset < offset + size <= 155648
+            self.last_write_reset = self.pulses
+            self.ram[offset:offset + size] = data[4:4 + size]
+            self.written += size
+            if self.written == 56:
+                if self.fault == "timeout":
+                    raise TimeoutError("partial transfer")
+                if self.fault == "short":
+                    return bytes([count - 1, 0, 1])
+                if self.fault == "halt":
+                    self.regs[0xE000EDF0] |= 1 << 25
+                if self.fault == "adjacent":
+                    self.ram[511] ^= 1
+                if self.fault == "corrupt":
+                    self.ram[512] ^= 1
+        elif request == 15:
+            if start == 0x1FFFF7E8:
+                result = UID
+            elif FLASH <= start < FLASH + len(self.flash):
+                result = self.flash[start - FLASH:start - FLASH + size]
+            else:
+                assert RAM <= start < RAM + len(self.ram)
+                result = self.ram[start - RAM:start - RAM + size]
+            assert len(result) == size
+        else:
+            raise AssertionError(request)
+        return bytes([count, 0, 1]) + result
+
+    def exchange(self, report):
+        self.reports += 1
+        assert len(report) == 65 and not report[0]
+        code, data = report[1], report[2:]
+        if code == 0:
+            item = {2: b"DAPLink CMSIS-DAP", 9: b"0259", 255: b"@"}[data[0]]
+            answer = bytes([len(item)]) + item
+        elif code == 2:
+            answer = b"\1"
+        elif code == 5:
+            answer = self._single(data)
+        elif code == 6:
+            answer = self._block(data)
+        elif code == 16:
+            answer = self._pin(data)
+        else:
+            assert code in (3, 4, 17, 18, 19)
+            answer = b"\0"
+        return (report[:2] + answer).ljust(65, b"\0")
+
+
+class TransferTests(unittest.TestCase):
+    def setUp(self):
+        delay = patch.object(transfer, "sleep")
+        delay.start()
+        self.addCleanup(delay.stop)
+        # CI uses a zero-filled, non-executable surrogate with the same vectors.
+        digest = patch.object(transfer, "IMAGE_DIGEST", sha256(IMAGE).hexdigest())
+        digest.start()
+        self.addCleanup(digest.stop)
+
+    def test_complete(self):
+        probe = Probe()
+        session = transfer.Session(probe.exchange)
+        session.transfer(BASELINE, IMAGE)
+        self.assertEqual(session.stage, "stock verified")
+        self.assertEqual((probe.pulses, probe.resumes), (2, 1))
+        self.assertEqual(probe.written, 24268 + 6144 + 112640)
+        self.assertEqual(probe.ram[512:24780], IMAGE)
+        self.assertEqual(probe.ram[36864:43008], bytes(6144))
+        self.assertEqual(probe.ram[43008:155648], b"\xff" * 112640)
+        self.assertEqual(probe.ram[155648:], b"\xa5" * 73728)
+        self.assertEqual(probe.flash, STOCK)
+        self.assertFalse(probe.power)
+
+    def test_invalid_image_never_contacts_probe(self):
+        probe = Probe()
+        for offset in (0, 4, 508, 1024, 0x4804, len(IMAGE) - 1):
+            corrupt = bytearray(IMAGE)
+            corrupt[offset] ^= 1
+            with self.assertRaises(transfer.RecoveryError):
+                transfer.Session(probe.exchange).transfer(BASELINE, bytes(corrupt))
+        for invalid in (b"", IMAGE[:-4], IMAGE + bytes(4)):
+            with self.assertRaises(transfer.RecoveryError):
+                transfer.Session(probe.exchange).transfer(BASELINE, invalid)
+        self.assertEqual(probe.reports, 0)
+
+    def test_stock_required(self):
+        for address in transfer.IDENTITY.keys() | {0x1FFFF7E0, 0x1FFFF810, 0xE000EDFC, 0xE000ED08}:
+            with self.subTest(address=address):
+                probe = Probe()
+                probe.regs[address] ^= 1
+                with self.assertRaises(transfer.RecoveryError):
+                    transfer.Session(probe.exchange).transfer(BASELINE, IMAGE)
+                self.assertEqual((probe.pulses, probe.written), (0, 0))
+        probe = Probe()
+        probe.flash[-1] ^= 1
+        with self.assertRaises(transfer.RecoveryError):
+            transfer.Session(probe.exchange).transfer(BASELINE, IMAGE)
+        self.assertEqual(probe.pulses, 0)
+
+    def test_broken_reports(self):
+        for reply in (b"", bytes(64), bytes(66), bytes([0, 5]) + bytes(63)):
+            with self.assertRaises(transfer.RecoveryError):
+                transfer.Session(lambda report: reply).transfer(BASELINE, IMAGE)
+
+    def test_faults_stop_without_unsafe_resume(self):
+        for fault in ("pin", "miss", "dma", "vector", "tar", "halt", "short", "timeout", "late", "changed"):
+            with self.subTest(fault=fault):
+                probe = Probe(fault)
+                session = transfer.Session(probe.exchange)
+                with self.assertRaises((transfer.RecoveryError, TimeoutError)):
+                    session.transfer(BASELINE, IMAGE)
+                self.assertEqual(probe.resumes, 0)
+                self.assertEqual(probe.pin, 128)
+                if fault in ("pin", "miss", "dma", "vector", "tar"):
+                    self.assertEqual(probe.written, 0)
+                if fault in ("short", "timeout", "halt"):
+                    self.assertEqual(probe.written, 56)
+                count = probe.reports
+                with self.assertRaises(transfer.RecoveryError):
+                    session.recover(BASELINE)
+                self.assertEqual(probe.reports, count)
+
+    def test_completed_mismatch_recovers_but_fails(self):
+        for fault in ("corrupt", "adjacent"):
+            probe = Probe(fault)
+            with self.assertRaisesRegex(transfer.RecoveryError, "readback mismatch"):
+                transfer.Session(probe.exchange).transfer(BASELINE, IMAGE)
+            self.assertEqual((probe.pulses, probe.resumes), (2, 1))
+
+    def test_expired_session(self):
+        probe = Probe()
+        session = transfer.Session(probe.exchange)
+        with patch.object(transfer, "monotonic", return_value=float("inf")):
+            with self.assertRaisesRegex(transfer.RecoveryError, "deadline"):
+                session.transfer(BASELINE, IMAGE)
+        self.assertEqual(probe.reports, 0)
+
+    def test_uid_mismatch(self):
+        probe = Probe()
+        other = transfer.Baseline(b"\xff" + UID[1:], STOCK)
+        with self.assertRaises(transfer.RecoveryError):
+            transfer.Session(probe.exchange).transfer(other, IMAGE)
+        self.assertEqual((probe.pulses, probe.written), (0, 0))
+
+    def test_separate_recovery(self):
+        probe = Probe("timeout")
+        with self.assertRaises(TimeoutError):
+            transfer.Session(probe.exchange).transfer(BASELINE, IMAGE)
+        probe.power = False
+        session = transfer.Session(probe.exchange)
+        session.recover(BASELINE)
+        self.assertEqual((probe.pulses, probe.resumes, probe.written), (2, 1, 56))
+        self.assertEqual(session.stage, "stock verified")
+
+
+if __name__ == "__main__":
+    unittest.main()

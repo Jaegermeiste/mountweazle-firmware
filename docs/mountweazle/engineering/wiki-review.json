@@ -1,12 +1,12 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-30 · #52 Guarded maintenance loader for ARM emulation only. No supported hardware operation, user setting, download or wiki instruction changed.",
+  "review": "2026-12-30 · #52 Private SWD placement and stock recovery tooling, model tests and optional inert ARM template export. No supported end-user procedure or stock firmware change. Live bench validation remains open.",
   "reviewed": {
     "artwork": "bda08df1d435747f2b2635a0729b49d41055b45b0c28782e94e590afa62bd848",
-    "engineering": "55e627fee9a48a498cd4ed4a4d834701f400cb4399b8928cb60653033e01530b",
+    "engineering": "5d2d21c2932f764f82319805d5085dee11f63710d1adc92c3434ad43ade1eaf3",
     "firmware": "00027d81ba7e5e999d5ed32f9324091c158b89c2d78c352b17cf6d651b8edc0d",
     "project and support": "8e24b53c2d5697062bad4a3f904adc2f568e03baed5efad50798df6e45d7c149",
-    "tools and delivery": "55433e104b1a53acbb2d7a21c85ff4fef63dd22ecc435df281fd5db5b36efced",
+    "tools and delivery": "51fee2b76bd217254082a735fe9701d1064bc7e910aca9e8f0d58e193b2ec2d3",
     "wiki": "ded6bc0a3078acd653a69e6ec1d8bc2c94809805"
   },
   "media": {

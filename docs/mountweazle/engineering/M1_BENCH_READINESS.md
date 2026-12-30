@@ -1042,6 +1042,130 @@ full emulated mapping. Review the authority source, reset and recovery
 procedure and a separately bounded deployment plan before requesting any
 bench action. No device loader or hardware authorization is added here.
 
+### Physical SRAM transfer and stock recovery review
+
+2026-12-30 UTC · #67 and #68 · MW-SEC-01, MW-LOG-01/02, MW-CFG-01/02,
+MW-TST-01. Base `eb29c5d`, pinned source `e6396e9`, installed stock 1.6,
+GW V4.1 AT32F403ACCT7 and direct Treedix CMSIS-DAP v1 HID. **Offline
+implementation and packet-model evidence only. No target access in this
+work package.** This is a second analysis of the linked image and reset
+procedure. Independent human approval for a live run remains outstanding.
+
+#### Review findings
+
+* **Do not resume the previous PC.** The flash boot vector observed in
+  the earlier reset catch uses MSP `0x20000630` and PC `0x080009D0`.
+  The new template occupies `[0x20000200, 0x200060CC)`, which includes
+  that stack and live stock state. A readback failure does not make
+  returning to the interrupted instruction safe. Halt at the stock reset
+  vector with DMA, peripheral and interrupt checks before copying. Catch a
+  fresh reset and verify the boot PC and MSP again before releasing stock.
+* **The emulator supplies authority and memory protection.** Neither
+  transfers to the target. The emulator computes the digest of its own
+  build and substitutes a fictional permit. The physical policy has a
+  separate fixed digest and transfers the unmodified, empty permit only.
+  The test never sets a core register to the SRAM entry. It leaves the
+  reset history intact. In particular, an NRST pulse does not establish
+  the software-only reset condition for maintenance.
+* **Check inside each address window.** A simulated reset after the first
+  packet exposed a gap in the initial once-per-KiB halt check. Each write
+  packet now checks DHCSR and sets and verifies CSW and TAR. The reset
+  injection stopped at 56 bytes. These transactions cannot make a
+  physical reset and an in-flight packet atomic. Reset catch remains armed.
+* **Limit recovery authority.** A complete readback mismatch still goes
+  through the checked return to stock and remains a failed transfer. A
+  lost halt, unexpected device, partial command, timeout or bad reset
+  observation stops the session. An interrupted connection can leave the
+  board halted or the reset line state uncertain. Never resume blindly.
+
+#### Measured image and transaction
+
+The production and debug images in the prior run had the same SHA-256.
+The physical acceptance value is
+`8db2465131bf52cc17f24b48eea34d57f212000e7e9d12942dfadad99d895b5c`.
+An independent `arm-none-eabi-readelf -lW` and `arm-none-eabi-nm -SCn`
+inspection identified RX at `0x20000200` (0x5A90 B), RW at
+`0x20006000` (204 initialized bytes), BSS end `0x20008C20`, reset entry
+`0x20000E60`, trap `0x20000B28` and the 2,096-byte permit at `0x20004A04`.
+The first vector holds `0x20028000`. All 127 handler words are checked
+including their Thumb bits. A relink needs fresh review if any byte changes.
+
+| SWD write region | Bytes | Allowed content |
+|---|---:|---|
+| 0x20000200–0x200060CC | 24,268 | Pinned inert template |
+| 0x20009000–0x2000A800 | 6,144 | Empty request area |
+| 0x2000A800–0x20026000 | 112,640 | 55 erased synthetic pages |
+
+Ranges exclude the end. Read the entire 224 KiB before and after. Require
+the expected 143,052 bytes and unchanged remaining 86,324 bytes, including
+the boot flag, stack, guard, logger and buffers. No stock firmware path,
+permanent RAM reservation, USB endpoint, drive or flash layout is changed.
+
+#### Operator and software boundaries
+
+1. Before any separately authorized attempt, save work and verify the
+   [isolated bench](#read-only-stock-preflight-for-both-stores), power,
+   four leads including the tested orange NRST, red insulated, jumpers
+   open, no physical drives or GW USB, and an exclusive direct probe.
+   Avoid reconnecting a working setup. Confirm the private 12-byte target
+   UID from independent evidence, exact Windows HID path and two distinct
+   pristine backups against the pinned recovery archive. If the full UID
+   is unavailable, obtain it in a separately authorized read-only session.
+   Never enroll the target automatically during placement.
+2. The [Windows binding](maintenance_windows.py) accepts those explicit
+   inputs only. Use the repository's stock verification dependencies in
+   64-bit Python. There is no autoselection, command-line actuation or
+   UAC request. Each report uses a two-second wait. On timeout, cancel
+   the pending I/O and drain completion before releasing its buffer, as
+   required by [CancelIoEx](https://learn.microsoft.com/en-us/windows/win32/api/ioapiset/nf-ioapiset-cancelioex).
+   Driver cancellation latency is outside the ten-minute command budget.
+3. The [session](maintenance_transfer.py) checks probe identity, DP and AP,
+   silicon, UID, density, extended SRAM, controller status and protection,
+   stock clock, tick, VTOR, debug state and every flash byte. Debug writes
+   select PC/MSP for reading only, control halt/release and vector catch.
+   No flash, option, peripheral clock or vector-table writes are issued.
+   Pulse NRST with [SWJ Pins](https://arm-software.github.io/CMSIS-DAP/latest/group__DAP__SWJ__Pins.html).
+   Require a new reset indication and verified halt. Split
+   [TransferBlock](https://arm-software.github.io/CMSIS-DAP/latest/group__DAP__TransferBlock.html)
+   at 1 KiB MEM-AP boundaries, at most 14 write or 15 read words per report.
+4. After return through the second reset catch, compare all 256 KiB of
+   flash before releasing stock and again after stock is running. Confirm
+   no stale halt, reset or lockup, controller locked, advancing tick and
+   debug cleanup. On uncertain state stop and preserve private evidence.
+   The separate recovery-only entry requires a fresh connection, approval,
+   verified target and stock evidence. It never repeats a placement. Use
+   the [narrow reconnect rule](#offline-swd-reconnect-policy) only after a
+   known reset. An unrecognized status or failed recovery requires operator
+   review and potentially a controlled cold restart. No automatic power
+   cycling, debugger retry or firmware restoration is provided.
+
+#### Offline reproduction and limitations
+
+Use the [ARM environment](#reproduce-offline). Add
+`--arm-build prod --maintenance-output NEW_FILE` to the full `--emulate`
+command to retain a private, empty template. Existing destinations,
+debug builds and software CRC are refused. No output is retained by
+default. Never export the emulator's substituted permit.
+
+Run `python3 -B -m unittest test_maintenance_transfer test_maintenance_windows test_swd_recovery`
+in this directory. CI uses synthetic vectors and an inert surrogate.
+Local testing also passed the exact pinned bytes through a simulated
+Win64 API and HID probe. Nominal placement required two pulses and one
+stock release. An injected timeout stopped after 56 bytes. A separate
+recovery restored modeled stock without another payload write. Other
+checks include malformed reports, wrong UID, wrong vectors, altered
+stock, active DMA, stale halt, missed second catch, corrupted SRAM
+and a changed neighboring byte. All 29 pinned references verified.
+See the [board controller review](#detached-board-startup-and-bank-1-replay)
+and [Stock bench](STOCK_BENCH.md) for the earlier loader. The private
+parked-core control recorded DHCSR `0x02030003` at reset catch and checked
+PC and MSP before stock release. That control did not place this image.
+
+The model cannot verify the Windows driver, real SWD timing, electrical
+isolation, actual reset effects, SRAM retention or watchdog behavior.
+The next physical gate is placement and stock recovery only. Execution
+of maintenance from SRAM, physical writes, retained crash archival and
+durable recovery require separate decisions and evidence.
 ### Proposed shared evidence run after separate approvals
 
 Keep drives and physical media out. Group readback and restart evidence

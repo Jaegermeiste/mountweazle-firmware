@@ -367,6 +367,13 @@ Both ARM profiles passed five operations, 26 refusals and 48 loader
 checks each. Peak stack use was 1,264 B. The existing USB loader and
 stock startup remain unchanged. Target qualification stays open.
 
+2026-12-30 UTC · #67 and #68 · [Transfer and recovery review](engineering/M1_BENCH_READINESS.md#physical-sram-transfer-and-stock-recovery-review).
+The template overlaps the boot stack. The new SWD path catches reset
+before placement and again before releasing stock. It never starts
+the SRAM image. The offline probe model checked all 224 KiB of SRAM,
+compared all 256 KiB of stock flash and recovered separately from an
+interrupted copy. Live placement, recovery and persistence remain open.
+
 #### Remaining M1 subtasks and operator involvement
 
 These are engineering estimates of effort completed within each open
