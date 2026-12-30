@@ -335,18 +335,21 @@ def verify_maintenance_sram(app, board, board_symbols, profile, hardware_crc):
     from emulate_board_store import replay
     from emulate_sram_loader import Image, qualify
 
-    compile_sram = board.copy()
-    compile_sram[compile_sram.index("board_store.o")] = "maintenance_sram.o"
-    run(*compile_sram, cwd=app)
-    elf = app / "maintenance.elf"
-    crc = ["--defsym=mw_crc_model=1"] if hardware_crc else []
-    run("arm-none-eabi-ld", "--gc-sections", "-z", "noexecstack", "--fatal-warnings",
-        *crc, "-T", HERE / "maintenance_sram.ld", "maintenance_sram.o",
-        "compact_memory.o", "util.o", "footprint.a", "-o", elf, cwd=app)
-    linked = symbols(elf)
-    loader, image = Image.from_link(app, linked, board_symbols)
-    qualify(loader, image)
-    replay(app, linked, profile, image, loader)
+    for stem in ("maintenance", "caught"):
+        name = f"{stem}_sram.o"
+        compile_sram = board.copy()
+        compile_sram[compile_sram.index("board_store.o")] = name
+        run(*compile_sram, cwd=app)
+        elf = app / f"{stem}.elf"
+        crc = ["--defsym=mw_crc_model=1"] if hardware_crc else []
+        run("arm-none-eabi-ld", "--gc-sections", "-z", "noexecstack", "--fatal-warnings",
+            *crc, "-T", HERE / "maintenance_sram.ld", name,
+            "compact_memory.o", "util.o", "footprint.a", "-o", elf, cwd=app)
+        linked = symbols(elf)
+        loader, image = Image.from_link(app, linked, board_symbols, stem=stem)
+        if stem == "maintenance":
+            qualify(loader, image)
+        replay(app, linked, profile, image, loader, caught=stem == "caught")
 
 
 def link_services(app, extra, profile, roots, accounted, upper, opt, level, helpers, *, writable=False, diagnostic_ram=False, store=False):
@@ -667,7 +670,7 @@ if __name__ == "__main__":
         run("git", "archive", "-o", archive, STOCK, "--", "Makefile",
             "Rules.mk", "scripts", "inc", "src", cwd=REPO)
         run("tar", "-xf", archive, cwd=root)
-        for name in ("window.c", "busy.c", "board_store.c", "maintenance_sram.c", "adapter.c", "adapter.h", "pma_ep0.c"):
+        for name in ("window.c", "busy.c", "board_store.c", "maintenance_sram.c", "caught_sram.c", "adapter.c", "adapter.h", "pma_ep0.c"):
             shutil.copyfile(HERE / name, root / "src" / name)
         run("cc", "-std=c99", "-Wall", "-Wextra", "-Werror", HERE / "upper_test.c",
             "-o", root / "upper-test")

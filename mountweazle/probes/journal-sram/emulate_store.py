@@ -8,7 +8,8 @@ import zlib
 # Load the same pure prior-image model as the offline full-readback tool.
 # Keep the emulator isolated from the packaging and USB environments.
 MODEL = Path(__file__).resolve().parents[3] / "docs/mountweazle/engineering/store_plan.py"
-prepare = runpy.run_path(str(MODEL))["prepare"]
+model = runpy.run_path(str(MODEL))
+prepare, Step = model["prepare"], model["Step"]
 
 # Thumb instructions for a single journal turn, independent of ring length.
 JOURNAL_LIMIT = 40_000

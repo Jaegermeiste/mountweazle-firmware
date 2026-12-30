@@ -4,7 +4,7 @@ from dataclasses import replace
 import struct
 import unittest
 
-from emulate_authority import Approval, Boot, Owner, Recovery, SOFTWARE
+from emulate_authority import Approval, Boot, HaltedSession, PIN_POWER, Owner, Recovery, SOFTWARE
 from emulate_store import PAGE, SCSI, UFI, committed
 
 PRIOR = Boot(41, SOFTWARE, struct.pack("<III", 1, 2, 0x07002000), 7, bytes([255]) * (55 * PAGE))
@@ -17,6 +17,58 @@ def approved():
     owner = Owner(PRIOR)
     owner.approve(INSTALL)
     return owner
+
+
+class HaltedAdmission(unittest.TestCase):
+    stop = replace(CURRENT, history=PIN_POWER | SOFTWARE)
+
+    def test_single_use(self):
+        for history in (PIN_POWER, PIN_POWER | SOFTWARE):
+            handle = object()
+            stop = replace(self.stop, history=history)
+            session = HaltedSession(handle, stop, uid=PRIOR.uid, expected_store=PRIOR.store)
+            self.assertEqual(session.approve(INSTALL), committed(SCSI, 1))
+            self.assertTrue(session.consume(handle, stop, REQUEST))
+            self.assertFalse(session.consume(handle, stop, REQUEST))
+
+    def test_loss_or_change_burns_decision(self):
+        handle = object()
+        for actual, observation, request in (
+                (object(), self.stop, REQUEST),
+                (handle, None, REQUEST),
+                (handle, replace(self.stop, history=PIN_POWER), REQUEST),
+                (handle, replace(self.stop, sequence=43), REQUEST),
+                (handle, replace(self.stop, owners=3), REQUEST),
+                (handle, replace(self.stop, uid=b"X" + self.stop.uid[1:]), REQUEST),
+                (handle, replace(self.stop, store=b"X" + self.stop.store[1:]), REQUEST),
+                (handle, self.stop, REQUEST[:-1]),
+                (handle, self.stop, bytearray(REQUEST))):
+            session = HaltedSession(handle, self.stop, uid=PRIOR.uid, expected_store=PRIOR.store)
+            session.approve(INSTALL)
+            self.assertFalse(session.consume(actual, observation, request))
+            self.assertFalse(session.consume(handle, self.stop, REQUEST))
+
+    def test_prior_independently_bound(self):
+        for uid, store in ((b"X" + PRIOR.uid[1:], PRIOR.store),
+                           (PRIOR.uid, PRIOR.store[:-1] + b"X")):
+            with self.assertRaises(ValueError):
+                HaltedSession(object(), self.stop, uid=uid, expected_store=store)
+
+    def test_ambiguous_approval(self):
+        for flags in range(64):
+            if flags << 26 not in (PIN_POWER, PIN_POWER | SOFTWARE):
+                with self.assertRaises(ValueError):
+                    HaltedSession(object(), replace(self.stop, history=flags << 26),
+                                  uid=PRIOR.uid, expected_store=PRIOR.store)
+        handle = object()
+        for cancel in (True, False):
+            session = HaltedSession(handle, self.stop, uid=PRIOR.uid, expected_store=PRIOR.store)
+            session.approve(INSTALL)
+            if cancel:
+                session.cancel()
+            with self.assertRaises(ValueError):
+                session.approve(INSTALL)
+            self.assertFalse(session.consume(handle, self.stop, REQUEST))
 
 
 class Admission(unittest.TestCase):

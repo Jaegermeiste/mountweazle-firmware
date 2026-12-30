@@ -181,3 +181,47 @@ class Recovery:
             self._transition("delivered")
             self._expected = expected
         return permit
+
+
+PIN_POWER = (1 << 26) | (1 << 27)
+
+
+class HaltedSession:
+    """One exclusive simulated stop. No persisted issuer or reconnect method.
+
+    The supervisor supplies the operation ID and the handle identity. Neither
+    comes from retained bytes or from counting reset indications.
+    """
+
+    def __init__(self, handle, stopped, *, uid, expected_store):
+        if (handle is None or type(stopped) is not Boot or not stopped.complete()
+                or type(uid) is not bytes or stopped.uid != uid
+                or type(expected_store) is not bytes or stopped.store != expected_store
+                or stopped.history & CAUSES not in (PIN_POWER, PIN_POWER | SOFTWARE)):
+            raise ValueError("unsafe reset catch")
+        self._handle = handle
+        self._stopped = stopped
+        self._offer = None
+
+    def cancel(self):
+        self._handle = self._stopped = self._offer = None
+
+    def approve(self, decision):
+        stop, self._stopped = self._stopped, None
+        self._offer = None
+        if stop is None:
+            raise ValueError("closed approval window")
+        request, permit, expected = _planned(stop, decision, stop.sequence)
+        self._offer = stop, request, permit
+        return expected
+
+    def consume(self, handle, confirmed, mailbox):
+        pending, original = self._offer, self._handle
+        self.cancel()
+        if pending is None or handle is not original:
+            return b""
+        stop, request, permit = pending
+        if (type(confirmed) is not Boot or not confirmed.complete() or confirmed != stop
+                or type(mailbox) is not bytes or mailbox != request):
+            return b""
+        return permit

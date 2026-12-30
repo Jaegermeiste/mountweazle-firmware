@@ -7,7 +7,7 @@ import struct
 import unicorn as uc
 from unicorn import arm_const as arm
 
-from emulate_authority import Approval, Boot, Owner, Recovery
+from emulate_authority import Approval, Boot, HaltedSession, Owner, PIN_POWER, Recovery
 
 import emulate_crc
 import emulate_sram_loader as sram
@@ -15,7 +15,7 @@ from emulate_busy import (AHB, APB, BUSY, CFG, CLOCK_144, CRM, DONE, INTEN, MISC
                           PENDING, PWC, RELOAD, RESET, STATUS, TICK, VTOR, WARNING, WDT)
 from emulate_maintenance import (AIRCR, INITIAL, JOURNAL, LOCK, PROVISION, RECOVERY,
                                  RECOVER_FIRST, RESET_REQUEST, SETTINGS, SOFTWARE, STORE, WORD)
-from emulate_store import PAGE, SCSI, UFI, prepare
+from emulate_store import PAGE, SCSI, UFI, Step, prepare
 from size_layout import run
 from stack_profile import GUARD_BYTES, THREAD_BYTES, Profile
 
@@ -106,11 +106,11 @@ def verify_board(app, linked, build, restart_board):
     replay(app, linked, build, image, restart_board=restart_board)
 
 
-def replay(app, linked, build, image, loader=None, *, restart_board=None):
+def replay(app, linked, build, image, loader=None, *, restart_board=None, caught=False):
     task = sram.TASK if loader else TASK
     shadow = sram.SHADOW if loader else SHADOW
     base = sram.BASE if loader else APP
-    elf = "maintenance.elf" if loader else "services.elf"
+    elf = "caught.elf" if caught else "maintenance.elf" if loader else "services.elf"
     top = linked["_thread_stacktop"]
     assert top - linked["_thread_stackbottom"] == THREAD_BYTES
     profile = Profile(top, run("arm-none-eabi-nm", "-nC", elf, cwd=app))
@@ -118,12 +118,17 @@ def replay(app, linked, build, image, loader=None, *, restart_board=None):
     assert base <= permit <= base + len(image) - (48 + PAGE)
     assert image[permit - base:permit - base + 48 + PAGE] == bytes(48 + PAGE)
 
-    # A private supervisor counts observed boots outside retained CPU memory.
+    # Only the legacy supervisor counts simulated boots. The caught control
+    # allocates an operation number for each attempt, including refusals.
     # Each independent scenario starts from a fictional clean prior boot.
     sequence = 100
+    predicted = b"\xff" * (END - STORE)
+    nominal = PIN_POWER | SOFTWARE if caught else SOFTWARE
+    stop_faults = ("lost-stop", "wrong-operation", "bad-inverse", "changed-cause", "live-owner",
+                   "spent-token", "old-request", "missing-offer", "wrong-plan-boot", "uid", "dma")
 
-    def trial(before, command=PROVISION, generation=1, fault="", *, history=SOFTWARE, replacement=UFI):
-        nonlocal sequence
+    def trial(before, command=PROVISION, generation=1, fault="", *, history=nominal, replacement=UFI):
+        nonlocal sequence, predicted
         prior = Boot(sequence, SOFTWARE, DEVICE, 7, before)
         operation, token = OPERATIONS[command]
         journal = command in (3, 4)
@@ -133,7 +138,14 @@ def replay(app, linked, build, image, loader=None, *, restart_board=None):
         slot, expected = prepare(before, operation, generation, event if journal else data,
                                  boot_id=boot if journal else None)
         owner = None
-        if not fault or fault in HANDOFF_FAULTS:
+        if caught:
+            stopped = Boot(boot, history, DEVICE, 7, before)
+            if not fault or fault in ("lost-stop", "old-request"):
+                handle = object()
+                owner = HaltedSession(handle, stopped, uid=DEVICE, expected_store=predicted)
+                result = owner.approve(Approval(operation, slot, generation, data))
+                assert result == expected
+        elif not fault or fault in HANDOFF_FAULTS:
             approval = Approval(operation, slot, generation, data)
             owner = interrupted(prior, approval) if not fault or fault == "expired-request" else Owner(prior)
             result = owner.approve(approval)
@@ -184,7 +196,14 @@ def replay(app, linked, build, image, loader=None, *, restart_board=None):
             # deliberately inject malformed offers to test the ARM gate itself.
             observed = before if loader else bytes(cpu.mem_read(STORE, END - STORE))
             current = Boot(sequence, get(RESET), bytes(cpu.mem_read(UID, 12)), 7, observed)
-            if isinstance(owner, Recovery):
+            if caught:
+                if fault == "old-request":
+                    request = request[:8] + WORD.pack(boot - 1) + request[12:]
+                issued = owner.consume(object() if fault == "lost-stop" else handle, current, request)
+                assert not owner.consume(handle, current, request)
+                if fault:
+                    assert not issued
+            elif isinstance(owner, Recovery):
                 if fault == "expired-request":
                     request = request[:8] + WORD.pack(boot - 2) + request[12:]
                 issued = owner.consume(current, request)
@@ -201,7 +220,9 @@ def replay(app, linked, build, image, loader=None, *, restart_board=None):
             offer = offer[:16] + WORD.pack(0) + offer[20:]
         if fault == "active-owner":
             offer = offer[:20] + WORD.pack(6) + offer[24:]
-        if fault == "absent":
+        if fault == "spent-token":
+            request = bytes(4) + request[4:]
+        if fault in ("absent", "missing-offer"):
             offer = bytes(len(offer))
         inert = fault == "inert"
         if inert:
@@ -211,6 +232,16 @@ def replay(app, linked, build, image, loader=None, *, restart_board=None):
             entry = loader.load(cpu, image, request.ljust(sram.REQUEST_BYTES, b"\0"),
                                 offer.ljust(sram.PERMIT_BYTES, b"\0"), before, slot, inert=inert)
             denial = linked["request_denied"]
+            if caught:
+                values = [boot, boot ^ 0xffffffff, history, 7]
+                for index, change in enumerate(("wrong-operation", "bad-inverse", "changed-cause", "live-owner")):
+                    if fault == change:
+                        values[index] ^= 1
+                if fault == "wrong-operation":
+                    values[1] ^= 1  # coherent pair, stale plan
+                for register, value in zip((arm.UC_ARM_REG_R0, arm.UC_ARM_REG_R1,
+                                            arm.UC_ARM_REG_R2, arm.UC_ARM_REG_R3), values):
+                    cpu.reg_write(register, value)
         else:
             cpu.mem_write(task, request)
             cpu.mem_write(permit, offer)
@@ -226,6 +257,7 @@ def replay(app, linked, build, image, loader=None, *, restart_board=None):
         # transiently. Check writes rather than just the final contents.
         early = fault in HANDOFF_FAULTS + WITNESS_FAULTS + (
             "inert", "history", "absent", "replay", "uid", "clock", "stock", "missing-boot", "active-owner")
+        early = early or (caught and bool(fault))
         transitions = []
 
         def startup_write(machine, access, address, width, value, context):
@@ -378,13 +410,38 @@ def replay(app, linked, build, image, loader=None, *, restart_board=None):
                 assert keys == launches * 2 and feeds == launches + 1, (
                     command, keys, launches, feeds, expired, hex(cpu.reg_read(arm.UC_ARM_REG_PC)))
                 assert after == cpu.mem_read(shadow, END - STORE)
+            if caught:
+                predicted = Step(boot, operation, slot, generation, data).apply(predicted)
+                assert after == predicted
             assert after == before[:slot * PAGE] + expected + before[(slot + 1) * PAGE:]
             # Model the next independent observation after the ARM reset request.
-            outcome = owner.inspect(replace(current, sequence=boot + 1, store=after))
-            assert outcome == "completed"
+            if not caught:
+                outcome = owner.inspect(replace(current, sequence=boot + 1, store=after))
+                assert outcome == "completed"
         return after
 
     blank = b"\xff" * (END - STORE)
+    if caught:
+        assert loader
+        for flags in range(64):
+            if flags << 26 not in (PIN_POWER, PIN_POWER | SOFTWARE):
+                trial(blank, fault="history", history=flags << 26)
+        for fault in stop_faults:
+            trial(blank, fault=fault)
+        saved = trial(blank, history=PIN_POWER)
+        saved = trial(saved, 3)
+        saved = trial(saved, 2, 2)
+        saved = trial(saved, 4)
+        trial(saved, 2, 3, replacement=SCSI)
+        # Separate fixture with a known first halfword of an interrupted install.
+        predicted = b"MW" + blank[2:]
+        trial(saved[:2] + blank[2:], RECOVER_FIRST)
+        peak = profile.peaks["mw_board_start"]
+        assert peak["level"] != "error", peak
+        print(f"{build} supervised SRAM: 62 histories and {len(stop_faults)} controls denied, "
+              f"six commits in shadow only, stack {peak['bytes']}, code end {loader.code_end:#x}")
+        return
+
     interruptions = HANDOFF_FAULTS if loader else HANDOFF_FAULTS + WITNESS_FAULTS
 
     def authorized(before, command=PROVISION, generation=1):

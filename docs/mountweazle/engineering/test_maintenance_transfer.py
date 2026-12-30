@@ -14,6 +14,11 @@ UID = bytes.fromhex("010203040506070809200007")
 STOCK = struct.pack("<II", 0x20000630, 0x080009D1).ljust(262144, b"\xff")
 IMAGE = struct.pack("<128I", 0x20028000, 0x20000E61, *([0x20000B29] * 126)).ljust(24268, b"\0")
 BASELINE = transfer.Baseline(UID, STOCK)
+STEPS = (transfer.Step(15, "install", 0, 1, b"first"),
+         transfer.Step(17, "critical", 8, 1, b""),
+         transfer.Step(18, "replace", 1, 2, b"second"),
+         transfer.Step(19, "routine", 12, 1, b""),
+         transfer.Step(20, "replace", 0, 3, b"first"))
 
 
 class Probe:
@@ -187,6 +192,87 @@ class TransferTests(unittest.TestCase):
         digest = patch.object(transfer, "IMAGE_DIGEST", sha256(IMAGE).hexdigest())
         digest.start()
         self.addCleanup(digest.stop)
+
+    def test_committed_recovery(self):
+        for n in range(1, len(STEPS) + 1):
+            probe = Probe()
+            expected = transfer.committed_image(BASELINE, STEPS[:n])
+            self.assertEqual(expected[:-55 * 2048], STOCK[:-55 * 2048])
+            with self.assertRaises(transfer.RecoveryError):
+                transfer.Baseline(UID, expected)
+            probe.flash[:] = expected
+            session = transfer.Session(probe.exchange)
+            session.recover_committed(BASELINE, STEPS[:n])
+            self.assertEqual((probe.pulses, probe.resumes, probe.written), (1, 1, 0))
+            self.assertEqual(session.stage, "stock verified")
+            self.assertEqual(probe.flash, expected)
+            with self.assertRaises(transfer.RecoveryError):
+                session.recover_committed(BASELINE, STEPS[:n])
+
+    def test_archive_and_wrapped_history(self):
+        from check_store_readback import verify
+
+        steps = STEPS
+        expected = transfer.committed_image(BASELINE, steps)
+        for number, operation, page, generation, kind in (
+                (21, "critical-batch", 9, 2, 3), (22, "routine-batch", 13, 2, 2),
+                (23, "critical-batch", 10, 3, 3), (24, "critical-batch", 11, 4, 3),
+                (25, "crash", 8, 5, None)):
+            if kind is None:
+                payload = b"MWC1" + b"CRITICAL Rust panic fixture\r\nsynthetic fault\r\n".ljust(192, b"\0")
+            else:
+                payload = b"".join(struct.pack("<HIIQ", kind, number, i, i) for i in (1, 2))
+            steps += (transfer.Step(number, operation, page, generation, payload),)
+            before, expected = expected, transfer.committed_image(BASELINE, steps)
+            verify(before, expected, operation, page, generation, payload,
+                   boot_id=number if kind else None)
+        probe = Probe()
+        probe.flash[:] = expected
+        transfer.Session(probe.exchange).recover_committed(BASELINE, steps)
+        self.assertEqual((probe.pulses, probe.resumes, probe.written), (1, 1, 0))
+
+    def test_invalid_history_before_connect(self):
+        probe = Probe()
+        for steps in (None, (), list(STEPS), (STOCK,), STEPS[2:], STEPS + STEPS,
+                      (transfer.Step(0, "install", 0, 1, b"a"),),
+                      (transfer.Step(1, "install", 1, 1, b"a"),),
+                      (transfer.Step(1, "recover-first", 1, 1, b"a"),),
+                      (transfer.Step(1, "critical", 8, 1, b"fake"),),
+                      (transfer.Step(1, "install", 0, 1, bytearray(b"x")),),
+                      STEPS[:1] + (transfer.Step(15, "critical", 8, 1, b""),)):
+            with self.assertRaises((transfer.RecoveryError, ValueError)):
+                transfer.Session(probe.exchange).recover_committed(BASELINE, steps)
+        self.assertEqual(probe.reports, 0)
+
+    def test_committed_mismatch(self):
+        expected = transfer.committed_image(BASELINE, STEPS)
+        for offset in (0, 16384, -55 * 2048 - 1, -54 * 2048 - 1, -47 * 2048, -43 * 2048, -1):
+            probe = Probe()
+            probe.flash[:] = expected
+            probe.flash[offset] ^= 1
+            with self.assertRaises(transfer.RecoveryError):
+                transfer.Session(probe.exchange).recover_committed(BASELINE, STEPS)
+            self.assertEqual((probe.pulses, probe.resumes, probe.written), (0, 0, 0))
+        probe = Probe()
+        probe.flash[:] = expected
+        with self.assertRaises(transfer.RecoveryError):
+            transfer.Session(probe.exchange).recover(BASELINE)
+        with self.assertRaises(transfer.RecoveryError):
+            transfer.Session(probe.exchange).recover_committed(BASELINE, STEPS[:-1])
+        self.assertEqual(probe.pulses, 0)
+
+    def test_committed_rechecked_across_reset_and_resume(self):
+        for late in (False, True):
+            probe = Probe()
+            probe.flash[:] = transfer.committed_image(BASELINE, STEPS)
+            def exchange(report):
+                response = probe.exchange(report)
+                if (probe.resumes if late else probe.pulses) and probe.flash[-1] == 255:
+                    probe.flash[-1] = 0
+                return response
+            with self.assertRaises(transfer.RecoveryError):
+                transfer.Session(exchange).recover_committed(BASELINE, STEPS)
+            self.assertEqual((probe.pulses, probe.resumes, probe.written), (1, int(late), 0))
 
     def test_complete(self):
         probe = Probe()

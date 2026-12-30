@@ -249,9 +249,17 @@ enum admission {
     reset_mask   = 0xfc000000,
 };
 
+#ifdef MW_CAUGHT_REPLAY
+#ifndef MW_SRAM_ONLY
+#error "Reset-catch experiments require the SRAM shadow and no bank writes"
+#endif
+static volatile uint32_t caught_history;
+#endif
+
 static WINDOW unsigned int safe_boot(void)
 {
-    uint32_t revision = (BOOT->revision_byte >> 4) & 7;
+    uint32_t     revision = (BOOT->revision_byte >> 4) & 7;
+    unsigned int valid_reset;
 
 #ifdef MW_BOARD_REPLAY
     // HICK stays running for bank operations. No APB clients except PWC.
@@ -261,9 +269,17 @@ static WINDOW unsigned int safe_boot(void)
         return 0;
 #endif
 
+#ifdef MW_CAUGHT_REPLAY
+    // The caught entry checked the exact pin history before clock setup.
+    // Keep checking it through the final verification. Never clear flags.
+    valid_reset = (rcc->csr & reset_mask) == caught_history && caught_history;
+#else
     // Only a clean software reset into the private fixture is eligible.
     // Reject mixed causes including NRSTF. Never clear sticky history.
-    return (rcc->csr & reset_mask) == RCC_CSR_SFTRSTF
+    valid_reset = (rcc->csr & reset_mask) == RCC_CSR_SFTRSTF;
+#endif
+
+    return valid_reset
         && (BANK->obr & usd_mask) == manual_wdt
         && (BANK->wrpr & upper_writes)
         && (revision == 1 || revision == 2)

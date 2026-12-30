@@ -78,6 +78,14 @@ class WindowsTests(unittest.TestCase):
                 windows.transfer(PATH, uid=UID, recovery=root, first=root, second=root, template=template)
             session.assert_not_called()
 
+    def test_raw_dump_never_opens_probe(self):
+        with patch.object(windows, "_session") as session, patch.object(
+                Baseline, "verified", return_value=Baseline(UID, STOCK)):
+            with self.assertRaises(RecoveryError):
+                windows.recover_committed(PATH, uid=UID, recovery=None, first=None,
+                                          second=None, steps=(STOCK,))
+            session.assert_not_called()
+
     def test_backup_pair(self):
         with tempfile.TemporaryDirectory() as folder:
             first, second = Path(folder) / "one", Path(folder) / "two"

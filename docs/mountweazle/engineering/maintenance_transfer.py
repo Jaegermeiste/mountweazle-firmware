@@ -9,6 +9,7 @@ from hashlib import sha256
 from struct import Struct
 from time import monotonic, sleep
 
+from store_plan import STORE_PAGES, Step
 from swd_recovery import Reconnect, RecoveryError, RESET, HALT, LOCKUP, WORD
 
 FLASH = 0x08000000
@@ -106,6 +107,20 @@ class Baseline:
         require(type(self.stock) is bytes and len(self.stock) == FLASH_BYTES
                 and BOOT.unpack_from(self.stock) == (BOOT_SP, BOOT_PC | 1)
                 and self.stock[-56 * PAGE:] == b"\xff" * (56 * PAGE), "stock geometry")
+
+
+def committed_image(baseline, steps):
+    """Reconstruct all bytes from pristine backups and prior approved decisions."""
+    require(type(baseline) is Baseline and type(steps) is tuple and steps, "missing history")
+    offset = FLASH_BYTES - STORE_PAGES * PAGE
+    store = baseline.stock[offset:]
+    previous = 0
+    for step in steps:
+        require(type(step) is Step and type(step.number) is int and step.number > previous,
+                "invalid operation order")
+        store = step.apply(store)
+        previous = step.number
+    return baseline.stock[:offset] + store
 
 
 @dataclass(frozen=True)
@@ -209,7 +224,7 @@ class Session:
                 and self._read_bytes(UID, 12) == baseline.uid, "density, option or UID")
         require(self._read(RAM) == 0, "stock boot flag")
 
-    def _stock(self, baseline):
+    def _stock(self, baseline, expected):
         self._identity(baseline)
         require(self._read(DHCSR) & STATE == 0 and self._read(DEMCR) == 0
                 and self._read(0xE000ED08) == STOCK and self._read(0x40021004) == 0xA869E40A,
@@ -217,7 +232,7 @@ class Session:
         tick = self._read(0xE000E018)
         sleep(0.03)
         require(self._read(0xE000E018) != tick, "stock tick")
-        require(self._read_bytes(FLASH, FLASH_BYTES) == baseline.stock, "full stock comparison")
+        require(self._read_bytes(FLASH, FLASH_BYTES) == expected, "full stock comparison")
         self._identity(baseline)
         require(self._read(DHCSR) & STATE == 0, "unstable stock")
 
@@ -291,12 +306,12 @@ class Session:
         self._caught()
         return observed == expected
 
-    def _restore(self, baseline):
+    def _restore(self, baseline, expected):
         # A second caught reset is mandatory even on a matching readback.
         self.stage = "stock reset"
         self._identity(baseline)
         self._pulse(baseline)
-        require(self._read_bytes(FLASH, FLASH_BYTES) == baseline.stock, "stock changed before resume")
+        require(self._read_bytes(FLASH, FLASH_BYTES) == expected, "stock changed before resume")
         self._caught()
         self._identity(baseline)
         self._debug(DEMCR, 0)
@@ -306,24 +321,26 @@ class Session:
         sleep(0.8)
         require(self._read(DHCSR) & STATE == ENABLE, "stock did not resume")
         self._debug(DHCSR, DEBUG_KEY)
-        self._stock(baseline)
+        self._stock(baseline, expected)
 
-    def _run(self, baseline, plan, after_reset):
+    def _run(self, baseline, plan, after_reset, steps=None):
         require(self.stage == "new", "session consumed")
+        require(type(baseline) is Baseline and (steps is None or not plan), "recovery only")
+        expected = baseline.stock if steps is None else committed_image(baseline, steps)
         self.stage = "connect"
         self._connect(not plan, after_reset)
         self.stage = "preflight"
         self._read(DHCSR)  # consume historical reset indication
         self._identity(baseline)
         if plan:
-            self._stock(baseline)
+            self._stock(baseline, expected)
         else:
             # Separate recovery call after an interrupted session. Never
             # continue an earlier transfer, even if its bytes appear intact.
             require(self._read(DEMCR) in (0, CATCH)
                     and self._read(DHCSR) & STATE in (0, ENABLE, HALT | ENABLE | STOP),
                     "unrecognized recovery state")
-            require(self._read_bytes(FLASH, FLASH_BYTES) == baseline.stock, "recovery baseline")
+            require(self._read_bytes(FLASH, FLASH_BYTES) == expected, "recovery baseline")
         self._identity(baseline)
         self.stage = "halt"
         self._debug(DHCSR, DEBUG_KEY | ENABLE | STOP)
@@ -341,7 +358,7 @@ class Session:
             require(self.observations[-1].consistent(), "unexpected placement reset history")
             self.stage = "placement"
             matched = self._copy(plan, baseline)
-        self._restore(baseline)
+        self._restore(baseline, expected)
         self.stage = "disconnect"
         self._reg(TAR, self._tar)
         self._reg(CSW, CSW_IDLE)
@@ -362,3 +379,8 @@ class Session:
     def recover(self, baseline, *, after_reset=False):
         """Separately authorized, fresh probe session. No SRAM payload."""
         self._run(baseline, (), after_reset)
+
+    def recover_committed(self, baseline, steps, *, after_reset=False):
+        """Reset to stock only with an independently reconstructed committed store."""
+        require(steps is not None, "missing committed steps")
+        self._run(baseline, (), after_reset, steps)

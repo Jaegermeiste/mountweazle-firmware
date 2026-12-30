@@ -1,12 +1,12 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-30 · #52 #69 Rechecked the local settings drafts against 17 messages, defaults, rollback and recovered reports. Private reset observations, offline comparisons and simulated cold boot add no supported controls. Publication and the supported walkthrough remain open.",
+  "review": "2026-12-30 · #52 #69 Private #67 and #68 halted-session simulations and committed-state recovery checks leave supported settings, controls and recovery instructions unchanged. Physical durability stays in M1. Wiki drafts remain local.",
   "reviewed": {
     "artwork": "bda08df1d435747f2b2635a0729b49d41055b45b0c28782e94e590afa62bd848",
-    "engineering": "cea9992d31650d6da253f237b783070b94c632f81cd13aebaaafb2956cf54ad4",
+    "engineering": "c9ca2ff6fab277075f738defe9d8a6ad4e42b5a7943b4dd5afbd0e67c7a33f10",
     "firmware": "00027d81ba7e5e999d5ed32f9324091c158b89c2d78c352b17cf6d651b8edc0d",
     "project and support": "8e24b53c2d5697062bad4a3f904adc2f568e03baed5efad50798df6e45d7c149",
-    "tools and delivery": "4cfeabe18a37458d9bc83364d4b9932f37be37e2961ba2f617b5ca0aae3cd445",
+    "tools and delivery": "bf833e0d2bff746d0c6bbbbd9dfc0b8f64d0403f0ee718f366bb06b929f5d12f",
     "wiki": "ded6bc0a3078acd653a69e6ec1d8bc2c94809805"
   },
   "media": {

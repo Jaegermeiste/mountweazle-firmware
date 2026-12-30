@@ -2,14 +2,14 @@
 """Explicit, exclusive Windows binding for the private maintenance rehearsal.
 
 No discovery, import-time I/O, command line or automatic fallback. The operator
-must independently identify the exact HID path and board before either call.
+must independently identify the exact HID path and board before each call.
 """
 from contextlib import contextmanager
 import ctypes as c
 import os
 import re
 
-from maintenance_transfer import Baseline, IMAGE_BYTES, REPORT, Session, placement, require
+from maintenance_transfer import Baseline, IMAGE_BYTES, REPORT, Session, committed_image, placement, require
 
 TREEDIX = re.compile(r"\\\\\?\\hid#vid_0d28&pid_0204&mi_03#[a-z0-9&_\-]+#"
                      r"\{4d1e55b2-f16f-11cf-88cb-001111000030\}", re.ASCII | re.IGNORECASE)
@@ -95,4 +95,13 @@ def recover(path, *, uid, recovery, first, second, after_reset=False):
     baseline = Baseline.verified(uid, recovery, first, second)
     with _session(path) as session:
         session.recover(baseline, after_reset=after_reset)
+        return session.observations
+
+
+def recover_committed(path, *, uid, recovery, first, second, steps, after_reset=False):
+    """Verify prior decisions before opening the probe. Never accept a replacement baseline."""
+    baseline = Baseline.verified(uid, recovery, first, second)
+    committed_image(baseline, steps)
+    with _session(path) as session:
+        session.recover_committed(baseline, steps, after_reset=after_reset)
         return session.observations

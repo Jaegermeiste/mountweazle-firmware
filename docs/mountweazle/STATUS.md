@@ -406,8 +406,10 @@ open. The estimates below still reflect those hardware dependencies.
 The shared ARM rehearsal now carries one store through crash archival,
 settings rollback, both journals and a cold foreground boot. The host
 rebuilds diagnostic files from those bytes. The reset observer cannot
-count unseen resets. Stock recovery still requires a pristine store.
-These are the two design constraints on a live qualification.
+count unseen resets. The [single-operation rehearsal](engineering/M1_BENCH_READINESS.md#single-operation-approval-and-committed-recovery)
+binds one approval to one halt. A separate packet model recovers stock
+against a reconstructed committed store, preserving the pristine backups.
+Physical durability remains an M1 exit requirement for both tasks.
 
 #### Remaining M1 subtasks and operator involvement
 
@@ -427,7 +429,7 @@ with the work, including any change in expected operator involvement.
 Plan one shared bench setup for #27 and #28 where possible. Review
 the reset lead and USB path before reconnecting. The EP-0243 is retired.
 The number of power cycles depends on the approved recovery procedure.
-The clock session ended on verified stock. Decide the private startup and nonblank recovery design before any live work.
+The clock session ended on verified stock. Review the single-operation contract and physical deployment before any live work.
 
 For continuity, distribute the remaining 23 percentage points at that
 baseline evenly across its 24 subtasks. With 5 left, 100 − 23 × 5 / 24

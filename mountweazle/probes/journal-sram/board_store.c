@@ -48,7 +48,12 @@ static unsigned int detached_reset(void)
     const volatile uint32_t *enabled = (const volatile uint32_t *)irq_enabled;
     const volatile uint32_t *pending = (const volatile uint32_t *)irq_pending;
 
-    if ((rcc->csr & reset_mask) != RCC_CSR_SFTRSTF || BANK->sr
+#ifdef MW_CAUGHT_REPLAY
+    const uint32_t expected_reset = caught_history;
+#else
+    const uint32_t expected_reset = RCC_CSR_SFTRSTF;
+#endif
+    if ((rcc->csr & reset_mask) != expected_reset || BANK->sr
         || BANK->cr != FLASH_CR_LOCK || rcc->apb1enr || rcc->apb2enr
         || (rcc->ahbenr & (RCC_AHBENR_DMA1EN | RCC_AHBENR_DMA2EN))
         || (stk->ctrl & (STK_CTRL_ENABLE | STK_CTRL_TICKINT))
@@ -111,7 +116,9 @@ static unsigned int start_clock(void)
 // Only the board-address replay has a supervisor entry ABI. R0-R3 come
 // from its independent reset observer, never from the retained mailbox.
 // The inert SRAM control has no physical issuer or new launch authority.
-#ifdef MW_SRAM_ONLY
+#ifdef MW_CAUGHT_REPLAY
+#define STARTUP_ARGS uint32_t operation, uint32_t inverse, uint32_t history, uint32_t owners
+#elif defined(MW_SRAM_ONLY)
 #define STARTUP_ARGS void
 #else
 #define STARTUP_ARGS uint32_t previous, uint32_t history, uint32_t current, uint32_t owners
@@ -126,6 +133,9 @@ uint32_t mw_board_start(STARTUP_ARGS)
     const volatile uint32_t            *src = (const volatile uint32_t *)store_address;
 #endif
     uint32_t                           *shadow = (uint32_t *)nor_base;
+#ifdef MW_CAUGHT_REPLAY
+    const uint32_t pin_power = RCC_CSR_PINRSTF | RCC_CSR_PORRSTF;
+#endif
 
     asm volatile ("cpsid i" ::: "memory");
     // Take the retained token before any refusal. A second boot must not
@@ -145,6 +155,18 @@ uint32_t mw_board_start(STARTUP_ARGS)
     memcpy(_sdat, _ldat, _edat - _sdat);
 #endif
     memset(_sbss, 0, _ebss - _sbss);
+#ifdef MW_CAUGHT_REPLAY
+    // An operation number from the halted supervisor, never a boot count.
+    // Its complement detects accidental register corruption only.
+    if (!operation || inverse != ~operation || owners != quiet
+        || operation != permit->offer.boot_id || operation != permit->offer.plan.boot_id
+        || operation != *(volatile uint32_t *)(mailbox + 2 * sizeof(uint32_t))
+        || history != rcc->csr
+        || (history & reset_mask & ~RCC_CSR_SFTRSTF) != pin_power)
+        return rejected;
+
+    caught_history = history & reset_mask;
+#endif
 #ifndef MW_SRAM_ONLY
     journal_copy_window();
 #endif

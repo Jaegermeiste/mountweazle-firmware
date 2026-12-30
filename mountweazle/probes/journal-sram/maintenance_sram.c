@@ -24,13 +24,17 @@ static __attribute__((__noinline__, __noreturn__)) void request_denied(void)
         asm volatile ("bkpt #2");
 }
 
-void maintenance_reset(void);
-void maintenance_reset(void)
+void maintenance_reset(STARTUP_ARGS);
+void maintenance_reset(STARTUP_ARGS)
 {
     asm volatile ("cpsid i" ::: "memory");
     scb->vtor = (uint32_t)journal_vectors;
     cpu_sync();
+#ifdef MW_CAUGHT_REPLAY
+    mw_board_start(operation, inverse, history, owners);
+#else
     mw_board_start();
+#endif
     request_denied();
 }
 

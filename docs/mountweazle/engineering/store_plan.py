@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 """Independent offline model for the CCT7 private 55-page maintenance fixture."""
+from dataclasses import dataclass
 import struct
 import zlib
 
@@ -146,3 +147,32 @@ def prepare(store, operation, generation, payload, *, boot_id=None):
     if generation != destination[1]:
         raise ValueError("plan disagrees with prior history")
     return destination[0], expected
+
+
+@dataclass(frozen=True)
+class Step:
+    """One reviewed operation. No raw page, controller address or target dump."""
+
+    number: int
+    operation: str
+    page: int
+    generation: int
+    candidate: bytes
+
+    def apply(self, store):
+        if (type(self.number) is not int or not 0 < self.number <= 0xffffffff
+                or type(self.page) is not int or type(self.operation) is not str
+                or type(self.candidate) is not bytes or type(store) is not bytes):
+            raise ValueError("invalid reviewed step")
+        payload, boot = self.candidate, None
+        if self.operation in RINGS:
+            if payload:
+                raise ValueError("journal event is derived")
+            boot = self.number
+            payload = EVENT.pack(RINGS[self.operation][2], boot, 1, 0)
+        elif self.operation in BATCHES:
+            boot = self.number
+        page, image = prepare(store, self.operation, self.generation, payload, boot_id=boot)
+        if page != self.page:
+            raise ValueError("different planned page")
+        return store[:page * PAGE] + image + store[(page + 1) * PAGE:]

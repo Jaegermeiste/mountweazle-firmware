@@ -52,8 +52,8 @@ class Image:
     buffer_end: int
 
     @classmethod
-    def from_link(cls, app, linked, board):
-        elf = app / "maintenance.elf"
+    def from_link(cls, app, linked, board, *, stem="maintenance"):
+        elf = app / f"{stem}.elf"
         headers = run("arm-none-eabi-readelf", "-lW", elf)
         loads = [row.split() for row in headers.splitlines() if row.strip().startswith("LOAD ")]
         require(len(loads) == 2, "unexpected segment count")
@@ -69,8 +69,8 @@ class Image:
                 and linked["mw_split_buffers"] == BUFFERS < linked["mw_split_buffer_end"] <= END - MAP_PAGE
                 and linked["_ebss"] - linked["mw_log_storage"] == board["_ebss"] - board["mw_log_storage"]
                 and linked["mw_split_buffer_end"] == board["mw_split_buffer_end"], "layout mismatch")
-        run("arm-none-eabi-objcopy", "-O", "binary", elf, "maintenance.bin", cwd=app)
-        raw = (app / "maintenance.bin").read_bytes()
+        run("arm-none-eabi-objcopy", "-O", "binary", elf, f"{stem}.bin", cwd=app)
+        raw = (app / f"{stem}.bin").read_bytes()
         image = cls(sha256(raw).digest(), linked["_edat"] - BASE, linked["maintenance_reset"],
                     linked["unexpected_exception"], linked["mw_board_permit"], linked["_code_end"],
                     linked["_ebss"], linked["mw_split_buffer_end"])

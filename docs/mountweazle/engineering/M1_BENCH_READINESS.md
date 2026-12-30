@@ -34,7 +34,7 @@ and clock trials cannot resolve it.
 
 | Order | One deliverable | Exit condition |
 |---|---|---|
-| 1 | #67 and #68 together | Decide how the private entry receives a fresh approval and recovers after an authorized nonblank store. Keep the physical issuer disabled pending review. |
+| 1 | #67 and #68 together | Review the [single-operation design](#single-operation-approval-and-committed-recovery) and its deployment. Keep the physical issuer disabled pending review. |
 | 2 | One board qualification, after separate approval | Use one setup and one shared cold restart. Compare both slots, both rings, the retained fault and the untouched flash. Keep each operation independently bounded. Use simulated cuts for interruption evidence and record the physical limitation for owner review. |
 | 3 | #26 and #29 | Check diagnostics against those same records. Apply the existing Windows disposition unless identity or descriptor behavior changed. Production PID remains #66 in M8. |
 | 4 | #69, #70 and #71 | Walk through the supported controls, attach the final guide revision and durable results, then request an explicit decision on #11. Record scope, date, conditions and any unresolved evidence before closing #3. |
@@ -1483,11 +1483,9 @@ Do not count the inaccessible gap or stack guard as spare capacity.
 Avoid replacing the stock application solely to run this experiment.
 
 **Recovery constraint.** The stock `Baseline` requires an erased guard
-and all 55 store pages erased. Its full-image equality check cannot
-recover a changed store. Keep both pristine backups immutable. A future
-post-write recovery path must independently validate the boot and
-application prefix, guard and exact authorized store delta, and stop on
-an unexplained byte. A partial transaction requires separate inspection.
+and all 55 store pages erased. The original placement and recovery calls still require
+that pristine image. The [separate recovery call](#single-operation-approval-and-committed-recovery)
+rebuilds the expected committed bytes while preserving both backups. A partial transaction requires separate inspection.
 Never substitute a fresh target dump for the trusted baseline.
 
 For offline checks, the [readback tool](check_store_readback.py) accepts
@@ -1542,6 +1540,68 @@ These are separate links with a shared store, not a deployed board image.
 No flash programming, physical cold restart, new Windows observation or
 end-user release is claimed. Real batching, drop counters, busy intervals
 and repair-event provenance still require target evidence.
+
+### Single-operation approval and committed recovery
+
+2026-12-30 UTC · #67 and #68 · Private offline qualification on
+`0b087ae` plus the local changes. **Physical durability remains in M1.**
+The same independently reviewed plan can constrain both the next
+transaction and a return to stock after a committed transaction.
+
+1. **Establish the starting state.** Keep the original backup pair and
+   pinned recovery archive. Independently identify the UID. Reconstruct
+   all prior committed operations in order. Compare the complete image,
+   including code, guard, spare pages and unused bytes. Preserve the
+   separate before/after read pairs described above.
+2. **Approve one halted transaction.** The [emulated supervisor](../../../mountweazle/probes/journal-sram/emulate_authority.py)
+   compares the UID and all 55 store pages with the prediction. It binds
+   a fresh operation number, page, generation, exact bytes, quiet owners
+   and reset observation to one uninterrupted stop. A second approval,
+   cancellation, session loss or changed observation invalidates the offer.
+   Consume it before release. The operation number occupies the private
+   boot-ID fields. It cannot count unseen boots or authenticate a caller.
+3. **Check at entry.** The [separate ARM image](../../../mountweazle/probes/journal-sram/caught_sram.c)
+   receives the operation number, its bitwise complement, observed CRM
+   register and owner mask in R0–R3. The complement catches corruption.
+   The code requires PIN and POR with at most the prior software cause,
+   checks the exact register at entry and rechecks cause bits during work.
+   It consumes the token even on failure. An accidental CPU reset cannot
+   establish a fresh session. The original software-reset policy stays
+   in the separate board-address link.
+4. **Verify before proceeding.** [Step.apply](store_plan.py) reconstructs
+   the page, including padding, checksum and final marker. It checks the
+   destination and generation against prior history. Retain the planned
+   bytes separately from the observed result. A mismatch stops the run.
+5. **Recover independently.** The [Windows entry](maintenance_windows.py)
+   `recover_committed` takes the pristine pair and a nonempty tuple of
+   reviewed steps. The [packet helper](maintenance_transfer.py) compares
+   all 256 KiB before halting, at reset catch before resuming stock, and
+   after stock is running. Only reset and debug controls are available.
+   No SRAM upload, erase, programming, automatic retry or acceptance of
+   a replacement dump. A changed byte after resume fails verification.
+   A torn or unknown result needs separate inspection. Do not add an
+   unverified step to make the bytes match.
+
+**Coverage.** The shadow link refused 62 cause combinations and 11
+handoff or hardware faults. It committed an installation, both journal
+entries, a replacement and rollback. A separate known interrupted
+first-install fixture preserved its first halfword and used the spare
+slot. That special fixture does not authorize live torn-image recovery.
+Production text measured 23,269 bytes, 96 more than the inert link.
+The pinned inert template remained byte-identical. The packet tests
+also cover two event batches, a wrapped critical ring and retained
+crash archival. The host model checks 21 authorization cases and the
+engineering suite runs 53 tests. All of these checks run without USB.
+
+**Deployment decision.** Review this replacement for the two-boot
+contract before implementing a physical issuer. The test harness owns
+the session and operation number. A live implementation must verify
+the entire prefix, actual halt continuity and entry registers and
+invalidate the operation on every communication failure. The shadow
+link cannot issue bank commands. Keep the published template allowlist
+unchanged. Qualify the exact deployment and independent recovery
+before requesting bounded physical writes. Use one shared setup and
+one cold restart for both issues wherever possible.
 
 ### Proposed shared evidence run after separate approvals
 
