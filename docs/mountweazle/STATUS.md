@@ -290,8 +290,8 @@ These estimates do not change requirements, gates or issue status.
 | #24 | 100% of SRAM scope | 0 | Closed for M1 | 0 | 0 |
 | #25 | 100% of M1 evidence scope | 0 | Closed for M1, production identity tracked by #66 | 0 | 0 |
 | #26 | 100% of SRAM scope | 0 | RAM evidence accepted, awaiting durable #27 and #28 | 0 | 0 |
-| #27 | 92% | 1 | Qualify logging policy and cold archive on target | 0 | 0 |
-| #28 | 96% | 1 | Verify startup activation and interrupted updates | 0 | 0 |
+| #27 | 93% | 1 | Qualify logging policy and cold archive on target | 0 | 0 |
+| #28 | 97% | 1 | Verify startup activation and interrupted updates | 0 | 0 |
 | #29 | 100% of SRAM scope | 0 | Experiment accepted with limitations, awaiting #26 | 0 | 0 |
 | #52 | 85% | 1 | Verify guide against supported build | 0 | 0 |
 | #11 | 65% | 2 | Reconcile evidence and outstanding limitations • owner exit review | 0 | 0 |
@@ -420,8 +420,8 @@ with the work, including any change in expected operator involvement.
 
 | Parent issue | Blocking Task | Estimate | Evidence and next decision | Cable changes | Power cycles | UAC prompts |
 |---|---|---:|---|---|---|---|
-| [#27](https://github.com/Jaegermeiste/mountweazle-firmware/issues/27) | [#67](https://github.com/Jaegermeiste/mountweazle-firmware/issues/67) · Qualify journal writes and retained crash archive on target | 94% | [Both physical journal writes](engineering/M1_BENCH_READINESS.md#physical-settings-replacement-routine-append-and-rollback) passed warm readback. Verify batching, priority, drops, crash retirement and cold recovery. | Shared setup | **Likely** | 0 expected |
-| [#28](https://github.com/Jaegermeiste/mountweazle-firmware/issues/28) | [#68](https://github.com/Jaegermeiste/mountweazle-firmware/issues/68) · Qualify durable activation, rollback and interrupted settings recovery | 96% | [Generation 3 rollback](engineering/M1_BENCH_READINESS.md#physical-settings-replacement-routine-append-and-rollback) preserved generation 2. Verify cold recovery, startup activation and interrupted updates. | Shared setup | **Likely** | 0 expected |
+| [#27](https://github.com/Jaegermeiste/mountweazle-firmware/issues/27) | [#67](https://github.com/Jaegermeiste/mountweazle-firmware/issues/67) · Qualify journal writes and retained crash archive on target | 95% | [Both journal records](engineering/M1_BENCH_READINESS.md#independent-cold-readback-after-probe-recovery) survived cold power loss. Verify batching, priority, drops, crash retirement and cold archive recovery. | Shared setup | **Likely** | 0 expected |
+| [#28](https://github.com/Jaegermeiste/mountweazle-firmware/issues/28) | [#68](https://github.com/Jaegermeiste/mountweazle-firmware/issues/68) · Qualify durable activation, rollback and interrupted settings recovery | 97% | [Generation 3 rollback and generation 2](engineering/M1_BENCH_READINESS.md#independent-cold-readback-after-probe-recovery) survived cold power loss. Verify startup activation and interrupted updates. | Shared setup | **Likely** | 0 expected |
 | [#52](https://github.com/Jaegermeiste/mountweazle-firmware/issues/52) | [#69](https://github.com/Jaegermeiste/mountweazle-firmware/issues/69) · Check settings and recovery guide against the supported build | 80% | Draft walkthrough passed with host libraries. Check the supported build and obtain publication approval. | None | None | 0 |
 | [#11](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11) | [#70](https://github.com/Jaegermeiste/mountweazle-firmware/issues/70) · Reconcile the exit evidence and limitations | 90% | All 15 test IDs reconciled once each. Add durable results and guide revision. | None planned | None | 0 |
 | [#11](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11) | [#71](https://github.com/Jaegermeiste/mountweazle-firmware/issues/71) · Obtain owner exit decision | 0% | **Owner decision required** after the evidence review. | None | None | 0 |
@@ -443,8 +443,12 @@ Operation 911 installed generation 1 on physical settings page 0. Operation 912 
 
 2026-12-30 UTC · #67 and #68 · [Shared cold restart](engineering/M1_BENCH_READINESS.md#shared-cold-restart-and-incomplete-readback).
 Both pre-shutdown reads matched 915. Two cold boots reached stock but
-the debugger timed out during both bank reads. Cold persistence remains
-unverified. Restore probe communication before further bench work.
+the debugger timed out during both bank reads.
+
+2026-12-30 UTC · #67 and #68 · [Independent cold readback](engineering/M1_BENCH_READINESS.md#independent-cold-readback-after-probe-recovery).
+After another cold cycle, two paced 256 KiB reads matched the warm
+pair and 915 exactly. Both settings slots and both synthetic journal
+records survived. The HID timeout cause remains open.
 
 For continuity, distribute the remaining 23 percentage points at that
 baseline evenly across its 24 subtasks. With 5 left, 100 − 23 × 5 / 24

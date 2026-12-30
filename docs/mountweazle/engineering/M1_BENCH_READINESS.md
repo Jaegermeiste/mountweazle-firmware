@@ -2205,11 +2205,51 @@ Each fresh recovery session timed out on probe identification before
 SWD access, so the shorter paced transfer was never exercised.
 Windows still listed the probe without a device problem.
 
-**Blocked.** No cold byte comparison is available. Keep the warm pair
-and the 915 reference. Resolve probe communication before collecting
-two new complete reads. Compare both against the warm pair and 915
-before claiming cold persistence. Leave activation, interrupted writes
-and retained crash recovery open.
+Neither attempt established persistence. Keep these failed attempts
+separate from the completed comparison below.
+
+### Independent cold readback after probe recovery
+
+2026-12-30 UTC · #67 and #68 · `c20b5b20204a071b9b10d63f836b9315e791b4f7`.
+Same V4.1, stock 1.6, Windows and direct Treedix. The operator kept
+the leads unchanged and GW USB and drives disconnected. After extended
+idle the exact HID interface still accepted a product name request but
+timed out waiting for the reply. This request precedes SWD selection
+and has no flash address. The failure therefore extended to probe
+communication. The cause of the original stall remains unknown.
+
+After safe removal, the operator disconnected debugger USB and switched
+off GW power for at least 30 seconds. GW power returned first, followed
+by debugger USB. After two minutes idle, the product, firmware 0259 and
+64-byte packet size checks each answered in 1.95–1.97 ms. The private
+reader kept the 100 kHz SWD clock and two-second HID timeout. It used
+up to eight words per flash request with a 3 ms pause before each,
+recording progress every 32 KiB. The first connection allowed the
+reviewed interrupted-session debug power state. The second required a
+clean connection. Neither issued a target write, halt or reset.
+
+**Passed for completed writes.** Both sessions verified identity, locked
+controller, running stock and reset history `0x0c000000`. Both closed
+normally. Each 256 KiB capture matched the reconstruction from pristine
+stock plus 911–915, both 915 captures and both pre-shutdown reads.
+The offline unchanged-image comparison and separate record decode agreed.
+
+| Store page | Cold result |
+|---|---|
+| 0 | Generation 3, 165 bytes identical to the 911 schema 1 SCSI payload |
+| 1 | Generation 2, 227 bytes identical to the 913 schema 2 UFI payload |
+| 8 | Critical synthetic controller fault, operation 912, generation 1 |
+| 12 | Routine synthetic BOT reset, operation 914, generation 1 |
+
+All four CRCs, commit markers and padding passed. The other 51 store
+pages remained erased. Bootloader, application and guard matched the
+pristine reference. Dumps and hardware identifiers remain private.
+
+Power cycling, settling time, packet size and pacing changed together.
+Use this combination as a readback workaround. It does not isolate the
+cause or qualify a change to the write path. Stock boot does not
+exercise MountWeazle activation, interrupted updates, journal policy
+or retained crash archive recovery.
 
 ### Proposed shared evidence run after separate approvals
 
