@@ -8,10 +8,20 @@ Proposed visible files (names/layout can evolve): `README.TXT`, `CONFIG.INI` (ca
 ## Configuration
 Atomic **set** of config plus referenced user profiles and overrides, candidate generation, validate syntax → schema/type/range → semantic dependency → board/profile compatibility → non-overridable safety. Unknown keys warn according to version policy; reject entire invalid candidate, retain last known-good and explain errors. Default safe recovery/factory reset independent of diagnostic FAT. Versioned schemas, migration with rollback/export, CRC and atomic dual-slot or equivalent journal commit. No silent partial activation. Portable export/import with controller/mechanism telemetry provenance; never adopt unrelated controller lifetime counts silently. Distinguish stored candidate vs active generation and pending activation. Explicit live reload where safe; startup/reconnect apply where required; topology changes may need reenum. Do not force USB reconnect for essential live maintenance submission. Schema descriptor should include name/type/default/range/units/activation/requires idle/dependencies/docs; generate docs/validation tables when useful.
 
-Illustrative INI (not implemented):
+### Diagnostic visibility
+
+[INI schema 2](engineering/M1_SCHEMA_2.md) uses one optional setting under
+`[diagnostics]`. Choose exactly `Letterless` (default), `AutoLetter` or
+`Disabled`. The first two request a host mount policy. Disabled removes
+the diagnostic storage interface and requires independent recovery.
+Existing schema 1 files retain their boolean keys. Never mix the two
+syntaxes. Opening a file does not convert it.
+
+The longer example below also includes future sections. It is a design
+illustration and cannot be loaded as a complete M1 configuration.
 ```ini
 [system]
-schema_version=1
+schema_version=2
 [drive_a]
 physical_unit=0
 presentation=Floppy
@@ -24,8 +34,7 @@ profile=teac_fd505_35
 [drive_b.overrides]
 # head_settle_ms=<validated value>
 [diagnostics]
-enabled=true
-auto_assign_drive_letter=false
+visibility=Letterless
 [cache]
 enabled=true
 unverified_caching=false
@@ -71,7 +80,7 @@ snapshots before use. Apply topology changes only at safe reattachment.
 In CONFIG.INI, put one optional `presentation` line in each logical drive
 section, as illustrated above. It stays with that drive even when Windows
 changes its letter. Keep the mechanism profile and instance ID separate.
-The schema 1 validator accepts these values without regard to case.
+Both INI schemas accept these values without regard to case.
 
 | Value | Request at USB attachment |
 |---|---|

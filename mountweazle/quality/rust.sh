@@ -32,16 +32,36 @@ memcheck() {
 
 case "$mode" in
     check)
-        cargo metadata --frozen --format-version 1 | SUITE="$suite" python3 -c '
-import json, os, sys
+        # Inspect the complete optional graph too. Only the in-tree AT32
+        # register boundary may be linked by the board feature.
+        cargo metadata --frozen --all-features --format-version 1 | python3 -c '
+import json, sys
+from pathlib import Path
 packages = json.load(sys.stdin)["packages"]
-expected = {"mountweazle-core"}
-if os.environ["SUITE"] == "drive-sim":
-    expected.add("mountweazle-drive-sim")
-if (len(packages) != len(expected) or {p["name"] for p in packages} != expected
-        or any(p["source"] or p["license"] != "MIT" for p in packages)
-        or any(p["dependencies"] for p in packages if p["name"] == "mountweazle-core")):
-    sys.exit("Review dependency, advisory and license inventory before adding packages")'
+root = Path.cwd().parent
+paths = {"mountweazle-core": root / "core"}
+if Path.cwd().name == "drive-sim":
+    # The host simulator never activates the optional board dependency.
+    paths["mountweazle-drive-sim"] = root / "drive-sim"
+else:
+    paths["at32-crc"] = root / "at32-crc"
+if len(packages) != len(paths) or {p["name"] for p in packages} != paths.keys():
+    sys.exit("Review dependency inventory before adding packages")
+for package in packages:
+    if (package["license"] != "MIT" or package["source"] is not None
+            or Path(package["manifest_path"]) != paths[package["name"]] / "Cargo.toml"):
+        sys.exit("Review local source and license inventory")
+    dependencies = package["dependencies"]
+    if package["name"] == "at32-crc":
+        if dependencies:
+            sys.exit("The AT32 CRC adapter must stay dependency-free")
+    elif package["name"] == "mountweazle-drive-sim":
+        if len(dependencies) != 1 or dependencies[0]["name"] != "mountweazle-core":
+            sys.exit("Expected only the local core dependency")
+    elif (len(dependencies) != 1 or dependencies[0]["name"] != "at32-crc"
+          or dependencies[0]["path"] != str(root / "at32-crc")
+          or dependencies[0]["target"] != "thumbv7em-none-eabi" or not dependencies[0]["optional"]):
+        sys.exit("Expected only the optional Thumb CRC adapter")'
         # Clippy's min_ident_chars skips const generic parameters. Check
         # formatted declarations, including parameters on continuation lines.
         python3 - <<'PY'
@@ -50,7 +70,7 @@ import re
 
 short_const = re.compile(r"\bconst\s+([A-Za-z])\s*:")
 errors = []
-for root in ("src", "tests", "examples", "../../probes", "../../quality"):
+for root in ("../at32-crc/src", "src", "tests", "examples", "../../probes", "../../quality"):
     for path in sorted(Path(root).rglob("*.rs")):
         if "target" in path.parts:
             continue
@@ -68,13 +88,14 @@ PY
         fi
         # Type-check the standalone analysis targets without linking the C planner.
         cargo check --manifest-path ../../Cargo.toml --frozen --all-targets --features register-planner
+        cargo clippy --manifest-path ../core/Cargo.toml --frozen --features at32f403a --target thumbv7em-none-eabi --lib -- -D warnings
         # Exercise the same isolated Thumb roots as the split service link.
         RUSTFLAGS="$RUSTFLAGS --cfg device_recovery --cfg crash_probe --cfg split_probe -Cpanic=abort" \
             cargo clippy --manifest-path ../../Cargo.toml --frozen --target thumbv7em-none-eabi \
-                --example footprint -- -D warnings
+                --features at32f403a --example footprint -- -D warnings
         RUSTFLAGS="$RUSTFLAGS --cfg device_recovery --cfg crash_probe --cfg split_probe --cfg split_store -Cpanic=abort" \
             cargo clippy --manifest-path ../../Cargo.toml --frozen --target thumbv7em-none-eabi \
-                --example footprint -- -D warnings
+                --features at32f403a --example footprint -- -D warnings
         cargo clippy --frozen --all-targets -- -D warnings
         cargo test --frozen
         cargo test --frozen --release

@@ -1,0 +1,800 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'"
+    />
+    <title>MountWeazle · Replay explorer</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #f4f6f9;
+        color: #172c40;
+        font:
+          15px/1.5 system-ui,
+          sans-serif;
+        font-variant-numeric: tabular-nums;
+      }
+      header {
+        background: #10283c;
+        color: white;
+      }
+      header div,
+      main {
+        max-width: 1400px;
+        margin: auto;
+        padding: 22px 4%;
+      }
+      header div,
+      .row,
+      nav {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+      header strong {
+        font-size: 18px;
+      }
+      header small {
+        margin-left: auto;
+        color: #9fe4d7;
+      }
+      h1,
+      h2,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font-size: clamp(22px, 4vw, 32px);
+        letter-spacing: -1px;
+      }
+      h2 {
+        font-size: 18px;
+      }
+      p {
+        color: #52657a;
+        font-size: 14px;
+        margin: 6px 0 15px;
+      }
+      button,
+      select,
+      input {
+        font: inherit;
+        border: 1px solid #c2cdd6;
+        background: white;
+        border-radius: 7px;
+        color: inherit;
+        padding: 7px 11px;
+        max-width: 100%;
+      }
+      button,
+      select {
+        cursor: pointer;
+      }
+      button:hover {
+        background: #e3eef3;
+      }
+      button:focus-visible,
+      input:focus-visible,
+      select:focus-visible {
+        outline: 3px solid #1671ba;
+        z-index: 2;
+      }
+      nav {
+        border-bottom: 1px solid #cad6dc;
+        margin: 16px 0;
+        gap: 6px;
+      }
+      nav button {
+        background: none;
+        color: #53697d;
+        border: none;
+        border-bottom: 3px solid transparent;
+        border-radius: 0;
+      }
+      nav button[aria-pressed="true"] {
+        color: #006c62;
+        border-color: #008d7c;
+        font-weight: bold;
+      }
+      section,
+      .tile {
+        padding: 18px;
+        background: white;
+        border: 1px solid #dbe3e9;
+        border-radius: 12px;
+        min-width: 0;
+      }
+      .tiles {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+        gap: 10px;
+        margin: 18px 0;
+      }
+      .tile {
+        padding: 12px 16px;
+        font-size: 13px;
+        color: #50647a;
+      }
+      .tile b {
+        display: block;
+        font-size: 22px;
+        color: #10283c;
+      }
+      #chart {
+        position: relative;
+        margin: 14px 0;
+        background: #f1f5f7;
+        border-radius: 5px;
+      }
+      .frame {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        position: absolute;
+        border: 1px solid white;
+        padding: 3px 5px;
+        font: 13px/20px monospace;
+        color: #092637;
+        text-align: left;
+        border-radius: 4px;
+      }
+      .frame:hover {
+        filter: brightness(0.94);
+      }
+      .dim {
+        opacity: 0.22;
+      }
+      #detail {
+        overflow-wrap: anywhere;
+        padding: 12px 16px;
+        background: #edf5f6;
+        border-left: 4px solid #12847a;
+        margin: 12px 0;
+        white-space: pre-line;
+      }
+      #tree {
+        max-height: 440px;
+        overflow: auto;
+        margin-top: 10px;
+      }
+      .line {
+        display: grid;
+        grid-template-columns: 1fr 100px 100px 80px;
+        width: 100%;
+        border: none;
+        border-bottom: 1px solid #e0e7ec;
+        border-radius: 0;
+        text-align: right;
+        font: 13px/1.5 monospace;
+        min-width: 590px;
+      }
+      .line span:first-child {
+        text-align: left;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .head {
+        background: #f0f4f8;
+        position: sticky;
+        top: 0;
+        padding: 8px 11px;
+        font-weight: bold;
+      }
+      footer {
+        padding: 16px 0;
+        color: #596b7b;
+        font-size: 13px;
+      }
+
+      #heat {
+        display: grid;
+        gap: 9px;
+      }
+      .heatline,
+      .stackline {
+        display: grid;
+        align-items: center;
+        grid-template-columns: 150px 1fr 105px;
+        gap: 10px;
+        font-size: 13px;
+      }
+      .cells {
+        display: flex;
+        gap: 1px;
+      }
+      .cells button {
+        flex: 1;
+        min-width: 0;
+        height: 32px;
+        padding: 0;
+        border: 1px solid #1234;
+        border-radius: 3px;
+      }
+      .cells button:hover,
+      .cells button:focus {
+        outline: 2px solid #d36919;
+      }
+      #address {
+        font: 14px monospace;
+        background: #eff3f7;
+        border-radius: 6px;
+        margin: 14px 0 24px;
+        padding: 12px;
+      }
+      #stacks {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(460px, 100%), 1fr));
+        gap: 20px;
+      }
+      .stackline {
+        padding: 6px 0;
+      }
+      .meter {
+        height: 13px;
+        background: #e8eef2;
+        border-radius: 3px;
+        overflow: hidden;
+      }
+      .meter div {
+        height: 100%;
+      }
+      @media (max-width: 650px) {
+        .heatline,
+        .stackline {
+          grid-template-columns: 1fr auto;
+          gap: 5px;
+        }
+        .meter,
+        .cells {
+          grid-area: 2/1/3/3;
+        }
+        .cells {
+          gap: 0;
+        }
+        .cells button {
+          height: 44px;
+        }
+      }
+
+      #plot {
+        overflow: auto;
+        margin: 15px 0;
+        border: 1px solid #dde6ec;
+        border-radius: 6px;
+      }
+      .lane {
+        display: grid;
+        grid-template-columns: 120px 1fr;
+        min-width: 520px;
+        align-items: center;
+        font-size: 13px;
+        border-top: 1px solid #e4ebef;
+        padding: 4px 12px;
+      }
+      .track {
+        height: 23px;
+        position: relative;
+        background: repeating-linear-gradient(to right, #e4ebef 0 1px, transparent 1px 25%);
+      }
+      .dot {
+        position: absolute;
+        transform: translateX(-50%);
+        height: 20px;
+        top: 1px;
+        padding: 0;
+        width: 7px;
+        border: 0;
+        border-radius: 3px;
+      }
+      .dot:hover,
+      .dot:focus {
+        outline: 2px solid #122741;
+        z-index: 3;
+      }
+      .gap {
+        background: repeating-linear-gradient(135deg, #f5f7f9, #f5f7f9 5px, #dde4ea 5px, #dde4ea 7px);
+        position: absolute;
+        top: 0;
+        bottom: 0;
+      }
+      #events {
+        max-height: 305px;
+        overflow: auto;
+      }
+      #events .line {
+        grid-template-columns: 80px 110px 1fr 75px 1fr;
+      }
+      #events .line span {
+        text-align: left;
+      }
+      #events [aria-pressed="true"] {
+        background: #d4f3ef;
+      }
+      #pan {
+        flex: 1;
+        min-width: 140px;
+        accent-color: #047b71;
+      }
+      #window {
+        font: 13px monospace;
+      }
+      #selection {
+        padding: 12px;
+        background: #f2f7fa;
+        margin: 10px 0;
+        border-radius: 6px;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div><strong>MountWeazle</strong> / Replay explorer <small>OFFLINE · ARM THUMB</small></div>
+    </header>
+    <main>
+      <h1>Firmware profiler</h1>
+      <p>Instruction counts describe the emulator workload. Hardware timings remain unknown.</p>
+      <nav>
+        <button data-tab="calls">Call paths</button><button data-tab="memory">Memory & stacks</button
+        ><button data-tab="usb">USB timeline</button>
+      </nav>
+      <section id="calls">
+        <div class="row">
+          <label
+            >Workload
+            <select id="work"></select></label
+          ><input
+            id="find"
+            type="search"
+            placeholder="Find a function…"
+            aria-label="Find a function"
+          /><button id="reset">Reset zoom</button>
+        </div>
+        <div class="tiles" id="stats"></div>
+        <h2>Flame graph</h2>
+        <p>
+          Width shows inclusive instructions. Callers sit below callees. Select a bar or tree row to zoom. Use
+          the tree to inspect narrow frames.
+        </p>
+        <div id="chart"></div>
+        <div id="detail" aria-live="polite"></div>
+        <h2>Call tree</h2>
+        <p>
+          Self counts exclude callees. Entries include unresolved transfers, marked ↝. Select the focused row
+          again to move up.
+        </p>
+        <div id="tree"></div>
+        <p id="flags"></p>
+      </section>
+      <section id="memory" hidden>
+        <div class="row">
+          <h2>Memory traffic</h2>
+          <select id="regionCase" aria-label="Memory workload"></select>
+        </div>
+        <p>
+          Each cell counts bytes transferred in an address range. Repeated access adds to the count. White
+          means zero. Darker cells are busier within each row.
+        </p>
+        <div id="heat"></div>
+        <div id="address">Select a cell for its address and byte count.</div>
+        <h2>Stack utilization</h2>
+        <p id="stackNote"></p>
+        <div id="stacks"></div>
+      </section>
+      <section id="usb" hidden>
+        <h2>USB event timeline</h2>
+        <p>
+          Horizontal distance is emulated work. Each marker is one recorded event. The resets in this workload
+          are deliberately injected. Hatching marks missing observations. No timing is inferred across a gap.
+        </p>
+        <div class="row">
+          <label
+            >Build
+            <select id="build"></select
+          ></label>
+          <label
+            >Endpoint
+            <select id="endpoint"></select
+          ></label>
+          <label
+            >Event
+            <select id="kind"></select
+          ></label>
+          <button id="clear">Clear filters</button>
+        </div>
+        <div class="tiles" id="usbStats"></div>
+        <div class="row">
+          <button id="earliest">Start</button><button id="latest">End</button>
+          <button id="out" aria-label="Zoom out">−</button><button id="in" aria-label="Zoom in">+</button>
+          <input id="pan" aria-label="Pan time window" type="range" min="0" max="10000" step="1" /><button
+            id="all"
+          >
+            Fit all
+          </button>
+        </div>
+        <p id="window"></p>
+        <div id="plot"></div>
+        <div id="selection" aria-live="polite"></div>
+        <div id="events"></div>
+      </section>
+      <footer>Offline replay evidence · No device connection · No external resources</footer>
+    </main>
+    <script id="data" type="application/json">
+      PROFILE_JSON
+    </script>
+    <script>
+      "use strict";
+      const data = JSON.parse(document.getElementById("data").textContent);
+      const $ = (id) => document.getElementById(id);
+      function el(tag, parent, text, cls) {
+        const n = document.createElement(tag);
+        if (text !== undefined) n.textContent = text;
+        if (cls) n.className = cls;
+        parent.append(n);
+        return n;
+      }
+      const fmt = (x) => x.toLocaleString("en-US");
+      function tile(parent, label, value) {
+        el("b", el("div", parent, label, "tile"), value);
+      }
+      function options(select, items) {
+        for (const k of items) el("option", select, k).value = k;
+      }
+      function show(id) {
+        for (const tab of document.querySelectorAll("nav button"))
+          tab.setAttribute("aria-pressed", tab.dataset.tab === id);
+        for (const page of document.querySelectorAll("section")) page.hidden = page.id !== id;
+      }
+      for (const tab of document.querySelectorAll("nav button")) tab.onclick = () => show(tab.dataset.tab);
+      show("calls");
+      options($("work"), Object.keys(data.cases));
+      $("work").value = "prod / routine";
+      let focus = null;
+      function zoom(i) {
+        focus = i;
+        calls();
+      }
+      function calls() {
+        const row = data.cases[$("work").value],
+          nodes = row.paths,
+          query = $("find").value.toLowerCase().trim();
+        const children = new Map(),
+          hits = new Set();
+        nodes.forEach((p, i) => {
+          if (!children.has(p.parent)) children.set(p.parent, []);
+          children.get(p.parent).push(i);
+          if (p.symbol.toLowerCase().includes(query)) hits.add(i);
+        });
+        const stats = $("stats"),
+          tree = $("tree"),
+          chart = $("chart");
+        for (const n of [stats, tree, chart]) n.replaceChildren();
+        const total = focus === null ? row.instructions : nodes[focus].inclusive;
+        tile(stats, "Instructions", fmt(row.instructions));
+        tile(stats, "In view", fmt(total));
+        tile(stats, query ? "Matching paths" : "Call paths", fmt(hits.size));
+        tile(stats, "Unattributed", fmt(row.unattributed));
+        $("flags").textContent =
+          "Trace flags · " + (row.flags.join(" · ") || "none") + ". Treat unresolved paths as estimates.";
+        const head = el("div", tree, undefined, "line head");
+        for (const label of ["Function / call site", "Inclusive", "Self", "Entries"]) el("span", head, label);
+        let levels = 0;
+        const detail = $("detail");
+        const describe = (i) => {
+          if (i === null) {
+            detail.textContent = "All call paths · " + fmt(total) + " instructions";
+            return;
+          }
+          const p = nodes[i],
+            parent = nodes[p.parent];
+          detail.textContent =
+            p.symbol +
+            " · " +
+            fmt(p.inclusive) +
+            " inclusive · " +
+            fmt(p.exclusive) +
+            " self · " +
+            fmt(p.entries) +
+            " entries\n" +
+            (p.kind === "call"
+              ? "Called by " + parent.symbol + " at 0x" + p.site.toString(16)
+              : p.kind === "root"
+                ? "Entry point"
+                : "Tail transfer or unresolved branch");
+        };
+        describe(focus);
+        function draw(i, left, level) {
+          const p = nodes[i],
+            width = (p.inclusive / total) * 100;
+          levels = Math.max(levels, level + 1);
+          const label = (p.kind === "unresolved" ? "↝ " : "") + p.symbol;
+          const click = () => zoom(focus === i ? p.parent : i);
+          if (width > 0.08) {
+            const b = el(
+              "button",
+              chart,
+              width < 2 ? "" : label.replace("OUTLINED_FUNCTION_", "Helper "),
+              "frame" + (hits.has(i) ? "" : " dim"),
+            );
+            b.setAttribute("aria-label", label);
+            b.title = label + " · " + fmt(p.inclusive);
+            const color =
+              p.kind === "unresolved"
+                ? "#f7c090"
+                : p.symbol.includes("OUTLINED")
+                  ? "#e9bcdb"
+                  : ["#89daca", "#a3cbf2", "#c7c3f2", "#f2d586"][level % 4];
+            Object.assign(b.style, {
+              bottom: level * 30 + "px",
+              height: "30px",
+              left: left + "%",
+              width: width + "%",
+              background: color,
+              padding: width < 2 ? "0" : "3px 5px",
+            });
+            b.onclick = click;
+            b.onmouseenter = b.onfocus = () => describe(i);
+            b.onmouseleave = () => describe(focus);
+          }
+          if (hits.has(i)) {
+            const r = el("button", tree, undefined, "line");
+            r.onclick = click;
+            r.onfocus = r.onmouseenter = () => describe(i);
+            const name = el("span", r, label + (p.site === null ? "" : " @ " + p.site.toString(16)));
+            name.style.paddingLeft = (query ? 0 : level * 14) + "px";
+            r.title = label;
+            for (const value of [p.inclusive, p.exclusive, p.entries]) el("span", r, fmt(value));
+          }
+          drawChildren(i, left, level + 1);
+        }
+        function drawChildren(parent, x, level) {
+          const ids = children.get(parent) || [];
+          for (const i of ids.sort((a, b) => nodes[b].inclusive - nodes[a].inclusive)) {
+            draw(i, x, level);
+            x += (nodes[i].inclusive / total) * 100;
+          }
+        }
+        if (focus === null) drawChildren(null, 0, 0);
+        else draw(focus, 0, 0);
+        chart.style.height = levels * 30 + "px";
+        if (tree.childElementCount === 1) el("p", tree, "No matching paths in this view.");
+      }
+      $("find").oninput = calls;
+      $("work").onchange = $("reset").onclick = () => zoom(null);
+      calls();
+
+      options($("regionCase"), Object.keys(data.cases));
+      if (data.drive_revision) $("regionCase").value = "drive release / motion-0";
+      function heat() {
+        const panel = $("heat"),
+          row = data.cases[$("regionCase").value];
+        panel.replaceChildren();
+        $("address").textContent = "Select a cell for its address and byte count.";
+        if (data.drive_revision && $("regionCase").value.startsWith("drive "))
+          el("p", panel, "M2 drive source · " + data.drive_revision.slice(0, 10));
+        el(
+          "p",
+          panel,
+          "Observed access · " +
+            row.memory_access +
+            (row.memory_access === "write" ? " only. Reads were not measured." : ""),
+        );
+        for (const r of row.regions || []) {
+          for (const [mode, bins] of Object.entries(r.bins)) {
+            const line = el("div", panel, undefined, "heatline"),
+              peak = Math.max(...bins);
+            el("strong", line, r.name + " / " + mode);
+            const cells = el("div", line, undefined, "cells");
+            bins.forEach((count, i) => {
+              const start = r.base + i * r.stride,
+                end = Math.min(start + r.stride, r.base + r.size) - 1;
+              const desc =
+                "0x" +
+                start.toString(16) +
+                "–0x" +
+                end.toString(16) +
+                " · " +
+                mode +
+                " · " +
+                fmt(count) +
+                " bytes";
+              const btn = el("button", cells);
+              btn.title = desc;
+              btn.setAttribute("aria-label", desc);
+              btn.style.background = count
+                ? "hsl(174 64% " + (91 - 65 * Math.sqrt(count / peak)) + "%)"
+                : "#fff";
+              btn.onclick = btn.onfocus = btn.onmouseenter = () => ($("address").textContent = desc);
+            });
+            el("span", line, fmt(bins.reduce((a, b) => a + b, 0)) + " B");
+          }
+        }
+        if (!row.regions?.length) el("p", panel, "No address bins recorded for this workload.");
+      }
+      $("regionCase").onchange = heat;
+      heat();
+      function bar(parent, label, used, capacity, color) {
+        const line = el("div", parent, undefined, "stackline");
+        el("span", line, label);
+        const meter = el("div", line, undefined, "meter");
+        if (used !== null)
+          Object.assign(el("div", meter).style, { width: (100 * used) / capacity + "%", background: color });
+        el("span", line, used === null ? "Unknown" : used + " / " + capacity + " B");
+      }
+      $("stackNote").textContent = data.stacks
+        ? "Thread peaks in teal. Purple bars model two nested IRQs only where the handler ran. Hardware peaks remain unknown. Stack revision " +
+          data.stack_revision.slice(0, 10)
+        : "Include M1 evidence with --stacks to see utilization.";
+      if (data.stacks)
+        for (const build of ["prod", "debug"]) {
+          const group = el("div", $("stacks"));
+          el("strong", group, build === "prod" ? "Production" : "Debug");
+          for (const m of Object.values(data.stacks)
+            .filter((m) => m.build === build)
+            .sort((a, b) => b.thread_peak - a.thread_peak)) {
+            bar(group, m.protocol, m.thread_peak, m.thread_limit, "#007f77");
+            bar(group, "↳ IRQ model", m.models[1]?.irq_bytes ?? null, m.irq_limit, "#8165bd");
+          }
+        }
+
+      options($("build"), Object.keys(data.usb));
+      const ticks = (e) => e.wrap * 4294967296 + e.counter;
+      const endpoint = (e) => (e.endpoint === null ? "Bus / global" : "EP " + e.endpoint);
+      let events, first, last, lo, hi, chosen;
+      function loadEvents() {
+        events = data.usb[$("build").value].events;
+        first = ticks(events[0]);
+        last = Math.max(first + 1, ticks(events.at(-1)));
+        for (const [selector, fn] of [
+          ["kind", (e) => e.kind],
+          ["endpoint", endpoint],
+        ]) {
+          $(selector).replaceChildren();
+          options($(selector), ["All", ...new Set(events.map(fn).sort())]);
+        }
+        fit();
+      }
+      function fit() {
+        lo = first;
+        hi = last;
+        chosen = null;
+        timeline();
+      }
+      function frame(start, width) {
+        width = Math.min(last - first, Math.max(1, Math.round(width)));
+        lo = Math.max(first, Math.min(last - width, Math.round(start)));
+        hi = lo + width;
+        timeline();
+      }
+      function zoomTime(scale) {
+        const center = chosen && ticks(chosen) >= lo && ticks(chosen) <= hi ? ticks(chosen) : (lo + hi) / 2;
+        const width = (hi - lo) * scale;
+        frame(center - width / 2, width);
+      }
+      function inspect(event) {
+        chosen = event;
+        const setup = event.setup
+          ? " · setup " + event.setup.map((x) => "0x" + x.toString(16).padStart(2, "0")).join(" ")
+          : "";
+        $("selection").textContent =
+          "#" +
+          event.sequence +
+          " · " +
+          event.kind +
+          " · " +
+          endpoint(event) +
+          " · " +
+          fmt(ticks(event)) +
+          " instructions · wrap " +
+          event.wrap +
+          setup +
+          " · Zoom in to center here";
+        for (const line of $("events").querySelectorAll("button"))
+          line.setAttribute("aria-pressed", line.dataset.seq === String(event.sequence));
+      }
+      function timeline() {
+        const all = data.usb[$("build").value];
+        const view = events.filter(
+          (e) =>
+            ticks(e) >= lo &&
+            ticks(e) <= hi &&
+            ($("kind").value === "All" || e.kind === $("kind").value) &&
+            ($("endpoint").value === "All" || endpoint(e) === $("endpoint").value),
+        );
+        const stats = $("usbStats"),
+          plot = $("plot"),
+          list = $("events");
+        for (const element of [stats, plot, list]) element.replaceChildren();
+        tile(stats, "In view", fmt(view.length));
+        tile(stats, "Retained", fmt(events.length));
+        tile(stats, "Omitted", fmt(all.lost));
+        tile(stats, "Bus resets · full run", fmt(all.counts["bus-reset"]));
+        $("window").textContent =
+          fmt(lo) +
+          " – " +
+          fmt(hi) +
+          " Thumb instructions · " +
+          ((last - first) / (hi - lo)).toFixed(1) +
+          "×";
+        const room = last - first - (hi - lo);
+        $("pan").disabled = !room;
+        $("pan").value = room ? (10000 * (lo - first)) / room : 0;
+        $("in").disabled = hi - lo <= 1;
+        $("out").disabled = !room;
+        const x = (t) => (100 * (t - lo)) / (hi - lo),
+          gaps = [];
+        events.forEach((e, i) => {
+          if (i && e.sequence > events[i - 1].sequence + 1) {
+            const start = Math.max(lo, ticks(events[i - 1])),
+              end = Math.min(hi, ticks(e));
+            if (end > start) gaps.push([x(start), x(end) - x(start)]);
+          }
+        });
+        const lanes = new Map();
+        for (const kind of new Set(view.map((e) => e.kind))) {
+          const lane = el("div", plot, undefined, "lane");
+          el("strong", lane, kind);
+          const track = el("div", lane, undefined, "track");
+          lanes.set(kind, track);
+          for (const [left, width] of gaps)
+            Object.assign(el("div", track, undefined, "gap").style, { left: left + "%", width: width + "%" });
+        }
+        const head = el("div", list, undefined, "line head");
+        for (const name of ["Seq", "Work", "Event", "EP", "Request"]) el("span", head, name);
+        for (const e of view) {
+          const dot = el("button", lanes.get(e.kind), undefined, "dot");
+          dot.style.left = x(ticks(e)) + "%";
+          dot.style.background = e.kind.includes("reset")
+            ? "#be5229"
+            : e.kind === "irq"
+              ? "#8352a4"
+              : "#097c75";
+          dot.title = "#" + e.sequence + " " + e.kind + " " + endpoint(e);
+          dot.setAttribute("aria-label", dot.title);
+          const line = el("button", list, undefined, "line");
+          line.dataset.seq = e.sequence;
+          for (const v of [
+            e.sequence,
+            fmt(ticks(e)),
+            e.kind,
+            e.endpoint ?? "—",
+            e.setup?.map((n) => "0x" + n.toString(16).padStart(2, "0")).join(" ") || "—",
+          ])
+            el("span", line, v);
+          line.onclick = () => inspect(e);
+          dot.onclick = () => {
+            inspect(e);
+            list.scrollTop += line.getBoundingClientRect().top - list.getBoundingClientRect().top - 38;
+          };
+        }
+        if (!view.length) el("p", plot, "No recorded events here. Zoom out or clear filters.");
+        if (!view.includes(chosen)) chosen = null;
+        if (chosen) inspect(chosen);
+        else
+          $("selection").textContent =
+            "Select a marker or row to inspect it. The table separates overlapping markers.";
+      }
+      $("build").onchange = loadEvents;
+      $("kind").onchange = $("endpoint").onchange = timeline;
+      $("clear").onclick = loadEvents;
+      $("all").onclick = fit;
+      $("earliest").onclick = () => frame(first, ticks(events[63] || events.at(-1)) - first);
+      $("latest").onclick = () =>
+        frame(ticks(events.at(-192) || events[0]), last - ticks(events.at(-192) || events[0]));
+      $("in").onclick = () => zoomTime(0.5);
+      $("out").onclick = () => zoomTime(2);
+      $("pan").oninput = () =>
+        frame(first + ((last - first - (hi - lo)) * Number($("pan").value)) / 10000, hi - lo);
+      loadEvents();
+    </script>
+  </body>
+</html>

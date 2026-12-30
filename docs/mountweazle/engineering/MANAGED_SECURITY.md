@@ -88,7 +88,7 @@ Never create a release tag to test this procedure.
   on the exact SHA and retain failed or unavailable evidence.
 - At each [milestone review](CONTROLLER_SECURITY.md#recurring-review)
   reconcile the relevant inputs, coverage gaps and private follow-ups.
-  At M6 additionally check [release provenance](QUALITY_RELEASE.md#sbom-and-provenance-roadmap).
+  At M8 additionally check [release provenance](QUALITY_RELEASE.md#sbom-and-provenance-roadmap).
   No scan grants permission to run hardware or release firmware.
 
 ## Scope and enforcement decision

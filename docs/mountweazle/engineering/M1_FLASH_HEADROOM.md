@@ -100,7 +100,7 @@ Treat exhaustion of the stock application slot by V1 as likely. Even compact
 production uses 40,748 of 49,152 bytes (82.9%), debug 42,356 (86.2%).
 Existing helpers leave only 5,340/3,732 B. Finishing M1, M2 ownership,
 POST and scheduling, M3 codecs and cache, M4 verification and formatting,
-M5 live maintenance and M6 fixes all share the remaining margin. Legacy code
+M5 live maintenance and M8 fixes all share the remaining margin. Legacy code
 already present must not be counted twice. Host tests and documentation add
 no target bytes. The [roadmap](../ROADMAP.md) does not supply linked sizes
 for future modules. F1 is separate. Re-link after each integration and
@@ -553,3 +553,1079 @@ MW-SEC-01 review covered flash ownership, retained evidence and injected
 requests. The test-only command is private to the emulator. Only the
 emulator supplies the retained bytes. This does not qualify reset retention,
 flash-busy execution, endurance, physical timing or hardware write access.
+
+## Dual INI reader and explicit migration
+
+The first dual-reader build exceeded the stock validation comparison.
+Sharing decimal parsing for physical unit and settle time, with a checked
+conversion to u16 for milliseconds, kept all required comparisons inside
+their existing limits. Tightest stock links used 49,104 bytes in production
+and 49,108 in debug, leaving 48 and 44 bytes. The exploratory debug links
+that already required the growth comparison continue to do so.
+
+The integrated store images use 88,716 and 90,324 bytes, up 132 bytes each.
+Lower SRAM stayed at 22,600 and 22,728 bytes. All 18 emulator profiles
+passed. The full store peaked at 2,044 bytes during initialization and
+952 bytes in the store poll against the 4,096-byte thread stack. The
+[conversion preview](M1_SCHEMA_2.md) runs separately from that poll.
+The images exercise both readers, including changes between schemas
+across simulated resets. These sizes exclude the host-invoked preview
+helper. Measure it separately if linked into an on-device maintenance path.
+
+## Shared halfword programming for settings and both journal rings
+
+2026-12-24 UTC · #27 and #28 · MW-LOG-02, MW-CFG-01/02 and MW-SEC-01.
+Base `19ffb2a`. The [no_std controller](../../../mountweazle/crates/core/src/durable.rs)
+now sits between the existing transaction owners and the storage medium.
+The [split ARM fixture](../../../mountweazle/probes/usb-pma/split_store.rs)
+owns one controller for settings and both log rings. Its medium is synthetic
+NOR in emulator memory. There is no new path to MCU flash registers.
+
+The settings writer and journal scheduler still choose the inactive copy or
+oldest eligible page, verify generations and record integrity, and retain
+exclusive transaction ownership through final readback. A borrowed view
+exposes only its logical pages. The adapter checks the record class,
+length, erased marker and both ring lengths. A 2/3 allocation cannot be
+opened as 3/2. The adapter cannot select staging, receipt or unused pages.
+A pending operation blocks reads and competing launches. No endpoint can
+specify a physical address.
+
+1. Erase one selected page when required and verify the result.
+2. Freeze the prepared image into the existing transfer buffer. Inspect
+   one aligned halfword per granted turn. Skip erased values, park on a
+   closed window and stop before the final two bytes.
+3. Verify the body. Compare the full image again before programming the
+   marker. A completed marker may survive loss of its acknowledgement.
+   Only verified readback acknowledges the generation or retires events.
+
+A deadline or backwards clock allows observation only. The private ARM
+fixture counts one synthetic tick per turn. Its previous eight-tick
+deadline assumed a whole page in one step. The fixture now uses 1,025
+ticks for 1,023 body steps and one possible parked turn before expiration.
+Production timeouts must come from measured elapsed time. The existing
+per-turn instruction ceilings remain in force.
+
+### Recovery and timing evidence
+
+The [host cases](../../../mountweazle/crates/core/tests/durable.rs) reconstruct
+a new owner after an unacknowledged settings marker and each of 1,024
+journal body prefixes. The new settings and prior journal remain readable.
+The uncommitted page stays invisible. Other cases inject failures at the
+first halfword, inside a body and at the marker. They exercise contention,
+wrong record classes, closed windows, quarantine, split mismatch and
+unused-page isolation.
+
+The [ARM replay](../../../mountweazle/probes/journal-sram/emulate_store.py)
+checks independently generated settings bytes after 1, 512 and 1,023
+steps, pauses after the first write, and checks the marker before
+acknowledgement. Journal drain takes 2,099 turns on empty rings and
+2,103 on full rings, including both bodies. In the full run both storage
+interfaces answer during discovery, across operation boundaries and
+periodically during programming. The earlier 55/59-turn comparison used
+whole-page writes. Turn counts are neither milliseconds nor erase counts.
+
+Both full-store builds peaked at 37,488 Thumb instructions per journal
+turn, 302,734 for settings submission, 188,466 for settings progress and
+285,347 for the exclusive archive scan. All 18 stack profiles passed.
+The store poll used 944 thread stack bytes. The integrated growth links
+used 89,404 production and 91,012 debug image bytes (+688 each), with
+22,600 and 22,728 lower SRAM bytes unchanged. The tightest passing 48 KiB
+comparisons have 24 and 12 bytes free. Keep both limits enforced.
+
+### Before hardware qualification
+
+The remaining target work is the SRAM implementation of the medium
+primitives. Each must retain control until the physical busy flag clears,
+including after timeout, and surface latched errors before returning.
+Verify exact board and layout, RAM placement of all busy-window dependencies,
+interrupt ownership, endpoint responsiveness and watchdog behavior.
+Measure the longest erase and halfword program, then budget the complete
+transaction and time spent waiting for safe windows. Keep writes disabled
+until the recovery plan, independent backups and target test are approved.
+No physical retention, endurance or power-loss result is inferred here.
+
+## Detached SRAM busy window
+
+2026-12-24 UTC · #27 and #28 · MW-LOG-02, MW-CFG-01/02 and MW-SEC-01.
+Base `5ddf61f2484b41d9429f5f187765da3cd9193d33`, pinned stock
+`e6396e9ca5fa8b58b8bfbb76805443cc215c339c`. Run
+`mountweazle/probes/journal-sram/probe_window.py --emulate` in the ARM
+test environment. Only the two synthetic store links include the additional
+routine. The Rust medium continues to use simulated NOR. This separate entry
+exercises the wait that a future medium primitive would need.
+
+The caller must already have exclusive ownership, detached USB, idle DMA,
+a copied window and a running 24-bit SysTick. The trial masks configurable
+interrupts and switches VTOR to the aligned SRAM table before inspecting
+status. NMI and HardFault retain the SRAM trap. The emulator checks their
+vector addresses. It does not inject exceptions. A unique NOP marks where
+the emulator begins supplying controller samples. There is no unlock,
+erase, program or status acknowledgement. The memory write hook allows
+only stack and vector-base writes.
+
+| Condition | Required result |
+|---|---|
+| Zero budget, stale completion or stale error | Reject before launch |
+| Already busy | Wait for idle and reject without launch |
+| Clean end of operation | Success strictly before both limits |
+| Error during polling, even transient | Latch failure through idle |
+| Missing completion | Reject even if busy clears |
+| Tick deadline, including exact equality, or exhausted sample budget | Fail even on late completion |
+| Busy stays set | Remain in SRAM with mask and vectors held |
+
+Both original PRIMASK states are exercised with application flash unmapped.
+The checks include SysTick wrap and a stopped counter. Each returning trace
+must finish within 256 Thumb instructions and 128 stack bytes. The stuck
+trace stops observation after 2,048 instructions. Those are regression
+limits for these traces. They provide no physical timing bound. Sample the
+counter at least once per wrap. Keep controller and time limits independent.
+
+Both production and debug passed 15 cases per initial interrupt mask.
+The three-sample success trace took 84 instructions with interrupts
+initially masked. Store images grew by 172 bytes to 89,576 and 91,184
+bytes respectively. Lower SRAM grew by 192 bytes after alignment to
+22,792 and 22,920 of 32,768 bytes. The original 48 KiB links exclude
+the new entry. Neither image was installed.
+
+### Recovery boundary
+
+The pinned stock watchdog runs inside `floppy_process` in
+`src/floppy.c`. It cannot run during a stuck wait. Before enabling a
+physical primitive, qualify independent recovery during flash busy, verify
+the reset path and preserve the previous committed page. A fault or missed
+deadline must prevent the next programming step. Check idle and read back
+the intended range before advancing. Never use this masked loop to service
+a mounted disk. Live USB requires a separately qualified service path or
+deferred persistence until detachment. No watchdog, target or USB state
+changes are authorized by this test.
+
+## Detached ownership and independent watchdog recovery
+
+2026-12-24 UTC · #27 and #28 · MW-LOG-02, MW-CFG-01/02 and MW-SEC-01.
+Development base `8a3c74b021475d522b415d5452510f64efe2d74c`, stock
+`e6396e9ca5fa8b58b8bfbb76805443cc215c339c`. Run
+`mountweazle/probes/journal-sram/probe_window.py --emulate` in the
+ARM environment. This supersedes the stuck-trace stopping rule above.
+
+### Admission and fault containment
+
+The private SRAM entry takes one maintenance operation per boot. With
+configurable interrupts masked, it requires an explicit USB detach,
+drained DMA, stopped Flux activity and exactly one settings or journal
+owner. The emulator supplies those facts. USB silence alone cannot grant
+ownership. The entry independently rejects enabled USB or DMA clocks,
+prior watchdog resets, a consumed grant, incomplete watchdog register
+updates or unexpected divider or reload values. Rejection does not
+arm the watchdog. The harness tries all 32 low-bit combinations and a
+reserved high bit under both initial interrupt masks.
+
+For an accepted grant the code installs SRAM vectors and starts WDT
+before reading flash status. The command is confined to the emulated
+store link. No polling path feeds WDT, switches off protection or
+issues a flash command. A stale flash state consumes the attempt.
+Returning to the emulator does not stop WDT or release the grant.
+This experiment cannot be used to program a whole record one reset
+at a time. A real maintenance session needs a transaction owner,
+verified progress before each refresh and an explicit session exit.
+
+### Clock and reset evidence
+
+Checked SHA-256 against [the pinned inventory](reference-manifest.json)
+for the AT32F403ACCT7. Artery RM 2.06 sections 4.3.10 and 16.1–16.5
+cover reset causes, command and status registers, debug pause and WDT
+clocking. DS 2.04 table 30 gives 30–60 kHz by characterization. The
+2.2.3 firmware library CRM and WDT headers corroborate bit positions.
+Reviewed ES0002 2.0.17 for B/C applicability. Confirm the actual silicon
+revision, user system data and debug pause behavior before any board work.
+
+The reset divider of four and reload of 4095 give 16,384 LICK pulses,
+about 273–546 ms over that range. This estimate is for planning only.
+The emulator advances four independent pulses per Thumb instruction
+as a fault injection, without converting instructions to physical time.
+The model assumes the WDT starts as commanded. It checks expiry with
+busy stuck at entry and after launch, with SysTick frozen. Expiry
+stops the virtual CPU and supplies WDTRSTF to a fresh CPU and SRAM
+image using a synthetic interruption snapshot. It does not model reset
+electrical behavior, flash availability during reset or a halted core.
+
+### Recovery policy
+
+The Rust store samples watchdog history at startup. Either watchdog
+cause quarantines writes for this boot. Settings selection remains
+available. Clearing the modeled history and resetting USB cannot
+reenable settings submission, either journal pool or startup archival.
+The emulator traps any write to synthetic NOR during watchdog replay.
+The retained crash report stays pending for a separately authorized
+recovery. No interrupted command is automatically replayed.
+
+Before physical qualification, verify the bootloader preserves reset
+cause and retained evidence, demonstrate a safe reset with the flash
+controller busy, and bound startup, erase, program and readback times.
+A failed watchdog or repeated recovery boot requires an independent
+external recovery path. Keep active USB and physical writes disabled
+in this maintenance experiment.
+
+### Replay results and budgets
+
+Both store links passed the admission and watchdog matrix with PRIMASK
+initially set and clear. The three-sample success case with interrupts
+already masked took 113 Thumb instructions. The separate startup replay
+uses ten settings interruption images and seven critical archive images
+per build, once normally and once with the watchdog cause. It checks
+recovered generation and payload checksum, retained evidence and both
+USB storage responses. The USB check uses the synthetic completion path,
+without mixing in the register-level configuration sequence.
+
+| Store link | Image / 131,072 B | Lower SRAM / 32,768 B |
+|---|---:|---:|
+| Production | 89,712 | 22,864 |
+| Debug | 91,320 | 22,992 |
+| Increase per link | 136 | 72 |
+
+The one-operation trial is separate from the Rust simulated NOR writer.
+Only the reset cause crosses into the startup replay. No hardware,
+physical timing, persistent writes or reset retention are qualified.
+
+All 18 stack profiles passed. In both full-store builds startup grew
+from 2,044 to 2,052 of 4,096 thread stack bytes and from 417,670 to
+417,680 instructions. The storage poll stayed at 944 bytes. Journal
+progress remained at 37,488 instructions against the 40,000 ceiling.
+The archive scan remained at 285,347. No DMA channel, USB endpoint or
+persistent page was added.
+
+## Detached maintenance transaction
+
+2026-12-24 UTC · #27 and #28 · MW-LOG-02, MW-CFG-01/02 and MW-SEC-01.
+Base `d24feab02d8507c8808dad22a4b809859fd5276a`, pinned stock
+`e6396e9ca5fa8b58b8bfbb76805443cc215c339c`. Reproduce with
+`mountweazle/probes/journal-sram/probe_window.py --emulate` in the
+ARM test environment. Only the synthetic store links retain this entry.
+This extends the single-operation test above. The ordinary split USB
+fixture keeps its original simulated medium and does not arm WDT.
+
+### Transaction boundary
+
+1. The private boot entry receives disjoint synthetic pages, permanent
+   buffers, a logger slot and a trusted task mailbox. It opens the Rust
+   store without attaching USB. It checks the task against the exclusive
+   grant and rejects prior watchdog history. Settings must pass parsing
+   and generation checks before arming. Journal tasks inject one critical
+   or routine test event. No host command selects a physical address.
+2. The SRAM claim masks interrupts, rechecks clock gates and WDT state,
+   installs the vector table and starts the independent watchdog once.
+   A refused claim returns without mutation. Once armed, only a reset
+   terminates the session. The earlier single-operation control still
+   exercises restoration of PRIMASK and VTOR separately.
+3. The settings writer and journal pools select their destination through
+   the shared controller. One owner holds the grant across discovery,
+   erase, body, commit marker and final verification. The turn ceiling
+   includes a complete journal scan and a full page of programming.
+   A synthetic mutation precedes the emulated busy period. A real issuer
+   would need to launch the operation from SRAM.
+4. Only a completed, error-free operation with fresh volatile readback
+   earns a WDT reload. Check every byte after erase and both bytes after
+   each programmed halfword. Skipped erased pairs, polling, ring scans
+   and a stuck wait never refresh WDT. The emulator models acknowledgement
+   of completion. The Rust writer separately checks the whole body before
+   committing and verifies the record after the marker.
+5. Settings require confirmed commit. A journal must drain and report
+   one committed event in its requested pool. The SRAM exit checks idle
+   status and requests a system reset with barriers. Failure, turn
+   exhaustion or a lost reset request leaves interrupts masked and stops
+   servicing WDT. Neither path returns to the original USB foreground.
+
+Verified the pinned Arm Cortex-M4 Devices Generic User Guide DUI 0553B,
+page 4-16 and table 4-17, against the [reference inventory](reference-manifest.json).
+The AIRCR write follows the pinned stock `src/cortex.c` reset request
+without console output. WDT setup and refresh follow the AT32F403ACCT7
+references in the preceding section. Actual reset routing and watchdog
+timing remain unqualified.
+
+### Interruption replay
+
+The harness runs on a new CPU per case. It checks that only the selected
+synthetic page changes, the program offsets advance, and every refresh
+follows the expected readback. While busy, execution stays inside the
+copied window. The independent clock model advances one pulse per 128
+instructions and accelerates during terminal waits. Those test ratios
+do not establish a hardware timing margin. Unicorn 2.1.4 looped in the
+journal iterator with a global memory-read hook. Restricting read hooks
+to the controller status and destination page let the same binary finish.
+Keep instruction, destination and non-target page checks independent.
+
+| Injected condition | Expected result |
+|---|---|
+| Wrong owner, stale generation or prior WDT cause | Refuse before arming |
+| Clean settings save, critical append or routine append | Verify destination and request reset |
+| Erase mismatch, program error, stuck busy, wrong halfword or missing marker | No credit for the failed step, watchdog recovery |
+| Body damaged during marker programming | Marker alone cannot authorize reset, recover prior settings |
+| Verified save but software reset ignored | WDT expires, new settings remain valid and writes stay quarantined |
+
+Fresh boot checks use the actual resulting settings pages, including
+the previous copy. Watchdog boots exercise the write trap and repeated
+USB resets. Success and lost-reset cases must both select generation two.
+A rejected or torn replacement cannot displace generation one.
+
+### Transaction measurements
+
+Production and debug each passed 16 detached cases and eight fresh
+settings boots from the resulting images. The program-error flag case
+injects the status on the first operation. Separate corruption cases
+cover the programmed body and marker. The existing interruption matrix
+still runs independently.
+
+| Store fixture | Production | Debug | Increase per build |
+|---|---:|---:|---:|
+| Application load / 131,072 B | 90,636 | 92,244 | 924 |
+| Lower SRAM / 32,768 B | 23,128 | 23,256 | 264 |
+| Split startup stack / 4,096 B | 2,108 | 2,108 | 56 |
+| Store poll stack / 4,096 B | 1,000 | 1,000 | 56 |
+| Detached transaction stack / 4,096 B | 1,232 | 1,232 | New entry |
+
+The longest successful transaction used 1,729,202 emulated Thumb
+instructions across all its turns. The ordinary journal turn peaked at
+37,533 of 40,000 instructions, up 45. The private growth link retains
+the new code. The pinned 48 KiB comparisons still have minimum margins
+of 24 production and 12 debug bytes. No extra persistent page, endpoint
+or DMA channel is reserved.
+
+The next gate is an independently reviewed target issuer, including
+status acknowledgement, startup reset cause, erase and program timing
+and a recovery plan. No target flash writes, physical watchdog reset or
+power interruption were performed.
+
+## AT32 command and timing replay
+
+2026-12-24 UTC · #27 and #28 · MW-SEC-01, MW-LOG-02, MW-CFG-01 and MW-CFG-02.
+Base `894b99b018b5165767f654b8f6c24f5e487d9fee`, stock comparison
+`e6396e9ca5fa8b58b8bfbb76805443cc215c339c`. This supersedes the
+synthetic mutation and completion model above for detached maintenance.
+The attached USB simulation and single-operation control remain separate.
+
+The Rust owner passes an exclusive page or halfword to code in SRAM.
+The emulator maps registers at `0x60020000` and synthetic storage at
+`0x60000000`. It leaves the physical flash controller unmapped. The
+sector address register receives a numeric selector based on
+`0x08024800`, the start of the final 55 pages on this 256 KiB layout.
+No firmware pointer writes to that target. Settings may use pages 0–1,
+journal records 8–52. The guard, staging and receipts are excluded.
+
+The entry checks the series, density, page size, clock, SysTick source
+and reload, lock and clean status before accepting the detached grant.
+Each operation requires the two keys and unlock readback. One aligned
+sector erase selects the page. Programming proceeds in increasing
+halfword order from erased values. While busy, execution stays in SRAM
+with interrupts masked. On idle the issuer locks the controller,
+acknowledges terminal flags by writing ones and checks the cleared
+status. Readback of the entire erase or the programmed pair gates
+the next watchdog refresh. Rust verifies the record independently.
+
+### Timing budget
+
+Pinned AT32F403A datasheet 2.04 tables 16 and 30 give design maxima
+for flash and the 30–60 kHz low-speed internal clock range. These are
+planning limits. The emulator supplies elapsed times and cannot measure
+silicon latency.
+
+| Operation | Specified maximum | Reject at |
+|---|---:|---:|
+| Sector erase | 500 ms | 550 ms |
+| Halfword program | 200 µs | 250 µs |
+| Erase plus 1,024 programs, excluding software | 704.8 ms | 806 ms summed limits |
+
+At reload 4095 the reset divider of 4 allows only 273–546 ms.
+The maintenance path starts under that divider, selects 16 with a
+bounded synchronization wait, checks readback and reloads once to
+adopt the new interval of 1.092–2.185 s. Thereafter only verified
+operations earn a refresh. Deadlines use the stock SYSCLK/8 downcounter
+at 144 or 216 MHz. At the faster clock 550 ms consumes 14,850,000
+ticks, below one 24-bit wrap. A poll ceiling covers a stopped counter.
+A deadline failure never permits execution to leave SRAM while busy.
+The independent watchdog covers a stuck controller or ignored reset.
+
+Reference basis in the pinned manifest includes the AT32F403A/407/407A
+reference manual 2.06 §§5.2.1–3, 5.7.2–6 and 16.3–5, errata ES0002
+2.0.17 §§1.8.2 and 1.8.4 and stock `src/cortex.c`,
+`inc/mcu/stm32/common.h` and `src/mcu/at32f4/stm32.c`.
+Keep vector fetches and all busy-path data in SRAM. Sample identity
+and size before erase and check the applicable silicon revision.
+
+### Recovery gate before any physical experiment
+
+1. Obtain separate approval for the exact board, write range and
+   recovery procedure. Confirm the part revision, reset cause capture,
+   power stability, disconnected drives and independent debugger access.
+   Recheck both external stock backups against a fresh read and the
+   expected bootloader, application, guard and storage boundaries.
+2. Independently review the target register bindings and linked SRAM
+   call graph. Verify the destination is disposable and the previous
+   committed record stays outside it. Stop on any mismatch. The current
+   emulator addresses are unsuitable for a board.
+3. Before interruption trials, measure oscillator, erase, program and
+   verification intervals and confirm watchdog reset and write quarantine
+   on the target. Require a separate decision for power interruption.
+4. After any unexpected reset, keep USB detached and writes inhibited.
+   Capture reset flags and compare the entire readback against the
+   baseline. Accept only a complete previous or new record. On a reset
+   loop stop the trial. Preserve the failed reconnect trace.
+   Follow the [recovery decision](#recovery-decision) below. Preserve
+   evidence before clearing quarantine, erasing or restoring anything.
+
+### Offline evidence
+
+Target variant AT32F403ACCT7. Run `probe_window.py --emulate` with
+`MW_STACK_REPORT` set and `bash mountweazle/quality/rust.sh check`.
+The host gate passed 39 formatter checks and 533 test executions.
+The maintenance replay covers 28 cases per build, including rejection
+before mutation, failed unlock, failed flag clearing, protection and
+program errors, downcounter wrap, exact deadline failures, corrupt
+readback, stuck busy and missed reset. It compares all bytes outside
+the selected page. The timing model charges the watchdog for synthetic
+busy time and uses an instruction counter for progress elsewhere.
+It does not simulate oscillator startup, real bus latency or brownout.
+
+| Store probe | Production | Debug | Increase per build |
+|---|---:|---:|---:|
+| Application load / 131,072 B | 91,092 | 92,700 | 456 |
+| Lower SRAM / 32,768 B | 23,520 | 23,648 | 392 |
+| Startup stack / 4,096 B | 2,108 | 2,108 | 0 |
+| Store poll stack / 4,096 B | 1,000 | 1,000 | 0 |
+| Maintenance stack / 4,096 B | 1,232 | 1,232 | 0 |
+
+All 18 ARM profiles passed. The deepest maintenance path still runs
+through settings recovery and validation. The private entry masks IRQs
+during the transaction and keeps the separate 1,024-byte handler stack.
+The longest successful transaction used 1,730,366 Thumb instructions.
+The journal turn stayed at 37,533 of 40,000. Both builds passed ten cold
+and ten watchdog recovery boots each. No extra persistent pages, DMA
+channels or endpoints are needed. Physical testing remains outstanding.
+
+## Controller and recovery review
+
+2026-12-24 UTC · #27 and #28 · MW-SEC-01, MW-LOG-02, MW-CFG-01/02
+and MW-REL-02. Reviewed `d750d6f209846c6df0b17ff20f0e8776537cb2fa`
+against stock `e6396e9ca5fa8b58b8bfbb76805443cc215c339c`.
+**Hold physical writes.** This is a separate source and reference
+review of the emulator design. It supplies neither a second engineer's
+sign-off nor evidence of actual flash behavior.
+
+### Register cross-check
+
+Compared the compiled Cortex-M4 headers with the memory map, register
+descriptions and vendor library independently of the Python controller
+model. Rechecked SHA-256 against the pinned manifest for RM 2.06,
+AT32F403A DS 2.04, ES0002 2.0.17, Cortex-M4 DUI 0553B and Artery
+library 2.2.3. Use RM §§4.3.10, 5.1–5.2, 5.7 and 16.3–16.5,
+the timing and errata sections above, and the library device header,
+flash, watchdog and debug drivers for the AT32F403ACCT7.
+
+| Check | Independent result |
+|---|---|
+| Bank 1 at 0x40022000 | Unlock +04, status +0C, control +10, address +14, USD +1C, EPPS +20 (hex). Lock bit 7, start 6, sector erase 1 and program 0 agree. |
+| Completion | Busy bit 0 must clear. Require done bit 5 without protection bit 4 or program error bit 2. Clear only terminal flags with write-one-to-clear. Address register is write-only. |
+| Watchdog at 0x40003000 | Command, divider, reload and status offsets 0, 4, 8, 12. Divider code 2 selects 16. The command sequence and timeout arithmetic agree. |
+| CRM at 0x40021000 | DMA gates +14, USB gate +1C and reset flags +24 (hex). Bits 29 and 30 retain watchdog history until cleared. Capture the full cause before clearing anything. |
+| Cortex-M4 | SysTick at 0xE000E010. VTOR and AIRCR at 0xE000ED08 and 0xE000ED0C. Reset request 0x05FA0004 matches the stock path. |
+
+The RM permits writing the address then setting both erase bits.
+Artery's `flash_sector_erase` and stock `fpec_page_erase` select erase
+mode first, then write the address and start. The two sequences differ.
+The modeled sequence follows the RM. Before a target build, reconcile
+the sequence and explicit mode clearing against silicon evidence.
+Verify lock and clean idle after the operation. An incorrect unlock key
+can cause a bus fault and lock until reset. The modeled missing unlock
+acknowledgement does not exercise that exception.
+
+### Admission findings
+
+1. **Bind the exact page.** The C probe checks the owner class and
+   monotone offsets. The Rust fixture passes synthetic mutable slices
+   and constant geometry. A physical adapter needs an independently
+   checked page index, actual device geometry and a read-only view for
+   verification. Derive the destination from the validated inactive
+   slot or next ring page before unlock. Refuse an active slot, wrong
+   pool, overflow, an out-of-range address or a second erase. Avoid
+   treating memory-mapped flash as a mutable Rust array. In upstream
+   headers `FLASH_BASE` means controller registers. In the vendor
+   device header it means the start of main flash.
+2. **Check protection without changing it.** RM §5.1 EPP3 bit 7
+   (EPPS bit 31) protects sectors 62 and above as one group. The store
+   starts at sector 73. This group includes application sectors 62–71
+   and guard sector 72. Hardware cannot enforce this boundary alone.
+   Reject protection, USD errors, access protection or an unexpected
+   SRAM option. Never change options to obtain access. Stock
+   `floppy_mcu_init` can program options if SRAM differs from 224 KiB.
+   Keep that branch unreachable during qualification.
+3. **Prove watchdog and isolation state.** Reset-looking divider and
+   reload values cannot prove the watchdog is stopped. Check the
+   automatic-start option, debugger watchdog pause and prior boot
+   ownership. Require a fresh detached boot and measured clock state.
+   Verify the actual interrupt, DMA, USB and drive state independently
+   of the mailbox. Check the linked SRAM exception handlers, literal
+   pools and stacks, including fault during unlock. Sample revision
+   from ES0002 p. 1 before erase, not from DEBUG_IDCODE alone.
+   Keep UID and size reads outside the busy interval. Test reset
+   history through a real boot before allowing subsequent writes.
+
+For the current 4/41 journal split the following end-exclusive ranges
+come from independently counting 128 sectors of 2,048 bytes.
+
+| Use | Sector numbers | Address range |
+|---|---:|---|
+| Settings | 73–74 | 0x08024800–0x08025800 |
+| Excluded staging | 75–80 | 0x08025800–0x08028800 |
+| Critical journal | 81–84 | 0x08028800–0x0802A800 |
+| Routine journal | 85–125 | 0x0802A800–0x0803F000 |
+| Excluded receipts | 126–127 | 0x0803F000–0x08040000 |
+
+### Recovery decision
+
+* **Unexpected outcome with debug access.** Keep drives and GW data
+  disconnected. Stop further maintenance. Preserve reset cause, status
+  and the pre-trial baseline before another reset if possible. Wait for
+  known idle before reading main flash. Compare every byte outside the
+  approved page, then verify generation, checksum and marker. An
+  unexpected difference or indeterminate controller state ends the trial.
+  Do not replay an interrupted command.
+* **Reset loop.** Ground, clock and data alone cannot drive NRST.
+  The [separate reset lead](M1_BENCH_READINESS.md#direct-stock-reset-trial)
+  allowed identification under reset on stock. The
+  [bounded reconnect](M1_BENCH_READINESS.md#offline-swd-reconnect-policy)
+  has only been replayed offline. It cannot halt a runaway application
+  or restore a damaged bootloader. A software reset requires working
+  debug access. The [forced entry rehearsal](STOCK_BENCH.md#stock-16-forced-recovery-rehearsal-on-v41)
+  established stock TXO–RXI bootloader entry across a power cycle with
+  debugger and drives disconnected. This can bypass a bad application
+  only while the bootloader and its configuration remain intact.
+  Power cycling loses volatile evidence. Plan it separately with the
+  owner. A proven reset-capable recovery path is required before
+  deliberately testing failures that could prevent normal attachment.
+* **Restore decision.** Stock `src/fw_update.c` checks available flash
+  and erases by transfer length. It has no MountWeazle store boundary.
+  Check the [erase envelope](FLASH_UPDATE_ENVELOPE.md) independently.
+  The two historical main-flash backups match official 1.6, but exclude
+  option bytes, system ROM and SRAM. An application-only rollback cannot
+  restore a changed store. A full dump restore would overwrite it.
+  Preserve a fresh pre-trial image and any failure evidence. Require
+  separate approval for any restore, power-cut experiment or programming.
+  If forced entry fails, stop for a separately reviewed recovery plan.
+
+Offline checks used `arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb
+-fsyntax-only` with static assertions on the stock AT32 register headers,
+the three synthetic `test_stock_backups.py` tests, and
+`check_flash_envelope.boundaries()`. All five Rust `flash_layout` tests
+and the independent address check for all 55 pages passed as well.
+No device access,
+physical backup revalidation, restoration or reset occurred. No code,
+memory, stack or user workflow changes from this review. Next exercise
+the admission and reset-fault cases offline before seeking hardware approval.
+
+## Detached maintenance admission
+
+2026-12-24 UTC · #27 and #28 · MW-SEC-01, MW-LOG-02, MW-CFG-01/02
+and MW-REL-02. Base `b1d55a29674624e8035b4f6859b041ab6e8e5ca3`,
+stock comparison `e6396e9ca5fa8b58b8bfbb76805443cc215c339c`.
+The [controller review](#controller-and-recovery-review) and its pinned
+references apply to the V4.1 AT32F403ACCT7. Emulator only.
+
+### What the probe now checks
+
+1. Before watchdog startup, the private Rust entry reads both settings
+   generations or scans just the requested ring. The settings request
+   requires an active record and chooses the opposite slot. Equal,
+   identical copies preserve the first. The journal uses the same
+   validated generation-order planner as the core. The writer still
+   derives its own destination during normal processing. This adds
+   a second scan to detached startup and shares the selection algorithm.
+   It protects against redirection between planning and issuance.
+2. SRAM code checks the command against the grant and exact pool
+   bounds before latching a page number. Each erase or program address
+   must match that page before a key write. A second erase, backwards
+   program offset or non-erased halfword remains invalid. The emulator
+   leaves the physical flash registers unmapped.
+3. A private trial requires software reset alone. Mixed or unknown causes
+   fail closed. This is a fixture restriction. On a board, sticky flags
+   must be captured and reconciled across boots before deciding what to
+   admit. No path clears the flags. The probe checks USD errors, access
+   protection, upper-sector protection, manual watchdog mode, debugger
+   pause, prior ownership, revision B/C and extended SRAM selection.
+   It rechecks those observations before each unlock. ES0002 p. 1 and
+   §1.8.4 require obtaining revision data outside the erase interval.
+4. The emulator supplies revision, option, debug and watchdog ownership
+   evidence at a private address outside the modeled register block.
+   These fields have no physical binding. They cannot authenticate a boot,
+   identify a running watchdog or demonstrate electrical isolation.
+
+### Verification and limits
+
+Run `bash mountweazle/quality/rust.sh check` and the journal probe's
+`probe_window.py --emulate` with stack reporting. The host run passed
+533 test executions and 39 formatting checks. The private store link
+adds 440 bytes of application load and 192 bytes of lower SRAM per
+build. No extra persistent pages, endpoints or DMA channels are reserved.
+
+| Resource | Production | Debug |
+|---|---:|---:|
+| Application load / 131,072 B | 91,532 | 93,140 |
+| Lower SRAM / 32,768 B | 23,712 | 23,840 |
+| Startup stack / 4,096 B | 2,108 | 2,108 |
+| Store poll stack / 4,096 B | 1,000 | 1,000 |
+| Maintenance stack / 4,096 B | 1,256 | 1,256 |
+
+All 18 ARM profiles passed. The deepest maintenance chain still goes
+through settings validation, with 24 more bytes of peak thread stack.
+The separate 1,024-byte handler reservation is unchanged. Both the
+production store replay and debug link passed the expanded matrix of
+51 cases each. This includes both inactive settings destinations,
+out-of-range and wrong-pool requests, redirected erase addresses for
+each owner, and loss of protection permission before unlock. A new
+watchdog flag after erase stopped the first program before another key
+write. Redirecting execution through the installed HardFault vector at
+the second key held execution in SRAM until simulated watchdog expiry.
+The emulator does not generate the bus fault or model hardware stacking.
+Each build also passed ten cold and ten watchdog recovery boots.
+
+The longest successful detached transaction rose from 1,730,366 to
+2,995,190 Thumb instructions. The additional full ring scan precedes
+watchdog startup. The ordinary journal turn remained at 37,533 of
+40,000 instructions. These counts measure the exercised inputs, not
+physical timing or a worst-case bound for every possible payload.
+Bound the preflight scan separately before relying on it in a live
+startup path. Keep the physical write hold until startup evidence,
+single-use handoff, independent recovery and hardware timing are proven.
+
+## Single-use maintenance startup
+
+2026-12-24 UTC · #27 and #28 · MW-SEC-01, MW-LOG-02, MW-CFG-01/02
+and MW-REL-02. Base `6f658cfc324c4041eb4f11f470b50e375b745bd1`
+and stock `e6396e9ca5fa8b58b8bfbb76805443cc215c339c`. The
+[controller review](#controller-and-recovery-review) covers the pinned
+AT32F403ACCT7 references. The changes affect the detached emulator only.
+
+### Handoff and clock limits
+
+* An exclusive caller supplies the mutable mailbox. SRAM code masks
+  interrupts, reads and clears the grant with a barrier and records
+  the attempt in zero-initialized state. Even a rejected command spends
+  this boot's opportunity. Replacing the token after a stale generation
+  fails. The token is a scheduling guard, not authentication.
+* Decode revision bits 6:4 from a simulated revision byte, including
+  unrelated bits on both supported masks, and require EOPB0 with its
+  inverse byte. Check watchdog ownership and configuration, clean
+  software reset, stopped DMA and USB clocks, protection, geometry,
+  SysTick and idle controller state before planning. Recheck at journal
+  page boundaries and under the interrupt mask before arming. Retain
+  the existing checks before every unlock. No reads from device UID
+  addresses or real flash-control writes are introduced.
+* The synthetic startup budget is 100 ms from acceptance through the
+  final planning sample. This engineering limit fits inside one 24-bit
+  SYSCLK/8 wrap at 144 and 216 MHz. It is independent of the operation
+  deadlines and watchdog interval. Subtract elapsed ticks across wrap.
+  A stopped counter, missed deadline or clock change invalidates planning.
+  The reader rejects a failed checkpoint before decoding another page.
+  A complete scan visits at most four critical or 41 routine pages.
+  Settings inspect two slots and sample again before watchdog startup.
+* Finite page counts bound the amount of work even with a broken
+  timer. A counter cannot detect a stall spanning an exact full wrap.
+  No watchdog is active during this scan. Reconcile sticky reset flags,
+  ownership and real startup timing before using a physical adapter.
+  Do not assume the per-boot latch or an unverified mailbox survives
+  reset. Exercise interruption on both sides of consumption separately.
+
+### Replay checks
+
+The journal replay checks one tick inside and exactly at the deadline,
+four cumulative 25 ms intervals, a stopped downcounter and USB clock
+activation during a scan. The USB change is rejected at sample three
+where it is injected. Initial DMA, USB, mixed reset flags and an invalid
+option inverse are also denied. After a stale request the same CPU
+retries with corrected data first without and then with a rewritten
+grant. Both attempts return rejected with no key, watchdog or media
+activity. The ordinary attached store retains its existing path.
+
+Use `bash mountweazle/quality/rust.sh check` and `probe_window.py
+--emulate` with `MW_STACK_REPORT`. The host gate passed 533 test
+executions and 39 formatting checks. Two additional instruction limits
+apply to the linked fixture. They are regression checks over the tested
+inputs, independent of injected elapsed time or oscillator accuracy.
+
+| Maximum measured Thumb instructions | Both builds | Regression limit |
+|---|---:|---:|
+| Entry through watchdog start | 1,334,236 | 1,600,000 |
+| One planning page | 30,966 | 40,000 |
+| Normal journal turn | 37,533 | 40,000 |
+
+| Private store link | Production | Debug | Change per build |
+|---|---:|---:|---:|
+| Application load / 131,072 B | 91,856 | 93,464 | +324 |
+| Lower SRAM / 32,768 B | 24,056 | 24,184 | +344 |
+| Maintenance stack / 4,096 B | 1,248 | 1,248 | −8 |
+
+All 18 ARM profiles passed, including 60 detached cases per build and
+ten cold and ten watchdog recovery boots per build. The largest complete
+successful transaction reached 3,000,475 instructions. Startup and poll
+stack peaks remain 2,108 and 1,000 bytes with a separate 1,024-byte
+handler reservation. No additional persistent page, endpoint or DMA
+channel is required. An extra production replay checked missing grants
+for all three commands, the 216 MHz deadline and a simulated clock
+change on sample three. The simulated clock source and watchdog ownership
+remain unverified on hardware. No physical operation was performed.
+
+## Interrupted handoff across reset
+
+2026-12-24 UTC · #27 and #28 · MW-SEC-01, MW-LOG-02, MW-CFG-01/02
+and MW-REL-02. Base `3ba0f9d88fc652752ff47d3f42e11f21cbbe99f9`,
+stock `e6396e9ca5fa8b58b8bfbb76805443cc215c339c`.
+Same private emulator, AT32F403ACCT7 assumptions and
+[physical write hold](#controller-and-recovery-review).
+
+### Why the second check is needed
+
+Before the processor stores zero into the retained mailbox, reset can
+leave a valid grant and command behind. Startup also clears the BSS
+variable that records a prior attempt. In a separate production-link
+comparison, the previous image reached the first simulated unlock key
+for settings and both journal pools given a clean software reset and
+those inputs. The comparison stopped at that key. The revised image
+returned rejected in all three cases without starting the watchdog.
+
+The original private loader modeled a trusted producer by setting a separate
+command word in zero-initialized BSS only for a fresh request. With
+interrupts masked, SRAM code consumes that word before clearing the
+mailbox grant. Both must match the requested operation. A critical
+journal request cannot use a routine command even though they share
+a journal grant. Replacing both words after rejection still fails the
+per-boot attempt check.
+
+No board code populates the new word. This guard assumes correct BSS
+initialization and exclusive producer ownership. It is a scheduling
+check, provides no authentication of payload contents, and cannot
+detect a producer that wrongly reauthorizes an old command. A future
+producer must construct a fresh validated request before arming it.
+Never synthesize permission on boot from retained data.
+The [subsequent admission checks](M1_BENCH_READINESS.md#private-maintenance-request-admission)
+add independent page, generation and exact payload checks to that latch.
+
+### Restart matrix
+
+The emulator forks snapshots from successful compiled transactions,
+then creates an independent CPU with new RAM, clean software reset
+flags and no fresh command. Only the 55 simulated NOR pages and three
+mailbox pages carry over. The checker validates that the command word
+lies inside BSS, starts clear and is consumed before the mailbox store.
+Each attempt must return rejected before planning or watchdog startup,
+leave every NOR byte and the mailbox payload unchanged and clear the grant.
+
+| Snapshot for each of three commands | Retained grant | Settings on ordinary restart |
+|---|---|---|
+| Immediately before the mailbox clear | Intact | Previous |
+| Start of planning | Cleared | Previous |
+| Before watchdog start | Cleared | Previous |
+| Verified erase | Cleared | Previous |
+| First programmed halfword verified | Cleared | Previous |
+| Commit marker verified | Cleared | New |
+
+Settings snapshots additionally pass through normal foreground startup
+to check generation, payload checksum, USB operation and unchanged NOR.
+Journal snapshots establish replay refusal and unchanged bytes.
+The [fresh append checks](#journal-continuity-after-interruption) below
+cover sequence recovery. These cuts occur between controller operations. They
+do not establish behavior during a physical brownout or an in-flight erase.
+
+### Measurements
+
+The host gate (`bash mountweazle/quality/rust.sh check`) passed 533 test
+executions and 39 formatting checks. The linked journal replay
+(`probe_window.py --emulate` with `MW_STACK_REPORT`) passed 18 profiles.
+Both builds passed 79 maintenance cases each, comprising the previous
+60, one mismatched command and 18 fresh-CPU refusals. The six settings
+snapshots also passed independent foreground recovery in each build.
+
+| Private store link | Production | Debug | Change per build |
+|---|---:|---:|---:|
+| Application load / 131,072 B | 91,872 | 93,480 | +16 |
+| Lower SRAM / 32,768 B | 24,056 | 24,184 | 0 |
+| Maintenance stack / 4,096 B | 1,248 | 1,248 | 0 |
+
+The command word occupies four bytes within existing alignment slack.
+Startup through watchdog start peaked at 1,334,242 of 1,600,000 Thumb
+instructions. The largest planning page remained at 30,966 of 40,000.
+The longest successful transaction used 3,000,481 instructions. The
+journal poll remained at 37,533 of 40,000. No additional persistent
+page, endpoint or DMA channel is needed. No board access occurred.
+
+## Journal continuity after interruption
+
+2026-12-24 UTC · #27 and #28 · MW-SEC-01, MW-LOG-02, MW-CFG-01/02
+and MW-REL-02. Base `1b2a26c79901a3b658b68495cabf4691484aa59b`
+and stock `e6396e9ca5fa8b58b8bfbb76805443cc215c339c`. The
+[controller review](#controller-and-recovery-review) identifies the
+V4.1 AT32F403ACCT7 references. Only simulated NOR was exercised.
+
+### Why a blank page stopped the next append
+
+After a verified erase and restart, the journal service saw a blank
+destination and requested the first program halfword directly. The SRAM
+guard had no record of an erase for this boot. It correctly waited for
+the watchdog before unlocking the controller. No key or write was issued.
+
+The detached adapter now requests a fresh erase through the ordinary
+journal service. Its requirement clears only after the SRAM erase and
+blank check return. This costs one extra erase when a prior boot already
+erased that page. The service counts it against the erase workload.
+The SRAM guard still enforces one admitted page and increasing offsets.
+Ordinary backends can still reuse a blank page or finish a matching body.
+Host tests cover the blank destination and a matching uncommitted body.
+
+An independent emulator issue masked the watchdog stop. Observing the
+target during the conditional Thumb marker load caused an early planning
+rejection under Unicorn. The read observer now starts at erase launch.
+It still counts every blank-check byte and every programmed pair before
+the corresponding watchdog refresh. Address and write hooks stay active
+from entry. No CPU flags or firmware results are patched.
+
+### Fresh authorization and journal generations
+
+Start with full critical and routine rings, then interrupt a real linked
+transaction in the emulator. First reboot with just the retained mailbox
+and require refusal without a NOR change. Compare all 45 journal pages
+with the expected snapshot. Boot again with a fresh command and grant.
+Synthetic boot IDs distinguish the original records (1), interrupted
+event (2) and fresh event (3). IDs label events and confer no authority.
+
+| Cut | First fresh critical slot / generation | First fresh routine slot / generation |
+|---|---|---|
+| Before grant clear, planning or before watchdog | 0 / 5 | 0 / 42 |
+| Verified erase or first verified halfword | 0 / 5 | 0 / 42 |
+| Verified commit marker | 1 / 6 | 1 / 43 |
+
+Slots are relative to each ring. Erasing slot zero can lose the oldest
+record. A missing marker leaves the next generation available. A valid
+marker preserves the interrupted event and advances the destination.
+The fresh event starts at sequence one within its own boot. Compare
+the complete record including kind, boot ID, sequence, timestamp, padding,
+CRC and marker. Require every byte outside the target page to stay
+unchanged, including settings and the other ring.
+
+These checks cover interruptions between verified operations. Physical
+brownouts, in-flight pulses and real boot identity remain unqualified.
+
+### Replay results
+
+Run `bash mountweazle/quality/rust.sh` in check, coverage, branches and
+asan modes. The host runs passed 537 test executions, 39 formatting
+checks and 267 AddressSanitizer tests. Coverage reached 99.68% of lines
+and 93.95% of branches. The reviewed acknowledgement guard moved to
+line 265. The missed-line and branch ceilings stayed unchanged.
+
+With `MW_STACK_REPORT` enabled, run `probe_window.py --emulate`.
+Both builds passed 91 maintenance cases each, including 18 stale
+refusals and 12 fresh appends. All 18 profiles stayed within budget.
+
+| Private store link | Production | Debug | Change per build |
+|---|---:|---:|---:|
+| Application load / 131,072 B | 91,832 | 93,440 | −40 |
+| Lower SRAM / 32,768 B | 24,056 | 24,184 | 0 |
+| Maintenance stack / 4,096 B | 1,248 | 1,248 | 0 |
+
+Measured peaks in Thumb instructions were 1,334,290 of 1,600,000 for
+startup, 30,967 of 40,000 for one planning page and 37,534 of 40,000
+for a journal poll. The longest successful maintenance run took
+2,998,455 instructions. These counts describe the simulated workload.
+No board, physical drive or persistent flash was accessed.
+
+## Journal history and generation limits
+
+2026-12-24 UTC · #27 and #28 · MW-LOG-02, MW-SEC-01, MW-REL-02.
+Base `3670224f6ade97eddf849ee94fbb74d9850de7c7` and stock
+`e6396e9ca5fa8b58b8bfbb76805443cc215c339c`. These tests exercise
+the existing linked maintenance entry and host planner. No runtime
+code or on-disk format changed.
+
+### Refusal before controller unlock
+
+For each case, boot a new emulated CPU with valid ownership, a fresh
+command and the same settings and sibling journal. Change only the
+selected ring. Use the four critical pages and 41 routine pages in turn.
+For the first four cases, construct committed records with correct CRCs.
+Place the contradiction on the last page to catch premature acceptance.
+
+| Last page or ring condition | Reason to refuse |
+|---|---|
+| Exact copy of the first page | Two slots claim generation one |
+| Generation one with a different boot ID | The copies disagree about the event |
+| Generation one beyond the ring length | The record belongs in slot zero |
+| Generation twice the ring length | Slot alignment agrees, but the surviving generations span more than one ring |
+| All pages contain only the first programmed pair | No valid record or blank page establishes a destination |
+
+Check that planning sampled the clock at startup and once per page.
+Require a consumed offer and grant, a rejected return, no watchdog
+start, no controller key or erase/program launch, a locked controller
+and all 55 simulated NOR pages byte-identical.
+
+### Final legal append and the following boot
+
+Start with a rotated, full ring whose newest generation is
+`0xFFFFFFFE` in slot zero. The linked writer must put `0xFFFFFFFF`
+in slot one. Verify the entire new record and all bytes outside that
+page. Carry the resulting NOR into a fresh CPU with a new boot ID and
+grant. It must refuse the next append under the same checks above.
+This separates accepting the maximum from wrapping through zero.
+
+The ARM entry exposes a common rejection result. Host tests additionally
+check the planner's precise `Damaged` and `FullGeneration` errors at all
+45 rotations across both ring sizes. They cover a blank oldest slot
+before and after the counter reaches its maximum. The compact host pages
+exercise ordering while the linked trials use full 2,048-byte pages.
+
+### Verification
+
+The host quality script passed check, coverage, branches and asan modes
+with 539 test executions, 39 formatting checks, 268 AddressSanitizer
+tests, 99.68% line coverage and 93.95% branch coverage. The 45 rotations
+are cases within one test, run in both host profiles.
+
+The linked replay (`probe_window.py --emulate` with `MW_STACK_REPORT`)
+passed 18 profiles. Each build ran 105 maintenance cases, including
+ten history refusals, two final legal appends and two overflow refusals
+in addition to the previous 91. The private store links used 91,832
+and 93,440 application bytes and 24,056 and 24,184 lower SRAM bytes
+for production and debug respectively. Maintenance stack remained
+1,248 of 4,096 bytes. Startup peaked at 1,334,290 of 1,600,000 Thumb
+instructions and one planning page at 30,967 of 40,000. No board,
+physical flash or media access occurred. These trials do not qualify
+real power loss or establish a field procedure for an exhausted ring.
+
+## Journal pool isolation
+
+2026-12-24 UTC · #27 and #28 · MW-LOG-02, MW-SEC-01, MW-CFG-01/02,
+ADR-012/015. Base `fd0bc58dfee3749f0d18e8b037bccfcb13c3537e`
+and stock `e6396e9ca5fa8b58b8bfbb76805443cc215c339c`.
+
+### Failure and correction
+
+With a conflicting critical history, a queued critical event repeatedly
+won selection and failed planning. A routine event could wait forever.
+The host regression reproduced a second `Damaged` result when the routine
+batch should have started. The private foreground also treated any planner
+error as a failed controller and stopped servicing both queues.
+
+* Only `Damaged` and `FullGeneration` during journal planning get the
+  local refusal path. The foreground reports rejection. No operation
+  has started and the failed queue keeps its event in volatile memory.
+* After a critical refusal a waiting routine batch gets priority through
+  its scan. The priority exception clears on admission. An active batch
+  still owns the controller through readback. With no routine work, a
+  later safe window can retry the critical scan.
+* The failed event stays in its original pool. It can still be lost
+  on reset or contribute to queue pressure. No automatic repair, counter
+  reset or transfer between pools occurs.
+* A closed window cannot launch writes. Timeout and protection faults
+  still quarantine the shared controller. A local refusal does not make
+  settings submission safe while journal work remains pending.
+
+### Test cases
+
+Run `bash mountweazle/quality/rust.sh` in check, coverage, branches and
+asan modes. The host regression covers both pools, both failure reasons
+and both snapshot and incremental scanners. It checks the original event,
+a closed window, the healthy record and the complete operation list.
+A separate core test corrupts both attempts at body readback in one
+pool and checks that its sibling can commit while the failed service
+remains volatile. It repeats with the pools reversed.
+The host runs passed 543 test executions, 39 formatting checks and 270
+AddressSanitizer tests. Line and branch coverage reached 99.68% and 94.07%.
+The same reviewed acknowledgement guard moved to line 270.
+
+Run `probe_window.py --emulate` with `MW_STACK_REPORT`. Reuse the pages
+from the rejected stale-epoch and exhausted-generation trials above.
+For each direction compare an independently authorized detached append
+with a foreground owner that encounters both queues on the same boot.
+
+| Refused pool | Healthy pool | Expected first slot in store | Generation |
+|---|---|---:|---:|
+| Critical | Routine | 12 | 42 |
+| Routine | Critical | 8 | 5 |
+
+The detached replay checks the full new page. In the foreground, require
+the first refusal with no byte changed, pause with a closed window, queue
+the healthy event and wait for the refused queue to surface again. Check
+the committed record header, event kind, boot ID, CRC and marker. Compare
+every other byte of the 55-page store, the active settings generation and
+checksum, both USB storage responses and the RAM guard.
+
+### Results
+
+All 18 ARM profiles passed. Each build ran 109 detached maintenance
+cases (the previous 105 plus four healthy sibling grants) and four
+same-boot isolation cases. All eight healthy appends per build passed.
+The refused pages and active settings stayed unchanged. No physical
+board, flash or media was accessed.
+
+The private store links grew by 280 bytes each to 92,112 production
+and 93,720 debug bytes of 131,072. Lower SRAM stayed at 24,056 and
+24,184 bytes respectively. In the separate 49,152-byte link checks,
+the tightest production and debug variants had 64 and 36 bytes free.
+The poll and maintenance stack peaks each grew by eight bytes to
+1,008 and 1,256 of 4,096 bytes. The journal turn peaked at 37,539 of
+40,000 Thumb instructions. All existing limits remain in force.
+
+Monitor the hosted ARM step on the next push. The preceding run at
+[fd0bc58](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/51518824387)
+used 9 minutes 11 seconds of the 10-minute allowance before these extra cases.
+
+## Crash reports and settings with a compromised journal
+
+2026-12-24 UTC · #27 and #28 · MW-LOG-02, MW-CFG-01/02.
+Base `2cd44ec2c2bcc67a003e4d885206b4810d89bf66`. Test changes only.
+The firmware under test is unchanged. All pages and resets are simulated.
+
+### Retained report
+
+The ARM fixture reuses each refused history from the isolation tests.
+The damaged case contains a conflicting epoch. The exhausted case has
+already committed generation `0xffffffff`. Each starts from the same
+generation 1 settings. On the second boot the emulator supplies the same
+valid mailbox again to check retry and lost acknowledgement behavior.
+
+| Failed pool | First boot | Replay after settings activation |
+|---|---|---|
+| Critical, either failure | Refuse twice and keep every mailbox byte | Refuse again without changing the store |
+| Routine, either failure | Archive and verify critical generation 5 in slot 8 before retirement | Recognize the matching record and retire without another write |
+
+The host regression seeds an existing crash at the critical generation
+limit. A consistent ring still returns the saved text. A matching report
+can retire, while a different report stays in RAM. A conflicting history
+blocks the diagnostic snapshot and retirement even for a matching report.
+Repeated refusal emits one runtime `JournalUnavailable` and leaves both
+queues idle. No new journal write is scheduled for that warning.
+
+An unsaved report in retained RAM can be lost on power removal. Replaying
+the mailbox tests the recovery decision, not electrical retention.
+
+### Settings ownership
+
+A valid settings request returns busy while a rejected journal event
+remains queued. In a separate startup with the same damaged pages and
+no pending events, the settings writer can reserve the controller.
+Archive attempts return busy during this reservation. Compare every
+byte of the 55-page store against the expected changes to the alternate
+settings slot and, when available, the critical crash slot. Check the
+mailbox again after the settings write.
+
+The running generation remains 1 with the original SCSI settings. A new
+emulated CPU boots from the resulting pages, selects generation 2 with
+the expected UFI settings checksum and serves both synthetic storage
+interfaces. This exercises firmware selection in emulation only.
+
+### Reproduction
+
+Use the host and ARM commands in the preceding section. The host checks
+passed 545 test executions, 271 AddressSanitizer tests and 39 formatting
+tests. Line coverage was 99.68% and branch coverage was 94.14%.
+
+All 18 linked ARM profiles passed. Production and debug each passed
+four degraded startup trials and four activation boots. Both measured
+285,366 of 320,000 Thumb instructions for the longest archive scan in
+the store SCSI profile. The journal turn remained at 37,539 of 40,000.
+No measured stack peak changed from the preceding isolation replay.

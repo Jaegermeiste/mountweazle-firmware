@@ -4,16 +4,124 @@ GitHub tracks execution. Requirements Baseline 1.0, its approved ADRs, and any s
 
 ## Proposed operating model
 
-- Use milestone parent issues for M0–M6 and F1. Their sub-issues cover independently actionable work packages and a separate exit-gate review. The package manifest holds stable keys, requirement links, ADRs and prerequisites. Some requirements span milestone gates. In particular, MW-SYS-01 remains assigned to M3, with writes and format covered later and full Windows acceptance revisited in M6. MW-SYS-03 remains V1 in M2 while later OS qualification stays in F1. These cross-references leave the normative milestones intact.
+- Use milestone parent issues for M0–M8 and F1. Their sub-issues cover independently actionable work packages and a separate exit-gate review. The package manifest holds stable keys, requirement links, ADRs and prerequisites. Some requirements span milestone gates. In particular, MW-SYS-01 remains assigned to M3, with writes and format covered later and full Windows acceptance revisited in M8. MW-SYS-03 remains V1 in M2 while later OS qualification stays in F1. These cross-references leave the normative milestones intact.
 - MW-USB-05 spans private M1 operation (#25) and production qualification
   ([#66](https://github.com/Jaegermeiste/mountweazle-firmware/issues/66)).
   Start qualification when the allocation arrives. It can proceed before M5
-  completes. Both #45 and the M6 exit gate #16 require it. The private test
+  completes. Both #45 and the M8 exit gate #16 require it. The private test
   PID cannot satisfy production acceptance.
-- Track V1 and Future separately. M0–M6 are sequenced by documented exit criteria, and F1 remains a separate future backlog without release dates. Research permitted early by the roadmap can be recorded against its planned work without treating research as milestone acceptance. GitHub dependency links express work order and never transfer acceptance status.
+- Track V1 and Future separately. M0–M8 are sequenced by documented exit criteria, and F1 remains a separate future backlog without release dates. Research permitted early by the roadmap can be recorded against its planned work without treating research as milestone acceptance. GitHub dependency links express work order and never transfer acceptance status.
 - Preserve repository labels. Use `type:` for work types, `area:` for subsystem, and `scope:` for release or ownership. Keep safety, hardware-validation, data integrity, security and risk labels distinct. Use the risk and safety labels and fields only after an engineering review. Existing bug and documentation labels remain usable.
-- Reuse GitHub's Milestone, Assignees, Labels, Repository, and Status fields. Status tracks work and runs from Backlog through Ready, In Progress, In Review, Verification and Done. Verification status tracks evidence independently. Use Target release, Requirement references, ADR references, Verification method, Hardware validation, Risk classification and Safety classification. Leave effort, priority, risk, dates and assignees unset unless established. The CSV priority column classifies release scope.
+- Reuse GitHub's Milestone, Assignees, Labels, Repository, and Status fields. Status tracks work and runs from Backlog through Ready, In Progress, In Review, Verification and Done. Verification status tracks evidence independently. Use Target release, Requirement references, ADR references, Verification method, Hardware validation, and Risk classification. Leave Safety classification optional and preserve any existing values. Leave effort, priority, dates and assignees unset unless established. The CSV priority column classifies release scope.
 - Keep issues and milestones open when evidence covers only part of acceptance. Record the scope of any Passed verification in the issue. For example, the stock-build record at `e6396e9` and the [isolated mixed-link result](M0_EXECUTION.md) cover distinct parts of M0. Review the [current evidence ledger](../STATUS.md) for remaining gates.
+
+## V1 prerelease sequence
+
+After M5 review (#15), [Alpha](https://github.com/Jaegermeiste/mountweazle-firmware/issues/73)
+covers the integrated candidate and profiling decision. [Beta](https://github.com/Jaegermeiste/mountweazle-firmware/issues/74)
+rehearses real workflows and recovery on the selected build.
+[Stable release](https://github.com/Jaegermeiste/mountweazle-firmware/issues/8)
+retains its original milestone number on GitHub (7) and exit review #16.
+Earlier evidence referring to M6 stable or verify-M6 belongs to M8 and
+verify-M8 now. No requirement text or acceptance test changed. The
+primary milestone for MW-SYS-04, MW-TST-02, MW-DIST-02 and MW-DIST-03
+follows stable release to M8. Prerelease tasks supply additional evidence.
+
+## Profiler work across M2 and Alpha
+
+[Profiler Improvement](https://github.com/Jaegermeiste/mountweazle-firmware/issues/79)
+is the first new M2 feature after the existing simulation work. Use the
+**High** priority field for the feature and its five tasks. Priority is
+independent of risk. Leave priority blank where no order was agreed.
+
+| Task | Evidence |
+|---|---|
+| [#80](https://github.com/Jaegermeiste/mountweazle-firmware/issues/80) | Comparable host reports with workload and toolchain identity |
+| [#81](https://github.com/Jaegermeiste/mountweazle-firmware/issues/81) | Trace parity and bounded context for failures |
+| [#82](https://github.com/Jaegermeiste/mountweazle-firmware/issues/82) | Hot paths and targeted memory accesses |
+| [#83](https://github.com/Jaegermeiste/mountweazle-firmware/issues/83) | Separate IRQ body, modeled nesting and measured peaks |
+| [#84](https://github.com/Jaegermeiste/mountweazle-firmware/issues/84) | USB event correlation and separate CPU and peripheral times |
+
+Use [profiler-dev](https://github.com/Jaegermeiste/mountweazle-firmware/tree/profiler-dev)
+for profiler development. Link the branch and relevant PRs on each
+affected Feature, Task and Bug. Reference the affected issues from each
+PR. Keep the feature open until the work is verified. Once stable,
+review integration into development and M2 separately. Avoid carrying
+M2 simulation changes into development through the profiler branch.
+
+At Alpha, [#85](https://github.com/Jaegermeiste/mountweazle-firmware/issues/85)
+uses the M2 evidence to prepare compiler profiles. It precedes
+[#86](https://github.com/Jaegermeiste/mountweazle-firmware/issues/86),
+which evaluates whether PGO benefits the supported firmware.
+
+## Tracking remaining work
+
+Use GitHub's native issue type alongside existing labels. Use **Feature**
+for milestone parents and independently deliverable capabilities, **Task**
+for an action, investigation or review, and **Bug** for a defect in expected
+behavior. Classify by purpose. An issue with several related concepts may
+still need only one acceptance decision.
+
+For a separately verifiable subtask, link a child Task under its immediate
+work package, put it on the same milestone and board, and mark it as
+blocking its parent when the parent cannot close without it. Keep checks
+that share one setup and decision together in the Task checklist. Avoid
+creating issues for individual commands, retries or cable movements.
+
+* Set **Hardware validation** to **Required** when acceptance depends on
+  board evidence, including a gate that requires that evidence. Use **Not
+  required** for independent offline or review work. This field describes
+  the need, even after completion. Verification status tracks the outcome.
+* In progress reports, include the parent number, Task number and name,
+  estimated subtask completion, and remaining evidence. Highlight expected
+  cable changes, power cycles, UAC prompts and owner decisions separately.
+  Group compatible bench actions. Record shared setup once.
+* Keep estimates separate from parent issue progress and acceptance.
+  Update the [M1 ledger](../STATUS.md#remaining-m1-subtasks-and-operator-involvement)
+  as evidence changes. Link existing Tasks before creating new ones.
+
+### Ownership and defects
+
+When work starts, assign the person taking responsibility. Preserve
+existing collaborators and confirm the handoff when ownership changes.
+Leave queued work unassigned until someone takes it.
+
+Open a child **Bug** for a substantial failure such as repeated USB resets,
+a data integrity risk or a defect that blocks qualification. Record the
+expected and observed behavior, reproduction steps and evidence. Link one
+Bug to its closest parent and mark each affected acceptance task as blocked.
+Handle minor development fixes in the existing task. Close the Bug once
+the fix is integrated and verified, with a link to the regression results.
+
+### Field review
+
+When creating work or recording a change in scope, evidence or blockers,
+check the native issue type and these three Project fields. Read back
+the values after updating them. Pull requests have project fields but no
+native issue type. Keep the existing labels for views that filter on them.
+
+| Field | Decision |
+|---|---|
+| Risk classification | Estimate the impact of a mistake in the work as scoped. **High** for loss of data or device access, wrong-device operations, hardware damage, invalid recovery or release clearance. **Medium** for integration, interoperability, reporting, procedural or evidence errors with a bounded recovery path. **Low** for isolated, reversible tooling or informational work. Revisit when the failure consequences change. |
+| Hardware validation | Count required target evidence, including evidence the task consumes. A software-only feasibility gate can pass with later hardware qualification explicitly carried forward. A guide walkthrough can use the supported build record. |
+| Verification status | **Not Started** before verification work, **Planned** for a specified upcoming review, **In Progress** for partial evidence, **Blocked** when a prerequisite prevents the remaining checks, **Failed** for an unmet acceptance test, **Passed** only for the accepted scope and **Not Applicable** when the item has no independent verification gate. |
+
+Risk remains meaningful after a test passes. An owner review can be
+blocked even while evidence gathering continues. Link the dependency
+and record the missing evidence. Keep safety concerns and controls in
+the issue and engineering record even when Safety classification is blank.
+
+On 2026-12-24 the [board](https://github.com/users/Jaegermeiste/projects/1)
+initially contained 62 issues and two merged pull requests. The review
+covered all three fields for every item and native types for all issues.
+The subsequent [#72](https://github.com/Jaegermeiste/mountweazle-firmware/issues/72)
+is a child Bug of #67 and blocks both #67 and #68. M0 acceptance follows [#10](https://github.com/Jaegermeiste/mountweazle-firmware/issues/10#issuecomment-7710516860)
+and excludes deferred physical qualification. #26 awaits durable results
+from #27 and #28. #29 retains its accepted experimental scope.
+M2 simulation evidence at [c6c2afe](https://github.com/Jaegermeiste/mountweazle-firmware/blob/c6c2afe/docs/mountweazle/engineering/M2_SIMULATION.md)
+supports partial verification of #4 and #30 through #33. #66 remains
+blocked on production identity. The upstream synchronization PR #1
+had no separate test gate recorded. PR #50 had successful hosted checks.
 
 ## Maintaining the baseline and issues
 
@@ -61,7 +169,9 @@ observed limitation and keep unverified instructions out of the guide.
 | [M3 #54](https://github.com/Jaegermeiste/mountweazle-firmware/issues/54) | How do I read and change disks safely? |
 | [M4 #55](https://github.com/Jaegermeiste/mountweazle-firmware/issues/55) | What happens when I save, protect or format a disk? |
 | [M5 #56](https://github.com/Jaegermeiste/mountweazle-firmware/issues/56) | How do I switch modes or cancel an operation? |
-| [M6 #57](https://github.com/Jaegermeiste/mountweazle-firmware/issues/57) | How do I install, update and recover a supported version? |
+| [M6 #75](https://github.com/Jaegermeiste/mountweazle-firmware/issues/75) | What are the Alpha limitations and how do I return to a supported build? |
+| [M7 #76](https://github.com/Jaegermeiste/mountweazle-firmware/issues/76) | How do I back up settings and recover from an upgrade problem? |
+| [M8 #57](https://github.com/Jaegermeiste/mountweazle-firmware/issues/57) | How do I install, update and recover a supported version? |
 | [F1 #58](https://github.com/Jaegermeiste/mountweazle-firmware/issues/58) | Which additional systems and formats actually work? |
 
 1. For each new milestone, including future ones, find or create one

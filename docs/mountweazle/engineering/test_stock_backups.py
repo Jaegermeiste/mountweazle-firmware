@@ -27,6 +27,20 @@ class BackupTests(unittest.TestCase):
         self.assertEqual(check_pair(self.first, self.second, self.payloads),
                          hashlib.sha256(self.image).hexdigest())
 
+    def test_pristine_includes_unused_bytes_across_both_regions(self):
+        self.second.write_bytes(self.image)
+        self.assertEqual(check_pair(self.first, self.second, self.payloads, pristine=True),
+                         hashlib.sha256(self.image).hexdigest())
+        # A matching pair with one extra programmed bit can still match
+        # the code-only check. Exercise every sector including the guard.
+        for offset in (4, 16383, 16392, *(2048 * sector + 99 for sector in range(128)), MAIN_BYTES - 1):
+            changed = self.image.copy()
+            changed[offset] = 0xfe
+            self.first.write_bytes(changed)
+            self.second.write_bytes(changed)
+            with self.subTest(offset=offset), self.assertRaisesRegex(ValueError, "outside"):
+                check_pair(self.first, self.second, self.payloads, pristine=True)
+
     def test_distinct_full_identical_files_required(self):
         with self.assertRaises(ValueError):
             check_pair(self.first, self.first, self.payloads)

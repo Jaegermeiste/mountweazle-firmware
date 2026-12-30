@@ -7,7 +7,7 @@ use super::{
     split_banks::{Image, plan},
     split_loop::{Batch, Event, Observation, Submit, poll},
 };
-use core::{mem::MaybeUninit, num::NonZeroU32};
+use core::mem::MaybeUninit;
 use mountweazle_core::{
     bulk_io::Channel,
     completion::Ticket,
@@ -230,7 +230,7 @@ extern "C" fn mw_split_init(
         return 0;
     }
 
-    if !start_log(log) {
+    if !start_log(log, 1) {
         return 0;
     }
 
@@ -263,17 +263,16 @@ extern "C" fn mw_split_init(
 
 // Keep startup phases out of one oversized stack frame under Thumb LTO.
 #[inline(never)]
-fn start_log(log: &mut MaybeUninit<ControllerLog>) -> bool {
-    let timeout = if cfg!(split_store) {
-        NonZeroU32::new(8).unwrap()
-    } else {
-        NonZeroU32::MIN
-    };
+fn start_log(log: &mut MaybeUninit<ControllerLog>, boot_id: u32) -> bool {
+    #[cfg(split_store)]
+    let timeout = store::TIMEOUT;
+    #[cfg(not(split_store))]
+    let timeout = core::num::NonZeroU32::MIN;
 
     let Ok(pools) = mountweazle_core::journal_pools::JournalPools::new(timeout, 1) else {
         return false;
     };
-    log.write(ControllerLog::new(1, pools));
+    log.write(ControllerLog::new(boot_id, pools));
     true
 }
 

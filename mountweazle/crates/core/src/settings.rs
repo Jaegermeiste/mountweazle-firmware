@@ -4,6 +4,13 @@
 //! staging; the returned view borrows the exact bytes that were validated.
 use crate::record::{self, Store};
 
+/// INI syntax, independent of the storage record and backup envelope versions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Schema {
+    One,
+    Two,
+}
+
 /// Applied only when constructing a fresh USB topology.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Diagnostics {
@@ -63,6 +70,7 @@ pub struct Drive<'a> {
 #[derive(Debug, PartialEq, Eq)]
 pub struct Candidate<'a> {
     pub(crate) bytes          : &'a [u8],
+    pub        schema         : Schema,
     pub        diagnostics    : Diagnostics,
                floppy_subclass: FloppySubclass,
                drives         : [Option<Drive<'a>>; 2],
@@ -134,7 +142,8 @@ fn assign<T>(field: &mut Option<T>, value: T) -> Result<(), Problem> {
 
 #[derive(Default)]
 struct Parser<'a> {
-    version           : Option<()>,
+    version           : Option<Schema>,
+    visibility        : Option<Diagnostics>,
     floppy_subclass   : Option<FloppySubclass>,
     diagnostic_enabled: Option<bool>,
     auto_letter       : Option<bool>,
@@ -188,10 +197,23 @@ impl<'a> Parser<'a> {
     // Keep field dispatch separate from the parser loop for the ARM debug link.
     #[inline(never)]
     fn field(&mut self, section: Section, key: &str, value: &'a str) -> Result<(), Problem> {
-        let ms   = || value.parse::<u16>().map_err(|_| Problem::InvalidValue);
-        let flag = || value.parse::<bool>().map_err(|_| Problem::InvalidValue);
+        // Share one decimal parser across units and timing values on Thumb.
+        let number = || value.parse::<usize>().map_err(|_| Problem::InvalidValue);
+        let ms     = || u16::try_from(number()?).map_err(|_| Problem::InvalidValue);
+        let flag   = || value.parse::<bool>().map_err(|_| Problem::InvalidValue);
 
         match (section, key) {
+            (Section::Diagnostics, "visibility") => {
+                let policy = match value {
+                    "Disabled"   => Diagnostics::Disabled,
+                    "Letterless" => Diagnostics::Letterless,
+                    "AutoLetter" => Diagnostics::AutoLetter,
+                    _            => return Err(Problem::InvalidValue),
+                };
+
+                assign(&mut self.visibility, policy)
+            }
+
             (Section::Diagnostics, "enabled") => assign(&mut self.diagnostic_enabled, flag()?),
 
             (Section::Diagnostics, "auto_assign_drive_letter") => {
@@ -210,8 +232,15 @@ impl<'a> Parser<'a> {
                 assign(&mut self.floppy_subclass, subclass)
             }
 
-            (Section::System, "schema_version") if value == "1" => assign(&mut self.version, ()),
-            (Section::System, "schema_version")                 => Err(Problem::Unsupported),
+            (Section::System, "schema_version") => {
+                let schema = match value.as_bytes() {
+                    b"1" => Schema::One,
+                    b"2" => Schema::Two,
+                    _    => return Err(Problem::Unsupported),
+                };
+
+                assign(&mut self.version, schema)
+            }
 
             (Section::Drive(drive_index), "presentation") => {
                 let policy = if value.eq_ignore_ascii_case("Floppy") {
@@ -227,10 +256,9 @@ impl<'a> Parser<'a> {
                 assign(&mut self.drives[drive_index].presentation, policy)
             }
 
-            (Section::Drive(drive_index), "physical_unit") => assign(
-                &mut self.drives[drive_index].unit,
-                value.parse().map_err(|_| Problem::InvalidValue)?,
-            ),
+            (Section::Drive(drive_index), "physical_unit") => {
+                assign(&mut self.drives[drive_index].unit, number()?)
+            }
 
             (Section::Drive(drive_index), "profile") => {
                 assign(&mut self.drives[drive_index].profile, identifier(value)?)
@@ -353,7 +381,12 @@ pub fn validate<'a>(bytes: &'a [u8], limits: &Limits) -> Result<Candidate<'a>, I
         }
     }
 
-    if parser.version.is_none() || parser.drives.iter().all(|binding| binding.line == 0) {
+    let schema = parser.version.ok_or(Invalid {
+                     line   : 0,
+                     problem: Problem::Missing,
+                 })?;
+
+    if parser.drives.iter().all(|binding| binding.line == 0) {
         return Err(Invalid {
             line   : 0,
             problem: Problem::Missing,
@@ -397,18 +430,110 @@ pub fn validate<'a>(bytes: &'a [u8], limits: &Limits) -> Result<Candidate<'a>, I
         }
     }
 
-    let diagnostics = match (parser.diagnostic_enabled, parser.auto_letter) {
-        (Some(false), _) => Diagnostics::Disabled,
-        (_, Some(true))  => Diagnostics::AutoLetter,
-        _                => Diagnostics::Letterless,
+    // The version can follow diagnostics. Reject foreign keys even when
+    // they would have the same effective value as the default.
+    let diagnostics = match (
+        schema,
+        parser.visibility,
+        parser.diagnostic_enabled,
+        parser.auto_letter,
+    ) {
+        (Schema::One, None, Some(false), _) => Diagnostics::Disabled,
+        (Schema::One, None, _, Some(true))  => Diagnostics::AutoLetter,
+        (Schema::One, None, _, _)           => Diagnostics::Letterless,
+        (Schema::Two, policy, None, None)   => policy.unwrap_or(Diagnostics::Letterless),
+
+        _ => {
+            return Err(Invalid {
+                line   : 0,
+                problem: Problem::Unsupported,
+            });
+        }
     };
 
     Ok(Candidate {
+        schema,
         bytes,
         drives,
         diagnostics,
         floppy_subclass: parser.floppy_subclass.unwrap_or_default(),
     })
+}
+
+/// Preview an explicit version change in separate caller-owned storage.
+/// The caller pins the source revision and checks the active generation
+/// again at save time. On failure discard the scratch contents. No erase,
+/// activation or automatic conversion occurs here.
+pub fn migrate<'a>(
+    source : &str,
+    target : Schema,
+    limits : &Limits,
+    scratch: &'a mut [u8],
+) -> Result<&'a [u8], Invalid> {
+    let current = validate(source.as_bytes(), limits)?;
+
+    if current.schema == target {
+        return Err(Invalid {
+            line   : 0,
+            problem: Problem::Unsupported,
+        });
+    }
+
+    let policy = match (target, current.diagnostics) {
+        (Schema::Two, Diagnostics::Disabled)   => "visibility=Disabled",
+        (Schema::Two, Diagnostics::Letterless) => "visibility=Letterless",
+        (Schema::Two, Diagnostics::AutoLetter) => "visibility=AutoLetter",
+        (Schema::One, Diagnostics::Disabled)   => "enabled=false",
+        (Schema::One, Diagnostics::Letterless) => "enabled=true",
+        (Schema::One, Diagnostics::AutoLetter) => "auto_assign_drive_letter=true",
+    };
+
+    let mut emitted = false;
+    let mut used    = 0;
+
+    for (index, line) in source.split_inclusive('\n').enumerate() {
+        // Only these validated keys change. Keep comments, other assignments
+        // and their original line endings byte-for-byte.
+        let key = line.split_once('=').map(|(name, _)| name.trim_ascii());
+
+        let replacement = match key {
+            Some("schema_version") => Some(match target {
+                Schema::One => "schema_version=1",
+                Schema::Two => "schema_version=2",
+            }),
+
+            Some("enabled" | "auto_assign_drive_letter" | "visibility") => {
+                if emitted {
+                    continue;
+                }
+
+                emitted = true;
+                Some(policy)
+            }
+
+            _ => None,
+        };
+
+        let parts = match replacement {
+            Some(value) => [value, &line[line.trim_end_matches(['\r', '\n']).len()..]],
+            None        => [line, ""],
+        };
+
+        for part in parts {
+            let end = used + part.len();
+            scratch
+                .get_mut(used..end)
+                .ok_or(Invalid {
+                    line   : index + 1,
+                    problem: Problem::TooLarge,
+                })?
+                .copy_from_slice(part.as_bytes());
+            used = end;
+        }
+    }
+
+    validate(&scratch[..used], limits)?;
+    Ok(&scratch[..used])
 }
 
 #[derive(Debug, PartialEq, Eq)]

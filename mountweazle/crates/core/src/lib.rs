@@ -18,6 +18,7 @@ pub mod device_recovery;
 pub mod diagnostic_disk;
 pub mod diagnostic_fat;
 pub mod diagnostic_store;
+pub mod durable;
 pub mod events;
 pub mod flash_layout;
 pub mod flash_service;

@@ -59,7 +59,7 @@ fn rejected_replacement_preserves_every_active_byte() {
         (ONE.replace("ms=12", "ms=65536"),  Problem::InvalidValue),
         (ONE.replace("ms=12", "ms=0"),      Problem::OutsideEnvelope),
         (
-            ONE.replace("schema_version=1", "schema_version=2"),
+            ONE.replace("schema_version=1", "schema_version=3"),
             Problem::Unsupported,
         ),
         (ONE.replace("instance_id=test-a\n", ""), Problem::Missing),
@@ -529,6 +529,32 @@ mod diagnostic_attach {
     }
 
     #[test]
+    fn schema_two_selects_the_same_usb_layout_after_restart() {
+        let older = sealed(ONE, 1);
+        let base  = ONE.replace("schema_version=1", "schema_version=2");
+
+        for (setting, letterless) in [
+            ("",                      Some(true)),
+            ("visibility=Letterless", Some(true)),
+            ("visibility=AutoLetter", Some(false)),
+            ("visibility=Disabled",   None),
+        ] {
+            let current    = sealed(&format!("{base}[diagnostics]\n{setting}\n"), 2);
+            let attachment = plan(&Composite::default(), &older, &current);
+            assert_eq!(attachment.generation, Ok(Some(2)));
+
+            match letterless {
+                Some(flag) => check_layout(&attachment, flag),
+
+                None => {
+                    assert_eq!(attachment.descriptor(), CDC_ONLY_CONFIG);
+                    assert!(attachment.layout().is_none());
+                }
+            }
+        }
+    }
+
+    #[test]
     fn recovered_policy_is_atomic_at_every_program_boundary() {
         let owner    = Composite::default();
         let erased   = [0xff; SIZE];
@@ -943,4 +969,67 @@ fn dense_settings_keep_exact_bytes_and_report_the_original_line() {
     );
     assert_eq!(validate(b"#\xff\n", &LIMITS).unwrap_err().line, 0);
     assert!(validate(ONE.trim_end().as_bytes(), &LIMITS).is_ok());
+}
+
+#[test]
+fn first_recovery_requires_an_uncommitted_prefix_and_an_erased_spare() {
+    use mountweazle_core::{persistence::Error, settings_writer::Writer};
+    use std::num::NonZeroU32;
+
+    let     blank     = [0xff; record::PAGE_BYTES];
+    let mut body      = blank;
+    let     candidate = ONE.as_bytes();
+    validate(candidate, &LIMITS)
+        .unwrap()
+        .prepare(&mut body, 1)
+        .unwrap();
+    let mut scratch = blank;
+    let mut source  = blank;
+
+    for cut in (2..=body.len() - 2).step_by(2) {
+        source[..cut].copy_from_slice(&body[..cut]);
+        let mut writer             = Writer::new(&mut scratch, NonZeroU32::MIN);
+        let     slots : [&[u8]; 2] = [&source, &blank];
+        writer
+            .prepare_first_recovery(slots, candidate, &LIMITS)
+            .unwrap();
+        assert!(writer.reserved());
+        assert_eq!(
+            writer.prepare_first_recovery(slots, candidate, &LIMITS),
+            Err(Error::Busy)
+        );
+    }
+
+    let mut writer  = Writer::new(&mut scratch, NonZeroU32::MIN);
+    let mut recover = |first: &[u8], spare: &[u8], bytes: &[u8]| {
+        let result = writer.prepare_first_recovery([first, spare], bytes, &LIMITS);
+        assert!(!writer.reserved());
+        result
+    };
+    assert_eq!(recover(&body[1..], &blank, candidate), Err(Error::Size));
+    assert_eq!(recover(&body, &blank[1..], candidate), Err(Error::Size));
+    assert_eq!(recover(&blank, &blank, candidate),     Err(Error::Empty));
+    assert!(matches!(
+        recover(&body, &blank, b"invalid"),
+        Err(Error::Candidate(_))
+    ));
+    let mut oversized = candidate.to_vec();
+    oversized.resize(blank.len(), b' ');
+    assert!(matches!(
+        recover(&body, &blank, &oversized),
+        Err(Error::Candidate(_))
+    ));
+    source    = blank;
+    source[0] = body[0];
+    assert_eq!(recover(&source, &blank, candidate), Err(Error::Damaged));
+    source = body;
+    source[0] ^= 1;
+    assert_eq!(recover(&source, &blank, candidate), Err(Error::Damaged));
+    let last = source.len() - 1;
+    source       = body;
+    source[last] = 0;
+    assert_eq!(recover(&source, &blank, candidate), Err(Error::Damaged));
+    assert_eq!(recover(&body, &source, candidate),  Err(Error::Damaged));
+    source[last - 1] = 0;
+    assert_eq!(recover(&source, &blank, candidate), Err(Error::Damaged));
 }

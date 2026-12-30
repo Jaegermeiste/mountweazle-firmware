@@ -38,9 +38,41 @@ pub enum Error {
 
 /// CRC-32/ISO-HDLC, check value 0xcbf43926 for ASCII 123456789.
 pub fn checksum(bytes: &[u8]) -> u32 {
+    #[cfg(all(feature = "at32f403a", target_os = "none"))]
+    if let Some(value) = accelerated_checksum(bytes) {
+        return value;
+    }
+
+    software_checksum(bytes)
+}
+
+/// Independent reference for paired timing and software-only builds.
+pub fn software_checksum(bytes: &[u8]) -> u32 {
     !crc32_update(u32::MAX, bytes)
 }
 
+/// Report unavailability explicitly so timing trials never label fallback as hardware.
+#[cfg(all(feature = "at32f403a", target_os = "none"))]
+pub fn accelerated_checksum(bytes: &[u8]) -> Option<u32> {
+    at32_crc::compute(bytes).map(|state| !state)
+}
+
+/// Keep incremental records independent of the peripheral. Crash capture
+/// can interrupt the foreground owner while a checksum is in progress.
+#[cfg(all(feature = "at32f403a", target_os = "none"))]
+pub(crate) fn crc32_update(mut crc: u32, bytes: &[u8]) -> u32 {
+    for &byte in bytes {
+        crc ^= u32::from(byte);
+
+        for _ in 0..8 {
+            crc = (crc >> 1) ^ (0xedb88320 & (crc & 1).wrapping_neg());
+        }
+    }
+
+    crc
+}
+
+#[cfg(not(all(feature = "at32f403a", target_os = "none")))]
 // Four reflected bits per lookup. The 64-byte table is built at compile time.
 const NIBBLES: [u32; 16] = {
     let mut table = [0; 16];
@@ -62,6 +94,7 @@ const NIBBLES: [u32; 16] = {
     table
 };
 
+#[cfg(not(all(feature = "at32f403a", target_os = "none")))]
 pub(crate) fn crc32_update(mut crc: u32, bytes: &[u8]) -> u32 {
     for &byte in bytes {
         crc ^= u32::from(byte);

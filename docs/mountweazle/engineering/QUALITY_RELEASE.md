@@ -40,7 +40,7 @@ Branch protection is a separate repository setting.
 | Gate | Coverage and limits |
 |---|---|
 | C check | Six Linux host fixtures, GCC and Clang with warnings fatal, GCC analyzer, Cppcheck, selected clang-tidy checks. Clang uses NDEBUG. Format new harnesses with clang-format. MSVC C11 /W4 /WX runs layout, bulk and upper ownership on Windows. |
-| Rust check | Frozen debug and release tests, format, Clippy, warnings fatal, capture fixture and Thumb library. Windows runs core tests. Reject any core dependency or changed MIT declaration pending license and advisory review. Add locked audit tooling before admitting third-party crates. |
+| Rust check | Frozen debug and release tests, format, Clippy, warnings fatal, capture fixture and Thumb library. Windows runs core tests. Allow only the optional in-tree AT32 CRC dependency on the exact Thumb target. Check both source paths, MIT declarations and the complete optional graph. Review any changes before acceptance. Add locked audit tooling before admitting third-party crates. |
 | Sanitizers | Clang ASan/UBSan instrument the host C side. Separate Rust ASan instruments core tests. MSan covers layout, bulk, upper and compact memory. The non-PIE absolute linker fixture and mixed Rust FFI require different instrumentation. |
 | Coverage and stress | Retain LLVM line and region reports. C totals include fixtures. Rust totals exclude separate tests directories and include inline unit tests. Review uncovered safety paths and investigate regressions. Exercise corrupt and interrupted settings commits, PMA allocation and settings parsing with reproducible inputs. |
 | Resources | Compare production and debug link sizes, SRAM reservations, guard failures and emulated image hashes. Investigate every unexpected delta before accepting a new baseline. |
@@ -151,6 +151,7 @@ The root [LICENSE](../../../LICENSE) applies to original MountWeazle contributio
 |---|---|---|
 | Inherited Greaseweazle firmware and upstream documentation | Public-domain dedication in COPYING. Source-specific notices also apply where present. | Preserve COPYING, source notices, upstream authorship and documented provenance. |
 | Inherited DFU converter, `scripts/dfu-convert.py` | File header says GNU LGPL 3.0 and credits Antonio Galea and Keir Fraser. Added upstream in `5d1d1ee`. | Host-side build script. The header identifies GNU LGPL 3.0. Preserve it with the [LGPL v3](../upstream/licenses/LGPL-3.0.txt) and [incorporated GPL v3 text](../upstream/licenses/GPL-3.0.txt) in source distributions containing the script. No later-version permission is asserted here. Review source and other obligations for the distribution form. |
+| MountWeazle contributors, [at32-crc](../../../mountweazle/crates/at32-crc/src/lib.rs) 0.0.0 | First-party MIT register adapter from `44fb32e`, covered by the root LICENSE. No external code or dependencies. | Linked by the `at32f403a` feature on `thumbv7em-none-eabi`. Keep register access outside the safe core. Check the [board build and rollback](../../../mountweazle/probes/journal-sram/PROFILE_REPORT.md#board-build-and-rollback) and final ELF symbols. |
 | `crcmod` 1.7 | MIT per installed package metadata and bundled license. | Host-side UPD generation dependency. Preserve its own license and copyright if redistributed. |
 | `intelhex` 2.3.0 | BSD 3-Clause terms in the installed license file, credited to Alexander Belchenko. | Host-side DFU generation dependency. Carry its notice, conditions and disclaimer if redistributed. |
 | Python, GNU Make, Arm GNU GCC/binutils, SRecord and Info-ZIP | Separately installed build tools with their own package terms. | The current firmware ZIP recipe does not ship the tools or Python packages. Inventory their exact package terms and any linked runtime objects for the intended release. |
@@ -164,21 +165,21 @@ Follow upstream firmware version, suffix `-mw.N`; prerelease `-dev`, `-alpha.N`,
 
 Track under MW-SEC-01, MW-DIST-01/02/03 and ADR-020 with
 [release engineering](https://github.com/Jaegermeiste/mountweazle-firmware/issues/45)
-and [independent M6 review](https://github.com/Jaegermeiste/mountweazle-firmware/issues/16).
+and [independent M8 review](https://github.com/Jaegermeiste/mountweazle-firmware/issues/16).
 This is a plan. No release SBOM or attestation is claimed.
 
-1. **M1 inventory.** Start from the dependency inventory above, both Cargo
-   manifests and locks, hashed Python inputs, toolchain pins and CI action
+1. **M1 inventory.** Start from the dependency inventory above, all Cargo
+   manifests and applicable locks, hashed Python inputs, toolchain pins and CI action
    revisions. Record upstream and MountWeazle SHAs. Separate components
    compiled into each image, redistributed host files and build-only inputs.
    Reconcile vendored C and compiler runtime objects against maps and link
    logs. A package-manager list alone misses these inputs.
-2. **M2–M5 changes.** For every dependency or packaging change record
+2. **M2–M7 changes.** For every dependency or packaging change record
    supplier, name, version or source revision, license and notice location,
    digest, identifiers where available, relationships and affected outputs.
    Review advisories, unexpected additions and removed components. Keep
    unresolved origin or licensing questions open. Repeat per variant.
-3. **Before M6 publication.** Generate a machine-readable software bill of
+3. **Before M8 publication.** Generate a machine-readable software bill of
    materials (SBOM) per distributable using a pinned SPDX JSON schema and
    validated generator. Include each image and archive digest, with a separate
    build-input inventory. Reconcile the unpacked archive, actual linked bytes,
@@ -260,7 +261,7 @@ not proofs of unreachability.
 | bulk_io 280 | The IN completion path checks packet direction before dispatch. |
 | composite 246 | Reset starts cancellation before the all-idle drain. Revisit if cancellation can race a producer. |
 | diagnostic_fat 529 | Directory validation rejects duplicate names before the second matching lookup. |
-| flash_service 250 | Acknowledgement rechecks the page just verified through the same immutable borrow. |
+| flash_service 270 | Acknowledgement rechecks the page just verified through the same immutable borrow. |
 | foreground 85 | The serialized turn validates the ticket before retiring it. Revisit if IRQs can mutate the port mid-turn. |
 | transport 203 | Expected endpoint and phase are checked before clearing a halt. |
 

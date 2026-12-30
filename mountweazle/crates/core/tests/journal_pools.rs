@@ -1155,3 +1155,216 @@ fn restart_full_rings_after_each_interrupted_rotation_phase() {
         }
     }
 }
+
+#[test]
+fn rejected_history_does_not_starve_the_other_queue() {
+    for incremental in [false, true] {
+        for damaged in [Pool::Critical, Pool::Routine] {
+            for exhausted in [false, true] {
+                sibling_commit(incremental, damaged, exhausted);
+            }
+        }
+    }
+}
+
+fn sibling_commit(incremental: bool, damaged: Pool, exhausted: bool) {
+    let mut owner   = pools();
+    let mut nor     = Nor {
+        incremental,
+        ..Nor::default()
+    };
+    let mut scratch = [0; PAGE_BYTES];
+
+    let (start, healthy, blocked, accepted) = match damaged {
+        Pool::Critical => (0, CRITICAL_PAGES, Kind::UsbControllerFault, Kind::BotReset),
+        Pool::Routine  => (CRITICAL_PAGES, 0, Kind::BotReset, Kind::UsbControllerFault),
+    };
+
+    let failed = event(blocked, 1);
+
+    for (index, page) in nor.pages[start..start + 2].iter_mut().enumerate() {
+        let generation = if exhausted {
+            u32::MAX - (1 - index) as u32
+        } else {
+            1
+        };
+
+        record::prepare(page, Store::Events, generation, &[0; 18]).unwrap();
+        page[PAGE_BYTES - MARKER_BYTES..].fill(0);
+    }
+
+    let mut expected = nor.pages.clone();
+    owner.enqueue(failed, &FILTER);
+    let mut tick = 0;
+    let mut poll = |owner: &mut JournalPools<2, 4, 8, PAGE_BYTES>, nor: &mut Nor, window| {
+        tick += 1;
+        assert!(tick < 32);
+        owner.poll(tick, window, nor, &mut scratch)
+    };
+
+    loop {
+        match poll(&mut owner, &mut nor, true) {
+            Ok(Some((_, State::Pending))) => continue,
+
+            Err(error) => {
+                assert_eq!(
+                    error,
+                    if exhausted {
+                        Error::FullGeneration
+                    } else {
+                        Error::Damaged
+                    }
+                );
+                break;
+            }
+
+            other => panic!("unexpected planning result {other:?}"),
+        }
+    }
+
+    assert!(nor.starts.is_empty());
+    owner.enqueue(event(accepted, 2), &FILTER);
+    assert_eq!(poll(&mut owner, &mut nor, false), Ok(None));
+
+    loop {
+        let (pool, state) = poll(&mut owner, &mut nor, true).unwrap().unwrap();
+        assert_ne!(pool, damaged);
+
+        if state == State::Idle {
+            break;
+        }
+
+        assert_eq!(state, State::Pending);
+    }
+
+    assert_eq!(owner.quarantined(),                                None);
+    assert_eq!(owner.service(damaged).volatile_event(0),           Some(failed));
+    assert_eq!(owner.service(damaged).workload().committed_events, 0);
+    assert_eq!(
+        nor.starts,
+        [
+            (healthy, Operation::ProgramBody),
+            (healthy, Operation::ProgramMarker)
+        ]
+    );
+    let saved = record::inspect(&nor.pages[healthy], Store::Events)
+                    .unwrap()
+                    .unwrap();
+    assert_eq!(saved.generation,   1);
+    assert_eq!(saved.payload[..2], (accepted as u16).to_le_bytes());
+    expected[healthy] = nor.pages[healthy];
+    assert_eq!(nor.pages, expected);
+}
+
+#[test]
+fn readback_failure_leaves_the_other_pool_schedulable() {
+    for (failed, bad_event, healthy, good_event) in [
+        (
+            Pool::Critical,
+            Kind::UsbControllerFault,
+            Pool::Routine,
+            Kind::BotReset,
+        ),
+        (
+            Pool::Routine,
+            Kind::BotReset,
+            Pool::Critical,
+            Kind::UsbControllerFault,
+        ),
+    ] {
+        let mut owner   = pools();
+        let mut nor     = Nor::default();
+        let mut scratch = [0; PAGE_BYTES];
+        owner.enqueue(event(bad_event, 1), &FILTER);
+
+        for tick in 0..=5 {
+            owner.poll(tick, true, &mut nor, &mut scratch).unwrap();
+
+            if let Some((_, Operation::ProgramBody, image)) = nor.pending.as_mut() {
+                image[0] ^= 1;
+            }
+        }
+
+        let disabled = State::VolatileOnly(Fault::Readback);
+        assert_eq!(owner.service(failed).state(), disabled);
+        owner.enqueue(event(good_event, 2), &FILTER);
+
+        for tick in 6..16 {
+            owner.poll(tick, true, &mut nor, &mut scratch).unwrap();
+        }
+
+        assert_eq!(owner.poll(16, true, &mut nor, &mut scratch).unwrap(), None);
+        assert_eq!(owner.service(healthy).workload().committed_events,    1);
+        assert_eq!(owner.service(failed).workload().committed_events,     0);
+        assert_eq!(owner.service(failed).state(),                         disabled);
+        assert_eq!(
+            owner.service(failed).volatile_event(0).unwrap().kind,
+            bad_event
+        );
+    }
+}
+
+#[test]
+fn crash_visibility_and_retirement_require_unambiguous_critical_history() {
+    use mountweazle_core::{
+        journal_pools::Archive,
+        retained::{REPORT_BYTES, Retained},
+        telemetry::ControllerLog,
+    };
+    // Seed the last committed crash directly. A lost acknowledgement can
+    // replay it, but another panic must never replace it at generation MAX.
+    let mut payload = [0; REPORT_BYTES + 4];
+    payload[..4]                    .copy_from_slice(b"MWC1");
+    payload[4..4 + CRASH_TEXT.len()].copy_from_slice(CRASH_TEXT);
+    let other: &[u8] = b"CRITICAL Rust panic later fault\r\nprobe.rs:2:1 in run\r\n";
+
+    for conflict in [false, true] {
+        for incoming in [CRASH_TEXT, other] {
+            let mut nor  = Nor::default();
+            let mut log  = ControllerLog::new(1, pools());
+            let mut copy = [0; REPORT_BYTES];
+            let     slot = Retained::empty();
+            assert!(slot.capture(incoming));
+            let first = if conflict { 1 } else { u32::MAX - 1 };
+            let last  = if conflict { 1 } else { u32::MAX };
+            record::prepare(&mut nor.pages[0], Store::Events, first, &[0; 18]).unwrap();
+            record::prepare(&mut nor.pages[1], Store::Events, last, &payload).unwrap();
+
+            for page in &mut nor.pages[..CRITICAL_PAGES] {
+                page[PAGE_BYTES - MARKER_BYTES..].fill(0);
+            }
+
+            let snapshot = log.pools.crash_snapshot(&nor, &mut copy);
+
+            if conflict {
+                assert_eq!(snapshot, Err(Error::Damaged));
+            } else {
+                assert_eq!(snapshot.unwrap(), CRASH_TEXT);
+            }
+
+            if !conflict && incoming == CRASH_TEXT {
+                assert_eq!(log.archive(&slot, &nor, &mut copy), Ok(Archive::Verified));
+                assert_eq!(log.archive(&slot, &nor, &mut copy), Ok(Archive::Empty));
+                assert_eq!(log.runtime.pop().unwrap().kind,     Kind::CrashArchived);
+                assert_eq!(slot.recover(&mut copy),             Ok(None));
+            } else {
+                let error = if conflict {
+                    Error::Damaged
+                } else {
+                    Error::FullGeneration
+                };
+
+                for _ in 0..2 {
+                    assert_eq!(log.archive(&slot, &nor, &mut copy).unwrap_err(), error);
+                    assert_eq!(slot.recover(&mut copy).unwrap().unwrap().text(), incoming);
+                }
+
+                assert_eq!(log.runtime.pop().unwrap().kind, Kind::JournalUnavailable);
+            }
+
+            assert_eq!(log.runtime.pop(),            None);
+            assert_eq!(log.pools.diagnostic_state(), State::Idle);
+            assert!(nor.starts.is_empty());
+        }
+    }
+}

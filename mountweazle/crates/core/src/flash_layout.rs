@@ -32,8 +32,8 @@ const _: () = assert!(
 /// Experimental packing inside the approved envelope. No persistent format
 /// or default ring sizes are selected. All unused pages remain inaccessible.
 pub struct Plan {
-    critical: usize,
-    routine : usize,
+    pub(crate) critical: usize,
+    pub(crate) routine : usize,
 }
 
 #[derive(Clone, Copy)]

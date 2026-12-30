@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 """Exercise the retained foreground loop against synthetic PMA, with modeled USBD registers."""
+import os
 import struct
 
 import unicorn as uc
@@ -29,7 +30,7 @@ CONTROL_LIMIT = 2500
 SERVICE_LIMIT = 8192
 
 
-def verify_split(build, app, linked, base, capacity, ram, ram_bytes, *, writable=False, diagnostic_ram=False):
+def verify_split(build, app, linked, base, capacity, ram, ram_bytes, *, writable=False, diagnostic_ram=False, traces_only=None):
     binary = app / "split.bin"
     run("arm-none-eabi-objcopy", "-O", "binary", app / "services.elf", binary)
     image = binary.read_bytes()
@@ -39,24 +40,92 @@ def verify_split(build, app, linked, base, capacity, ram, ram_bytes, *, writable
         assert base < linked[name] < base + len(image)
     peaks = {}
     saved = bytearray() if "mw_store_poll" in linked else None
+    if saved is not None and not traces_only:
+        from emulate_busy import verify_busy
+        run("arm-none-eabi-objcopy", "--dump-section", ".window=busy.bin",
+            "services.elf", cwd=app)
+        reset_flags = verify_busy((app / "busy.bin").read_bytes(), linked)
     selectors = (2, 0, 1, 3) if saved is not None else (2, 0, 1)
-    for selector in ((0,) if writable else selectors):
+    for selector in ((0,) if writable or traces_only else selectors):
         profile = Profile(linked["_thread_stacktop"], run("arm-none-eabi-nm", "-nC", app / "services.elf"))
-        exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, profile, writable, diagnostic_ram, saved)
+        folder = traces_only or os.getenv("MW_TRACE_REPORT")
+        timeline = None
+        if folder and selector == 0 and saved is None and not writable and not diagnostic_ram:
+            from profile_events import Timeline
+            timeline = Timeline()
+        # The pairs create fresh CPUs and supply their own store state.
+        if not traces_only or timeline:
+            exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, profile,
+                     writable, diagnostic_ram, saved, timeline=timeline)
+        if timeline:
+            timeline.save(folder, build)
+            if traces_only:
+                return
         if saved is not None and selector == 0:
             import emulate_store
+            from emulate_maintenance import verify_maintenance
+            from zlib import crc32
+            siblings = []
+            captured = []
+            diagnostics = None
+            if folder:
+                from profile_trace import Symbols
+                symbols = Symbols(run("arm-none-eabi-nm", "-nSC", app / "services.elf"))
+                diagnostics = folder, build, symbols
+            replays = verify_maintenance(image, linked, profile, siblings, diagnostics,
+                                         pairs_only=bool(traces_only))
+            if traces_only:
+                # The generator must finish without producing any restart cases.
+                if next(replays, None) is not None:
+                    raise RuntimeError("unexpected restart in profiler job")
+                return
+            for pages, watchdog, expected in replays:
+                # A first installation can also activate UFI at generation 1.
+                generation, payload = expected
+                # A torn page with no committed sibling must boot CDC-only.
+                mode = 2 if payload is None else int(payload == emulate_store.UFI)
+                pair = exercise(image, linked, base, capacity, ram, ram_bytes, mode,
+                                peaks, profile, False, False, pages, restart=(generation, crc32(payload or b"")),
+                                reset_flags=reset_flags if watchdog else 0)
+                if mode == 2 and pair:
+                    captured.append(pair)
+            assert len(captured) == 1
+            # Give the two slots different contents to detect ordering and
+            # truncation errors even when both real cuts left only "MW".
+            for pages, reason, watchdog in emulate_store.evidence_controls(saved):
+                exercise(image, linked, base, capacity, ram, ram_bytes, 2, peaks, profile,
+                         False, False, pages, restart=(0, 0), evidence=reason,
+                         reset_flags=reset_flags if watchdog else 0)
+            from settings_evidence import preserve
+            preserve(build, captured[0])
+            assert len(siblings) == 4
+            for blocked, snapshot in siblings:
+                exercise(image, linked, base, capacity, ram, ram_bytes, 0, peaks, profile,
+                         False, False, snapshot, restart=(1, crc32(emulate_store.SCSI)), blocked=blocked)
+                updated = exercise(image, linked, base, capacity, ram, ram_bytes, 0, peaks, profile,
+                                   False, False, snapshot, restart=(1, crc32(emulate_store.SCSI)),
+                                   degraded=blocked)
+                exercise(image, linked, base, capacity, ram, ram_bytes, 1, peaks, profile,
+                         False, False, updated, restart=(2, crc32(emulate_store.UFI)), degraded=blocked)
+            print("Degraded journals: four crash and settings trials plus four activation boots passed")
+            print("Foreground isolation: four same-boot sibling commits and USB checks passed")
             # Each exercise creates a new CPU and RAM. Include restart stack
             # peaks in the writing scenario and keep its saved NOR untouched.
             for snapshot, generation, crc in emulate_store.restart_cases(saved):
                 exercise(image, linked, base, capacity, ram, ram_bytes, int(generation == 2),
                          peaks, profile, False, False, snapshot, restart=(generation, crc))
-            print("Thumb settings: 10 interrupted save and rollback boots passed")
+                exercise(image, linked, base, capacity, ram, ram_bytes, int(generation == 2),
+                         peaks, profile, False, False, snapshot, restart=(generation, crc),
+                         reset_flags=reset_flags)
+            print("Thumb settings: 10 cold and 10 watchdog recovery boots passed")
         if saved is not None and selector == 3:
             import emulate_store
             for snapshot, case in emulate_store.archive_cases(saved):
                 exercise(image, linked, base, capacity, ram, ram_bytes, 1, peaks, profile,
                          False, False, snapshot, archive=case)
-            print("Thumb critical archive restart matrix passed")
+                exercise(image, linked, base, capacity, ram, ram_bytes, 1, peaks, profile,
+                         False, False, snapshot, archive=case, reset_flags=reset_flags)
+            print("Thumb critical archive: 7 normal and 7 quarantined boots passed")
         protocol = ("scsi", "ufi", "cdc-only", "full")[selector]
         if saved is not None:
             protocol = "store-" + protocol
@@ -65,7 +134,7 @@ def verify_split(build, app, linked, base, capacity, ram, ram_bytes, *, writable
           f"{linked['_thread_stacktop'] - linked['_thread_stackbottom']} B")
 
 
-def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, profile, writable, diagnostic_ram, saved, restart=None, archive=None):
+def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, profile, writable, diagnostic_ram, saved, restart=None, archive=None, reset_flags=0, blocked=None, degraded=None, evidence=None, timeline=None):
     ufi = selector == 1
     cpu = uc.Uc(uc.UC_ARCH_ARM, uc.UC_MODE_THUMB | uc.UC_MODE_MCLASS)
     cpu.ctl_set_cpu_model(arm.UC_CPU_ARM_CORTEX_M4)
@@ -132,9 +201,11 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, pro
         assert len(args) <= len(ARGS)
         for register, value in zip(ARGS, args):
             cpu.reg_write(register, value)
-        steps = STARTUP_STEPS if name in ("mw_split_init", "mw_store_poll") else POLL_STEPS
+        steps = STARTUP_STEPS if name in ("mw_split_init", "mw_store_poll", "mw_store_evidence") else POLL_STEPS
         until = linked["mw_crash_stop"] & ~1 if fatal else base
         cpu.emu_start(linked[name] | 1, until, count=steps)
+        if timeline:
+            timeline.advance(instructions)
         if fatal:
             assert cpu.reg_read(arm.UC_ARM_REG_PC) == until
             profile.finish(name + "_fault")
@@ -144,6 +215,7 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, pro
         key = workload or name
         profile.instructions[key] = max(profile.instructions.get(key, 0), instructions)
         if in_handler:
+            profile.handler_calls += 1
             assert instructions <= HANDLER_LIMIT and profile.handler_bytes <= HANDLER_BYTES
         else:
             profile.finish(name)
@@ -177,9 +249,21 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, pro
     sentinel = b"edge"
     cpu.mem_write(pma, sentinel)
     boot = selector
+    if saved is not None or "mw_crc_model" in linked:
+        from emulate_busy import RESET
+        cpu.mem_map(RESET & ~4095, 4096)
+    if "mw_crc_model" in linked:
+        import emulate_crc
+        emulate_crc.install(cpu)
     if saved is not None:
         import emulate_store
+        cpu.mem_write(RESET, struct.pack("<I", reset_flags))
         boot = emulate_store.start(cpu, 1 if restart else selector, saved)
+    if reset_flags or (restart and selector == 2):
+        def reject_write(emu, access, address, size, value, data):
+            raise AssertionError(f"recovery wrote NOR at {address:#x}")
+        cpu.hook_add(uc.UC_HOOK_MEM_WRITE, reject_write, begin=emulate_store.NOR,
+                     end=emulate_store.MAILBOX - 1)
     assert call("mw_split_init", state, log, boot, linked["mw_split_buffers"]) == 1
     assert cpu.mem_read(pma, len(sentinel)) == sentinel
     for index, offset in ((0, 64), (2, 128), (4, 192), (10, 208), (12, 272),
@@ -343,6 +427,10 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, pro
 
     def turn(flags, expected, override=None, hold=None, bad_rx=False):
         turn.sequence += 1
+        if timeline and flags & BUS_RESET:
+            timeline.emit("bus-reset")
+        if timeline and flags & (CLASS_RESET | RESET_FLOPPY):
+            timeline.emit("bot-reset")
         primary = completion(0) if flags & FLOPPY else (0, 0)
         secondary = completion(1) if flags & DIAGNOSTIC else (0, 0)
         captures = []
@@ -387,15 +475,24 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, pro
 
     def step(expected=1, workload="foreground"):
         nonlocal pending_vectors, servicing
+        endpoint = peripheral[istr] & 15 if peripheral[istr] & 0x8000 else None
+        if timeline and peripheral[istr] & 0x400:
+            timeline.emit("bus-reset")
         if not wrap_events or not peripheral[istr] & 0x8000:
             result = call("mw_split_turn", state, log, pma, usbd, workload=workload)
+            if timeline:
+                timeline.emit("foreground", endpoint=endpoint)
             assert result == expected, (ufi, peripheral, result, expected)
             return
 
         # Simulate exception acceptance followed by re-pending while held.
         assert peripheral[cntr] == enabled and nvic == peer_irq | usb_low
         pending_vectors = peer_irq
+        if timeline:
+            timeline.emit("irq", endpoint=endpoint)
         token = call("mw_split_irq", usbd)
+        if timeline:
+            timeline.emit("published", endpoint=endpoint)
         total = instructions
         assert token == enabled and peripheral[cntr] == 0
         assert nvic == peer_irq and peripheral[istr] & 0x8000
@@ -404,6 +501,8 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, pro
         servicing = True
         result = call("mw_split_service", state, log, pma, usbd, token, workload=workload)
         servicing = False
+        if timeline:
+            timeline.emit("foreground", endpoint=endpoint)
         assert result == expected, (ufi, peripheral, result, expected)
         assert cpu.reg_read(arm.UC_ARM_REG_PRIMASK) == prior
         assert peripheral[cntr] == (enabled if expected else 0)
@@ -427,6 +526,8 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, pro
             peripheral[ep(1)] = 0x621
             peripheral[port + 0x4c] = 128
             assert call("mw_split_attach", state) == 1
+            if timeline:
+                timeline.emit("attach")
             step()
             assert peripheral[ep(5)] == 0x2005
             return
@@ -446,10 +547,14 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, pro
 
     def complete(index, after=0, expected=1):
         latch_completion(index, after)
+        if timeline:
+            timeline.emit("bot" if index in (4, 5, 6, 7) else "cdc", endpoint=index)
         step(expected)
 
     # Configured control pipe, without direct setup or status callbacks.
     def control_event(data=None, setup=False, stale=False, expected=1):
+        if timeline and setup:
+            timeline.emit("setup", endpoint=0, setup=list(data[:2]))
         receive = data is not None
         if receive:
             inject(128, 3, data)
@@ -481,7 +586,20 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, pro
 
     send, stall = 0x2230, 0x1210
     turn.sequence = 0
+    def export_pair(allowed):
+        def invoke(address):
+            result = call("mw_store_evidence", state, log, address)
+            assert instructions <= emulate_store.SUBMIT_LIMIT, instructions
+            return result
+
+        return emulate_store.verify_export(cpu, invoke, allowed)
+
     if selector == 2:
+        if restart:
+            if evidence is None:
+                # The two captured first-halfword cuts differ only in slot one.
+                evidence = "both" if saved[emulate_store.PAGE:][:2] == b"MW" else "one"
+            original = export_pair(evidence == "both")
         # Start with unavailable storage. Repeated enumeration must keep both
         # BOT pairs at NAK even with valid stale CBWs in the packet banks.
         for part in (b"RECO", b"RECOVER\n"):
@@ -517,8 +635,12 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, pro
             for index in (4, 5, 6, 7):
                 assert peripheral[ep(index)] == index | (0x2000 if index % 2 else 0x20)
         turn(BUS_RESET, 1)
+        if restart:
+            assert export_pair(evidence == "both") == original
+            assert cpu.mem_read(emulate_store.NOR, len(saved)) == saved
+            print("Recovery evidence across resets:", evidence, len(original))
         print("Thumb CDC-only recovery passed")
-        return
+        return original if restart else None
 
     if writable:
         def secondary_halt():
@@ -564,6 +686,23 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, pro
         def advance_clock(seconds):
             assert call("mw_split_tick", state, log, seconds) == 1
 
+        if reset_flags:
+            # Quarantine must outlive both clearing reset history and a USB
+            # bus reset. Keep pending evidence for a later authorized boot.
+            cpu.mem_write(RESET, bytes(4))
+            if archive is not None:
+                cpu.mem_write(linked["MW_STORE_RETAINED"], archive[0])
+            for _ in range(2):
+                for command in (1, 2, 3, 4):
+                    assert store_turn(command, emulate_store.MAILBOX, False) == 0
+                assert store_turn(7, emulate_store.MAILBOX, False) == 4
+                turn(BUS_RESET, 1)
+            assert cpu.mem_read(emulate_store.NOR, len(saved)) == saved
+            if archive is not None:
+                assert cpu.mem_read(linked["MW_STORE_RETAINED"], len(archive[0])) == archive[0]
+                store_usb()
+                assert cpu.mem_read(end, 5) == b"GUARD"
+                return
         if archive is not None:
             emulate_store.archive_replay(cpu, linked["MW_STORE_RETAINED"], store_turn, archive)
             store_usb()
@@ -571,10 +710,20 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, pro
             return
         if restart:
             generation, crc = restart
+            assert not export_pair(False)
             assert store_turn(5, emulate_store.MAILBOX, False) == generation
             assert store_turn(6, emulate_store.MAILBOX, False) == crc
             store_usb()
             assert cpu.mem_read(emulate_store.NOR, len(saved)) == saved
+            if degraded is not None:
+                pages = emulate_store.degraded_replay(cpu, linked["MW_STORE_RETAINED"], store_turn,
+                                                       degraded, saved, generation == 2)
+                store_usb()
+                assert cpu.mem_read(end, 5) == b"GUARD"
+                return pages
+            if blocked is not None:
+                emulate_store.sibling_replay(cpu, store_turn, blocked, saved)
+                store_usb()
             assert cpu.mem_read(end, 5) == b"GUARD"
             return
 

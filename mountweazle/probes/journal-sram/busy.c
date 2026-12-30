@@ -1,0 +1,433 @@
+// SPDX-License-Identifier: MIT
+// Detached, exclusive-owner emulation only. No physical flash commands.
+extern const unsigned long journal_vectors[];
+
+// Private maintenance boot only. These are independent facts supplied by
+// the owner, never inferred from silence on the bus or a closed USB port.
+enum grant {
+    detached     =  1,
+    dma_drained  =  2,
+    flux_stopped =  4,
+    settings     =  8,
+    journal      = 16,
+    initial      = 32,
+    recovery     = 64,
+    quiet        = detached | dma_drained | flux_stopped,
+};
+
+enum watchdog {
+    start_wdt = 0xcccc,
+    feed_wdt  = 0xaaaa,
+    max_count =  0xfff,
+};
+
+// Consumed once under PRIMASK. No path from this probe back to a running
+// USB session. Even successful maintenance requires a separate reset.
+static volatile uint32_t claimed;
+
+#define WATCHDOG_FLAGS (RCC_CSR_IWDGRSTF | RCC_CSR_WWDGRSTF)
+
+uint32_t mw_watchdog_reset(void)
+{
+    return rcc->csr & WATCHDOG_FLAGS;
+}
+
+enum outcome {
+    rejected = 1,
+    expired  = 2,
+    faulted  = 4,
+    missing  = 8,
+};
+
+#define WINDOW __attribute__((section(".journal_window"), __noinline__))
+
+// RM 2.06 §3.7, §4.3.3. The isolated boot owner must supply an already
+// settled monitor. Highest threshold for simulation only. Never enable
+// monitoring and assume a good sample in the same admission call.
+enum { pvm_enabled_high = 0xf0, pvm_low = 1u << 2, clock_failed = 1u << 7 };
+
+// Volatile reads at planning, claim and every controller unlock.
+static inline __attribute__((__always_inline__)) unsigned int maintenance_ready(void)
+{
+    uint32_t clocks = rcc->apb1enr;
+
+    return !(rcc->ahbenr & (RCC_AHBENR_DMA1EN | RCC_AHBENR_DMA2EN))
+        && (clocks & (RCC_APB1ENR_USBEN | RCC_APB1ENR_PWREN)) == RCC_APB1ENR_PWREN
+        && !(rcc->cir & clock_failed)
+        && (pwr->cr & pvm_enabled_high) == pvm_enabled_high
+        && !(pwr->csr & pvm_low);
+}
+
+// Both callers enter masked. Only the single-operation control restores
+// the interrupt state. A detached transaction must terminate in reset.
+static WINDOW unsigned int claim(uint32_t grant)
+{
+    if ((grant != (quiet | settings) && grant != (quiet | journal))
+        || claimed || (rcc->csr & WATCHDOG_FLAGS)
+        || !maintenance_ready()
+        || iwdg->sr || iwdg->pr || iwdg->rlr != max_count) {
+        return rejected;
+    }
+
+    claimed   = grant;
+    scb->vtor = (uint32_t)journal_vectors;
+    cpu_sync();
+
+    // Emulator MMIO only. Use reset divider and reload. No refresh here
+    // or in the wait, even if SysTick and the flash controller both stall.
+    iwdg->kr = start_wdt;
+    cpu_sync();
+    return 0;
+}
+
+static WINDOW unsigned int finish_operation(volatile struct flash *bank,
+                                             uint32_t ticks, uint32_t polls, uint32_t last)
+{
+    uint32_t status, result = 0;
+    do {
+        uint32_t now, elapsed;
+
+        status  = bank->sr;
+        now     = stk_now();
+        elapsed = stk_diff(last, now);
+        last    = now;
+
+        if (status & (FLASH_SR_PGERR | FLASH_SR_WRPRTERR))
+            result |= faulted;
+
+        // A missed deadline invalidates success, never the SRAM fence.
+        // A separate poll limit catches a stopped SysTick.
+        if (!(result & expired)) {
+            if (elapsed >= ticks || !--polls)
+                result |= expired;
+            else
+                ticks -= elapsed;
+        }
+    } while (status & FLASH_SR_BSY);
+
+    if (!(status & FLASH_SR_EOP))
+        result |= missing;
+    return result;
+}
+
+static WINDOW unsigned int wait_idle(uint32_t ticks, uint32_t polls)
+{
+    uint32_t last, status;
+
+    status = flash->sr;
+    if (status & FLASH_SR_BSY) {
+        while (flash->sr & FLASH_SR_BSY)
+            cpu_relax();
+        return rejected;
+    }
+    if (status & (FLASH_SR_PGERR | FLASH_SR_WRPRTERR | FLASH_SR_EOP))
+        return rejected;
+
+    last   = stk_now();
+    asm volatile (".global mw_busy_launch\nmw_busy_launch: nop" ::: "memory");
+
+    return finish_operation(flash, ticks, polls, last);
+}
+
+WINDOW unsigned int mw_busy_trial(uint32_t ticks, uint32_t polls, uint32_t grant)
+{
+    uint32_t flags, vectors, result;
+
+    if (!ticks || !polls)
+        return rejected;
+
+    IRQ_global_save(flags);
+    vectors = scb->vtor;
+    result  = claim(grant);
+    if (!result) {
+        result    = wait_idle(ticks, polls);
+        scb->vtor = vectors;
+        cpu_sync();
+    }
+    IRQ_global_restore(flags);
+    return result;
+}
+
+// All hardware registers below are supplied by the isolated emulator.
+// A missed software deadline or failed reset must never resume USB.
+static WINDOW __attribute__((noreturn)) void await_watchdog(void)
+{
+    for (;;)
+        cpu_relax();
+}
+
+// The AT32 register layout is real. The only writable controller and
+// destination addresses in this issuer are in the emulator's synthetic map.
+// Never substitute FLASH_BASE or a physical destination in this probe.
+enum geometry {
+    nor_base      = 0x60000000,
+    register_base = 0x60020000,
+    page_bytes    = 2048,
+    pair_bytes    =    2,
+    settings_end  =    2,
+    journal_first =    8,
+    routine_first =   12,
+    journal_end   =   53,
+    store_pages   =   55,
+    density_kib   =  256,
+    store_address = 0x08000000 + density_kib * 1024 - store_pages * page_bytes,
+};
+
+#define BANK     ((volatile struct flash *)register_base)
+#define TERMINAL (FLASH_SR_EOP | FLASH_SR_PGERR | FLASH_SR_WRPRTERR)
+
+// DS 2.04 table 16: 500 ms sector erase, 200 us programming maxima.
+// Allow 550 ms and 250 us. Sample the 24-bit downcounter on every poll.
+enum timing {
+    erase_us   = 550000,
+    program_us =    250,
+    unlock_wdt = 0x5555,
+    divide_16  =       2,
+    sync_limit = 1000000,
+};
+
+// Synthetic boot observations outside the relocated register block.
+// These model evidence from a trusted startup, never a USB request.
+// A physical adapter must acquire these facts before any busy interval.
+struct boot_evidence {
+    uint32_t revision_byte;
+    uint32_t eopb0;
+    uint32_t debug;
+    uint32_t watchdog_owned;
+};
+
+#define BOOT ((volatile const struct boot_evidence *)(register_base + 0x100))
+
+enum admission {
+    usd_mask     = 7, // nWDT_ATO_EN, FAP and USDERR
+    manual_wdt   = 4,
+    upper_writes = 1u << 31,
+    pause_wdt    = 1u << 8,
+    reset_mask   = 0xfc000000,
+};
+
+static WINDOW unsigned int safe_boot(void)
+{
+    uint32_t revision = (BOOT->revision_byte >> 4) & 7;
+
+    // Only a clean software reset into the private fixture is eligible.
+    // Reject mixed causes including NRSTF. Never clear sticky history.
+    return (rcc->csr & reset_mask) == RCC_CSR_SFTRSTF
+        && (BANK->obr & usd_mask) == manual_wdt
+        && (BANK->wrpr & upper_writes)
+        && (revision == 1 || revision == 2)
+        && BOOT->eopb0 == 0x01fe
+        && !(BOOT->debug & pause_wdt)
+        && BOOT->watchdog_owned == 0;
+}
+
+// One private attempt per boot. The retained mailbox grant is consumed
+// before any fallible planning. Rewriting it cannot rearm the BSS latch.
+// The emulator models a trusted producer explicitly arming one command
+// after BSS initialization. Retained RAM alone cannot authorize a command.
+// No board startup code populates this private word.
+// The emulator fills the private plan before publishing boot_command.
+// After publication the producer must relinquish the entire plan through
+// reset. Layout shared with split_store.rs. No pointer into retained RAM.
+struct boot_plan {
+    uint32_t page, generation, boot_id, expected, length;
+    uint8_t  data[page_bytes];
+};
+struct boot_plan         mw_boot_plan;
+static volatile uint32_t boot_command;
+static uint32_t          pending_page;
+static uint32_t          attempted;
+static uint32_t          pending_command;
+static uint32_t          startup_clock;
+static uint32_t          startup_last;
+static uint32_t          startup_left;
+
+enum { startup_us = 100000, provision = 5, recover_first = 6 };
+
+static WINDOW unsigned int ready_to_plan(void)
+{
+    return safe_boot() && !claimed && at32f4_series == AT32F403A
+        && flash_kb == density_kib && FLASH_PAGE_SIZE == page_bytes
+        && (SYSCLK_MHZ == 144 || SYSCLK_MHZ == 216)
+        && (stk->ctrl & (STK_CTRL_CLKSOURCE | STK_CTRL_ENABLE)) == STK_CTRL_ENABLE
+        && stk->load == STK_MASK && BANK->cr == FLASH_CR_LOCK && !BANK->sr
+        && maintenance_ready()
+        && !iwdg->sr && !iwdg->pr && iwdg->rlr == max_count;
+}
+
+WINDOW unsigned int mw_maintenance_take(volatile uint32_t *token, uint32_t command)
+{
+    uint32_t flags, grant, offered;
+    IRQ_global_save(flags);
+    offered      = boot_command;
+    boot_command = 0;
+    cpu_sync();
+    grant  = *token;
+    *token = 0;
+    cpu_sync();
+
+    if (attempted || offered != command || !ready_to_plan()
+        || !((command == 2 && grant == (quiet | settings))
+             || (command == recover_first && grant == (quiet | settings | recovery))
+             || (command == provision && grant == (quiet | settings | initial))
+             || ((command == 3 || command == 4) && grant == (quiet | journal)))) {
+        grant = 0;
+    }
+    attempted       = 1;
+    pending_page    = mw_boot_plan.page;
+    pending_command = grant ? command : 0;
+    if (grant) {
+        startup_clock = SYSCLK_MHZ;
+        startup_left  = stk_us(startup_us);
+        startup_last  = stk_now();
+    }
+    IRQ_global_restore(flags);
+    return grant;
+}
+
+// Account for wrap at each page boundary. An unchanged counter also
+// invalidates the attempt. No busy wait and no WDT refresh during planning.
+WINDOW unsigned int mw_maintenance_progress(void)
+{
+    uint32_t now = stk_now();
+    uint32_t elapsed = stk_diff(startup_last, now);
+
+    if (!pending_command || !elapsed || elapsed >= startup_left
+        || SYSCLK_MHZ != startup_clock || !ready_to_plan()) {
+        pending_command = 0;
+        return rejected;
+    }
+    startup_last  = now;
+    startup_left -= elapsed;
+    return 0;
+}
+
+static uint32_t admitted_page;
+static uint32_t selected;
+static uint32_t next_offset;
+
+WINDOW unsigned int mw_maintenance_begin(uint32_t grant, uint32_t command,
+                                          uint32_t destination)
+{
+    uint32_t flags, attempts = sync_limit;
+    IRQ_global_save(flags);
+    // Check the index before multiplication or any key write.
+    if (!(command == 2 && grant == (quiet | settings) && destination < settings_end)
+        && !(command == recover_first && grant == (quiet | settings | recovery)
+             && destination == 1)
+        && !(command == provision && grant == (quiet | settings | initial)
+             && destination == 0)
+        && !(command == 3 && grant == (quiet | journal)
+             && destination >= journal_first && destination < routine_first)
+        && !(command == 4 && grant == (quiet | journal)
+             && destination >= routine_first && destination < journal_end)) {
+        pending_command = 0;
+        IRQ_global_restore(flags);
+        return rejected;
+    }
+    // Only after binding command and slot may installation or recovery
+    // share the ordinary settings controller and readback checks.
+    if (command != pending_command || destination != pending_page
+        || mw_maintenance_progress()
+        || claim(grant & ~(uint32_t)(initial | recovery))) {
+        pending_command = 0;
+        IRQ_global_restore(flags);
+        return rejected;
+    }
+    pending_command = 0;
+    admitted_page   = destination;
+    // Start under the reset watchdog first. Never wait indefinitely for
+    // prescaler synchronization with the controller unlocked.
+    iwdg->kr = unlock_wdt;
+    iwdg->pr = divide_16;
+    while (iwdg->sr && --attempts)
+        cpu_relax();
+    if (!attempts || iwdg->pr != divide_16 || iwdg->rlr != max_count)
+        await_watchdog();
+    iwdg->kr = feed_wdt;
+    cpu_sync();
+    return 0;
+}
+
+// One erase and strictly increasing aligned writes to the selected page.
+// The Rust owner selects the inactive record and checks its entire body.
+WINDOW void mw_maintenance_issue(volatile uint8_t *bytes,
+                                 uint32_t length, uint32_t value)
+{
+    uint32_t           relative = (uint32_t)bytes - nor_base;
+    uint32_t           page = relative / page_bytes;
+    uint32_t           offset = relative % page_bytes;
+    uint32_t           erase = length == page_bytes;
+    uint32_t           ticks, last, outcome, status, index;
+    volatile uint16_t *pair = (volatile uint16_t *)bytes;
+
+    if (page != admitted_page || !safe_boot()
+        || (claimed != (quiet | settings) && claimed != (quiet | journal))
+        || (claimed == (quiet | settings)
+                     ? page >= settings_end
+                     : page < journal_first || page >= journal_end)
+        || BANK->cr != FLASH_CR_LOCK || BANK->sr)
+        await_watchdog();
+
+    if (erase) {
+        if (selected || offset)
+            await_watchdog();
+        selected = page + 1;
+    } else {
+        if (length != pair_bytes || selected != page + 1
+            || offset < next_offset || offset % pair_bytes
+            || value >= 0xffff || *pair != 0xffff)
+            await_watchdog();
+        next_offset = offset + pair_bytes;
+    }
+
+    ticks      = stk_us(erase ? erase_us : program_us);
+    // A grant cannot guarantee that the gates stayed off between pulses.
+    if (!maintenance_ready())
+        await_watchdog();
+
+    BANK->keyr = FLASH_UNLOCK_KEY1;
+    BANK->keyr = FLASH_UNLOCK_KEY2;
+    if (BANK->cr != 0)
+        await_watchdog();
+
+    last = stk_now();
+    if (erase) {
+        BANK->ar = store_address + relative;
+        BANK->cr = FLASH_CR_PER | FLASH_CR_STRT;
+    } else {
+        BANK->cr = FLASH_CR_PG;
+        *pair    = (uint16_t)value;
+    }
+    cpu_sync();
+
+    // One poll per core cycle is a deliberately conservative fallback.
+    // Stay in SRAM even after timeout until idle or independent reset.
+    outcome  = finish_operation(BANK, ticks, ticks * 8, last);
+    BANK->cr = FLASH_CR_LOCK;
+    cpu_sync();
+    status   = BANK->sr;
+    BANK->sr = status & TERMINAL;
+    if (outcome || status != FLASH_SR_EOP || BANK->cr != FLASH_CR_LOCK || BANK->sr)
+        await_watchdog();
+
+    if (erase) {
+        for (index = 0; index < page_bytes; index++)
+            if (bytes[index] != 0xff)
+                await_watchdog();
+    } else if (*pair != value) {
+        await_watchdog();
+    }
+    iwdg->kr = feed_wdt;
+}
+
+WINDOW __attribute__((noreturn)) void mw_maintenance_exit(uint32_t verified)
+{
+    if (verified && claimed && next_offset == page_bytes
+        && BANK->cr == FLASH_CR_LOCK && !BANK->sr) {
+        cpu_sync();
+        scb->aircr = SCB_AIRCR_VECTKEY | SCB_AIRCR_SYSRESETREQ;
+        cpu_sync();
+    }
+    await_watchdog();
+}

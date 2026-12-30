@@ -3,10 +3,10 @@
   "repository": "https://github.com/Jaegermeiste/mountweazle-firmware",
   "published_document_commit": "e181a2d6c6c21d7d177d61b0ae44ddc58c8e8b79",
   "baseline_sha256": {
-    "REQUIREMENTS.md": "140be8942ad31e30a1e1d93ead51520d1acc6093035d2aff606e4402ae2a7dee",
+    "REQUIREMENTS.md": "e51aec06fd528e3cb4fd542eaf160ac30d747e0e7b68bfbab98d59e4932e9229",
     "DECISIONS.md": "df0fcb560cbb39243df545b6cd913f40d952505e504e373efcce2ff60f6088d5",
-    "ROADMAP.md": "14a158b3df333fbd4cb331424182be2a452c686f9499a3aa4c6011cd26dbde4c",
-    "TRACEABILITY.csv": "24c2086b9b54cf104512a5c5d5d8af4d35ba4d11bd9a7d7dd2f437bfcad011ab"
+    "ROADMAP.md": "0334ee6120cd6eca9e6eb1c4cb7784867c161bf5372035af5ed93c6c0916a94e",
+    "TRACEABILITY.csv": "8a55963d3b03d9712c4cbc415c735352275f1fc057f1389cb9081c8052f1ee5e"
   },
   "project": {
     "id": "PVT_kwHOABsL684BvhTA",
@@ -66,9 +66,25 @@
       "due_on": null
     },
     "M6": {
+      "id": 20937318,
+      "number": 9,
+      "title": "M6 — V1 Alpha",
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/milestone/9",
+      "state": "open",
+      "due_on": null
+    },
+    "M7": {
+      "id": 20937319,
+      "number": 10,
+      "title": "M7 — V1 Beta",
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/milestone/10",
+      "state": "open",
+      "due_on": null
+    },
+    "M8": {
       "id": 20454506,
       "number": 7,
-      "title": "M6 — Stable release",
+      "title": "M8 — Stable release",
       "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/milestone/7",
       "state": "open",
       "due_on": null
@@ -161,7 +177,7 @@
     "MW-SYS-04": {
       "topic": "Identity",
       "target": "V1",
-      "milestone": "M6",
+      "milestone": "M8",
       "rule": "Independent MountWeazle identity, full upstream attribution; no implied endorsement.",
       "test": "T-SYS-04",
       "acceptance": "Product metadata, documentation and release manifest identify both projects.",
@@ -1654,6 +1670,10 @@
         {
           "number": 10,
           "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/10"
+        },
+        {
+          "number": 78,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/78"
         }
       ]
     },
@@ -1732,12 +1752,24 @@
         {
           "number": 22,
           "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/22"
+        },
+        {
+          "number": 85,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/85"
+        },
+        {
+          "number": 86,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/86"
         }
       ],
       "verification": [
         {
           "number": 10,
           "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/10"
+        },
+        {
+          "number": 77,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/77"
         }
       ]
     },
@@ -1774,12 +1806,24 @@
         {
           "number": 21,
           "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/21"
+        },
+        {
+          "number": 85,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/85"
+        },
+        {
+          "number": 86,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/86"
         }
       ],
       "verification": [
         {
           "number": 10,
           "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/10"
+        },
+        {
+          "number": 77,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/77"
         }
       ]
     },
@@ -1828,7 +1872,7 @@
     "MW-TST-02": {
       "topic": "Platforms",
       "target": "V1",
-      "milestone": "M6",
+      "milestone": "M8",
       "rule": "Windows 11 formal validation; Linux/macOS future formal support, preserve standard behavior and record compatibility observations.",
       "test": "T-TST-02",
       "acceptance": "Windows validation matrix complete; secondary OS claims only with evidence.",
@@ -1840,6 +1884,10 @@
         }
       ],
       "verification": [
+        {
+          "number": 78,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/78"
+        },
         {
           "number": 16,
           "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/16"
@@ -1870,7 +1918,7 @@
     "MW-DIST-02": {
       "topic": "Version",
       "target": "V1",
-      "milestone": "M6",
+      "milestone": "M8",
       "rule": "Follow upstream version with -mw.N plus dev/alpha/beta/rc suffixes; separate schema versions, record upstream/project commits; preserve numeric wire/update compatibility.",
       "test": "T-DIST-02",
       "acceptance": "Manifest and version report consistent; official tools continue to recognize legacy protocol/update fields.",
@@ -1883,6 +1931,14 @@
       ],
       "verification": [
         {
+          "number": 77,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/77"
+        },
+        {
+          "number": 78,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/78"
+        },
+        {
           "number": 16,
           "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/16"
         }
@@ -1891,18 +1947,34 @@
     "MW-DIST-03": {
       "topic": "Release",
       "target": "V1",
-      "milestone": "M6",
+      "milestone": "M8",
       "rule": "Public source, reproducible pinned builds, binaries, SHA-256, manifests, recovery docs, compatibility matrix, optional signing; no mandatory secure boot V1.",
       "test": "T-DIST-03",
       "acceptance": "Clean build reproduction, checksum verification, release checklist and known limitations.",
       "anchor": "mw-dist-03--release",
       "work": [
         {
+          "number": 75,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/75"
+        },
+        {
+          "number": 76,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/76"
+        },
+        {
           "number": 45,
           "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/45"
         }
       ],
       "verification": [
+        {
+          "number": 77,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/77"
+        },
+        {
+          "number": 78,
+          "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/78"
+        },
         {
           "number": 16,
           "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/16"
@@ -1968,6 +2040,14 @@
       {
         "number": 22,
         "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/22"
+      },
+      {
+        "number": 85,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/85"
+      },
+      {
+        "number": 86,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/86"
       }
     ],
     "ADR-004": [
@@ -2192,6 +2272,20 @@
         "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/43"
       }
     ],
+    "ADR-021": [
+      {
+        "number": 75,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/75"
+      },
+      {
+        "number": 76,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/76"
+      },
+      {
+        "number": 45,
+        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/45"
+      }
+    ],
     "ADR-022": [
       {
         "number": 44,
@@ -2217,12 +2311,6 @@
         "number": 49,
         "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/49"
       }
-    ],
-    "ADR-021": [
-      {
-        "number": 45,
-        "url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/45"
-      }
     ]
   },
   "issues": {
@@ -2230,7 +2318,7 @@
       "number": 2,
       "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/2",
       "node_id": "I_kwDOWOypzc8AAAABnoc-7g",
-      "state": "open",
+      "state": "closed",
       "title": "M0 — Baseline and feasibility",
       "milestone": "M0",
       "kind": "parent",
@@ -2414,19 +2502,64 @@
       "target": "V1"
     },
     "M6": {
+      "number": 73,
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/73",
+      "node_id": "I_kwDOWOypzc8AAAABsGajKA",
+      "state": "open",
+      "title": "M6 — V1 Alpha",
+      "milestone": "M6",
+      "kind": "parent",
+      "refs": [
+        "MW-ENG-06",
+        "MW-ENG-04",
+        "MW-DIST-02",
+        "MW-DIST-03"
+      ],
+      "adrs": [],
+      "labels": [
+        "type:architecture",
+        "scope:v1"
+      ],
+      "blocks": [],
+      "target": "V1"
+    },
+    "M7": {
+      "number": 74,
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/74",
+      "node_id": "I_kwDOWOypzc8AAAABsGaqSA",
+      "state": "open",
+      "title": "M7 — V1 Beta",
+      "milestone": "M7",
+      "kind": "parent",
+      "refs": [
+        "MW-TST-02",
+        "MW-DIST-02",
+        "MW-DIST-03",
+        "MW-REL-02"
+      ],
+      "adrs": [],
+      "labels": [
+        "type:architecture",
+        "scope:v1"
+      ],
+      "blocks": [],
+      "target": "V1"
+    },
+    "M8": {
       "number": 8,
       "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/8",
       "node_id": "I_kwDOWOypzc8AAAABnodEzw",
       "state": "open",
-      "title": "M6 — Stable release",
-      "milestone": "M6",
+      "title": "M8 — Stable release",
+      "milestone": "M8",
       "kind": "parent",
       "refs": [
         "MW-SYS-04",
         "MW-TST-02",
         "MW-DIST-02",
         "MW-DIST-03",
-        "MW-SYS-01"
+        "MW-SYS-01",
+        "MW-USB-05"
       ],
       "adrs": [],
       "labels": [
@@ -2462,7 +2595,7 @@
       "number": 10,
       "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/10",
       "node_id": "I_kwDOWOypzc8AAAABnodGyQ",
-      "state": "open",
+      "state": "closed",
       "title": "M0: verify the documented exit gate",
       "milestone": "M0",
       "kind": "verification",
@@ -2678,12 +2811,64 @@
       "target": "V1"
     },
     "verify-M6": {
+      "number": 77,
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/77",
+      "node_id": "I_kwDOWOypzc8AAAABsGa_CA",
+      "state": "open",
+      "title": "M6: verify the documented exit gate",
+      "milestone": "M6",
+      "kind": "verification",
+      "refs": [
+        "MW-ENG-06",
+        "MW-ENG-04",
+        "MW-DIST-02",
+        "MW-DIST-03"
+      ],
+      "adrs": [],
+      "labels": [
+        "type:verification",
+        "scope:v1"
+      ],
+      "blocks": [
+        "profile-tools",
+        "profiling",
+        "alpha-guide",
+        "verify-M5"
+      ],
+      "target": "V1"
+    },
+    "verify-M7": {
+      "number": 78,
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/78",
+      "node_id": "I_kwDOWOypzc8AAAABsGbGIg",
+      "state": "open",
+      "title": "M7: verify the documented exit gate",
+      "milestone": "M7",
+      "kind": "verification",
+      "refs": [
+        "MW-TST-02",
+        "MW-DIST-02",
+        "MW-DIST-03",
+        "MW-REL-02"
+      ],
+      "adrs": [],
+      "labels": [
+        "type:verification",
+        "scope:v1"
+      ],
+      "blocks": [
+        "beta-guide",
+        "verify-M6"
+      ],
+      "target": "V1"
+    },
+    "verify-M8": {
       "number": 16,
       "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/16",
       "node_id": "I_kwDOWOypzc8AAAABnodMXg",
       "state": "open",
-      "title": "M6: verify the documented exit gate",
-      "milestone": "M6",
+      "title": "M8: verify the documented exit gate",
+      "milestone": "M8",
       "kind": "verification",
       "refs": [
         "MW-SYS-04",
@@ -2702,7 +2887,7 @@
         "windows",
         "production-pid",
         "release",
-        "verify-M5"
+        "verify-M7"
       ],
       "target": "V1"
     },
@@ -2737,7 +2922,7 @@
       "number": 18,
       "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/18",
       "node_id": "I_kwDOWOypzc8AAAABnodOBQ",
-      "state": "open",
+      "state": "closed",
       "title": "M0: Stock build and upstream baseline",
       "milestone": "M0",
       "kind": "work",
@@ -2760,7 +2945,7 @@
       "number": 19,
       "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/19",
       "node_id": "I_kwDOWOypzc8AAAABnodO3Q",
-      "state": "open",
+      "state": "closed",
       "title": "M0: Inventory flash layout and stock recovery",
       "milestone": "M0",
       "kind": "work",
@@ -2782,7 +2967,7 @@
       "number": 20,
       "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/20",
       "node_id": "I_kwDOWOypzc8AAAABnodPuQ",
-      "state": "open",
+      "state": "closed",
       "title": "M0: Validate mixed C and Rust linkage",
       "milestone": "M0",
       "kind": "work",
@@ -2807,7 +2992,7 @@
       "number": 21,
       "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/21",
       "node_id": "I_kwDOWOypzc8AAAABnodQog",
-      "state": "open",
+      "state": "closed",
       "title": "M0: Establish resource and packet-memory budgets",
       "milestone": "M0",
       "kind": "work",
@@ -2831,7 +3016,7 @@
       "number": 22,
       "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/22",
       "node_id": "I_kwDOWOypzc8AAAABnodRbQ",
-      "state": "open",
+      "state": "closed",
       "title": "M0: Set up quality gates and test governance",
       "milestone": "M0",
       "kind": "work",
@@ -2856,7 +3041,7 @@
       "number": 23,
       "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/23",
       "node_id": "I_kwDOWOypzc8AAAABnodSUQ",
-      "state": "open",
+      "state": "closed",
       "title": "M0: Complete license and attribution review",
       "milestone": "M0",
       "kind": "work",
@@ -3454,13 +3639,113 @@
       ],
       "target": "V1"
     },
+    "profile-tools": {
+      "number": 85,
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/85",
+      "node_id": "I_kwDOWOypzc8AAAABsGo1TQ",
+      "state": "open",
+      "title": "M6: Prepare profiler improvements for PGO training",
+      "milestone": "M6",
+      "kind": "work",
+      "refs": [
+        "MW-ENG-06",
+        "MW-ENG-04"
+      ],
+      "adrs": [
+        "ADR-019"
+      ],
+      "labels": [
+        "type:research",
+        "area:build",
+        "scope:v1"
+      ],
+      "blocks": [
+        "resources",
+        "verify-M5"
+      ],
+      "target": "V1"
+    },
+    "profiling": {
+      "number": 86,
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/86",
+      "node_id": "I_kwDOWOypzc8AAAABsGo8Xg",
+      "state": "open",
+      "title": "M6: Evaluate firmware profiling and profile-guided optimization",
+      "milestone": "M6",
+      "kind": "work",
+      "refs": [
+        "MW-ENG-06",
+        "MW-ENG-04"
+      ],
+      "adrs": [
+        "ADR-019"
+      ],
+      "labels": [
+        "type:research",
+        "area:build",
+        "scope:v1"
+      ],
+      "blocks": [
+        "profile-tools",
+        "verify-M5"
+      ],
+      "target": "V1"
+    },
+    "alpha-guide": {
+      "number": 75,
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/75",
+      "node_id": "I_kwDOWOypzc8AAAABsGawYQ",
+      "state": "open",
+      "title": "M6: User guide — Explain Alpha limitations and recovery",
+      "milestone": "M6",
+      "kind": "work",
+      "refs": [
+        "MW-DIST-03"
+      ],
+      "adrs": [
+        "ADR-021"
+      ],
+      "labels": [
+        "type:documentation",
+        "area:release",
+        "scope:v1"
+      ],
+      "blocks": [
+        "verify-M5"
+      ],
+      "target": "V1"
+    },
+    "beta-guide": {
+      "number": 76,
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/76",
+      "node_id": "I_kwDOWOypzc8AAAABsGa4Eg",
+      "state": "open",
+      "title": "M7: User guide — Rehearse Beta upgrade and rollback",
+      "milestone": "M7",
+      "kind": "work",
+      "refs": [
+        "MW-DIST-03"
+      ],
+      "adrs": [
+        "ADR-021"
+      ],
+      "labels": [
+        "type:documentation",
+        "area:release",
+        "scope:v1"
+      ],
+      "blocks": [
+        "verify-M6"
+      ],
+      "target": "V1"
+    },
     "windows": {
       "number": 44,
       "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/44",
       "node_id": "I_kwDOWOypzc8AAAABnodnvg",
       "state": "open",
-      "title": "M6: Qualify the full Windows interoperability matrix",
-      "milestone": "M6",
+      "title": "M8: Qualify the full Windows interoperability matrix",
+      "milestone": "M8",
       "kind": "work",
       "refs": [
         "MW-TST-02",
@@ -3481,7 +3766,32 @@
         "format",
         "legacy",
         "maintenance",
-        "verify-M5"
+        "verify-M7"
+      ],
+      "target": "V1"
+    },
+    "production-pid": {
+      "number": 66,
+      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/66",
+      "node_id": "I_kwDOWOypzc8AAAABrwaqSg",
+      "state": "open",
+      "title": "M8: Qualify the production USB identity before release",
+      "milestone": "M8",
+      "kind": "work",
+      "refs": [
+        "MW-USB-05"
+      ],
+      "adrs": [
+        "ADR-004"
+      ],
+      "labels": [
+        "type:verification",
+        "area:usb",
+        "hardware-validation",
+        "scope:v1"
+      ],
+      "blocks": [
+        "cdc"
       ],
       "target": "V1"
     },
@@ -3490,8 +3800,8 @@
       "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/45",
       "node_id": "I_kwDOWOypzc8AAAABnodong",
       "state": "open",
-      "title": "M6: Prepare versioned, attributable release evidence",
-      "milestone": "M6",
+      "title": "M8: Prepare versioned, attributable release evidence",
+      "milestone": "M8",
       "kind": "work",
       "refs": [
         "MW-SYS-04",
@@ -3512,7 +3822,7 @@
         "windows",
         "license",
         "production-pid",
-        "verify-M5"
+        "verify-M7"
       ],
       "target": "V1"
     },
@@ -3616,31 +3926,6 @@
         "windows"
       ],
       "target": "Future"
-    },
-    "production-pid": {
-      "number": 66,
-      "html_url": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/66",
-      "node_id": "I_kwDOWOypzc8AAAABrwaqSg",
-      "state": "open",
-      "title": "M6: Qualify the production USB identity before release",
-      "milestone": "M6",
-      "kind": "work",
-      "refs": [
-        "MW-USB-05"
-      ],
-      "adrs": [
-        "ADR-004"
-      ],
-      "labels": [
-        "type:verification",
-        "area:usb",
-        "hardware-validation",
-        "scope:v1"
-      ],
-      "blocks": [
-        "cdc"
-      ],
-      "target": "V1"
     }
   },
   "labels": [
@@ -4038,15 +4323,14 @@
       "target": "V1"
     },
     "M6": {
-      "title": "M6 — Stable release",
+      "title": "M6 — V1 Alpha",
       "milestone": "M6",
       "kind": "parent",
       "refs": [
-        "MW-SYS-04",
-        "MW-TST-02",
+        "MW-ENG-06",
+        "MW-ENG-04",
         "MW-DIST-02",
-        "MW-DIST-03",
-        "MW-SYS-01"
+        "MW-DIST-03"
       ],
       "adrs": [],
       "labels": [
@@ -4059,6 +4343,88 @@
     "verify-M6": {
       "title": "M6: verify the documented exit gate",
       "milestone": "M6",
+      "kind": "verification",
+      "refs": [
+        "MW-ENG-06",
+        "MW-ENG-04",
+        "MW-DIST-02",
+        "MW-DIST-03"
+      ],
+      "adrs": [],
+      "labels": [
+        "type:verification",
+        "scope:v1"
+      ],
+      "blocks": [
+        "profile-tools",
+        "profiling",
+        "alpha-guide",
+        "verify-M5"
+      ],
+      "target": "V1"
+    },
+    "M7": {
+      "title": "M7 — V1 Beta",
+      "milestone": "M7",
+      "kind": "parent",
+      "refs": [
+        "MW-TST-02",
+        "MW-DIST-02",
+        "MW-DIST-03",
+        "MW-REL-02"
+      ],
+      "adrs": [],
+      "labels": [
+        "type:architecture",
+        "scope:v1"
+      ],
+      "blocks": [],
+      "target": "V1"
+    },
+    "verify-M7": {
+      "title": "M7: verify the documented exit gate",
+      "milestone": "M7",
+      "kind": "verification",
+      "refs": [
+        "MW-TST-02",
+        "MW-DIST-02",
+        "MW-DIST-03",
+        "MW-REL-02"
+      ],
+      "adrs": [],
+      "labels": [
+        "type:verification",
+        "scope:v1"
+      ],
+      "blocks": [
+        "beta-guide",
+        "verify-M6"
+      ],
+      "target": "V1"
+    },
+    "M8": {
+      "title": "M8 — Stable release",
+      "milestone": "M8",
+      "kind": "parent",
+      "refs": [
+        "MW-SYS-04",
+        "MW-TST-02",
+        "MW-DIST-02",
+        "MW-DIST-03",
+        "MW-SYS-01",
+        "MW-USB-05"
+      ],
+      "adrs": [],
+      "labels": [
+        "type:architecture",
+        "scope:v1"
+      ],
+      "blocks": [],
+      "target": "V1"
+    },
+    "verify-M8": {
+      "title": "M8: verify the documented exit gate",
+      "milestone": "M8",
       "kind": "verification",
       "refs": [
         "MW-SYS-04",
@@ -4077,7 +4443,7 @@
         "windows",
         "production-pid",
         "release",
-        "verify-M5"
+        "verify-M7"
       ],
       "target": "V1"
     },
@@ -4739,9 +5105,93 @@
       ],
       "target": "V1"
     },
-    "windows": {
-      "title": "M6: Qualify the full Windows interoperability matrix",
+    "profile-tools": {
+      "title": "M6: Prepare profiler improvements for PGO training",
       "milestone": "M6",
+      "kind": "work",
+      "refs": [
+        "MW-ENG-06",
+        "MW-ENG-04"
+      ],
+      "adrs": [
+        "ADR-019"
+      ],
+      "labels": [
+        "type:research",
+        "area:build",
+        "scope:v1"
+      ],
+      "blocks": [
+        "resources",
+        "verify-M5"
+      ],
+      "target": "V1"
+    },
+    "profiling": {
+      "title": "M6: Evaluate firmware profiling and profile-guided optimization",
+      "milestone": "M6",
+      "kind": "work",
+      "refs": [
+        "MW-ENG-06",
+        "MW-ENG-04"
+      ],
+      "adrs": [
+        "ADR-019"
+      ],
+      "labels": [
+        "type:research",
+        "area:build",
+        "scope:v1"
+      ],
+      "blocks": [
+        "profile-tools",
+        "verify-M5"
+      ],
+      "target": "V1"
+    },
+    "alpha-guide": {
+      "title": "M6: User guide — Explain Alpha limitations and recovery",
+      "milestone": "M6",
+      "kind": "work",
+      "refs": [
+        "MW-DIST-03"
+      ],
+      "adrs": [
+        "ADR-021"
+      ],
+      "labels": [
+        "type:documentation",
+        "area:release",
+        "scope:v1"
+      ],
+      "blocks": [
+        "verify-M5"
+      ],
+      "target": "V1"
+    },
+    "beta-guide": {
+      "title": "M7: User guide — Rehearse Beta upgrade and rollback",
+      "milestone": "M7",
+      "kind": "work",
+      "refs": [
+        "MW-DIST-03"
+      ],
+      "adrs": [
+        "ADR-021"
+      ],
+      "labels": [
+        "type:documentation",
+        "area:release",
+        "scope:v1"
+      ],
+      "blocks": [
+        "verify-M6"
+      ],
+      "target": "V1"
+    },
+    "windows": {
+      "title": "M8: Qualify the full Windows interoperability matrix",
+      "milestone": "M8",
       "kind": "work",
       "refs": [
         "MW-TST-02",
@@ -4762,13 +5212,34 @@
         "format",
         "legacy",
         "maintenance",
-        "verify-M5"
+        "verify-M7"
+      ],
+      "target": "V1"
+    },
+    "production-pid": {
+      "title": "M8: Qualify the production USB identity before release",
+      "milestone": "M8",
+      "kind": "work",
+      "refs": [
+        "MW-USB-05"
+      ],
+      "adrs": [
+        "ADR-004"
+      ],
+      "labels": [
+        "type:verification",
+        "area:usb",
+        "hardware-validation",
+        "scope:v1"
+      ],
+      "blocks": [
+        "cdc"
       ],
       "target": "V1"
     },
     "release": {
-      "title": "M6: Prepare versioned, attributable release evidence",
-      "milestone": "M6",
+      "title": "M8: Prepare versioned, attributable release evidence",
+      "milestone": "M8",
       "kind": "work",
       "refs": [
         "MW-SYS-04",
@@ -4789,7 +5260,7 @@
         "windows",
         "license",
         "production-pid",
-        "verify-M5"
+        "verify-M7"
       ],
       "target": "V1"
     },
@@ -4877,32 +5348,11 @@
         "windows"
       ],
       "target": "Future"
-    },
-    "production-pid": {
-      "title": "M6: Qualify the production USB identity before release",
-      "milestone": "M6",
-      "kind": "work",
-      "refs": [
-        "MW-USB-05"
-      ],
-      "adrs": [
-        "ADR-004"
-      ],
-      "labels": [
-        "type:verification",
-        "area:usb",
-        "hardware-validation",
-        "scope:v1"
-      ],
-      "blocks": [
-        "cdc"
-      ],
-      "target": "V1"
     }
   },
   "issues_enabled": true,
   "milestone_write_failures": [],
-  "initial_issue_count": 48,
+  "initial_issue_count": 57,
   "fields": [
     "Title",
     "Assignees",
@@ -4924,14 +5374,15 @@
     "Risk classification",
     "Verification status",
     "Hardware validation",
-    "Requirement references"
+    "Requirement references",
+    "Priority"
   ],
   "views": [
     {
       "id": "PVTV_lAHOABsL684BvhTAzgM9-Wc",
       "name": "View 1",
       "layout": "TABLE_LAYOUT",
-      "filter": null
+      "filter": ""
     },
     {
       "id": "PVTV_lAHOABsL684BvhTAzgM9-aM",
@@ -4982,7 +5433,7 @@
       "filter": "label:bug,\"type:bug\",\"type:technical-debt\""
     }
   ],
-  "dependency_count": 94,
-  "project_item_count": 59,
+  "dependency_count": 106,
+  "project_item_count": 79,
   "missing": []
 }

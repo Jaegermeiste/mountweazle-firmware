@@ -1,12 +1,12 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-24 · #52 reviewed M2 clock simulation and dev backup, schema and journal recovery evidence. No change to stock firmware, public hardware setup or supported user workflow.",
+  "review": "2026-12-29 · #52 Reviewed M2 sync with dev, SRAM evidence, profiler checks, simulator dependency checks and CRC. No changes to user settings or procedures.",
   "reviewed": {
     "artwork": "bda08df1d435747f2b2635a0729b49d41055b45b0c28782e94e590afa62bd848",
-    "engineering": "8e6c2efae94307f2f584e628b614c57594fdfaa8d60cab86a8a31d1b36b85ce5",
-    "firmware": "f969f4194c3cca83ecb52e50a2c29927b3e4bea76f5e19ca1eea3e69b11a0c20",
+    "engineering": "8894ef04b46e46871d9bbc0f43253820016268eb3ed07f79bc3b8f6b5c73d222",
+    "firmware": "7e1c60e01e75044b69ab494e518679da0fc057dd83f8ae9dcfd21d0454f65a54",
     "project and support": "cfb64531bdeb8ede84130c358a847636d824bf3a38a301b14ac9030f26600306",
-    "tools and delivery": "987636e54b4dbdcde3f60403a160dcbc3c8f269d306068e8398cfa60840eed68",
+    "tools and delivery": "a2e07c4f497594312eec437165e6ac956ad816631f103ee1e9beebade4a210ae",
     "wiki": "ded6bc0a3078acd653a69e6ec1d8bc2c94809805"
   },
   "media": {

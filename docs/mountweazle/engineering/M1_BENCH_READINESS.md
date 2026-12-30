@@ -1,5 +1,854 @@
 # M1 bench readiness and remaining evidence
 
+## M1 exit review for durable storage
+
+2026-12-24 UTC · [#11](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11) ·
+[reviewed revision](https://github.com/Jaegermeiste/mountweazle-firmware/commit/06b4b1d8040929fc8418dc044d2b9645a5e50781)
+· ADR-011, ADR-012 and ADR-015.
+
+**Keep #11 open.** Windows classification has an accepted experimental
+result. The missing evidence is that the same device can recover its
+committed settings and journal, then rebuild diagnostics from those
+records. The Windows SRAM tests and the separate flash emulator each
+establish part of that behavior. Neither ran the combined path on
+persistent storage on the board.
+
+The [roadmap](../ROADMAP.md) requires no real floppy media for M1.
+The [test matrix](../TRACEABILITY.csv) explicitly calls for simulated
+power cuts in T-LOG-02. T-CFG-01 requires recovery and T-CFG-02 includes
+torn commits and restore. Neither specifies a number of physical cuts.
+The [owner review](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11#issuecomment-8013345116)
+keeps actual store integration open. A clean cold boot tests persistence.
+A deliberate interruption during programming tests a different failure
+and needs a separate decision. No write, restore or interruption is
+authorized by this review.
+
+### Evidence against the 15 M1 tests
+
+| Test | Evidence and disposition |
+|---|---|
+| T-USB-01 | #24 closed. [BOT cases and endpoint recovery](M1_SPLIT_USB.md#m1-bot-acceptance-review-and-integrated-timing-method) cover the M1 boundary. |
+| T-USB-02 | #29 experiment accepted. [Windows observations](M1_DIRECT_IDENTITY.md) include occupied letters, sleep and restart. Preserve the 1.2 MB format failure, generic fallback and UFI Code 28. Close after #26. |
+| T-USB-03 | #25 closed for private M1. [Concurrent traffic and Flux separation](M1_SPLIT_USB.md#cdc-fallback-and-flux-protocol-isolation) do not qualify every release command. |
+| T-USB-05 | Private identity only. Production authorization and collision review remain with [M8 #66](https://github.com/Jaegermeiste/mountweazle-firmware/issues/66). |
+| T-SCSI-01 | #24 closed. Retain the [command matrix](M1_COMMANDS.md) and the distinction between host traces and emulated paths. |
+| T-DIAG-01 | #26 SRAM scope accepted. Carry early status, logs and fallback forward. Do not claim the first identity tests used durable storage. |
+| T-DIAG-02 | Letterless, opt-in and disabled-volume recovery exercised. Check the recovered policy against the selected settings generation after restart. |
+| T-DIAG-03 | [Editor and staging](M1_DIAGNOSTIC_INTEGRATION.md#guarded-arm-staging-on-windows) passed in RAM. Check protected and mixed writes against the actual stores. |
+| T-DIAG-04 | [FAT regeneration](M1_DIAGNOSTIC_INTEGRATION.md#integrated-fat-repair-on-usb-reset) passed with synthetic snapshots. Repeat using recovered stores, including interruption and a recorded repair. |
+| T-DIAG-05 | [Host walkthrough](#local-guide-and-evidence-review) checked active bytes, errors, version and provenance before and after FAT regeneration. Repeat with recovered board records. Distinguish later live CDC events. |
+| T-LOG-01 | #27 [registry, filtering and counters](M1_RETAINED_LOGGING.md) have software evidence. Compare known admitted and dropped events with the recovered record and displayed counters. |
+| T-LOG-02 | #27 [full rings](M1_FLASH_HEADROOM.md#full-ring-foreground-latency), [cuts](M1_FLASH_HEADROOM.md#journal-continuity-after-interruption) and [isolation](M1_FLASH_HEADROOM.md#journal-pool-isolation) passed offline. Target programming, readback and restart remain open. |
+| T-CFG-01 | #28 [editor activation and rollback](M1_FLASH_HEADROOM.md#editor-activation-and-rollback-under-interruption) passed in simulation. Verify last known-good behavior and reported validation errors through the target path. |
+| T-CFG-02 | #28 [schema conversion](M1_SCHEMA_2.md), [backup provenance](../../../mountweazle/crates/core/tests/snapshot.rs) and torn writes have offline evidence. First installation and interrupted retry passed in emulation. Verify target recovery from an independently validated backup. |
+| T-SEC-01 | M1 input and ownership checks include malformed BOT traffic, invalid candidates and refused maintenance. Confirm target isolation and absence of unintended writes. Keep later media and Flux tests in their respective milestones. |
+
+### What still prevents a board trial
+
+1. **First settings record on target.** The [core replacement planner](../../../mountweazle/crates/core/src/persistence.rs)
+   distinguishes no generation from a stale generation. It checks that
+   both slots are erased before accepting a first record. The private
+   [detached adapter](../../../mountweazle/probes/usb-pma/split_store.rs)
+   requires a current record for ordinary replacement. The
+   [explicit first-install command](#provisioning-in-emulation)
+   and [spare-slot recovery](#interrupted-first-installation) are confined
+   to the emulator. A target still needs a trusted producer and a verified
+   recovery plan. Keep a torn record,
+   conflicting generations and unknown contents distinct from a blank
+   device. Never infer permission to erase from failed recovery.
+2. **Physical ownership.** The detached fixture supplies synthetic pages,
+   clock samples and a trusted grant. Bind the one intended page to
+   independently read geometry and controller state. The detached commands
+   currently select settings or one of two synthetic journal events.
+   Foreground retained crash archival has separate coverage. Verify its
+   real path to a safe write window before crediting it as durable.
+3. **Recovery and timing.** Follow the [controller review](M1_FLASH_HEADROOM.md#controller-and-recovery-review)
+   and [recovery gate](M1_FLASH_HEADROOM.md#recovery-gate-before-any-physical-experiment).
+   Verify the actual SRAM call graph, stack and exception paths, clock,
+   watchdog ownership, reset flags, quiescent USB, DMA and drive outputs.
+   Check the pre-trial image and independently recoverable backups. The
+   shared protection group spans application and store pages. The separate reset
+   lead allowed [stock identification under reset](#direct-stock-reset-trial).
+   Repeatable reconnect and halt before application execution remain open.
+   A stock bootloader entry
+   rehearsal does not prove restoration after damage to the boot path.
+   Stop on a mismatch or an unknown controller state.
+
+### First-installation evidence
+
+The local [detached ARM test](../../../mountweazle/probes/journal-sram/emulate_maintenance.py)
+uses the linked firmware from the reviewed revision. In the repository
+root with the CI emulator dependencies installed, run
+
+```sh
+export MW_STACK_REPORT="$(mktemp -d)"
+python3 -Bu mountweazle/probes/journal-sram/probe_window.py --emulate
+```
+
+Hold both rings, staging and receipts fixed and use the same valid schema 2
+candidate on four fresh CPUs per build. The table compares initial slot
+contents and expected outcomes. Generation zero is the caller's attempted
+empty-store value, not a valid committed generation.
+
+| Slot pair | Expected generation supplied | Expected result |
+|---|---:|---|
+| Both erased | 0 | Reject |
+| Complete body without a commit marker, second erased | 0 | Reject |
+| Different valid payloads at generation 1 | 1 | Reject |
+| Committed generation 1, second erased | 1 | Commit generation 2 to the second slot |
+
+Every rejection must return before watchdog arming or controller unlock
+with no erase, program or reset request. Compare all 55 pages. On success,
+compare the complete replacement page including CRC and marker and every
+byte outside it. This verifies the boundary of the existing replacement
+operation. It does not implement provisioning or assume that a stock
+board has an erased store.
+
+**Observed on 2026-12-24 UTC.** Codex ran this offline on Ubuntu 26.04.1
+LTS with Python 3.14.4, Unicorn 2.1.4, Rust 1.100.1 and Arm GCC 14.2.1.
+Production and debug matched all four rows. Each rejection left the
+controller locked and all 55 simulated pages unchanged. The positive
+control wrote only the inactive slot. Look for `Settings entry` once
+per build in the emulator output. The extra cases are local additions
+to the reviewed revision. No target operation took place.
+
+### Provisioning in emulation
+
+2026-12-24 UTC · #28, #11 · T-CFG-01, T-CFG-02, T-SEC-01 · ADR-012.
+Local follow-up to `8e43e161c8dc31627b2d02d8891d95554af32d7c`.
+The preceding four replacement controls remain in the suite.
+Run the same [offline replay](#first-installation-evidence).
+No USB, INI or production startup entry can request this operation.
+
+* In the [detached boot fixture](../../../mountweazle/probes/journal-sram/busy.c),
+  private command 5 needs a matching one-use boot offer and the exact
+  grant `0x2f` (quiet state, settings owner and first-install permission).
+  The grant is consumed before planning. The controller checks command,
+  grant and slot zero again before sharing the settings write path.
+* In the [Rust owner](../../../mountweazle/probes/usb-pma/split_store.rs),
+  zero means no prior generation only for this command. Require all
+  4,096 bytes of both settings slots to be erased. The common writer
+  independently validates the entire candidate and the absent generation
+  before selecting slot zero and generation 1. Other store regions
+  need not be blank and must remain byte-identical.
+* A valid schema 2 candidate selects UFI in this test to distinguish
+  it from the SCSI baseline. The new CPU must recover generation 1,
+  the candidate checksum and the expected attachment. This does not
+  change the default USB subclass or qualify UFI on Windows.
+
+| Additional detached trials per build | Count | Pass condition |
+|---|---:|---|
+| Incorrect authorization, mismatched offer, malformed candidate, nonzero predecessor, redirected slot or expired deadline | 9 | Refuse before arming the watchdog or unlocking |
+| Occupied first or second slot, conflicting pair or one programmed byte at either extreme | 5 | Preserve the complete store |
+| Successful first installation | 1 | Exact page and marker, no changes elsewhere, reset and fresh activation |
+| Retained boot at six transaction boundaries | 6 | Consume stale input without replay, even with an intact old grant |
+| New permission after partial programming or commit | 2 | Refuse both without erasing evidence |
+
+**Observed in emulation.** Production and debug each passed these 23
+cases and the preceding 113 detached cases. A fresh CPU selected the
+expected generation 1 checksum and UFI attachment. All 18 ARM profiles
+passed. The private store builds grew by 192 bytes to 92,304 production
+and 93,912 debug bytes of 131,072. Lower SRAM was unchanged at 24,056
+and 24,184 bytes. Maintenance stack peaked at 1,264 of 4,096 bytes,
+up eight. The longest startup in the suite measured 1,334,298 of
+1,600,000 Thumb instructions. These are emulator counts only.
+
+The first run caught an outdated boolean return from the final ordinary
+replacement control. The harness now supplies the expected generation
+and payload independently for every restart. A complete rerun passed,
+as did 545 host checks, 271 AddressSanitizer tests and both coverage
+gates (99.68% lines and 94.14% branches in the core).
+
+An interruption before programming can leave both slots erased. A
+subsequent attempt still needs a new trusted offer and grant. A partially
+programmed first record cannot be repaired with this command. Preserve
+the evidence for an independent recovery decision. An already committed
+record can only be changed by a separately authorized replacement.
+The replay models interruption between operations, not a physical
+brownout. The [physical write hold](M1_FLASH_HEADROOM.md#controller-and-recovery-review)
+remains in force.
+
+### Interrupted first installation
+
+Run the [same offline replay](#first-installation-evidence). The
+[ARM harness](../../../mountweazle/probes/journal-sram/emulate_maintenance.py)
+boots a fresh CPU with the bytes captured after the first halfword of
+installation. There is no committed configuration. Verify CDC-only
+recovery across USB resets, with both storage interfaces unavailable
+and every byte of the simulated store preserved.
+
+A trusted caller must supply the complete intended settings again.
+The first two bytes can match many settings records. They cannot identify
+the original settings or authorize a write. The emulator supplies a fresh
+command 6 offer and the exact one-use grant `0x4f` with no predecessor.
+Neither ordinary replacement nor first installation can reuse this grant.
+
+The [writer](../../../mountweazle/crates/core/src/settings_writer.rs)
+prepares generation 1 in existing scratch space. Slot zero must match
+that image through the last programmed halfword, including any internal
+erased bytes. The commit marker must remain erased and the entire second
+slot must be blank. The detached controller independently checks the
+destination. Only slot one can be erased, programmed and verified.
+The original page remains available for inspection.
+
+| Additional detached trials per build | Count | Pass condition |
+|---|---:|---|
+| Wrong grants in both directions, wrong offer, invalid settings, nonzero predecessor, redirected destination or deadline | 10 | Reject without a write |
+| Blank source, committed source, different body, damaged marker, stray data or occupied spare | 6 | Preserve the entire store |
+| First halfword or complete body without marker | 2 | Commit the expected record in slot one and preserve all other bytes |
+| Second interruption at each of six handoff points | 6 | Never replay retained requests, including an intact grant |
+| Fresh recovery attempt after the spare was partially or fully programmed | 2 | Refuse to overwrite either page |
+
+When both slots are incomplete, leave them intact and expose only
+the recovery console. When the second marker is complete, normal boot
+must select generation 1 with the expected checksum and UFI attachment.
+A physical power loss during an individual operation remains unqualified.
+
+**Emulator measurements.** Production and debug each passed 26 new
+detached cases in addition to the previous 136. Both builds passed
+the fresh-boot checks for one and two incomplete slots and for the
+committed spare. Private store images grew by 344 bytes each to
+92,648 and 94,256 bytes of 131,072. Lower SRAM stayed at 24,056 and
+24,184 bytes respectively. Maintenance stack remained at 1,264 of
+4,096 bytes. Longest measured startup was 1,334,307 of 1,600,000
+Thumb instructions, up nine.
+
+The [host test](../../../mountweazle/crates/core/tests/settings.rs)
+checks all 1,023 halfword boundaries before the marker, malformed
+slot lengths, invalid input, partial markers and writer reservation.
+An initial assertion expected oversized input to reach the record
+writer. The settings validator already rejects it earlier. The corrected
+suite passed 547 host checks, 272 sanitizer tests and the core coverage
+gates (99.69% lines and 94.18% branches).
+
+### Read-only evidence for two unfinished slots
+
+**Scope.** This private ARM emulator operation preserves both settings
+pages without choosing a winner or authorizing a repair. Two nonblank
+bodies with erased markers may contain unrelated data. They do not
+establish a particular interruption history. Keep raw bytes private.
+There is no USB command, public diagnostic file or target flash access.
+
+The [store entry](../../../mountweazle/probes/usb-pma/split_store.rs)
+runs between turns under the existing exclusive owner. It clears the
+fixed output on refusal. It requires no active generation, no quarantine,
+an unreserved settings writer and two idle journal services. The controller
+returns no page while an operation is pending. Both pages must be full
+length and nonblank with both bytes of each marker still erased.
+
+**Reproduce from the repository root** with the CI emulator environment.
+The optional output directory must already exist. Use a fresh directory
+for each run. An existing evidence file causes a refusal to overwrite.
+
+```sh
+export MW_EVIDENCE_DIR="$(mktemp -d)"
+probe=mountweazle/probes/journal-sram
+python3 -B "$probe/test_settings_evidence.py"
+python3 -Bu "$probe/probe_window.py" --emulate
+cmp "$MW_EVIDENCE_DIR/prod-interrupted.mwte" "$MW_EVIDENCE_DIR/debug-interrupted.mwte"
+python3 -B "$probe/settings_evidence.py" "$MW_EVIDENCE_DIR/prod-interrupted.mwte"
+```
+
+The [reader](../../../mountweazle/probes/journal-sram/settings_evidence.py)
+prints each slot number, length and SHA-256 digest. The 4,108-byte
+container has little-endian fields and never enters the backup importer.
+
+| Offset | Bytes | Field |
+|---:|---:|---|
+| 0 | 4 | ASCII `MWTE` |
+| 4 | 2 | Format version 1 |
+| 6 | 2 | Page size 2,048 |
+| 8 | 2,048 | Slot zero including padding and marker |
+| 2,056 | 2,048 | Slot one including padding and marker |
+| 4,104 | 4 | CRC-32 over all preceding bytes |
+
+CRC detects accidental damage. It cannot authenticate the source.
+The synthetic records captured at the first programmed halfword share
+the same prefix. A separate pair with distinct contents checks slot
+order and full-length copying. A write hook rejects even same-value
+writes to the store during recovery boots. The harness checks both
+mailbox boundaries, every returned byte and the full store after resets.
+Refusal controls include blank pages, either single page, a partly
+programmed marker, a committed generation and watchdog quarantine.
+
+**Regression.** The first replay succeeded before reset but refused
+after reset. The diagnostic status includes queued events. Checking the
+actual journal writers allows a read with queued events and leaves the
+queue untouched. Maintenance and settings write admission are unchanged.
+
+**Measured in ARM emulation for [#68](https://github.com/Jaegermeiste/mountweazle-firmware/issues/68).**
+All 18 profiles passed. Both builds produced identical files. Each
+accepted the captured pair and the distinct pair, before and after
+USB resets. All refusal controls preserved the store and cleared the
+output. Four reader tests covered exact framing, both markers,
+corruption, no overwrite and digest-only output.
+
+Compared with `8696a22`, private store images grew 404 bytes each to
+93,052 production and 94,660 debug bytes of 131,072. Lower SRAM remained
+24,056 and 24,184 bytes. The emulator supplies the existing 6,144-byte
+mailbox outside the target SRAM budget. A physical port would need its
+own reviewed buffer and access design. The export peaked at 116 bytes
+of stack and 46,577 Thumb instructions on these inputs. No previous
+stack peak changed. These measurements do not qualify physical timing.
+
+### Controller ownership and recovery review
+
+2026-12-24 UTC · [#67 journal](https://github.com/Jaegermeiste/mountweazle-firmware/issues/67)
+and [#68 settings](https://github.com/Jaegermeiste/mountweazle-firmware/issues/68)
+· [a942fa1](https://github.com/Jaegermeiste/mountweazle-firmware/commit/a942fa155893c7fb66d987c96b8f584f9366e704)
+· GW V4.1, AT32F403ACCT7 · **Physical writes remain blocked.**
+
+**Measured offline.** Rechecked the pinned Artery RM 2.06, DS 2.04,
+ES0002 2.0.17, library 2.2.3, Arm DUI 0553B and V4.1 board package
+against the [reference manifest](reference-manifest.json). Both saved
+256 KiB images passed their private manifest, full comparison and
+[stock 1.6 code check](check_stock_backups.py). All 55 proposed store
+pages were erased in both historical images. A fresh read and an
+independent recovery path remain necessary. Neither image captures option
+bytes or demonstrates restoration.
+
+**Ownership.** The [Rust planner](../../../mountweazle/probes/usb-pma/split_store.rs)
+and [C issuer](../../../mountweazle/probes/journal-sram/busy.c) use a
+relocated synthetic controller. Only the emulator supplies the boot offer.
+The C entry checks the command, grant and region, then binds one index.
+The writer must present that exact page before unlock. The settings
+writer independently selects the inactive slot. First installation and
+spare recovery have separate permissions and fixed destinations. For both
+journals, review the ring scan and selected page against the prior
+generation. Never authorize a region alone.
+
+**[Bug #72](https://github.com/Jaegermeiste/mountweazle-firmware/issues/72).**
+At `d491a61` the detached claim checked both DMA clock gates and the USB
+clock. The per-operation check repeated protection and reset checks but
+omitted those gates. A change after claim could pass the first unlock check.
+This simulated fault does not establish that a real clock changes
+spontaneously or explain any previous PC restart.
+
+| Focused Thumb replay, per build | Cases | Published code | Temporary comparison |
+|---|---:|---|---|
+| Redirect destination at admission to the other settings slot or next page in the same ring | 3 | Watchdog, no key | Same |
+| Remove erase permission after admission | 3 | Watchdog, no key | Same |
+| Enable USB, DMA1 or DMA2 after admission for settings, critical or routine | 9 | First key attempted | Watchdog, no key |
+| Software reset plus pin or power flag, or no reset cause | 3 | Refuse before watchdog | Same |
+
+Reproduction method for this independent review. Use the private
+[maintenance harness](../../../mountweazle/probes/journal-sram/emulate_maintenance.py)
+with stock base `e6396e9`. For commands 2, 3 and 4, change R2 at
+`mw_maintenance_begin` to 0, 9 and 13 respectively, leaving the
+writer's intended page unchanged. In separate runs at the first
+`mw_maintenance_issue`, clear EPPS or set APB1 bit 23, AHB bit 0 or
+AHB bit 1. Stop at the first simulated key access or watchdog expiry.
+Check zero launches and identical synthetic store bytes. For the reset
+controls, use command 2 with CRM bits 28+26, 28+27 or none.
+
+Both production and debug gave the results above. The temporary build
+repeated the three clock checks at the start of each issue. It added 20
+load bytes and 64 lower SRAM bytes per private link. The comparison was
+limited to the focused cases.
+
+### Per-operation ownership regression
+
+The integrated probe shares one inline predicate between planning, claim
+and the last check before writing the unlock keys. Each erase and each
+nonblank halfword requires new volatile reads. A conflict leaves the bank
+locked and waits for the already running independent watchdog. The page,
+reset history, protection and programming order checks remain in place.
+
+Run `python3 -Bu mountweazle/probes/journal-sram/probe_window.py --emulate`
+in the ARM emulator environment. The maintenance harness sets one clock
+bit at entry to the selected operation. Each trial starts with a fresh CPU.
+
+| Dimension | Cases |
+|---|---|
+| Transaction | Replace settings, install first settings, recover interrupted installation, append critical journal, append routine journal |
+| Conflicting clock | USB, DMA1, DMA2 |
+| Injection point | Before erase, before first program, before second program |
+| Build | Production, debug |
+
+The oracle snapshots the entire synthetic store at injection. Two key
+writes, one launch and one watchdog refresh must already have occurred
+for each completed operation. None may follow the injection. The bank must
+remain locked, the watchdog must expire without a requested reset and the
+snapshot must match byte for byte. A completed erase or partial program
+remains visible. Recovery is a separate boot decision.
+
+2026-12-24 UTC · Local replay on base `d491a61`. Both builds passed
+45 of 45 injections each. A separate negative control ran the same
+assertions with the original C issuer and rejected all 90 cases.
+The full replay produced all 18 stack reports. Each private store link
+grew by 20 load bytes and 64 static SRAM bytes. The production link
+used 93,072 of 131,072 load bytes and 24,120 of 32,768 static SRAM bytes.
+
+| Maintenance maximum | Production and debug | Budget |
+|---|---:|---:|
+| Thread stack | 1,264 bytes | 4,096 bytes |
+| Startup | 1,334,307 instructions | 1,600,000 instructions |
+| Single page scan | 30,967 instructions | 40,000 instructions |
+
+The first out-of-line helper variant stopped at a Thumb conditional
+branch in Unicorn's claim test. The inline version passed the same
+test with both interrupt masks. No emulator checks were relaxed.
+Instruction counts describe these traces only. Hardware timing remains open.
+
+Keep an exclusive owner through reset. These reads cannot prevent a
+change after the final sample or prove disabled clients or safe outputs.
+
+**Remaining blockers.** RM §4.3.10 p. 72 gives power-on defaults of one
+for both PORRSTF and NRSTF. The emulator starts with software reset alone.
+A physical handoff must capture the original history, separate a new boot
+from retained state and demonstrate the actual flags. Do not discard a
+watchdog or mixed cause to make admission pass. RM §5.1 p. 78 groups
+sectors 62 and above under one protection bit. That group includes part
+of the application and the guard before store sector 73. Retain independent
+geometry and destination checks. Prove the real clock, watchdog, IRQ and
+exception paths, device revision, USB/DMA shutdown and drive inhibition.
+Keep the stock option-programming branch unreachable. The
+[controller review](M1_FLASH_HEADROOM.md#controller-and-recovery-review)
+still governs erase sequencing, loss of access and restore decisions.
+
+### Private maintenance request admission
+
+2026-12-24 UTC · #67 and #68 · MW-SEC-01, MW-LOG-01/02, MW-CFG-01/02.
+Emulator only, based on `ff8c534`. Physical writes remain blocked.
+
+A matching command word alone could previously select settings from
+the retained mailbox. The private startup fixture now fills a separate
+plan in zero-initialized BSS before publishing the one-use command.
+It supplies boot ID, store-relative page, new generation, expected
+settings generation, length and candidate bytes. The issuer consumes
+the command and grant under interrupt masking and saves the planned
+page. Rust compares the request with the plan and prepares settings
+from the approved copy. Journals take no external payload. The slot or
+ring scan must independently agree on page and successor. The SRAM
+issuer compares the destination again before claiming the controller,
+including changes within a permitted region.
+
+Run the ARM replay above. For each build the negative controls include
+35 missing or mismatched plan fields across five commands, six settings
+substitutions (same-length valid edit or oversized input), two journal
+payloads and three in-region redirects at the C boundary. Each refusal
+requires a locked bank, no watchdog start, no key or launch, no reset
+request and unchanged synthetic storage. The stale retry supplies a
+corrected plan as well as a rewritten grant to exercise the boot latch.
+
+The reset matrix covers CRM bits 31 through 26 on the AT32F403ACCT7
+(RM 2.06 §4.3.10 p. 72). For each command the normal control uses
+software reset alone. The other 63 combinations must preserve the
+original flags and refuse even a matching plan before timed planning.
+Focused production and debug runs each refused 46 substitutions and
+315 reset cases. These are simulated register states. They do not
+establish actual reset behavior, independent reset access or power loss.
+
+The private plan requires exclusive producer ownership through reset.
+It cannot authenticate a faulty producer or prevent a producer from
+reissuing an old request. A real producer must independently establish
+identity, fresh authority and quiescence before publication. No USB
+request, retained buffer or hardware startup path populates this plan.
+
+The final full ARM replay included all 92 substitution and 630 reset
+refusals, the corrected same-boot retry, 90 late clock injections and
+retained recovery. All 18 stack reports matched the first run byte for byte.
+The private store link grew by 212 load bytes and 2,136 static bytes
+including alignment. No new stack page, allocator or USB buffer is used.
+
+| Measured on the private link | Production | Debug | Limit |
+|---|---:|---:|---:|
+| Load bytes | 93,284 | 94,892 | 131,072 |
+| Static bytes | 26,256 | 26,384 | 32,768 |
+| Maintenance stack bytes | 1,256 | 1,256 | 4,096 |
+| Startup instructions | 1,334,385 | 1,334,385 | 1,600,000 |
+| Page scan instructions | 30,973 | 30,973 | 40,000 |
+
+The maintenance peak still passes through settings validation. These
+counts cannot establish hardware latencies or real interrupt headroom.
+
+### Isolated bench and reset path
+
+**Retired from the bench.** Both [EP-0243 trials](#stock-reset-compatibility-and-isolator-preflight)
+failed to establish reliable debugger access. No further tests with
+this hub are planned. Isolation was never verified.
+
+The [52Pi EP-0243 manual](https://wiki.52pi.com/products/power-ups/usb-digital-isolation-hub-high-speed-ep-0243/)
+(Description and Specifications, retrieved 2026-12-24, SHA-256
+`c26f942f177864b8b6b73ab9010d69a3a18c693e8e97095d28c0e1a3b91f45a6`)
+lists four downstream ports and full-speed USB support. Its 12 V,
+2 A example calculates to 24 W despite the adjacent 48 W claim.
+Treat the [ADuM3165](https://www.analog.com/en/products/ADUM3165.html)
+as a component. The complete bench isolation, shield connections,
+downstream ground sharing and behavior during sleep remain unverified.
+
+The pinned V4.1 schematic (2023-03-24, sheet 1, J2/J3/J4 and JP1)
+shows JP1 disconnects USB power from +5 V. J3 signal ground stays
+connected to board ground. Shield and ground are distinct, with R3
+and C8 between them. The Treedix DAP-Link V2 manual supplied by the
+owner (English, p. 15, SHA-256
+`f4382368ed39899b902b1f586b10f8f225f93ea4483d8929514560360dc9f083`)
+labels pin 15 on the 20-pin header NRST. GW J2 pin 8 is RST.
+The present SWD lead has no reset signal. Pin names alone do not
+establish voltage, drive mode or connect-under-reset capability.
+The stock trial below used a separate verified lead. Stock TXO–RXI entry
+depends on a working bootloader and cannot recover every failure.
+
+**Direct stock reset setup used for the trial**
+
+```text
+PC ── USB ── DAP-Link ── GND, SWCLK, SWDIO, NRST ── GW V4.1
+                                                     │
+                                             separate 5 V supply
+```
+
+GW USB and drives stayed disconnected. The direct path has no
+galvanic isolation. The following checks apply to stock recovery.
+
+1. With the bench disconnected and de-energized, check for alternate
+   returns via chassis, mounting, shields, adapter returns, drive cables
+   and other instruments. Check accessible low-voltage ground paths
+   separately from shields. A continuity check may reveal a bypass but
+   cannot certify isolation. Resolve unknown paths before powering up.
+   Never lift protective earth or remove SWD ground during use.
+2. Save work because earlier PC resets remain unexplained. Verify the
+   standalone debugger identity and HID interface. Safely remove the
+   probe and disconnect power to both boards before changing wiring.
+3. Keep the drive cables disconnected, the red lead insulated and both
+   USB 5V ENABLE and WRITE ENABLE open. Verify GW power before connecting
+   debugger USB. Check the actual USB path, stock identity, fresh
+   read-only baseline and stable probe access. Stop on an unexpected
+   reset or uncertain identity.
+4. Keep GW USB disconnected during any future detached maintenance.
+   No USB port cycle proves a cold target restart. Account for probe
+   power and possible backfeed before any power cycle. Prove independent
+   reset assertion and release on stock before risking loss of debug
+   access. Require separate authorization for every physical write.
+
+### Independent recovery baseline
+
+For the private pre-trial stock baseline, use
+`python3 -B check_stock_backups.py --pristine ARCHIVE READ_A READ_B`.
+Use the pinned stock 1.6 archive and two independently acquired full
+CCT7 main-flash images. This stricter mode also requires all padding
+and unused sectors to be erased. The ordinary comparator allows
+retained bytes after a stock update. Never erase a difference to pass
+this check. Preserve both readings and investigate.
+
+On 2026-12-24 the seven historical manifest entries revalidated and
+both archived reads passed the strict comparison, including the guard
+and all 55 store pages. A host regression rejects matching files with
+one unexpected programmed bit in each sector tested separately and at
+four region boundaries. This verifies the saved recovery material only.
+See the [direct stock trial](#direct-stock-reset-trial) for fresh reads
+and the limits of attachment under reset. Neither a main-flash comparison nor stock bootloader
+entry verifies option bytes or recovers a lost debug connection.
+
+### Standalone Treedix reset output
+
+2026-12-24 UTC · #67 and #68 · DAP-Link V2, HID firmware 0259.
+The operator safely ejected the G: child then the debugger. Windows
+confirmed the parent held for removal. The externally powered GW was
+switched off and separated from the probe. The EP-0243 stayed unused.
+
+The actual header is right-angled. With the connector facing the viewer,
+notch up and the PCB below it, the measured pin is in the upper row,
+third from the left. Do not transpose a top view of the solder pads
+directly onto the mating face. With power removed the operator verified
+continuity from the orange wire to the pin 15 leg (count 19, 17, 15
+on the PCB), and no continuity to ground. Confirm the physical contact
+on each unit before relying on the row orientation.
+
+Only the probe was USB powered. The meter used the four-wire SWD
+harness ground. The private helper checked a single HID interface,
+product, firmware and report lengths. It selected SWD mode, then used
+[Arm DAP_SWJ_Pins](https://arm-software.github.io/CMSIS-DAP/latest/group__DAP__SWJ__Pins.html)
+with only nRESET selected (bit 7). The pin samples were high, low,
+high. The measured unloaded levels were 3.285 V idle, 0.011 V during
+the ten-second assertion and approximately 3.3 V after release. The
+session closed normally. No target transactions were issued.
+
+**Standalone load check.** The two outer terminals of a potentiometer
+measured approximately 10 kΩ independent of shaft position. The wiper
+remained free. The meter measured pin 15 relative to SWD ground.
+
+| Condition | NRST | Windows or probe observation |
+|---|---:|---|
+| Load to ground present at USB startup | 1.643 V | MAINTENANCE storage only, no CMSIS-DAP interface |
+| Restart with load open | 3.285 V | DAPLINK and CMSIS-DAP returned |
+| Load connected after normal enumeration | ~1.64 V | Normal debugger available |
+| SWD selected, release requested for 15 seconds with load | ~1.64 V throughout | nRESET sampled high, no assertion requested |
+| Load reopened after disconnect in software | ~3.285 V | Voltage recovered |
+
+The equivalent source resistance calculated as
+`R_load × (V_open / V_loaded − 1)` is about 10 kΩ. This is consistent
+with a weak pull-up during release. A digital high alone cannot establish
+voltage. The DC test cannot identify the output circuit or rule out a
+brief transient. Starting under load may have selected maintenance mode,
+consistent with [Arm's description of reset during USB startup](https://github.com/ARMmbed/DAPLink/blob/main/docs/TROUBLESHOOTING.md).
+One observation does not establish a switching threshold. Keep the test
+load off at startup. No firmware update or GW connection was attempted.
+
+The following sections cover the subsequent target review and trial.
+
+### Stock reset compatibility and isolator preflight
+
+2026-12-24 UTC · #67 and #68 · No physical programming.
+
+The pinned V4.1 schematic (sheet 1) connects J2.8 to U2.7 NRST
+with C4 (100 nF) to ground. The [AT32F403A datasheet](https://www.arterychip.com/download/DS/DS_AT32F403A_V2.04_EN.pdf#page=58)
+§5.3.12 gives an internal 30–50 kΩ pull-up, low up to 0.8 V and
+high from 2 V. The standalone levels above meet those thresholds.
+With the estimated probe pull-up in parallel, the nominal release
+time constant is 0.75–0.83 ms. The target adds at most about 0.11 mA
+of steady load at 3.3 V during assertion. These calculations assume
+both boards powered with common ground. They do not cover capacitor
+discharge transients, backfeed, the actual waveform or startup order.
+Remove the test load before use. Keep the red supply lead insulated.
+
+The owner verified the original 12 V, 2 A adapter and polarity.
+No other known conductive path or sustained upstream-to-downstream
+shell continuity was found. Signal grounds were inaccessible.
+Electrical isolation remains unverified.
+
+Windows found one new four-port EP-0243 hub (1A86:8091) at USB 9.2.
+The parent hub on USB 9 reported self power. Windows reported the new
+hub as bus powered, matching its configuration descriptor (attributes
+0xA0, bMaxPower 0x32, 100 mA). The Treedix on downstream ports 4 and 1
+reported 0x80 and 0xFA (500 mA), with configuration zero, Code 10
+and status 0xC000009A at the composite parent. No HID or disk appeared.
+The [USB-IF power table](https://usb.org/sites/default/files/USB20_32_BC12_Drop_Droop_1_4_1.pdf#page=6)
+distinguishes 100 mA bus-powered and 500 mA self-powered USB 2.0
+hub ports. A configuration budget conflict is plausible. Descriptor
+values do not measure actual current or establish the exact failure.
+Both configurations in `src/usb/config.c` also advertise 500 mA.
+
+The second topology placed the EP-0243 on 9.1 and a powered
+05E3:0610 hub on 9.1.1. The spare reported self power (0xE0 and
+a clear bus-powered flag). On its ports 1 and 2 the debugger stalled
+at [DeviceEnumerating](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/usbioctl/ne-usbioctl-_usb_connection_status)
+without a device ID or a debug interface. This earlier failure does
+not confirm the power hypothesis. Neither path qualified. Do not rely
+on the adapter label or the presence of LEDs to establish connectivity.
+
+With both extra hubs removed, the original PC connection also stalled
+before identification. The owner reported the target unpowered with SWD
+attached and promptly disconnected debugger USB. The same stall persisted
+with all target leads removed, including on a second PC path and with
+a second data cable there. The target is unnecessary to reproduce this
+symptom. Its cause and any relationship to previous PC resets are unknown.
+No target transaction took place during these attempts.
+
+### Direct stock reset trial
+
+2026-12-24 UTC · #67 and #68 · One physical reset on stock 1.6.
+
+The owner reported immediate standalone enumeration on another PC.
+After a Windows restart the original PC took longer to show DAPLINK
+on G: but all four interfaces and the firmware 0259 HID query passed.
+The pre-existing root port 7 failure remained. Both usbipd and
+VBoxUSBMon were running. The cause of the delays remains open.
+
+The operator removed probe USB and connected GND, SWCLK, SWDIO and
+the verified orange pin 15 to J2 RESET with both boards off. The red
+supply lead stayed insulated. GW external power came on first, then
+probe USB on the original PC path. GW USB and physical drives stayed
+disconnected. This direct debugger path has no galvanic isolation.
+
+| Observation | Result |
+|---|---|
+| Initial stock read | All 256 KiB matched both independently archived images and the pinned digest. |
+| Ordinary SWD control | DHCSR bit 25 cleared after the initial read and stayed clear across a fresh connection. |
+| Single hardware pulse | Probe sampled high, low and high. After 50 ms low, SWD synchronization at 100 kHz and reads of DPIDR 0x2BA01477 and MEM-AP IDR 0x24770011 succeeded before release. |
+| First reconnect | DPIDR responded but DP SELECT returned FAULT. CTRL/STAT read 0x60. Clearing only STICKYERR via DP ABORT.STKERRCLR (0x04) gave 0x40. The origin of the fault is unknown. |
+| Recovery | DHCSR read 0x03010000 then 0x01010000. The new reset indication cleared on read. VTOR returned to 0x08004000 and SysTick advanced. |
+| Final checks | Full image matched both backups again. FLASH_USD stayed 0x03FFFFFC and EOPB0 stayed 0x01FE. Another independent connection returned 0x01010000 twice with SysTick advancing. |
+
+Capture the failure before clearing a known sticky error. Stop on an
+unexpected status or a repeated fault. No further reset was needed.
+See [Armv7-M C1.6.2](https://web.eecs.umich.edu/~prabal/teaching/eecs373-f10/readings/ARMv7-M_ARM.pdf#page=564)
+for DHCSR and [pyOCD's debug port implementation](https://github.com/pyocd/pyOCD/blob/main/pyocd/coresight/dap.py)
+for STKERRCLR. The probe session closed without a halt or target
+memory write. The trial proves identification under reset on stock.
+It leaves halt before startup, recovery from a faulty application,
+and repeatability of the first reconnect open.
+
+### Offline SWD reconnect policy
+
+2026-12-27 UTC · #67 and #68 · Based on the direct stock trial.
+Run `python3 -B test_swd_recovery.py -v` in this directory. The
+[policy](swd_recovery.py) has no device discovery or USB backend.
+Give one fresh `Reconnect` to each independently authorized attempt.
+The caller must check probe identity, establish SWD and supply one
+bounded [DAP_Transfer](https://arm-software.github.io/CMSIS-DAP/latest/group__DAP__Transfer.html)
+per callback. Use `select_hid` for raw 65-byte Windows reports. It
+checks length, report ID and command echo before decoding the reply.
+Use `select` only with an already checked payload. Keep the trace
+on failure. Do not retry a transport timeout.
+
+1. Require DPIDR 0x2BA01477. Select bank zero and read CTRL/STAT.
+   An ordinary success requires 0x40 and performs no clear.
+2. Only on the first connection after a known reset, allow a SELECT
+   response of zero transfers and FAULT (00 04). Require status 0x60
+   before writing only STKERRCLR to DP ABORT. Verify 0x40, retry SELECT
+   once and verify 0x40 again. Any other result stops the attempt.
+3. Never replay an access-port or memory transaction. Independently
+   check target identity, vector, ticking clock and full image. For the
+   deliberate pulse comparison, `verify_reset` expects the reset bit only
+   on the first post-pulse DHCSR read, with no halt or lockup across
+   all three pairs. An intervening DHCSR read would consume evidence.
+
+Four clean connections, three DHCSR pairs and one reconstructed fault
+sequence passed offline. The fault replay combines register readings
+from separate sessions with the observed FAULT and synthetic success
+framing. The tests also change each bit of each of the three recovery
+status words and inject failed transfers at every step. The private
+stock reader adapter passed four simulated Windows HID exchanges
+(clean, recovered, unapproved clear refused, repeated fault refused).
+Single-session hardware recovery and the cause of the original fault
+remain open.
+
+### Offline comparison for one completed operation
+
+Run `python3 -B check_store_readback.py --help` from this directory.
+Keep the raw images, payload and printed digests private. Supply two
+independent 256 KiB reads before and two after the operation, each in a
+separate file. Take the operation, store-relative page, generation and
+exact payload from the prior plan. Never derive these from the result.
+For a refusal use `unchanged` with only the two pairs of reads. Matching
+images establish final byte equality. They cannot rule out a transient
+unlock or an erase followed by a rewrite.
+
+The checker reconstructs the destination from the prior records, builds
+the expected page including padding, CRC and commit marker, and requires
+every other byte to match. It covers first installation, recovery of a
+matching interrupted first installation, replacement and the two specific
+single-event journal fixtures in `split_store.rs`. A mismatch means stop
+and investigate. A match cannot establish board identity, INI validity,
+timing, reset recovery or permission to write.
+
+Focused production and debug ARM replays at `88457ba` supplied ten store
+image pairs across the five operations. The 73 pages before the store
+used a synthetic pattern. All ten comparisons passed. Flipping one byte
+in each of 128 pages separately for every pair gave 1,280 rejections.
+These checks used no physical flash.
+
+The [prior-image model](store_plan.py) also accepts `critical-batch`,
+`routine-batch` and `crash`. Supply the expected `--boot-id` for batches
+and for any single event outside the original boot 2 fixture. Batches
+must use the expected pool, strictly increasing sequence numbers and
+nondecreasing uptime. Gaps can reflect other consumers of the event
+counter. For a crash, supply the 196-byte retained report without the
+separate RAM checksum. Only the critical pool can receive this record.
+The offline checker grants no permission to issue these operations.
+
+The detached ARM replay checks the destination against the prior store
+and the complete result against the planned page. The foreground replay
+checks the observed event rows against the injected kinds, boot and
+minute schedule. It checks sequence ordering rather than predicting
+every USB event. The crash replay starts with the retained mailbox and
+covers interrupted erasure, partial programming and lost acknowledgement.
+The full-image tests change one byte in each page of two synthetic
+images in turn. All 256 altered results were refused.
+
+2026-12-27 UTC · #67 and #68 · Production and debug ARM emulation
+each matched 27 prior scans and committed pages across all five
+detached commands. Each passed both foreground ring loads and seven
+normal plus seven quarantined archive boots. All 18 stack reports
+matched the previous baseline byte for byte. These comparisons do
+not measure physical erase times or establish a safe target write path.
+
+### Proposed shared evidence run after separate approvals
+
+Keep drives and physical media out. Group readback and restart evidence
+for [#27](https://github.com/Jaegermeiste/mountweazle-firmware/issues/27)
+and [#28](https://github.com/Jaegermeiste/mountweazle-firmware/issues/28).
+Keep each write independently authorized and bounded. Do not reconnect
+USB during detached maintenance. The following are pass conditions,
+not instructions to start a trial.
+
+| Evidence | Required observation |
+|---|---|
+| Before and after each authorized operation | Record board, build, exact page, reset cause, protection, old generation and full private readback digest. Once idle, compare every byte outside that page, verify body, CRC and final marker independently, and record busy intervals and watchdog outcome. No unexpected change, automatic replay or unlock on rejection. |
+| Journal and retained fault | Recover known critical and routine records in order. Check batching, priority, counters and archive retirement only after verified persistence. Distinguish a warm retained report from a cold read of an archived record. RAM alone is lost on power removal. |
+| Configuration | Reject malformed, incomplete and stale sets without changing active settings. Check a valid replacement stays inactive until startup. Verify restored values at a new local generation. A queued rejected event must return busy without taking ownership. |
+| Shared restart | Independently recover both settings slots and both rings from the same baseline. Verify the expected complete settings set and journal history. A watchdog or uncertain reset must inhibit a subsequent write. Retain old and new hashes and cause flags before any retry. |
+| Diagnostic integration | Compare active settings, event and crash snapshots with the recovered records. Exercise safe FAT corruption and interrupted regeneration on disposable staging. Verify the repair event, protected files, errors, provenance and CDC fallback. Account for intentional new events separately from preserved history. |
+
+Use the [test plan record](../TEST_PLAN.md) for each row, including
+test IDs, operator, exact SHA, toolchain, OS, expected and observed
+results, redacted logs and disposition. Keep dumps outside Git. A
+failure or unexplained delta stops the run. No speculative recovery
+write or automatic retry is part of this plan.
+
+### Local guide and evidence review
+
+2026-12-27 UTC · #69 and #70 · Firmware baseline `5f262c4`, wiki base
+`ded6bc0`. The local Understanding-settings, Settings-help and
+Settings-backups drafts cover all 17 distinct configuration messages
+and eight visibility, presentation and subclass values. The local page
+links, Home and sidebar entries resolve and all four SVGs parse.
+Draft set SHA-256 (sorted relative paths, each followed by a zero byte
+and the binary SHA-256 of the file) is
+`a55c06a951857d87dd250f0d344170fb7e368ce1f92eefae9dc0193fd20a1b65`.
+The drafts remain unpublished.
+
+For the offline walkthrough, complete the drive A example with schema 2,
+unit 0, instance left and a synthetic bench profile (12 ms, range 8–20).
+Debug and release host libraries accepted the three defaults (Letterless,
+Floppy, SCSI). Across 18 combinations, all 12 valid ones passed and the
+six UFI combinations with Generic or Auto returned Unsupported. Both
+guide pages now explain this restriction. Missing profile and duplicate
+presentation were rejected. Export during an uncommitted edit returned
+generation 1 (Generic). After commit, generation 2 selected Floppy.
+Verification refused a damaged backup and same-controller restore
+refused a different synthetic board ID. Restoring the original backup
+at generation 3 selected Generic again.
+
+For each generation, assemble a diagnostic volume using the selected
+payload, synthetic boot ID (generation + 6) and fixed version text.
+Read the directory entries before and after regeneration. ACTIVE.INI
+matched the selected bytes and parsed back to the recovered settings.
+REPORTS/SNAPSHOT.BIN matched the boot and generation, VERSION.TXT
+matched the fixture and CONFIG.ERR showed the duplicate only in the
+first snapshot. The host harness supplied these report inputs. The
+test checks the generated files, leaving target collection and
+persistence open.
+
+The [host regression](../../../mountweazle/crates/core/tests/settings_walkthrough.rs)
+uses the real replacement planner for both the edit and the restore.
+Run `cargo test --frozen --test settings_walkthrough` from
+`mountweazle/crates/core`. Each transition checks 1,024 prefixes before
+the marker and the fully committed result. For each state the test
+compares the recovered generation, backup and diagnostic files before
+and after regeneration. Reset points model completed halfword writes
+in an erased destination. Interrupted erases and supply behavior still
+need separate evidence.
+
+At sign-off check the actual build's
+defaults, error text and restore behavior, then record the approved wiki
+revision.
+
+All 15 M1 rows in [traceability](../TRACEABILITY.csv) occur once in the
+table above. To finish the review, tie T-DIAG-02 and T-DIAG-05 to the
+selected generation and recovered snapshot, record the #67 and #68
+results separately and list untested power-loss cases for #71.
+
+### Closure order
+
+* Record separate outcomes for #27 and #28 from the same evidence set.
+  If an actual power interruption remains untested, list that limitation
+  for explicit owner review. Do not sign off on physical brownout behavior
+  from a prefix simulation or a clean power cycle.
+* Complete [#26 integration](https://github.com/Jaegermeiste/mountweazle-firmware/issues/26#issuecomment-8013327114),
+  then apply the [#29 disposition](https://github.com/Jaegermeiste/mountweazle-firmware/issues/29#issuecomment-8013328426).
+  Reopen identity testing only where the integrated behavior changes.
+* Walk through [#52](https://github.com/Jaegermeiste/mountweazle-firmware/issues/52)
+  against the supported build. Record settings, defaults, errors,
+  activation, rollback, recovery and wiki revision. Keep drafts local
+  pending approval. This is a companion review, not a sixth storage test.
+* Attach the final evidence and remaining limitations to #11 for owner
+  disposition before closing parent #3. The [five-subtask estimate](../STATUS.md#m1-remaining-work-and-operator-time--2026-12-24-utc)
+  includes integrated diagnostics in the evidence review. The checks
+  above break down that work without claiming additional completed gates.
+
+## Historical bench plan
+
 2026-12-20 · local changes to development base `67436f6f94fe144ba897999955704bb81d75b38b`.
 [Parent #3](https://github.com/Jaegermeiste/mountweazle-firmware/issues/3) ·
 [verification #11](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11) ·

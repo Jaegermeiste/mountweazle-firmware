@@ -26,7 +26,7 @@ Approved 2026-12-10. Normative requirements below use SHALL semantics. V1 means 
 
 ### MW-SYS-04 — Identity
 
-**V1 · M6** — Independent MountWeazle identity, full upstream attribution; no implied endorsement.
+**V1 · M8** — Independent MountWeazle identity, full upstream attribution; no implied endorsement.
 
 **Acceptance (T-SYS-04):** Product metadata, documentation and release manifest identify both projects.
 
@@ -536,7 +536,7 @@ Approved 2026-12-10. Normative requirements below use SHALL semantics. V1 means 
 
 ### MW-TST-02 — Platforms
 
-**V1 · M6** — Windows 11 formal validation; Linux/macOS future formal support, preserve standard behavior and record compatibility observations.
+**V1 · M8** — Windows 11 formal validation; Linux/macOS future formal support, preserve standard behavior and record compatibility observations.
 
 **Acceptance (T-TST-02):** Windows validation matrix complete; secondary OS claims only with evidence.
 
@@ -550,13 +550,13 @@ Approved 2026-12-10. Normative requirements below use SHALL semantics. V1 means 
 
 ### MW-DIST-02 — Version
 
-**V1 · M6** — Follow upstream version with -mw.N plus dev/alpha/beta/rc suffixes; separate schema versions, record upstream/project commits; preserve numeric wire/update compatibility.
+**V1 · M8** — Follow upstream version with -mw.N plus dev/alpha/beta/rc suffixes; separate schema versions, record upstream/project commits; preserve numeric wire/update compatibility.
 
 **Acceptance (T-DIST-02):** Manifest and version report consistent; official tools continue to recognize legacy protocol/update fields.
 
 ### MW-DIST-03 — Release
 
-**V1 · M6** — Public source, reproducible pinned builds, binaries, SHA-256, manifests, recovery docs, compatibility matrix, optional signing; no mandatory secure boot V1.
+**V1 · M8** — Public source, reproducible pinned builds, binaries, SHA-256, manifests, recovery docs, compatibility matrix, optional signing; no mandatory secure boot V1.
 
 **Acceptance (T-DIST-03):** Clean build reproduction, checksum verification, release checklist and known limitations.
 
