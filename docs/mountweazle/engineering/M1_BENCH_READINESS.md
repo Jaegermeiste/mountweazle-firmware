@@ -1241,6 +1241,58 @@ again before unlocking. Neither a USB request, a matching UID nor the
 emulator's substituted permit supplies this authority. A reset between
 admission and completion must return to inspection without replay.
 
+### Live reset clock to 144 MHz
+
+2026-12-30 UTC · #67 and #68 · MW-TST-01 · `b8d849f`. One owner-approved
+SRAM control and two NRST pulses on the externally powered GW V4.1
+AT32F403ACCT7 with direct Treedix SWD. GW USB and drives stayed
+disconnected. All 29 available reference digests matched. See the
+[board review](#detached-board-startup-and-bank-1-replay) for RM 2.06
+§§3.7 and 4.3, DS 2.04 tables 13 and 15 and the 8 MHz crystal profile.
+
+The private control compiled the clock wait and startup functions
+from `board_store.c` and the supply and clock gate from `busy.c` with
+the project headers and Arm GCC 14.2.1 at `-Os`. No storage issuer,
+permit, watchdog start or flash controller writes. The 1,212-byte
+image at `0x2000E000` had SHA-256
+`9a86bb284a74c564c2db081aa9d11e163cf5df59e6747d2f9b060153fa40ae59`.
+The isolated Cortex-M4 replay passed nominal startup and 14 refusals,
+including crystal, PLL and switch timeouts and an edge during the switch.
+The packet model checked normal recovery and ten fault cases.
+
+After the stock and UID checks, the first reset stopped at the stock
+vectors. The host compared all 224 KiB of SRAM and checked the masked
+entry at `0x2000E2A4` with MSP `0x20028000`. The control parked at
+`0x2000E298` with a matching stack guard and image.
+
+| Observation | At reset | After transition |
+|---|---|---|
+| Clock control | `0x0000A283` | `0x0303A283` |
+| Clock configuration | `0x00000000` | `0xA845E40A` |
+| MISC2 | `0x0D` | `0x0D` |
+| Reset history | `0x1C000000` | `0x1C000000` |
+
+Supply monitoring read `0xF0` with no low indication, pending warning
+or clock failure. Four running 24-bit HCLK/8 SysTick reads gave
+6,494,064, 15,783,100, 8,295,000 and 806,786. Summing the three
+modulo differences gives 22,464,494 ticks. Host timestamps around the
+first and last SWD reads bound the interval to 1.245004–1.251014 s.
+This suggests 143.66–144.35 MHz assuming no missed wraps. It checks
+the selected profile without establishing calibrated oscillator accuracy
+or a voltage margin. Halted SysTick stayed at 259,715.
+
+The second reset caught stock again. All 256 KiB matched both pristine
+backups before release and after stock resumed. The stock tick advanced,
+the bank was locked and the debugger session closed after 236.08 s
+total. No manual intervention, elevation or retry was needed.
+
+**Scope.** The clock-only control preserved mixed pin, power and software
+reset flags. The maintenance owner must still reject that history. The
+next offline step is to specify and replay the trusted handoff between
+a recorded prior boot and a fresh authorized operation, including
+interruptions. Never turn an old token or mixed history into permission.
+Storage execution and flash writes remain separate decisions.
+
 ### Proposed shared evidence run after separate approvals
 
 Keep drives and physical media out. Group readback and restart evidence

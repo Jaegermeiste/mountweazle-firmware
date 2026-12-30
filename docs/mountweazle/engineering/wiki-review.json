@@ -1,9 +1,9 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-30 · #52 Private ARM reset-history, clock and authority checks for #67 and #68. No supported firmware, settings or user workflow changes.",
+  "review": "2026-12-30 · #52 Private SRAM clock and stock recovery evidence for #67 and #68. No change to supported firmware or user instructions.",
   "reviewed": {
     "artwork": "bda08df1d435747f2b2635a0729b49d41055b45b0c28782e94e590afa62bd848",
-    "engineering": "b47cf6bbecd5a08239dafe80a1afee9d2f02d0df3c2ec632a7ddb39219af5cad",
+    "engineering": "e0fc94bd822395eaadf064439c0470a8e5c86d0b6a7aff8186967a4c42ac6e51",
     "firmware": "00027d81ba7e5e999d5ed32f9324091c158b89c2d78c352b17cf6d651b8edc0d",
     "project and support": "8e24b53c2d5697062bad4a3f904adc2f568e03baed5efad50798df6e45d7c149",
     "tools and delivery": "dc3514bcc8a4616d9c85858fed5045716a146ebb99d90bf85fff93c925901626",
