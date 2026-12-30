@@ -108,7 +108,8 @@ def verify_board(app, linked, build, restart_board):
 
 
 def replay(app, linked, build, image, loader=None, *, restart_board=None, caught=False, packets=False, bank=False,
-           physical=False):
+           physical=False, qualification=None):
+    observing = qualification == "observe"
     assert not bank or (caught and loader and not packets)
     assert not physical or bank
     status_reg = MODEL_STATUS if bank and not physical else STATUS
@@ -117,7 +118,15 @@ def replay(app, linked, build, image, loader=None, *, restart_board=None, caught
         from emulate_bank import Snapshot, exercise_bank, reject_export, reject_selectors, verify_interruption
         from store_plan import Step as BankStep
         reject_export(image)
-        if physical:
+        if qualification:
+            import qualification_plan as fixtures
+            from maintenance_physical import REPORT, validate
+            assert physical
+            validate(image, "observe" if observing else "critical-batch")
+            report = "mw_observation" if observing else "mw_bank_report"
+            assert linked[report] == REPORT
+            assert (loader.reset, loader.trap, loader.permit) == fixtures.IMAGES[qualification][1:]
+        elif physical:
             from maintenance_physical import ENTRY, PERMIT, REPORT, TRAP, validate
             validate(image)
             assert (loader.reset, loader.permit, linked["mw_bank_report"], loader.trap) == (ENTRY, PERMIT, REPORT, TRAP)
@@ -128,6 +137,8 @@ def replay(app, linked, build, image, loader=None, *, restart_board=None, caught
     elf = "caught.elf" if caught else "maintenance.elf" if loader else "services.elf"
     if bank:
         elf = "physical.elf" if physical else "bank.elf"
+    if qualification:
+        elf = qualification + ".elf"
     top = linked["_thread_stacktop"]
     assert top - linked["_thread_stackbottom"] == THREAD_BYTES
     profile = Profile(top, run("arm-none-eabi-nm", "-nC", elf, cwd=app))
@@ -149,22 +160,33 @@ def replay(app, linked, build, image, loader=None, *, restart_board=None, caught
               replacement=UFI, selector=None, coherent=False):
         nonlocal sequence, predicted
         prior = Boot(sequence, SOFTWARE, DEVICE, 7, before)
-        operation, token = OPERATIONS[command]
-        journal = command in (3, 4)
-        data = b"" if journal else replacement if command == 2 else SCSI
         boot = prior.sequence + 1
-        event = struct.pack("<HIIQ", 3 if command == 3 else 2, boot, 1, 0)
-        slot, expected = prepare(before, operation, generation, event if journal else data,
-                                 boot_id=boot if journal else None)
+        if qualification:
+            operation, token = fixture.operation, 7 if observing else 23
+            command = fixtures.COMMANDS[operation]
+            data, generation, slot = fixture.candidate, fixture.generation, fixture.page
+            journal = True
+            expected = before[:PAGE] if observing else fixture.apply(before)[slot * PAGE:(slot + 1) * PAGE]
+            if fault == "wrong-payload":
+                data = bytes([data[0] ^ 1]) + data[1:]
+            if fault == "wrong-generation":
+                generation += 1
+        else:
+            operation, token = OPERATIONS[command]
+            journal = command in (3, 4)
+            data = b"" if journal else replacement if command == 2 else SCSI
+            event = struct.pack("<HIIQ", 3 if command == 3 else 2, boot, 1, 0)
+            slot, expected = prepare(before, operation, generation, event if journal else data,
+                                     boot_id=boot if journal else None)
         owner = None
-        if caught:
+        if caught and not qualification:
             stopped = Boot(boot, history, DEVICE, 7, before)
             if not fault or fault in ("lost-stop", "old-request", "cut"):
                 handle = object()
                 owner = HaltedSession(handle, stopped, uid=DEVICE, expected_store=predicted)
                 result = owner.approve(Approval(operation, slot, generation, data))
                 assert result == expected
-        elif not fault or fault in HANDOFF_FAULTS:
+        elif not qualification and (not fault or fault in HANDOFF_FAULTS):
             approval = Approval(operation, slot, generation, data)
             owner = interrupted(prior, approval) if not fault or fault == "expired-request" else Owner(prior)
             result = owner.approve(approval)
@@ -247,6 +269,8 @@ def replay(app, linked, build, image, loader=None, *, restart_board=None, caught
                     planned = Step(boot, operation, slot, generation, data)
                     assert planned.envelope(DEVICE, predicted)[:2] == (request, offer)
             offer = issued.ljust(sram.PERMIT_BYTES, b"\0")
+        if fault == "wrong-copy":
+            request = request[:-1] + bytes([request[-1] ^ 1])
         if fault == "wrong-plan-boot":
             offer = offer[:36] + WORD.pack(boot - 1) + offer[40:]
         if fault == "missing-boot":
@@ -305,6 +329,8 @@ def replay(app, linked, build, image, loader=None, *, restart_board=None, caught
         early = fault in HANDOFF_FAULTS + WITNESS_FAULTS + (
             "inert", "history", "absent", "replay", "uid", "clock", "stock", "missing-boot", "active-owner")
         early = early or (caught and bool(fault) and fault not in BANK_FAULTS + ("selector", "cut", "protection"))
+        if qualification and fault in ("wrong-payload", "wrong-generation", "wrong-copy", "bad-slot"):
+            early = False
         transitions = []
 
         def startup_write(machine, access, address, width, value, context):
@@ -352,6 +378,8 @@ def replay(app, linked, build, image, loader=None, *, restart_board=None, caught
         def write(machine, access, address, width, value, context):
             nonlocal keys, launches, feeds, armed, polls, reset, last, clearing
             assert cpu.reg_read(arm.UC_ARM_REG_PRIMASK)
+            if observing:
+                assert address == AIRCR, "observer attempted a controller, watchdog or bank write"
             if address == key_reg:
                 assert not bank or not snapshot.remaining
                 assert armed and not polls and get(control_reg) == LOCK and not get(status_reg)
@@ -400,7 +428,7 @@ def replay(app, linked, build, image, loader=None, *, restart_board=None, caught
                     if fault == "sibling" and feeds == 2:
                         cpu.mem_write(END - 1, b"\x00")
             elif address == AIRCR:
-                assert value == RESET_REQUEST and armed and not polls and get(control_reg) == LOCK
+                assert value == RESET_REQUEST and (observing or armed) and not polls and get(control_reg) == LOCK
                 reset = True
                 cpu.emu_stop()
             else:
@@ -449,7 +477,7 @@ def replay(app, linked, build, image, loader=None, *, restart_board=None, caught
             cpu.mem_write(RAM, bytes(ram))
             cpu.emu_start(core[15] | 1, denial, count=5_000_000)
             assert reset and not expired
-            if bank:
+            if bank and not observing:
                 assert launches and keys == 2 * launches
             else:
                 assert not keys and not launches
@@ -458,7 +486,8 @@ def replay(app, linked, build, image, loader=None, *, restart_board=None, caught
         if bank and not fault and command != RECOVER_FIRST:
             step = BankStep(boot, operation, slot, generation, data)
             exercise_bank(loader, image, DEVICE, history, tuple(steps), step, execute, cpu, cuts, physical=physical)
-            steps.append(step)
+            if not observing:
+                steps.append(step)
         elif packets and not fault and command != RECOVER_FIRST:
             from test_maintenance_authority import Step as HostStep, exercise_link
             step = HostStep(boot, operation, slot, generation, data)
@@ -487,23 +516,31 @@ def replay(app, linked, build, image, loader=None, *, restart_board=None, caught
                 (CRM, 0x00010083), (CFG, CLOCK_144 & ~15), (CRM, 0x01030083),
                 (MISC2, 0x3D), (CFG, CLOCK_144 & ~12), (MISC2, 0x0D),
             ], transitions
+        if qualification and operation == "crash" and fault in ("", "cut", "sibling"):
+            marker = cpu.mem_read(linked["MW_STORE_RETAINED"], 4)
+            assert marker == (b"MWC1" if fault else bytes(4))
         if fault == "cut":
             assert bank and armed and not (reset or expired or polls)
             assert launches == 2 and keys == 4 and get(control_reg) == LOCK
-            verify_interruption(DEVICE, history, BankStep(boot, operation, slot, generation, data), cuts[-1])
+            verify_interruption(DEVICE, history, BankStep(boot, operation, slot, generation, data),
+                                cuts[-1], tuple(steps) if qualification else ())
         elif fault in BANK_FAULTS:
             assert expired and not reset and get(control_reg) == LOCK
             if fault == "program":
                 assert keys == 4 and launches == feeds == 2 and after[PAGE - 2:PAGE] == b"\xff\xff"
             elif fault == "sibling":
-                assert launches > 2 and after[-1] == 0 and after[:PAGE] == expected
+                assert launches > 2 and after[-1] == 0 and after[slot * PAGE:(slot + 1) * PAGE] == expected
             else:
                 assert keys == 2 and launches == int(fault == "erase") and feeds == 1
         elif fault:
             assert cpu.reg_read(arm.UC_ARM_REG_PC) == denial and not (keys or launches or armed or reset or expired), fault
             assert before == after
         else:
-            assert reset and not expired and armed
+            assert reset and not expired and (observing or armed)
+            if observing:
+                assert not (armed or keys or launches or feeds or snapshot.remaining)
+                assert before == after == cpu.mem_read(shadow, END - STORE)
+                return after
             if loader and not bank:
                 assert feeds >= 3 and get(control_reg) == LOCK
             else:
@@ -521,6 +558,34 @@ def replay(app, linked, build, image, loader=None, *, restart_board=None, caught
         return after
 
     blank = b"\xff" * (END - STORE)
+    if qualification:
+        # Each trial reconstructs only its reviewed predecessors. The
+        # observation at either end never counts as a page transition.
+        for index, fixture in enumerate(fixtures.PLAN):
+            if observing != (fixture.operation == "observe"):
+                continue
+            steps = list(fixtures.PRIOR + fixtures.PLAN[1:index])
+            predicted = blank
+            for previous in steps:
+                predicted = previous.apply(predicted)
+            for fault in ("uid", "spent-token", "wrong-copy", "wrong-payload", "wrong-generation", "selector"):
+                sequence = fixture.number - 1
+                trial(predicted, fault=fault, selector=STORE - PAGE if fault == "selector" else None)
+            if observing:
+                sequence = fixture.number - 1
+                trial(predicted[:PAGE - 2] + b"\xff\xff" + predicted[PAGE:], fault="bad-slot")
+            else:
+                sequence = fixture.number - 1
+                trial(predicted, fault="cut")
+                if fixture.operation == "crash":
+                    sequence = fixture.number - 1
+                    trial(predicted, fault="sibling")
+            sequence = fixture.number - 1
+            trial(predicted, history=PIN_POWER if fixture == fixtures.PLAN[-1] else nominal)
+        peak = profile.peaks["mw_board_start"]
+        assert peak["level"] != "error", peak
+        print(f"{build} {qualification}: exact HID, refusals, readback and reset passed, stack {peak['bytes']}")
+        return
     if caught:
         assert loader
         for flags in range(64):

@@ -93,6 +93,7 @@ jobs:
           python3 -B test_maintenance_authority.py -v
           python3 -B test_maintenance_outcome.py -v
           python3 -B -S test_maintenance_physical.py -v
+          python3 -B -S test_qualification_plan.py -v
           python3 -B test_maintenance_windows.py -v
           python3 -B test_store_readback.py -v
           python3 -B test_persistence_cuts.py -v

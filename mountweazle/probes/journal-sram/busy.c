@@ -349,6 +349,14 @@ static WINDOW unsigned int ready_to_plan(void)
 
 static WINDOW unsigned int permitted(uint32_t grant, uint32_t command, uint32_t page)
 {
+#ifdef MW_OBSERVE
+    return command == 10 && grant == quiet && page == 0;
+#elif defined(MW_BATCH)
+    return grant == (quiet | journal)
+        && ((command == 7 && page == journal_first + 1)
+            || (command == 8 && page == routine_first + 1)
+            || (command == 9 && page == journal_first + 2));
+#else
     return (command == 2 && grant == (quiet | settings) && page < settings_end)
         || (command == recover_first && grant == (quiet | settings | recovery)
              && page == 1)
@@ -358,6 +366,7 @@ static WINDOW unsigned int permitted(uint32_t grant, uint32_t command, uint32_t 
              && page >= journal_first && page < routine_first)
         || (command == 4 && grant == (quiet | journal)
              && page >= routine_first && page < journal_end);
+#endif
 }
 
 // Consume both opportunities before any fallible step. An invalid startup

@@ -1,12 +1,12 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-30 · #52 #69 Reviewed the ARM-only settings interruption, queue pressure and cold archive regression. No supported settings, user recovery steps or guide changes.",
+  "review": "2026-12-30 · #52 #69 Reviewed the private startup observer, journal batch and synthetic archive qualification, host transfer checks and ARM replay. No supported settings, user recovery steps or guide changes.",
   "reviewed": {
     "artwork": "bda08df1d435747f2b2635a0729b49d41055b45b0c28782e94e590afa62bd848",
-    "engineering": "aaa27cc7efffe97b7947677429e1696ba03ddb6652a6c1703b306ae57601c551",
+    "engineering": "f8ff9891379a53c60c9ef6571bd81208b5aa809104758e135168ed7118a36128",
     "firmware": "00027d81ba7e5e999d5ed32f9324091c158b89c2d78c352b17cf6d651b8edc0d",
     "project and support": "8e24b53c2d5697062bad4a3f904adc2f568e03baed5efad50798df6e45d7c149",
-    "tools and delivery": "b884f8ecf87bde30fc3a336a92ba09b362b4dd3b7dcb625aaf7847827151aef6",
+    "tools and delivery": "d1e8aea3787ea32b9d277431c7deab6bfd6c7774fc3dab723abcfb7642975b58",
     "wiki": "ded6bc0a3078acd653a69e6ec1d8bc2c94809805"
   },
   "media": {

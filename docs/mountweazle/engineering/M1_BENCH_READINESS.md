@@ -2292,6 +2292,96 @@ single-event commands cannot authorize those writes. Independently verify
 the archive before retirement and again after a cold restart. Keep
 interruption of a real write outside this rehearsal.
 
+### Consolidated durability qualification from 915
+
+2026-12-30 UTC · #27/#67 and #28/#68 · MW-LOG-01/02, MW-CFG-01/02 and MW-SEC-01.
+This is an offline rehearsal and a proposed physical sequence. The last
+physical evidence remains operation 915 and its matching cold pair.
+Both cold captures, both pre-shutdown captures and all five original
+receipts passed a fresh offline comparison against the reconstructed bank.
+
+The [closed plan](qualification_plan.py) restricts the new operations to
+these fixtures. The two [separately linked entries](../../../mountweazle/probes/usb-pma/split_durability.rs)
+use different pinned vectors, permit locations and image digests. Each
+image occupies 24,268 transfer bytes. The original deployment retains its
+own digest. Generate new empty-permit files only with
+`probe_window.py --emulate --arm-build prod --qualification-output NEW_DIRECTORY`.
+An output file supplies no authorization. Keep artifacts and dumps private.
+
+| Session | Approved scope to request | Evidence required before proceeding |
+|---|---|---|
+| 916 | Observe startup from 915, no flash write | Active generation 3, CRC of the original settings, first storage subclass 0x06, empty crash snapshot and unchanged bank |
+| 917 | Critical page 9 at `0x08029000` | Generation 2, 32 ordered events, two drops |
+| 918 | Routine page 13 at `0x0802B000` | Generation 2, 31 ordered events, one suppressed repeat and two drops |
+| 919 | Critical page 10 at `0x08029800` | Generation 3, fixed synthetic crash text, complete bank reconciliation before retirement |
+| 920 | Observe after a shared cold restart, no flash write | Both cold copies match 919, generation 3 SCSI still selected, recovered crash text CRC matches and the observer leaves flash unchanged |
+
+The observer runs the foreground settings selection and reads the selected
+descriptor in SRAM. No USB connection or Windows enumeration is involved.
+Its page 0 selector identifies the expected active settings slot and grants
+no erase or program operation. The batch entry limits each command to one
+blank 2 KiB destination and checks the queue counters internally. The host
+independently predicts the complete bank from pristine stock and prior
+decisions. Only writes advance that prediction. A retained synthetic
+report tests the archive path without causing a processor fault. The
+foreground continuity replay separately tests simultaneous arbitration.
+
+For each operation the emulator changes the UID, grant, request copy,
+payload, generation and address individually. A torn active slot must
+stop either observation. For each write, inspect erase, first programmed
+halfword and pre-marker snapshots. Stop a separate run at the first
+halfword and reject both automatic resumption and a claim of completion.
+An erased blank destination is indistinguishable from its preimage.
+A partial archive or changed sibling must leave the report pending.
+The cold observation must reject a lingering software reset cause.
+Reset flags alone cannot establish that the operator removed power.
+
+**Local results on 2026-12-30.** Both production and debug ARM runs
+passed the five simulated HID sessions, 30 altered requests, two torn
+slot controls, three interrupted runs and the archive sibling fault.
+The original device-address template also passed its existing digest
+check. Observed stack peaks were 2,280 bytes for the observer and
+724 bytes for the writer out of 4,096 bytes, including reset entry.
+These probes mask interrupts. Both production exports passed independent
+offline comparisons against the planned bank bytes and observer fields.
+The host suite passed 142 tests, including slow-probe disconnect before
+reset. Physical timing and actual archive recovery remain open.
+
+**Before connecting.** Obtain a new operator confirmation and read-only
+preflight approval. Keep the existing direct Treedix setup, GND, SWCLK,
+SWDIO and pin 15 to RESET, red insulated and enable, DFU and loopback
+jumpers open. Leave GW USB, ribbon and drives disconnected. Check the
+probe identity, board identity, stock execution, controller, protection,
+reset history and two independent 256 KiB reads. Compare both with 915.
+Use the original transfer settings for the throughput check. The paced
+readback workaround has no write-path qualification.
+
+The [host](maintenance_physical.py) budgets four full flash reads after
+release, the 110 KiB scratch comparison, 40 KiB of guards and ten seconds
+of overhead. It conservatively times connection through the initial stock
+comparison as one full read. An estimate exceeding the 240-second reserve
+stops before reset. The 600-second session limit and final reserve checks
+still apply. Earlier full reads took about 48 seconds. Allow roughly
+ten minutes per operation, plus preflight and the shared cold check.
+A transport timeout stops the run regardless of projected throughput.
+
+**Execution requires separate authorization.** Use a fresh supervised
+session, pin reset and exact halted review per row. Check the prior
+receipt and stock resumption before advancing. Preserve the decision,
+independent before and after reads, completion and timing records.
+For 917–919 require the warm reset history. Stop on an unexpected
+change, missed deadline or lost packet. Preserve incomplete evidence
+and request separate recovery review. Never retry a released grant.
+
+**Cold boundary after verified 919 only.** Close the debugger session,
+save PC work, safely eject DAPLINK and its parent and verify release.
+Disconnect debugger USB first, wait for LEDs out, switch off GW power
+and leave both dark for at least 30 seconds. Restore GW power first.
+Check its LED before reconnecting debugger USB. Keep signal wiring
+unchanged. Allow two minutes to settle, check the probe and obtain
+two independent cold reads against 919 before requesting 920. Do not
+interrupt a live erase or program. No elevation is expected.
+
 ### Proposed shared evidence run after separate approvals
 
 Keep drives and physical media out. Group readback and restart evidence

@@ -337,8 +337,9 @@ def verify_maintenance_sram(app, board, board_symbols, profile, hardware_crc):
 
     stems = ("maintenance", "caught", "bank")
     if hardware_crc:
-        stems += ("physical",)
+        stems += ("physical", "observe", "batch")
     for stem in stems:
+        qualification = stem if stem in ("observe", "batch") else None
         name = f"{stem}_sram.o"
         compile_sram = board.copy()
         compile_sram[compile_sram.index("board_store.o")] = name
@@ -347,17 +348,18 @@ def verify_maintenance_sram(app, board, board_symbols, profile, hardware_crc):
         crc = ["--defsym=mw_crc_model=1"] if hardware_crc else []
         run("arm-none-eabi-ld", "--gc-sections", "-z", "noexecstack", "--fatal-warnings",
             *crc, "-T", HERE / "maintenance_sram.ld", name,
-            "compact_memory.o", "util.o", "footprint.a", "-o", elf, cwd=app)
+            "compact_memory.o", "util.o", "durability.a" if qualification else "footprint.a", "-o", elf, cwd=app)
         linked = symbols(elf)
         loader, image = Image.from_link(app, linked, board_symbols, stem=stem)
         if stem == "maintenance":
             qualify(loader, image)
         packets = stem == "caught" and hardware_crc and profile == "prod"
-        if packets or stem in ("bank", "physical"):
+        if packets or qualification or stem in ("bank", "physical"):
             import sys
             sys.path.insert(0, str(REPO / "docs/mountweazle/engineering"))
         replay(app, linked, profile, image, loader, caught=stem != "maintenance", packets=packets,
-               bank=stem in ("bank", "physical"), physical=stem == "physical")
+               bank=bool(qualification) or stem in ("bank", "physical"),
+               physical=bool(qualification) or stem == "physical", qualification=qualification)
 
 
 def link_services(app, extra, profile, roots, accounted, upper, opt, level, helpers, *, writable=False, diagnostic_ram=False, store=False):
@@ -382,10 +384,14 @@ def link_services(app, extra, profile, roots, accounted, upper, opt, level, help
         assert writable
         options.extend(["--cfg", "split_diag"])
     limit = APP_BASE + capacity
-    run("rustc", *options, "--edition=2024", "--target", "thumbv7em-none-eabi", "--crate-type=staticlib",
+    compile_rust = [
+        "rustc", *options, "--edition=2024", "--target", "thumbv7em-none-eabi", "--crate-type=staticlib",
         f"-Copt-level={level}", "-Clto=fat", "-Ccodegen-units=1", "-Cpanic=abort", footprint,
         "--extern", f"mountweazle_core={opt}/thumbv7em-none-eabi/release/libmountweazle_core.rlib",
-        "-o", archive, cwd=crate)
+    ]
+    run(*compile_rust, "-o", archive, cwd=crate)
+    if store:
+        run(*compile_rust, "--cfg", "durability_probe", "-o", app / "durability.a", cwd=crate)
     if device:
         sizes = run("arm-none-eabi-nm", "-S", "--defined-only", archive)
         attempt = int(re.search(r"^\w+ (\w+) R mw_size_attempt$", sizes, re.M)[1], 16)
@@ -652,11 +658,13 @@ if __name__ == "__main__":
                               help="retain only the inert production SRAM template after a full replay")
     output_group.add_argument("--physical-output", type=Path, metavar="NEW_FILE",
                               help="retain an empty-grant bank template after production replay only")
+    output_group.add_argument("--qualification-output", type=Path, metavar="NEW_DIRECTORY",
+                              help="retain the two empty-grant qualification images after production replay")
     args = parser.parse_args()
-    destination = args.maintenance_output or args.shadow_output or args.physical_output
+    destination = args.maintenance_output or args.shadow_output or args.physical_output or args.qualification_output
     if destination and (not args.emulate or args.arm_build != "prod"
                             or args.hardware_crc is False or destination.exists()):
-        parser.error("maintenance output requires --emulate --arm-build prod, board CRC and a new file")
+        parser.error("maintenance output requires --emulate --arm-build prod, board CRC and a new destination")
     if args.hardware_crc is not None and not (args.emulate or args.profile_only):
         parser.error("--hardware-crc requires --emulate or --profile-only")
     if args.arm_build and not args.emulate:
@@ -685,7 +693,7 @@ if __name__ == "__main__":
             "Rules.mk", "scripts", "inc", "src", cwd=REPO)
         run("tar", "-xf", archive, cwd=root)
         for name in ("window.c", "busy.c", "board_store.c", "maintenance_sram.c", "caught_sram.c", "bank_sram.c",
-                     "physical_sram.c", "adapter.c", "adapter.h", "pma_ep0.c"):
+                     "physical_sram.c", "observe_sram.c", "batch_sram.c", "adapter.c", "adapter.h", "pma_ep0.c"):
             shutil.copyfile(HERE / name, root / "src" / name)
         run("cc", "-std=c99", "-Wall", "-Wextra", "-Werror", HERE / "upper_test.c",
             "-o", root / "upper-test")
@@ -707,6 +715,17 @@ if __name__ == "__main__":
             sys.path.insert(0, str(REPO / "docs/mountweazle/engineering"))
             from maintenance_transfer import placement
             app = root / "out/at32f4/prod/greaseweazle"
+            if args.qualification_output:
+                from maintenance_physical import validate
+                images = {}
+                for stem, operation in (("observe", "observe"), ("batch", "critical-batch")):
+                    images[stem] = (app / f"{stem}.bin").read_bytes()
+                    validate(images[stem], operation)
+                destination.mkdir(mode=0o700)
+                for stem, template in images.items():
+                    with (destination / f"{stem}.bin").open("xb") as output:
+                        output.write(template)
+                raise SystemExit(0)
             if args.physical_output:
                 from maintenance_physical import validate
                 template = (app / "physical.bin").read_bytes()

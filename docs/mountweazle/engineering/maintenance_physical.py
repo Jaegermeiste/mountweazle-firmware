@@ -7,6 +7,7 @@ from struct import Struct
 from time import monotonic
 
 import maintenance_transfer as t
+import qualification_plan as qualification
 from maintenance_authority import HALTED, PIN_POWER, SOFTWARE, StoppedSession
 from maintenance_outcome import Outcome, Prediction
 from maintenance_transfer import preserve, require
@@ -37,29 +38,46 @@ class Review:
     after_digest: str
 
 
-def validate(image):
+def binding(operation):
+    require(operation is None or type(operation) is str, "invalid operation")
+    if operation in qualification.COMMANDS:
+        return qualification.IMAGES["observe" if operation == "observe" else "batch"]
+    return DIGEST, ENTRY, TRAP, PERMIT
+
+
+def validate(image, operation=None):
+    digest, expected_entry, trap, permit = binding(operation)
     require(type(image) is bytes and len(image) == t.IMAGE_BYTES, "physical template length")
     stack, entry, *traps = t.VECTORS.unpack_from(image)
-    require(stack == t.TOP and entry == ENTRY | 1 and all(pc == TRAP | 1 for pc in traps),
+    require(stack == t.TOP and entry == expected_entry | 1 and all(pc == trap | 1 for pc in traps),
             "physical vectors")
-    offset = PERMIT - t.IMAGE
+    offset = permit - t.IMAGE
     require(image[offset:offset + PERMIT_BYTES] == bytes(PERMIT_BYTES), "nonempty permit")
-    require(sha256(image).hexdigest() == DIGEST, "unreviewed physical template")
+    require(sha256(image).hexdigest() == digest, "unreviewed physical template")
 
 
 def encode(record):
     return json.dumps(asdict(record), default=bytes.hex, sort_keys=True).encode()
 
 
+def predict(baseline, prior, step):
+    if step.operation in qualification.COMMANDS:
+        return qualification.predict(baseline, prior, step)
+    return Prediction.derive(baseline, prior, step)
+
+
 def prepare(baseline, image, prior, step):
-    validate(image)
     require(type(prior) is tuple and type(step) is Step, "invalid physical plan")
-    prediction = Prediction.derive(baseline, prior, step)
+    validate(image, step.operation)
+    prediction = predict(baseline, prior, step)
     size = t.GUARD - t.STORE
-    request, offer, result = step.envelope(baseline.uid, prediction.before[-size:])
+    if step.operation in qualification.COMMANDS:
+        request, offer, result = qualification.envelope(baseline.uid, step, prediction)
+    else:
+        request, offer, result = step.envelope(baseline.uid, prediction.before[-size:])
     require(result == prediction.after[-size:] and len(offer) <= PERMIT_BYTES
             and len(request) <= t.PAGE + 20, "invalid envelope")
-    offset = PERMIT - t.IMAGE
+    offset = binding(step.operation)[3] - t.IMAGE
     sealed = image[:offset] + offer.ljust(PERMIT_BYTES, bytes(1)) + image[offset + PERMIT_BYTES:]
     # Leave the scratch store alone. Only the CPU may populate it from flash.
     plan = ((t.TASK, bytes(4)), (t.IMAGE, sealed),
@@ -68,7 +86,29 @@ def prepare(baseline, image, prior, step):
     return plan, prediction
 
 
+def verification_fits(elapsed):
+    # Four complete bank reads (two evidence copies and both sides of
+    # stock resume), the scratch store and the guards. Project the entire
+    # connection + stock check as one bank read, leaving ten seconds for
+    # reset catch, file checks and disconnect. Never extend either deadline.
+    extra = t.GUARD - t.STORE + sum(length for _, length in GUARDS)
+    return 0 <= elapsed and elapsed * (4 + extra / t.FLASH_BYTES) + 10 <= VERIFY_SECONDS
+
+
+def check_history(step, flags):
+    # The supervised write sequence stays powered. Its last verification
+    # requires the operator's cold cycle as well as loss of the software bit.
+    if step == qualification.PLAN[-1]:
+        require(flags == PIN_POWER, "cold observation required")
+    elif step in qualification.PLAN[1:-1]:
+        require(flags == PIN_POWER | SOFTWARE, "lost warm sequence")
+
+
 def verify_report(raw, prediction, step):
+    if step.operation == "observe":
+        require(raw == t.WORD.pack(step.generation) + step.candidate + t.WORD.pack(step.number),
+                "observed startup differs from approved history")
+        return
     address, erase, programs, longest, completed = TIMING.unpack(raw)
     page = prediction.after[prediction.start:prediction.start + t.PAGE]
     expected = sum(page[pos:pos + 2] != b"\xff\xff" for pos in range(0, t.PAGE, 2))
@@ -92,8 +132,11 @@ class PhysicalSession(StoppedSession):
     def run(self, baseline, image, prior, step, approve, folder):
         plan, prediction = prepare(baseline, image, prior, step)
         require(callable(approve) and self.stage == "new", "missing reviewer or consumed session")
+        self.entry = binding(step.operation)[1]
         folder.mkdir(mode=0o700)
+        started = monotonic()
         self._begin(baseline, prediction.before, False, False)
+        elapsed = monotonic() - started
         require(self.initial_status & (t.STATE & ~t.RESET) == 0, "not running at initial contact")
         preserve(folder, "initial.bin", t.WORD.pack(self.initial_status))
         self.stage = "physical reset"
@@ -101,15 +144,26 @@ class PhysicalSession(StoppedSession):
         preserve(folder, "pre-reset.bin", t.WORD.pack(history))
         require((history | t.PIN_RESET) & t.CAUSES in (PIN_POWER, PIN_POWER | SOFTWARE),
                 "unsafe prior reset history")
+        if step.operation in qualification.COMMANDS:
+            try:
+                require(verification_fits(elapsed), "probe too slow for verification reserve")
+                check_history(step, (history | t.PIN_RESET) & t.CAUSES)
+            except t.RecoveryError:
+                # The verified stock target is still running. Release debug
+                # power only on this local refusal, never after a wire fault.
+                self._finish()
+                self.stage = "stopped before reset"
+                raise
         self._pulse(baseline, history=history, evidence=folder)
         observation = self.observations[-1]
         history = observation.after
         require(observation.consistent() and history & t.CAUSES in (PIN_POWER, PIN_POWER | SOFTWARE),
                 "unsafe reset history")
+        check_history(step, history & t.CAUSES)
         first = self._capture(baseline, history)
         preserve(folder, "before-A.bin", first)
         require(first == prediction.before and self._read(0x40021004) == 0, "unexpected prior or clock")
-        proposal = Review(baseline.uid, history, step, t.FLASH + prediction.start, DIGEST,
+        proposal = Review(baseline.uid, history, step, t.FLASH + prediction.start, binding(step.operation)[0],
                           sha256(first).hexdigest(), sha256(prediction.after).hexdigest())
         record = encode(proposal)
         preserve(folder, "proposal.json", record)
@@ -153,7 +207,8 @@ class PhysicalSession(StoppedSession):
         preserve(folder, "after-A.bin", after)
         repeat = self._capture(baseline, cause)
         preserve(folder, "after-B.bin", repeat)
-        require(prediction.classify(after, repeat) is Outcome.COMMITTED, "unexpected physical image")
+        expected = Outcome.UNCHANGED if step.operation == "observe" else Outcome.COMMITTED
+        require(prediction.classify(after, repeat) is expected, "unexpected physical image")
         verify_report(report, prediction, step)
         size = t.GUARD - t.STORE
         require(self._read(t.TASK) == 0 and self._read_bytes(t.STORE, size) == after[-size:],
@@ -177,7 +232,7 @@ def verify_evidence(folder, baseline, prior, step):
         require(len(data) <= limit, "oversized evidence")
         return data
 
-    prediction = Prediction.derive(baseline, prior, step)
+    prediction = predict(baseline, prior, step)
     initial = load("initial.bin", t.WORD.size)
     require(len(initial) == t.WORD.size and t.WORD.unpack(initial)[0] & (t.STATE & ~t.RESET) == 0,
             "invalid initial observation")
@@ -186,7 +241,9 @@ def verify_evidence(folder, baseline, prior, step):
             and reset.stage == "physical reset" and reset.consistent()
             and reset.after & t.CAUSES in (PIN_POWER, PIN_POWER | SOFTWARE),
             "invalid reset observation")
-    receipt = Review(baseline.uid, reset.after, step, t.FLASH + prediction.start, DIGEST,
+    check_history(step, (reset.before | t.PIN_RESET) & t.CAUSES)
+    check_history(step, reset.after & t.CAUSES)
+    receipt = Review(baseline.uid, reset.after, step, t.FLASH + prediction.start, binding(step.operation)[0],
                      sha256(prediction.before).hexdigest(), sha256(prediction.after).hexdigest())
     require(load("proposal.json", 8192) == encode(receipt), "wrong proposal")
     require(load("release-intent.json", 8192) == encode(receipt), "wrong release intent")

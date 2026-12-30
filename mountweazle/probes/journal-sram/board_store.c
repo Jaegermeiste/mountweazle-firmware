@@ -129,7 +129,7 @@ uint32_t mw_board_start(STARTUP_ARGS)
 {
     const volatile uint32_t            *uid = (const volatile uint32_t *)unique_id;
     const volatile struct board_permit *permit = &mw_board_permit;
-#ifndef MW_SRAM_ONLY
+#if !defined(MW_SRAM_ONLY) || defined(MW_OBSERVE)
     const volatile uint32_t            *src = (const volatile uint32_t *)store_address;
 #endif
     uint32_t                           *shadow = (uint32_t *)nor_base;
@@ -198,7 +198,7 @@ uint32_t mw_board_start(STARTUP_ARGS)
         || BANK->sr || BANK->cr != FLASH_CR_LOCK)
         return rejected;
 
-#ifndef MW_SRAM_ONLY
+#if !defined(MW_SRAM_ONLY) || defined(MW_OBSERVE)
     for (unsigned int i = 0; i < store_pages * page_bytes / sizeof(uint32_t); i++)
         shadow[i] = src[i];
 #endif

@@ -456,6 +456,13 @@ critical priority, overflow and repeat counters, and cold retrieval of
 a verified crash archive. Physical activation and journal policy remain
 open. No additional board operations occurred.
 
+2026-12-30 UTC · #67 and #68 · [Consolidated durability rehearsal](engineering/M1_BENCH_READINESS.md#consolidated-durability-qualification-from-915).
+The read-only activation observer and the separate journal batch and
+synthetic archive image now cover the proposed 916–920 sequence in ARM
+emulation. Hardware qualification remains open. The proposed session
+uses three individually approved page writes and one shared cold restart.
+No additional physical operations have occurred.
+
 For continuity, distribute the remaining 23 percentage points at that
 baseline evenly across its 24 subtasks. With 5 left, 100 − 23 × 5 / 24
 rounds to 95%. This is a planning approximation. Durability work may

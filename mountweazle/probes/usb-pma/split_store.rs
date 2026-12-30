@@ -602,3 +602,7 @@ extern "C" fn mw_store_maintain(
     // SAFETY: never return to a caller with the watchdog armed.
     unsafe { mw_maintenance_exit(u32::from(verified)) }
 }
+
+#[cfg(durability_probe)]
+#[path = "split_durability.rs"]
+mod qualification;

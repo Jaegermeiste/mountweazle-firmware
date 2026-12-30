@@ -41,6 +41,8 @@ class Prediction:
             return Outcome.UNKNOWN
         if first == self.before:
             return Outcome.UNCHANGED
+        if self.before == self.after:
+            return Outcome.UNKNOWN  # No programming prefix is valid for an observer.
         if first == self.after:
             return Outcome.COMMITTED
 

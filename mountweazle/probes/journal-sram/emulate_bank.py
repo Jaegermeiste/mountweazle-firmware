@@ -52,8 +52,13 @@ def reject_selectors(trial, blank, saved):
 def exercise_bank(loader, image, uid, history, prior, step, execute, cpu, cuts, *, physical=False):
     """Bind the linked vectors, grant and packet bytes to this Unicorn instance."""
     baseline = transfer.Baseline(uid, packets.STOCK)
-    prediction = Prediction.derive(baseline, prior, step)
-    request, offer, result = step.envelope(uid, prediction.before[-sram.STORE_BYTES:])
+    import qualification_plan as fixtures
+    if step.operation in fixtures.COMMANDS:
+        prediction = fixtures.predict(baseline, prior, step)
+        request, offer, result = fixtures.envelope(uid, step, prediction)
+    else:
+        prediction = Prediction.derive(baseline, prior, step)
+        request, offer, result = step.envelope(uid, prediction.before[-sram.STORE_BYTES:])
     assert result == prediction.after[-sram.STORE_BYTES:]
     loader.validate(image)
     offset = loader.permit - sram.BASE
@@ -92,6 +97,9 @@ def exercise_bank(loader, image, uid, history, prior, step, execute, cpu, cuts, 
             exercise_model(probe, baseline, prediction, history, plan, loader, step, result)
 
         # Each cut is a frozen copy of the bank, independent of later execution.
+        if step.operation == "observe":
+            assert not cuts and prediction.before == prediction.after
+            return
         assert len(cuts) == 3
         erased = prediction.before[prediction.start:prediction.start + sram.PAGE] == b"\xff" * sram.PAGE
         for index, pair in enumerate(cuts):
@@ -104,10 +112,10 @@ def exercise_bank(loader, image, uid, history, prior, step, execute, cpu, cuts, 
         assert (recovered.pulses, recovered.resumes, recovered.written) == (1, 1, 0)
 
 
-def verify_interruption(uid, history, step, pair):
+def verify_interruption(uid, history, step, pair, prior=()):
     """Preserve the first observation. Never resume or reset a partial image."""
     baseline = transfer.Baseline(uid, packets.STOCK)
-    prediction = Prediction.derive(baseline, (), step)
+    prediction = Prediction.derive(baseline, prior, step)
     assert prediction.classify(*pair) is Outcome.PARTIAL
     with patch.object(transfer, "sleep"), patch.object(packets, "UID", uid):
         probe = packets.Probe()
@@ -136,7 +144,7 @@ def verify_interruption(uid, history, step, pair):
             recovery = transfer.Session(fresh.exchange)
             try:
                 if committed:
-                    recovery.recover_committed(baseline, (step,))
+                    recovery.recover_committed(baseline, prior + (step,))
                 else:
                     recovery.recover(baseline)
             except transfer.RecoveryError as error:
