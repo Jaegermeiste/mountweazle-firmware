@@ -4,8 +4,9 @@ The owner authorized parallel simulation for [#30](https://github.com/Jaegermeis
 [#31](https://github.com/Jaegermeiste/mountweazle-firmware/issues/31),
 [#32](https://github.com/Jaegermeiste/mountweazle-firmware/issues/32) and
 [#33](https://github.com/Jaegermeiste/mountweazle-firmware/issues/33).
-M1 takes priority. [M1 exit](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11)
-still blocks integration and qualification. M5 is deferred. Keep all timing
+[M1 exit](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11)
+is accepted for private engineering. M2 integration here remains simulated.
+M5 is deferred. Keep all timing
 values synthetic. No GPIO, DMA, physical media, firmware load or live host queries.
 
 ## Synchronization
@@ -47,6 +48,25 @@ a later dev push until it runs again.
 Use [hardware constraints](../HARDWARE.md), [telemetry](../TELEMETRY.md)
 and [acceptance criteria](../REQUIREMENTS.md). Host tests cannot establish
 signal behavior, current, safe timings or actual hardware capabilities.
+
+## First integrated M2 package
+
+Entry evidence is the [accepted M1 exit](M1_BENCH_READINESS.md#owner-acceptance), dev f305c77
+and M2 merge 8cdb52b. Use the existing model, M1 settings recovery,
+and the C ABI contract in [Architecture](../ARCHITECTURE.md). Keep the
+pinned stock source unchanged. ADR-002/005/009/017 apply.
+
+| Owner and acceptance tests | Offline acceptance | Still needs separate bench evidence |
+| --- | --- | --- |
+| #31 · T-SYS-03, T-DRV-01, T-CFG-04 | Recover committed slots, validate both roles against connector limits and instance evidence, reject ambiguity or unsafe overrides before motion. Show declared and tested capabilities separately. | Verify each mechanism and its wiring, ratings and limits. |
+| #30 · T-SYS-02, T-DRV-02–06 | Drive the existing scheduler through one bounded foreground interface. Trace reversed roles, serialized POST, TRACK0, both STEP directions, index telemetry, cancellation and reset across an actual host C/Rust call. | Measure select, pulse, startup, homing and index timing under load. |
+| #32 · T-HW-02, T-LOG-04, T-REL-01 | Resample protection in connector order, independently veto unsafe output at dispatch, stop on lost synchronization. Keep safe reads available on journal degradation. | Check real polarity, fault shutdown, inhibition and independent drives. |
+
+Require fixed-size jobs, no heap in the model, no GPIO or DMA, one
+synchronous handoff per turn and no replay of a STEP. Measure host
+layout, test ABI offsets and build for Thumb. Timing and polarity are
+fixture assumptions. Keep the M2 coverage gates and guide check.
+No physical actuation, installation, writes or hardware sign-off.
 
 ## Simulation evidence
 
@@ -325,8 +345,7 @@ and 88/88 functions. The same six source lines remain under review. Reduce
 the controller branch miss limit from 21 to 19. Thumb sizes remain 664/936
 bytes for two/three roles. No production linkage. The fixture supplies the
 event type. EXP-10 and EXP-11 still require evidence of actual attachment
-detection, motor timing, selection and electrical safety. M1 #11 remains
-the prerequisite for integration.
+detection, motor timing, selection and electrical safety. The M1 prerequisite recorded here was subsequently met in #11.
 
 ## Drive ownership at POST handoff
 
@@ -621,3 +640,61 @@ The two-boot test compares the exact event bytes and reads the older
 boot back from simulated storage. A synchronization for another boot is
 rejected. The suite now has 84 tests. Hardware clock accuracy and
 retention through loss of power remain outside this simulation.
+
+## Integrated simulated drive results
+
+2026-12-31 UTC · Local follow-up to the [M2 merge](https://github.com/Jaegermeiste/mountweazle-firmware/commit/8cdb52b4cc42bb5c3a6af706c32d1c7fa6a5482b).
+See the [shared criteria](#first-integrated-m2-package), [model](../../../mountweazle/crates/drive-sim/src/phy.rs),
+[ABI](../../../mountweazle/quality/phy/model.h) and
+[scenarios](../../../mountweazle/crates/drive-sim/tests/simulation/phy.rs).
+
+* **#31.** Cold binding uses both M1 slots. A torn marker leaves the
+  prior generation usable. Conflicting committed settings, invalid limits
+  or missing catalog entries prevent binding the pair. A changed instance
+  or settle override loses its tested capability. The named lab mechanism
+  and limits come from the fixture. No production drive ratings or INI
+  extensions were introduced.
+* **#30.** With A on connector 1 and B on connector 0 the trace starts
+  motors at 0 and 1,013 simulated ms. A separate 200 ms INDEX interval
+  yields 300 RPM on A alone. STEP comes directly from the scheduler,
+  once per turn. A safety poll or repeated tick cannot replay it. The
+  reset regression preserves exhausted travel even if TRACK0 disappears.
+  The model permits selected homing before spindle startup. That assumption
+  needs mechanism-specific review before physical use.
+* **#32.** Rust samples the active-low fixture in connector order, checks
+  the live lease and publishes outputs even on denial. C independently
+  checks masks, direction, position and transfer interlocks. It returns
+  the accepted job or all outputs off. A rejected dispatch invalidates
+  position on both roles and prevents further work until a new cold bind.
+  Losing journal durability revokes a write while permitting safe reads.
+  A stale completion cannot release the next lease.
+
+The foreground caller owns the bus exclusively. A synchronous sink must
+apply the job once or deassert everything and return false. The test ABI
+passes only byte structs by value. No references, callbacks, DMA buffers
+or interrupt ownership cross the C boundary. The simulated units provide
+independent status samples. Real shared lines, ownership changes during
+sampling and reset timing remain open. Transfer intent carries no data
+and grants no physical permission or durability guarantee.
+
+**Measured locally.** Run `bash mountweazle/quality/rust.sh check drive-sim`
+for format, Clippy, native debug and release, Thumb build and the linked
+C tests. Use the same command with `coverage` and `valgrind`, then
+`branches` and `asan` with nightly. Rust 1.100.1 passed 92 tests per
+native build. Nine scenarios passed with C linked, eight shared with
+the native suite and one C-specific. Valgrind and AddressSanitizer passed.
+LLVM recorded 1,214/1,221 lines, 132/132 functions and 343/358 branch
+outcomes. The new PHY module covered 87/87 lines and 8/8 branch outcomes.
+The six controller gap locations moved with their original statements.
+No allowance increased. Compiling model.c with GCC `--coverage`, linking
+the same test with libgcov and running `gcov -b` covered 16/16 lines
+and took all 38 branch outcomes.
+
+**Measured layout.** Rust release `size_of` constants in Thumb objects
+give 656 bytes for Controller<2> before and after this package. Bus
+includes that controller and totals 664 bytes. Job is five bytes and
+Pins three, both byte aligned. The standalone Cortex-M4 C fixture
+(`arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -Os`) has 160 bytes of
+text and zero data/BSS. No heap, firmware image, flash layout, timer,
+IRQ, DMA or PMA allocation changed. Target stack and runtime cost remain
+unmeasured. Keep EXP-09–11 and #12 open.

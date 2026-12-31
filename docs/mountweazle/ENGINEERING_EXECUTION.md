@@ -25,6 +25,28 @@ Before implementation record the issue and milestone (or an explicit unmapped lo
 
 Assume execution can end without warning through application loss, restart, connectivity or tool failure, rate limits or context exhaustion. Save usable source, research, calculations, design findings, tests, budgets and outstanding decisions incrementally. Persist logs, artifact digests and partial results before another long operation. Keep durable conclusions in the topic record or ledger, and resumable local state in the ignored checkpoint directory. Deferring all writes to handoff is prohibited. Observe the [publication triggers](engineering/SESSION_RECOVERY.md#publish-a-generation), including events before and after external mutations, meaningful increments, approval requests, anticipated limits and roughly every 10–15 minutes during extended work.
 
+## Working in packages from M2 onward
+
+Group related issues around one observable result. Before coding, write a
+short table in the relevant evidence document with one row per issue,
+test IDs, offline pass criteria and the evidence that still needs hardware.
+Use the [first M2 package](engineering/M2_SIMULATION.md#first-integrated-m2-package)
+as an example. Reuse existing tasks and their acceptance tests.
+
+1. Start with an end-to-end simulation across the affected boundaries.
+   Run focused regressions while iterating, then the combined quality
+   checks before requesting one review and publication decision.
+2. Keep one active integration package. If a dependency blocks it, record
+   the specific input needed and continue independent offline checks.
+   Group compatible bench cases by wiring and power state. Call out
+   cable changes, elevation and stop conditions before requesting approval.
+3. Report results, remaining evidence and estimated progress by issue.
+   Verify the published SHA once for the whole package. Reuse that evidence
+   across issues and close each only when its own acceptance tests pass.
+
+Keep checkpoints throughout. Separate approvals for hardware, persistent
+changes, release and other restricted actions still apply.
+
 ## Design and engineering evidence
 
 Apply the architecture and coding standard at each changed boundary. Preserve the pinned upstream C timing and hardware paths where practical; isolate MCU-specific experiments and keep new higher-level Rust host-testable behind the audited C ABI. Review effects on exclusive drive ownership, write protection, physical write-through, media generations, fault containment, atomic configuration and diagnostic availability using the applicable subsystem documents. Preserve Flux mode compatibility with Greaseweazle and upstream attribution. Compare against the stock baseline before attributing regressions to a new subsystem.
@@ -38,7 +60,7 @@ For changes affecting stack usage, ownership or callback depth, apply the
 Compare production and debug peaks per entry, report static SRAM and flash
 deltas and retain the [ARM evidence](engineering/QUALITY_RELEASE.md#mount-stack-gates).
 Distinguish simulated IRQ inputs from observed exception nesting. Carry
-unmeasured paths forward explicitly. Report estimated M1 work and grouped
+unmeasured paths forward explicitly. Report estimated milestone work and grouped
 operator interventions at handoff.
 
 ## Verification and release gates

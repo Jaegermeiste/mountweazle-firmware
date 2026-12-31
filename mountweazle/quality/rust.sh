@@ -100,7 +100,20 @@ PY
         cargo test --frozen
         cargo test --frozen --release
         cargo build --frozen --release --target thumbv7em-none-eabi
-        if [[ $suite == drive-sim ]]; then exit 0; fi
+        if [[ $suite == drive-sim ]]; then
+            # Link the same Rust scenarios against a real by-value C call.
+            # Keep the C fixture out of firmware, Miri and pure Rust coverage.
+            cc -std=c11 -Wall -Wextra -Werror -Wconversion -Wshadow -Wstrict-prototypes -pedantic -c \
+                ../../quality/phy/model.c -o "$out/phy.o"
+            cargo rustc --frozen --test simulation --message-format=json-render-diagnostics -- \
+                --cfg mw_phy_abi -C "link-arg=$out/phy.o" > "$out/phy.jsonl"
+            binary=$(python3 -c 'import json,sys
+(binary,) = [item["executable"] for item in map(json.loads, sys.stdin)
+             if item.get("executable") and item["target"]["name"] == "simulation"]
+print(binary)' < "$out/phy.jsonl")
+            "$binary" phy:: --test-threads=1
+            exit 0
+        fi
         rustc --edition=2024 -Dwarnings --test ../../probes/device-recovery/capture.rs -o "$out/capture"
         "$out/capture";;
     fuzz)

@@ -53,7 +53,9 @@ test linked. Continue supported work when a document is unavailable.
 
 ## M2 simulation branch
 
-Keep M1 on `mountweazle-dev` the priority. Follow the
+M1 was accepted for private engineering. Use the
+[package workflow](docs/mountweazle/ENGINEERING_EXECUTION.md#working-in-packages-from-m2-onward)
+for shared acceptance, verification and bench planning. Follow the
 [simulation scope and synchronization procedure](docs/mountweazle/engineering/M2_SIMULATION.md)
 on `mountweazle-m2-drive-simulation`. Check its ancestry after dev advances.
 Do not merge simulation work into M1, change milestone gates or operate hardware.

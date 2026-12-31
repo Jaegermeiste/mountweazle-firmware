@@ -45,12 +45,12 @@ REVIEWED = {
 # are reviewed in M2_SIMULATION.md. No exception carries over from M1.
 SIM_LIMITS = {"controller.rs": (8, 17)}
 SIM_REVIEWED = {
-    ("controller.rs", 339, "return false;"),
-    ("controller.rs", 533, "}"),
-    ("controller.rs", 878, "self.fail(role, Fault::Mechanism);"),
-    ("controller.rs", 879, "return;"),
-    ("controller.rs", 938, "self.fail(role, Fault::Sensor);"),
-    ("controller.rs", 939, "return;"),
+    ("controller.rs", 341, "return false;"),
+    ("controller.rs", 535, "}"),
+    ("controller.rs", 881, "self.fail(role, Fault::Mechanism);"),
+    ("controller.rs", 882, "return;"),
+    ("controller.rs", 942, "self.fail(role, Fault::Sensor);"),
+    ("controller.rs", 943, "return;"),
 }
 
 

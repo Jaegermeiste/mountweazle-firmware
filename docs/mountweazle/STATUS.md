@@ -1,6 +1,6 @@
 # Status and evidence ledger
 
-Updated 2026-12-31. Requirements Baseline 1.0 was approved 2026-12-10. The owner accepted the M0 software feasibility gate. The owner [accepted private M1](engineering/M1_BENCH_READINESS.md#owner-acceptance) on 2026-12-31 UTC. M2 is next. The GitHub M0 milestone is closed with all eight items complete. Thirteen open destination issues retain the outstanding qualification work. [Closeout and verification checklists](https://github.com/Jaegermeiste/mountweazle-firmware/issues/2#issuecomment-7712565279) User-reported stock flux reads on GW A/B remain preliminary.
+Updated 2026-12-31. Requirements Baseline 1.0 was approved 2026-12-10. The owner accepted the M0 software feasibility gate. The owner [accepted private M1](engineering/M1_BENCH_READINESS.md#owner-acceptance) on 2026-12-31 UTC. M2 drive management is in progress on the simulation branch. The GitHub M0 milestone is closed with all eight items complete. Thirteen open destination issues retain the outstanding qualification work. [Closeout and verification checklists](https://github.com/Jaegermeiste/mountweazle-firmware/issues/2#issuecomment-7712565279) User-reported stock flux reads on GW A/B remain preliminary.
 
 ## M0 — Baseline and feasibility
 
@@ -1980,7 +1980,7 @@ PID approval, a bench image and direct Windows observations remain open.
 
 ### M2 simulation branch only
 
-M1 remains the priority and #11 remains open. The isolated
+The owner accepted #11 for private M1. The isolated
 [drive model and host evidence](engineering/M2_SIMULATION.md) advance
 #30–33 under #4. CI checks dev ancestry on simulation pushes. Integration,
 physical validation and milestone acceptance remain pending. M5 is deferred.
@@ -1989,7 +1989,7 @@ physical validation and milestone acceptance remain pending. M5 is deferred.
 
 Local [connector and write evidence](engineering/M2_SIMULATION.md#connector-order-write-observations-and-health-snapshots)
 for #30–33 passed 25 tests. Model-only coverage reached 98.65% lines
-and 90.29% branch outcomes. M1 remains the integration prerequisite.
+and 90.29% branch outcomes. M1 was still the integration prerequisite at that revision.
 
 ### M2 bounded motion follow-up on 09b7144
 
@@ -2066,3 +2066,23 @@ were made. Direct Windows evidence and M1 exit remain open.
 2026-12-22 · #30–33. [Connector routing](engineering/M2_SIMULATION.md#connector-routing-during-safety-and-timer-service)
 now covers safety checks and delayed motion service. All 80 local tests
 passed. M1 integration and EXP-09–11 remain open.
+
+### M2 integrated simulation on 8cdb52b
+
+2026-12-31 UTC · M2 now includes the accepted M1 dev revision f305c77.
+All five hosted workflows passed on the merge, including debug and
+production ARM replay and four clean CodeQL languages. The subsequent
+[shared local results](engineering/M2_SIMULATION.md#integrated-simulated-drive-results)
+cover recovered settings (#31), scheduled motion (#30) and write inhibition
+(#32). All three remain open under #4. No physical operation took place.
+
+| Work remaining | Estimated progress | Next evidence |
+| --- | --- | --- |
+| #30 control and routing | 60% | Verify the V4.1 connector map, capture timing and abort traces |
+| #31 profiles | 55% | Derive trusted per-mechanism limits and qualify overrides |
+| #32 interlocks | 60% | Verify shared-line polarity and output shutdown on the target |
+
+Estimates describe engineering progress. Each hardware gate remains
+required. Prepare one controller-only session, then a single mechanism
+and finally both mechanisms. Each needs separate authorization. No UAC
+is planned. Keep profile and safety checks together in each setup.

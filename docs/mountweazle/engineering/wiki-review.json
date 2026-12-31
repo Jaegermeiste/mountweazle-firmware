@@ -1,11 +1,11 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/53",
-  "review": "2026-12-31 · #53 Reviewed the M2 simulator and quality checks against the accepted #52 M1 preview. No change to supported hardware, setup, settings or recovery. Mechanism guidance remains open for M2.",
+  "review": "2026-12-31 · #53 Reviewed #30–32 with the setup and settings preview. Reversed routing, profile checks, fault handling and the C handoff use simulated drives only. No supported wiring, procedure, INI or capability changes. Keep real drive guidance open.",
   "reviewed": {
     "artwork": "d2be93cb2b58fade3e2f4898b1a6c28133147a1e5331f7692cfa7154e4651cd3",
-    "engineering": "64b60681bc425621374c52b14108d8831705922a1df9fa7e318d549922d6dfdc",
-    "firmware": "7e1c60e01e75044b69ab494e518679da0fc057dd83f8ae9dcfd21d0454f65a54",
-    "project and support": "cfb64531bdeb8ede84130c358a847636d824bf3a38a301b14ac9030f26600306",
+    "engineering": "a05eed903b8a72972edbdf8dd0761d6b035a25ddfc2fe9bd9f4c10b9a49e1b04",
+    "firmware": "124d6e31bab190471b6c09e5be8add106dc74a88adfd53bf85c67fd8238dbbcf",
+    "project and support": "fd0536298a2f0f04c38116bb62194e13a9205fc6afb7d5d0654936565e3ebc5b",
     "tools and delivery": "b94666ccc69f9076bc60bbdabd0b62befd6c852afe5e68b7e61a5b549f6efcae",
     "wiki": "ede1ba2d5fce968d2af6f83ad8d2031a91deaaeb"
   },

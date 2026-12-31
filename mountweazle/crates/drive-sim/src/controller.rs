@@ -240,6 +240,7 @@ enum Job {
 
 pub struct Controller<const UNITS: usize> {
     profiles: [Option<Profile>; UNITS],
+    pulse: crate::phy::Step,
     drives: [Drive; UNITS],
     signals: [Signals; UNITS],
     checks: Checks,
@@ -290,6 +291,7 @@ impl<const UNITS: usize> Controller<UNITS> {
             job: None,
             serial: 0,
             clock_failed: false,
+            pulse: crate::phy::Step::None,
         })
     }
     pub fn post_pending(&self) -> bool {
@@ -665,6 +667,7 @@ impl<const UNITS: usize> Controller<UNITS> {
         mut signals: [Signals; UNITS],
         foreground: bool,
     ) -> Result<(), Denied> {
+        self.pulse = crate::phy::Step::None;
         if self.clock_failed {
             self.reset();
             return Err(Denied::Clock);
@@ -901,6 +904,7 @@ impl<const UNITS: usize> Controller<UNITS> {
                 }
                 Some(false) if drive.inward_left > 0 => {
                     drive.step(self.now, spec.step_ms, drive.inward_left - 1);
+                    self.pulse = crate::phy::Step::TowardZero;
                 }
                 Some(false) => self.fail(role, Fault::Travel),
                 None => self.fail(role, Fault::Sensor),
@@ -956,6 +960,11 @@ impl<const UNITS: usize> Controller<UNITS> {
                         spec.step_ms
                     };
                     drive.step(self.now, delay, next);
+                    self.pulse = if next < current {
+                        crate::phy::Step::TowardZero
+                    } else {
+                        crate::phy::Step::AwayFromZero
+                    };
                     self.job = Some((
                         role,
                         Job::Seek {
@@ -982,6 +991,57 @@ impl MotionWake {
     /// step or settling turn advances the deadline within a request.
     pub(crate) fn schedule_key(self) -> (u64, u64) {
         (self.request.0.serial, self.due_ms)
+    }
+}
+
+impl Controller<2> {
+    /// The simulated sink rejected a job. No subsequent diagnosis may rely
+    /// on the intended step, position or completion of a transfer.
+    pub(crate) fn lost_dispatch(&mut self) {
+        self.checks.transport = Outcome::Fail;
+        self.pulse = crate::phy::Step::None;
+        let last = self.signals;
+        self.shutdown(&last);
+    }
+
+    pub(crate) fn profiles(&self) -> &[Option<Profile>; 2] {
+        &self.profiles
+    }
+
+    /// Translate once, after admission and any safety revocation. These masks
+    /// are bounded by the two-connector capacity checked during Bus recovery.
+    pub(crate) fn outputs(&self) -> crate::phy::Job {
+        let mut motors = 0;
+        for (profile, drive) in self.profiles.iter().zip(&self.drives) {
+            if let Some(profile) = profile
+                && matches!(
+                    drive.motion.motor,
+                    Motor::Starting | Motor::Settling | Motor::Ready
+                )
+            {
+                motors |= 1 << profile.unit();
+            }
+        }
+        let (transfer, track_zero_n) = match self.job {
+            Some((role, Job::Transfer { access, .. })) => {
+                let intent = match access {
+                    Access::Read => 1,
+                    Access::Write(_) => 2,
+                };
+                (
+                    intent,
+                    u8::from(self.signals[role].track_zero != Some(true)),
+                )
+            }
+            _ => (0, 0),
+        };
+        crate::phy::Job {
+            motors,
+            select: self.selected_unit().map_or(0, |unit| 1 << unit),
+            step: self.pulse as u8,
+            transfer,
+            track_zero_n,
+        }
     }
 }
 

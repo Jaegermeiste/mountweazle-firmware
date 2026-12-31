@@ -10,3 +10,6 @@ mountweazle-core = { path = "../core" }
 
 [lints.clippy]
 min_ident_chars = "warn"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(mw_phy_abi)'] }

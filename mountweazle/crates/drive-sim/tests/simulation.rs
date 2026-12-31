@@ -2902,3 +2902,6 @@ fn reboot_preserves_relative_event_order_without_inheriting_host_time() {
         .unwrap();
     assert_eq!(&old.payload[2..6], &21u32.to_le_bytes());
 }
+
+#[path = "simulation/phy.rs"]
+mod phy;
