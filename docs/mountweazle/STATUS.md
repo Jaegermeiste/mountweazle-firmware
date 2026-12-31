@@ -476,7 +476,11 @@ the first completion poll by 100 ms within its existing deadline.
 [Cold characterization](engineering/M1_BENCH_READINESS.md#cold-reset-characterization-on-the-v41)
 caught a reset after the first NRST high request, before any commanded
 low. All five independent recovery comparisons matched 919 and stock
-resumed. The cause and cold firmware archive retrieval remain open.
+resumed. The [command comparison](engineering/M1_BENCH_READINESS.md#monitor-explicit-release-and-low-first-comparison)
+found no reset on monitor alone. Explicit high reproduced the extra
+software flag. Two low-first resets on one cold start avoided it.
+Both independent recoveries passed. Shared launcher integration and
+cold firmware archive retrieval remain open.
 
 For continuity, distribute the remaining 23 percentage points at that
 baseline evenly across its 24 subtasks. With 5 left, 100 − 23 × 5 / 24

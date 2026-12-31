@@ -2556,10 +2556,55 @@ pin reset. History stayed 0x1C000000 at the stock reset catch. Two
 more full comparisons around resume passed, stock was running and
 the debugger session closed. No SRAM payload or flash operation ran.
 
-**Next decision.** Compare a monitor-only SWJ Pins request with the
-initial high request under separate authorization. A logic trace of NRST
-and SWD could discriminate line behavior from an internal reset request.
-A fresh cold firmware archive observation remains open. Never reuse 920.
+### Monitor, explicit release and low-first comparison
+
+**2026-12-31, #67 and #68, host revision e974a44.** The private
+reset-only harness used the directly connected Treedix 0259 and V4.1
+with the same four leads. GW USB and physical drives stayed disconnected.
+Both warm reads and two independent 256 KiB reads after each of two
+cold cycles matched 919. Each cold cycle included at least 30 s off
+and 120 s of settling. Both cold histories began at 0x0C000000.
+Each trial repeated the full comparison before halt, armed vector
+catch and verified an unchanged halt for 100 ms before any pin command.
+No SRAM payload or flash operation ran.
+
+| Trial and command | Pin input | First DHCSR after wait | CRM_CTRLSTS | Result |
+| --- | --- | --- | --- | --- |
+| A, monitor only | 0x8F | 0x00030003 | 0x0C000000 | Same halted PC |
+| A, explicit high | 0x8F | 0x02030003 | 0x1C000000 | Stock vector catch, SWRSTF set |
+| B, low first then high | 0x0F then 0x8F | 0x02030003 | 0x0C000000 | Stock vector catch, SWRSTF clear |
+
+[SWJ Pins](https://arm-software.github.io/CMSIS_5/develop/DAP/html/group__DAP__SWJ__Pins.html)
+uses bit 7 for NRST. Monitor used output 0x80, select 0 and wait 0.
+Explicit high used output and select 0x80 and a 10,000 µs stabilization
+timeout. Trial A never commanded low during characterization. Trial B
+skipped both earlier commands and selected NRST low for 50 ms before
+release in a cleanup path. Both outputs used the same timeout.
+There was no SWD traffic during the low hold. The host sampled CPU
+status and flags 100 ms after each command or completed pulse.
+
+The verified GW_V41_231112 schematic connects J2 pin 8 to U2 pin 7
+with C4 (100 nF) to ground. AT32F403A datasheet 2.04 §5.3.12 table 37
+specifies low pulses through 33.3 µs as inactive and from 66.7 µs
+as active. The 20 µs figure in RM §4.2.1 figure 4-2 refers to the
+pulse generator. The [RM 2.07](https://www.arterychip.com/download/RM/RM_AT32F403A_407_V2.07_EN.pdf#page=59)
+also distinguishes pin and software reset. Use the pinned RM 2.06
+§4.3.10 for the flags. Neither the returned high level nor C4 rules
+out a transient. The comparison identifies a command sequence that
+avoided the extra flag on this setup. It cannot identify the probe
+firmware action or the electrical waveform.
+
+Both separately approved recoveries verified three full 919 matches
+before the recovery reset and two around stock resume. Trial A used
+the prior recovery sequence with warm flags. Trial B repeated low
+first, caught the stock vector and preserved 0x0C000000 a second
+time. These two low-first pulses shared one cold start. Both sessions
+closed with stock running. The original launcher remains unchanged.
+
+**Next decision.** Qualify low first in the shared host reset path.
+Retain the independent history checks, low and high readbacks,
+guaranteed release attempt and first DHCSR sample. Then review a fresh
+cold archive observer operation against 919. Never reuse 920.
 
 ### Proposed shared evidence run after separate approvals
 
