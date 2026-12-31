@@ -87,7 +87,7 @@ def _records(history, sample, image, nonce, read, elapsed_ms, digest):
 
 
 # Local -Os reset replay only. This is deliberately distinct from REVIEWED.
-RESET_REPLAY = bytes.fromhex("d91cfef75d40b701cecf284cf60bdb8431a2fcb2f178bf24fd869e29f75129f6")
+RESET_REPLAY = bytes.fromhex("2f3e18c0f608e9582d808756c847e27f76437d7c6967b0ea3152d04f2084cc59")
 
 
 class ResetCapture:

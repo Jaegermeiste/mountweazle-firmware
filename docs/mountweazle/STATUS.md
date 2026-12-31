@@ -2146,3 +2146,15 @@ a shared stop deadline and separately authorized recovery. All 18
 adapter cases passed offline. No M1 transfer permissions changed. No
 board was accessed. Physical qualification requires a separate approved
 bench context, preflight, halted release and fresh recovery.
+
+### M2 controller-only bench on 843fcf7 plus local corrections
+
+The [separate V4.1 qualification](engineering/M2_SIMULATION.md#controller-only-qualification-follow-up-3032)
+for #30–32 identified a reserved clock readback bit and the four
+debug input pulls missing from the emulator. Both stops were reproduced
+offline and independently recovered. The revised model requires the
+observed GPIO configuration and preserves all drive control checks.
+The 1,748-byte SRAM sampler passed one warm run. All 256 samples
+showed idle controls and all ten full comparisons matched bank 919.
+Stock resumed and the debugger closed. No flash writes or physical
+drives were involved. Drive-level validation remains open.

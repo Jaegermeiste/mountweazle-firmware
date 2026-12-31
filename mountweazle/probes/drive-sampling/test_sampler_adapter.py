@@ -65,7 +65,7 @@ class Target(Board):
         if self.fault == "no-stop":
             self.now += 0.251
             return
-        r = Transition(self.image, history=self.regs[t.RESET_HISTORY],
+        r = Transition(self.image, post_pll_bits=0x40, history=self.regs[t.RESET_HISTORY],
                        staged=self.ram[WINDOW], nonce=self.nonce)
         for register in r.initial.keys() & self.regs.keys():
             r.put(register, self.regs[register])

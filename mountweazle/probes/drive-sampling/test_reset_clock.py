@@ -16,8 +16,9 @@ SYSTICK = 0xE000E010
 
 
 class Transition(Replay):
-    def __init__(self, image, *, history=0x0C000000, failure=None, delay=3, **entry):
+    def __init__(self, image, *, history=0x0C000000, failure=None, delay=3, post_pll_bits=0, **entry):
         super().__init__(image, start=0xFFFFE000, **entry)
+        self.post_pll_bits = post_pll_bits
         self.failure = failure
         self.delay = delay
         self.writes = []
@@ -27,7 +28,11 @@ class Transition(Replay):
         self.initial.update({DEBUG: 0, SOURCE: 0x5A83, CFG: 0, AHB: 20, APB1: 0, APB: 0,
                              HISTORY: history, STEP: 13, MISC1: 0, SYSTICK: 0})
         self.initial.update(dict.fromkeys(IRQ, 0))
+        # Derive the two debug exceptions from pin numbers, independently
+        # of the literal register values in the Thumb fixture.
         self.initial.update(dict.fromkeys(MODES, 0x44444444))
+        for port, pin in ((0, 13), (0, 14), (0, 15), (1, 4)):
+            self.initial[MODES[2 * port + pin // 8]] += (8 - 4) << (4 * (pin % 8))
         for address, value in self.initial.items():
             self.put(address, value)
         # Independent encoding from the stock profile. Preserve calibration.
@@ -68,6 +73,10 @@ class Transition(Replay):
                     self.settled += 1
                     if self.failure == "unstable" and self.settled == 100:
                         self.put(SOURCE, 0x15A83)
+        # The V4.1 returned 0x4d after the final 0x0d write. Only model
+        # the readback difference once auto-step has been disabled.
+        if stage >= 6 and address == STEP:
+            self.put(STEP, self.get(STEP) | self.post_pll_bits)
         if (stage, address) == self.failure:
             self.put(address, self.get(address) ^ 1)
         if stage == 7 and len(self.reads) == 42:
@@ -128,6 +137,50 @@ class ResetClock(unittest.TestCase):
                     probe = Transition(image)
                     probe.put(address, value)
                     self.refuse(probe, 0)
+
+    def test_post_pll_readback(self):
+        for _, image in self.images:
+            normal = Transition(image)
+            self.assertEqual(normal.run(), ac.DONE)
+            observed = Transition(image, post_pll_bits=0x40)
+            self.assertEqual(observed.run(), ac.DONE)
+            self.assertEqual(observed.get(STEP), 0x4D)
+            self.assertEqual(observed.writes, normal.writes)
+            self.assertEqual(observed.verify(), normal.verify())
+
+            inherited = Transition(image)
+            inherited.put(STEP, 0x4D)
+            self.refuse(inherited, 0)
+            for extra in (0x10, 0x20, 0x80, 0x100, 0x200, 0x1000):
+                with self.subTest(extra=extra):
+                    probe = Transition(image, post_pll_bits=0x40 | extra)
+                    self.refuse(probe, 6)
+                    self.assertEqual(probe.get(APB), 0)
+
+    def test_debug_input_modes(self):
+        for _, image in self.images:
+            board = Transition(image, post_pll_bits=0x40, history=0x1C000000)
+            self.assertEqual(tuple(board.get(reg) for reg in MODES),
+                             (0x44444444, 0x88844444, 0x44484444, 0x44444444))
+            board.put(PORT_A, 0xC7FF)
+            board.put(PORT_B, 0xBFFB)
+            self.assertEqual(board.run(), ac.DONE)
+            board.verify()
+
+            # Reject the old all-floating model and an output on each
+            # debug input or drive control. No attempt to reconfigure it.
+            for port, pin in ((0, 13), (0, 14), (0, 15), (1, 4),
+                              (0, 1), (0, 3), (0, 4), (1, 6), (1, 7), (1, 9)):
+                with self.subTest(port=port, pin=pin):
+                    probe = Transition(image, post_pll_bits=0x40)
+                    reg = MODES[2 * port + pin // 8]
+                    probe.put(reg, probe.get(reg) | (1 << (4 * (pin % 8))))
+                    self.refuse(probe, 7)
+                    self.assertFalse(probe.counter_writes)
+            floating = Transition(image)
+            for reg in MODES:
+                floating.put(reg, 0x44444444)
+            self.refuse(floating, 7)
 
     def test_handshakes(self):
         for _, image in self.images:

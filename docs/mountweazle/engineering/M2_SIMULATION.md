@@ -987,7 +987,7 @@ Run `python3 -B -W error mountweazle/probes/drive-sampling/test_reset_clock.py -
 in the linkage emulator environment. The separate `MW_RESET_REPLAY` build
 links [reset_clock.c](../../../mountweazle/probes/drive-sampling/reset_clock.c).
 The existing direct-entry control retains both of its original hashes.
-The reset variant has no physical image grant.
+The initial replay conferred no physical image grant. See the qualification follow-up for the revised build.
 
 With GCC 14.2.1 and Unicorn 2.1.4 the [model](../../../mountweazle/probes/drive-sampling/test_reset_clock.py)
 observed the following local results. Stack extent is the deepest observed
@@ -1049,7 +1049,7 @@ PYTHONPATH=docs/mountweazle/engineering python3 -B -W error mountweazle/probes/d
 The [integrated test](../../../mountweazle/probes/drive-sampling/test_reset_binding.py)
 keeps one synthetic board through both sessions. The
 [offline verifier](../../../mountweazle/probes/drive-sampling/binding.py)
-uses the 1,728-byte reset image hash above. The 1,136-byte direct image
+uses the corrected 1,748-byte reset image hash in the qualification follow-up. The 1,136-byte direct image
 is ineligible for reset entry. If CI builds different bytes it must
 demonstrate rejection under the local pin before substituting its own
 digest within the test. This grants no physical image approval.
@@ -1085,7 +1085,7 @@ added by the integration.
 
 The [simulated probe](../../../mountweazle/probes/drive-sampling/simulated_transfer.py)
 checks each packet against the three prepared regions. Each successful
-run transfers 3,808 bytes in blocks of at most 14 words without crossing
+run transfers 3,828 bytes in blocks of at most 14 words without crossing
 1 KiB boundaries. It verifies VTOR, PRIMASK, MSP, inherited Thumb state and
 PC before entering the emulator. The tests refused an oversized block,
 a window crossing, a flash address, a partial acknowledgement and a
@@ -1131,11 +1131,11 @@ selects an address, register, payload, alternate program or timeout.
 
 | SRAM object | Start | Last byte | Bytes |
 | --- | --- | --- | ---: |
-| Thumb image and vectors | 0x20022000 | 0x200226BF | 1,728 |
+| Thumb image and vectors | 0x20022000 | 0x200226D3 | 1,748 |
 | Empty report with fresh nonce | 0x20026000 | 0x2002681B | 2,076 |
 | Stack canary | 0x20027000 | 0x20027003 | 4 |
 
-The separate placement loop handles only these 3,808 bytes, respects
+The separate placement loop handles only these 3,828 bytes, respects
 the 14-word and 1 KiB packet limits and never extends M1's allowlist.
 The complete 224 KiB comparison checks untouched memory before launch.
 After the breakpoint only the report and descending stack above the
@@ -1193,3 +1193,87 @@ The local run passed 131 sampler, ARM, recovery and Windows tests plus
 are unchanged. The new code is host-side only. Physical breakpoint PC,
 HID response time, oscillator start, actual idle levels, electrical safety
 and independent recovery on this image remain unqualified.
+
+## Controller-only qualification follow-up (#30–32)
+
+The first separately authorized V4.1 run of the original 1,728-byte
+image stopped at its breakpoint with clock fault 3 before enabling
+GPIO clocks. The configuration was 0xA869E40A, CRM_MISC3 was 0x4D
+and the sample count was zero. The guards, SRAM image and 919 bank
+matched. Independent recovery verified five bank comparisons and stock
+execution. No samples from that attempt qualify.
+
+Verified the pinned Artery RM 2.06 and BSP 2.2.3 digests. Both the
+AT32F403A [RM 2.07 §4.3.14](https://www.arterychip.com/download/RM/RM_AT32F403A_407_V2.07_EN.pdf#page=74)
+and RM 2.06 reserve bit 6. Neither explains why it read high.
+Replaying the original image with just that readback difference reproduced
+the fault. The corrected image accepts only 0x0D or 0x4D after the PLL
+switch and auto-step disable. Reset still requires 0x0D and auto-step
+enable requires 0x3D. Neither write changes. The model exercises both
+post-switch observations, rejects inherited 0x4D and rejects changes to
+auto-step, the dividers, USB selection and adjacent reserved bit 7.
+
+The next detached trial used the 1,736-byte image
+`311e0e6dd02c550eb2bfb102fc34ed3d262b7e7f977280f99680b3b28d2d4eae`.
+It reached GPIO clock enable with CRM_MISC3 still at 0x4D, then
+stopped with the same general fault code and no samples. The four
+configuration words, read twice at the halt, were 0x44444444, 0x88844444,
+0x44484444 and 0x44444444 in A-low, A-high, B-low, B-high order.
+All six NVIC enable and pending words were zero. The four differences
+from the generic reset table in RM 2.07 §§6.3.1–2 are PA13–15 and PB4.
+The [debug chapter on page 518](https://www.arterychip.com/download/RM/RM_AT32F403A_407_V2.07_EN.pdf#page=518)
+describes their internal pulls. The observed mode fields show pulled
+inputs, without establishing the polarity of each pull by measurement.
+
+With the observed configuration, masked input levels and post-switch
+readback, ARM replay reproduced the second stop. The revised fixture
+requires the exact four words, including the debug pins. It never
+writes GPIO or changes the debug mux. The emulator independently derives
+the expected configuration from pin numbers. Both builds reject the old
+all-floating assumption and injected output modes. PB3 and PB4 remain
+unsuitable for interpreting drive behavior in this setup.
+
+The updated reset images add 20 bytes each over the original builds.
+Stack observations remain 80 and 64 bytes respectively. The earlier
+table records the superseded builds. Only the -Os image is pinned for
+the Windows adapter.
+
+| Build | Bytes | SHA-256 |
+| --- | ---: | --- |
+| -Os | 1,748 | `2f3e18c0f608e9582d808756c847e27f76437d7c6967b0ea3152d04f2084cc59` |
+| -O2 | 1,912 | `e28b7a51b1dd7f153c38266854a6b85199ae76144fa2c9bd09e3e10cff10e8b3` |
+
+The two unsuccessful attempts each ended with an independent recovery
+and five matching full-bank comparisons. No captured records were
+released from either attempt. Neither was automatically replayed.
+
+The controller-only package used a detached checkout of
+[843fcf7](https://github.com/Jaegermeiste/mountweazle-firmware/commit/843fcf7b08b82abee27111a24c25755c6c3d559e)
+with the reviewed local corrections. It retained the M1 maintenance
+limits and used the private sampler adapter. The bench had external
+power and direct four-wire debug access. GW USB, drives and ribbon
+remained disconnected. The final local suite passed 45 sampler tests
+and 88 related controller, SRAM, maintenance and recovery tests.
+
+### Corrected controller-only result
+
+The final -Os run passed. Both fresh preflights (48.17 and 48.16 s)
+matched the reconstructed 256 KiB bank 919. Reset history remained
+0x1C000000. The supervisor verified all three placement regions and
+the surrounding SRAM. The host observed the breakpoint in 63.98 ms
+against a 250 ms limit including HID transport. A fresh session
+reconfirmed the halt, image and report. Three more 919 comparisons
+preceded the recovery reset and two surrounded stock resume. All ten
+full comparisons across preflight, launch and recovery passed. Neither
+firmware nor data flash was written.
+
+After stock verification, independent decoding of the 2,048 private
+record bytes found 256 timestamped samples from 20 to 5,120 µs, with
+255 successive differences of 20 µs. All masked A and B readings were
+0x001A and 0x06D8. The select, motor, STEP and WRITE GATE lines were
+inactive at the sample points. This is one warm run with the 216 MHz
+clock configuration. Timestamps use the processor cycle counter and
+integer microseconds. They cannot establish sub-microsecond jitter,
+absolute clock accuracy or signal levels between samples. No connected
+drive, spindle, head motion, write protection or media behavior was
+qualified. Keep physical drive trials separate.
