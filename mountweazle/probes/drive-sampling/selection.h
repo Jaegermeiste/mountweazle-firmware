@@ -23,6 +23,59 @@ enum {
     release_b = 192,
 };
 
+// Simulation-only single-shot backstop. Never service it after entry.
+// Reset timing and the low-speed clock handshake need silicon evidence.
+#define WATCH_CMD    REG(0x40003000)
+#define WATCH_DIV    REG(0x40003004)
+#define WATCH_RELOAD REG(0x40003008)
+#define WATCH_STATUS REG(0x4000300c)
+#define WATCH_DEBUG  REG(0xe0042004)
+#define RESET_STATUS REG(0x40021024)
+
+enum {
+    pause_watchdog = 1u << 8,
+    lick_running   =     3,
+    reset_reload   =  4095,
+    select_reload  =   511,
+    watch_polls    = 65536,
+};
+
+static int watchdog_ready(void)
+{
+    return !(WATCH_DEBUG & pause_watchdog) && !WATCH_STATUS && !WATCH_DIV
+        && WATCH_RELOAD == select_reload
+        && (RESET_STATUS & lick_running) == lick_running;
+}
+
+static int arm_selection_watchdog(uint32_t history)
+{
+    if ((WATCH_DEBUG & pause_watchdog) || WATCH_STATUS || WATCH_DIV
+        || WATCH_RELOAD != reset_reload || RESET_STATUS != history)
+        return 0;
+
+    WATCH_CMD = 0xcccc; // Start with the reset divider and reload.
+    for (unsigned int poll = 0; poll < watch_polls; poll++) {
+        if (RESET_STATUS == (history | lick_running))
+            break;
+    }
+    if (RESET_STATUS != (history | lick_running) || WATCH_STATUS)
+        return 0;
+
+    WATCH_CMD    = 0x5555;
+    WATCH_RELOAD = select_reload;
+    for (unsigned int poll = 0; poll < watch_polls && WATCH_STATUS; poll++)
+        __asm__ volatile("nop");
+    if (!watchdog_ready()) {
+        WATCH_CMD = 0;
+        return 0;
+    }
+
+    WATCH_CMD = 0xaaaa; // One reload before enabling either output.
+    WATCH_CMD = 0;      // Close configuration access.
+    __asm__ volatile("dsb" ::: "memory");
+    return watchdog_ready() && RESET_STATUS == (history | lick_running);
+}
+
 int selection_clock_ready(void);
 
 static int select_levels(uint32_t index, uint32_t port_a, uint32_t port_b)
@@ -37,7 +90,8 @@ static int select_levels(uint32_t index, uint32_t port_a, uint32_t port_b)
 
 static int select_modes(void)
 {
-    return MODE_A == output_a && MODE_B == output_b && selection_clock_ready();
+    return MODE_A == output_a && MODE_B == output_b && selection_clock_ready()
+        && watchdog_ready();
 }
 
 static void deselect(void)
@@ -51,7 +105,7 @@ static int configure_selects(void)
 {
     // Preload both latches high before changing either pin to output.
     deselect();
-    if (!clock_ok() || !select_levels(0, PORT_A & idle_a, PORT_B))
+    if (!clock_ok() || !watchdog_ready() || !select_levels(0, PORT_A & idle_a, PORT_B))
         return 0;
     MODE_A = output_a;
     if (MODE_A != output_a || MODE_B != floating)
@@ -85,4 +139,28 @@ static void advance_selects(uint32_t next)
         SET_B = select_b << 16;
     else if (next == release_b)
         SET_B = select_b;
+}
+
+_Static_assert(interrupted == 10, "shutdown status encoding");
+
+// Entered only by exception. Do not trust the interrupted stack, return
+// address, counter or mailbox. Use only the two atomic set bits. Re-entry
+// (for example NMI during HardFault) repeats the same inactive requests.
+// If execution or the GPIO bus stops, software cannot guarantee release.
+__attribute__((naked, noreturn)) static void shutdown_selects(void)
+{
+    __asm__ volatile(
+        "movw r0, #0x0810\n"
+        "movt r0, #0x4001\n"   // GPIOA SCR
+        "movs r1, #16\n"
+        "str r1, [r0]\n"        // PA4
+        "mov.w r1, #512\n"
+        "str.w r1, [r0, #1024]\n" // GPIOB SCR, PB9
+        "dsb\n"
+        "movw r0, #0x6000\n"
+        "movt r0, #0x2002\n"   // report.state
+        "movs r1, #10\n"       // interrupted
+        "str r1, [r0]\n"
+        "dsb\n"
+        "1: b 1b\n");
 }

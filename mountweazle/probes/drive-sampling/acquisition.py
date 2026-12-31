@@ -35,7 +35,8 @@ def build(folder, optimization, *, reset_replay=False, select_replay=False):
     listing = subprocess.check_output(["arm-none-eabi-nm", elf], text=True)
     addresses = {name: int(addr, 16) for addr, _, name in
                  (line.split() for line in listing.splitlines())}
-    if (addresses["vectors"], addresses["capture"], addresses["stop"]) != (BASE, entry, stop):
+    handler = "shutdown_selects" if select_replay else "stop"
+    if (addresses["vectors"], addresses["capture"], addresses[handler]) != (BASE, entry, stop):
         raise ValueError("vector targets")
     print(optimization, len(image), "bytes", sha256(image).hexdigest())
     return image

@@ -38,6 +38,7 @@ enum result {
     torn,
     active,
     restore_failed,
+    interrupted,
     complete    = 0x4d325631
 };
 
@@ -188,7 +189,13 @@ __attribute__((noreturn)) void capture(void)
     if (guarded()) {
 #ifdef MW_RESET_REPLAY
         uint32_t history = REG(0x40021024);
+#ifdef MW_SELECT_REPLAY
+        result  =  start_sampler_clock(history) && arm_selection_watchdog(history)
+            ? measure() : clock_fault;
+        history |= lick_running;
+#else
         result = start_sampler_clock(history) ? measure() : clock_fault;
+#endif
         if (result == complete && (!clock_ok() || REG(0x40021024) != history || DEBUG_CTL))
             result = clock_fault;
 #else
@@ -203,9 +210,15 @@ __attribute__((noreturn)) void capture(void)
     stop();
 }
 
+#ifdef MW_SELECT_REPLAY
+#define FAULT_HANDLER shutdown_selects
+#else
+#define FAULT_HANDLER stop
+#endif
+
 __attribute__((section(".vectors"), used))
 const uintptr_t vectors[128] = {
     [0] = 0x20028000,
     [1] = (uintptr_t)capture,
-    [2 ... 127] = (uintptr_t)stop,
+    [2 ... 127] = (uintptr_t)FAULT_HANDLER,
 };

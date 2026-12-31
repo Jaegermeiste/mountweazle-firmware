@@ -2164,3 +2164,10 @@ for #30–32 produced 63 settled samples per connector with an idle
 interval between selections. Both builds rejected all 24 fault cases
 and the physical loader refused both images. Asynchronous shutdown
 and electrical review remain open before any active bench trial.
+
+The [interrupted selection replay](engineering/M2_SIMULATION.md#interrupted-selection-and-electrical-inhibition)
+for #30–32 now exercises terminal NMI and HardFault cleanup plus a
+simulated watchdog reset for a stopped core. WRITE ENABLE disconnects
+the write-gate sink only. A paused watchdog can leave selection active.
+The active fixture remains excluded from the physical loader pending
+independent connector measurements and recovery qualification.

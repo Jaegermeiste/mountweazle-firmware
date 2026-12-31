@@ -1324,3 +1324,134 @@ Before any output trial, review the circuit and qualify shutdown if an
 exception or halt interrupts selection. This replay assumes synchronous
 GPIO feedback and cannot establish physical propagation delays, electrical
 inhibition or mechanical timing. Keep this variant out of the live loader.
+
+## Interrupted selection and electrical inhibition
+
+Starting at 2974768 on the M2 simulation branch. Retain ADR-002/009/017,
+EXP-09/11, the isolated 16 KiB image, 256-byte observed stack limit,
+fixed V4.1 profile and passive-only physical adapter. Refer to the
+pinned V4.1 GW_V41_231112 sheet 1 and BOM, AT32F403A RM 2.06 §6.3,
+and Arm DUI 0553B §2.3 (exception entry). No live output permission.
+
+| Issue | Offline acceptance | Still needs hardware |
+| --- | --- | --- |
+| #30 T-DRV-06 | Interrupt both selections and the intervening idle interval. No subsequent selection or accepted record set. | Independently observe both connector lines. |
+| #31 T-CFG-04 | Preserve the sole reviewed pin mapping and idle-only loader. | Identify the fitted buffers and cable termination. |
+| #32 T-HW-02, T-REL-01 | Bound vector cleanup without stack use. Model a stopped core separately. Trace the independent write inhibit. | Demonstrate fail-safe release without relying on CPU execution. |
+
+### Exception entry and interrupted capture
+
+The earlier vector stopped at a breakpoint and could leave PA4 or PB9
+low. Only the selection replay now routes exceptions to a terminal Thumb
+handler. Ordinary completion still uses the breakpoint. The handler sets
+the two output latches high with GPIOA and GPIOB SCR writes (§6.3.5),
+issues a data synchronization barrier, marks the report interrupted
+(state 10), issues a second barrier and branches to itself. The host must
+discard the report. The marker says nothing about connector voltage.
+
+Both disassemblies show the PA4 store at instruction 4, PB9 at 6 and
+the first barrier at 7. There are no data loads, stack accesses, calls,
+exception returns or peripheral retries. Instruction counts start at
+the first handler instruction. They exclude exception entry and cannot
+bound bus stalls, external propagation or elapsed time on silicon.
+
+Run `test_selection.py` with the same emulator as the reset-clock tests.
+It interrupts the actual compiled loop at the count stores and dispatches
+through the image's vector table. Cases **per optimization level** follow.
+
+| Injection | Cases | Observed result |
+| --- | ---: | --- |
+| NMI or HardFault at counts 31/32, 95/96, 127/128 and 191/192 | 16 | Both latches released, report rejected, no further selection. |
+| NMI after each of the first 12 HardFault instructions on either selected connector | 24 | Repeating the shutdown sequence was safe even between the two stores. |
+| CPU stopped on either selection | 2 | Active until modeled watchdog reset. No report accepted. |
+| Selected port ignores the release store | 2 | Active despite the marker until modeled reset. No report accepted. |
+
+The model reserves an aligned 32-byte basic frame per entry and sets
+IPSR and EXC_RETURN. It assumes successful entry, without FP stacking,
+and omits frame contents because the routine never reads or unstacks
+them. The observed ordinary peaks were 80 bytes (-Os) and 64 bytes (-O2). The modeled
+bounds are 112 bytes for one frame and 144 bytes for two, leaving at
+least 112 bytes of the 256-byte test budget. Overflows, corrupt vectors,
+failed stacking and a stopped bus remain outside this result.
+
+| Thumb build | Previous bytes | Current bytes | Remaining of 16 KiB |
+| --- | ---: | ---: | ---: |
+| -Os | 2,332 | 2,620 | 13,764 |
+| -O2 | 2,476 | 2,796 | 13,588 |
+
+The select fixture now owns the independent watchdog. No extra mailbox,
+static data, heap, general-purpose timers, DMA, USB resources or flash
+storage. The actual loader rejected both images. Its 1,748-byte idle
+image retained SHA-256
+`2f3e18c0f608e9582d808756c847e27f76437d7c6967b0ea3152d04f2084cc59`.
+
+### V4.1 electrical inhibition review
+
+Trace from U2 to J1 on the pinned GW_V41_231112 schematic (sheet 1,
+2023-03-24) and BOM. Pin numbers are at the controller, ahead of any
+cable twist. The symbols and BOM specify 74LS07 for U3/U4, although
+the decoupling caption says 74HC07. Verify fitted parts before relying
+on a particular electrical limit. The [TI LS07 description](https://www.ti.com/product/SN74LS07)
+identifies non-inverting open-collector outputs. The board's 10 kΩ
+pull-ups R11–R22 bias the **inputs** of the buffers. Releasing a sink
+does not establish the voltage on the cable side.
+
+| Control | Path | Effect of open WRITE ENABLE |
+| --- | --- | --- |
+| Select 0 / 1 | PA4 via U3 13→12 to J1-14, PB9 via U3 11→10 to J1-12 | Neither select is interrupted. |
+| Motor 0 / 1 | PA3 via U3 to J1-10, PA1 via U4 to J1-16 | Both paths remain connected. |
+| STEP / write data | PB6 via U4 to J1-20, PA2 via U4 to J1-22 | Both paths remain connected. |
+| Write gate | PB7 via U4 13→12 to WGO (J2-6), jumper to WGI (J2-4), then J1-24 | Breaks the controller's sink path. No board pull-up is shown on WGI. |
+| Write protect | J1-28 via WPROT to PB3 with R8 pull-up | A separate input. No hardware interlock between PB3 and the select lines. |
+
+**Decision for #32.** Keep WRITE ENABLE open, the drive cable absent and
+active images excluded. Reading GPIO observes the controller side only.
+An open gate link cannot protect against a grounded cable, guarantee
+drive-side termination or release a select. With power removed, an
+independent continuity check of the open link and connector routing is
+needed before relying on the assembly. Later verify idle levels and
+release at J1 with suitable termination and independent instrumentation
+before connecting mechanisms. Physical write protection and the separate
+sacrificial-media gate still apply.
+
+### Independent watchdog in the selection model
+
+| Watchdog follow-up | Offline acceptance | Still needs hardware |
+| --- | --- | --- |
+| #30/#32 T-DRV-06, T-REL-01 | Require an independent unpaused watchdog before output. Exercise expiry with no more CPU instructions on either select. Reject prior watchdog reset. | Verify the clock handshake, expiry, GPIO levels and subsequent boot independently. |
+
+Only the simulated selection image arms WDT. See AT32F403A RM 2.06
+§§4.2.1, 6.3, 16 and DEBUG WDT_PAUSE (p. 522), DS 2.04 table 30, and
+the pinned BSP 2.2.3 WDT command definitions. The fixture requires
+reset settings, WDT_PAUSE clear and no prior WDT reset. It starts the
+watchdog, requires both LICK enable and ready, sets reload to 511 with
+the reset divider of four, waits for synchronization and confirms the
+value. Both waits have finite poll limits. It reloads once and closes
+configuration access before enabling outputs. No later path feeds it,
+including the normal breakpoint. The simulated watchdog remains armed
+on success. That changes the recovery contract relative to the passive
+sampler and rules out using its live recovery procedure here.
+
+At 30–60 kHz, 2,048 LICK pulses represent about 34.1–68.3 ms from
+reload. The data sheet calls this frequency range characterized.
+The nominal 5.12 ms capture fits that arithmetic. The emulator steps
+oscillator pulses explicitly, independently of DWT. It checks only
+the modeled GPIO reset and history effects. It cannot prove the reload
+command reached silicon, establish the clock handshake on the board,
+account for worst-case startup stalls or measure time to connector
+release. No stock code runs in this simulation.
+
+Both builds rejected eight startup faults, including a paused watchdog,
+stale divider or reload, pending synchronization, prior watchdog reset,
+missing clock, stuck update and inconsistent readback. While executing,
+the model aborted on a new pause setting or loss of clock readiness on
+either connector. After a halt or dropped release, both port mode words
+returned to inputs at pulse 2,048. A fresh simulated launch rejected the
+resulting reset history. A stopped CPU with WDT_PAUSE subsequently set
+still held the selection after 4,096 pulses. A stopped watchdog clock
+or an external short can also defeat this backstop.
+
+**Physical gate remains closed.** Check the uninterrupted watchdog path,
+debugger behavior, GPIO release and any subsequent stock reassertion
+before relying on a reset. This is a separate recovery design and
+requires its own controller-only qualification before attaching drives.
