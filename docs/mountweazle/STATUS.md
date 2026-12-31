@@ -470,7 +470,11 @@ commit. Both subsequent writes passed. Two cold reads matched the
 entire 919 bank, including the 63 new events and synthetic crash text.
 The first 916 attempt and 920 stopped at the same unexpected reset
 cause change before launch. Stock resumed after independent recovery.
-Cold firmware archive retrieval and host reset handling remain open.
+The [host checks](engineering/M1_BENCH_READINESS.md#cold-reset-boundary-and-physical-host-checks)
+now reject slow probes before halt, record reset stages and delay
+the first completion poll by 100 ms within its existing deadline.
+The physical cause of the flag change and cold firmware archive
+retrieval remain open.
 
 For continuity, distribute the remaining 23 percentage points at that
 baseline evenly across its 24 subtasks. With 5 left, 100 − 23 × 5 / 24

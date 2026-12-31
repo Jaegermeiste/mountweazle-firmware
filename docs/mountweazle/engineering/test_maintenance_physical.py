@@ -51,13 +51,46 @@ class PhysicalTests(unittest.TestCase):
         root = TemporaryDirectory()
         self.addCleanup(root.cleanup)
         self.root = Path(root.name)
-        for mock in (patch.object(t, "sleep"), patch.object(bank, "DIGEST", sha256(IMAGE).hexdigest())):
+        for mock in (patch.object(t, "sleep"), patch.object(shadow, "sleep"),
+                     patch.object(bank, "DIGEST", sha256(IMAGE).hexdigest())):
             mock.start()
             self.addCleanup(mock.stop)
 
     def launch(self, probe, approve=lambda proposal: proposal):
         return bank.PhysicalSession(probe.exchange).run(
             BASELINE, IMAGE, probe.prior, probe.step, approve, self.root / probe.fault)
+
+    def test_first_poll_and_deadline(self):
+        session = bank.PhysicalSession(None)
+        now = 0
+        polls = []
+
+        def wait(delay):
+            nonlocal now
+            now += delay
+
+        def read(address):
+            polls.append((address, round(now, 3)))
+            if address == t.RESET_HISTORY:
+                return bank.PIN_POWER | shadow.SOFTWARE
+            return t.ENABLE if len(polls) == 1 else t.RESET | shadow.HALTED
+
+        with (patch.object(shadow, "monotonic", lambda: now), patch.object(session, "_caught"),
+              patch.object(shadow, "sleep", wait), patch.object(session, "_read", read)):
+            session._completion(bank.PIN_POWER)
+        self.assertEqual(polls, [(t.DHCSR, 0.1), (t.DHCSR, 0.11), (t.RESET_HISTORY, 0.11)])
+
+        with (patch.object(shadow, "monotonic", side_effect=[0, 3]),
+              patch.object(session, "_read") as late, self.assertRaisesRegex(t.RecoveryError, "missing")):
+            session._completion(bank.PIN_POWER)
+        late.assert_not_called()
+
+    def test_failed_first_poll_is_not_retried(self):
+        session = bank.PhysicalSession(None)
+        with (patch.object(session, "_read", side_effect=TimeoutError) as read,
+              self.assertRaises(TimeoutError)):
+            session._completion(bank.PIN_POWER)
+        read.assert_called_once_with(t.DHCSR)
 
     def test_all_commands(self):
         before = STOCK
@@ -116,7 +149,8 @@ class PhysicalTests(unittest.TestCase):
         receipt = self.launch(probe)
         folder = self.root / "saved"
         self.assertEqual(bank.verify_evidence(folder, BASELINE, (), STEPS[0]), receipt)
-        for name in ("initial.bin", "pre-reset.bin", "reset.json", "proposal.json", "release-intent.json", "after-B.bin",
+        for name in ("running.bin", "catch-armed.bin", "pin-released.bin",
+                     "initial.bin", "pre-reset.bin", "reset.json", "proposal.json", "release-intent.json", "after-B.bin",
                      "before-A.bin", "completion.bin", "stop.json"):
             with self.subTest(name=name):
                 path = folder / name
@@ -125,6 +159,15 @@ class PhysicalTests(unittest.TestCase):
                 with self.assertRaises((ValueError, t.RecoveryError)):
                     bank.verify_evidence(folder, BASELINE, (), STEPS[0])
                 path.write_bytes(saved)
+
+    def test_legacy_evidence_only_for_offline_review(self):
+        folder = self.root / "legacy"
+        receipt = self.launch(BankProbe("legacy"))
+        for name in ("running.bin", "catch-armed.bin", "pin-released.bin"):
+            (folder / name).unlink()
+        self.assertEqual(bank.verify_evidence(folder, BASELINE, (), STEPS[0]), receipt)
+        with self.assertRaises(FileNotFoundError):
+            bank.verify_evidence(folder, BASELINE, (), STEPS[0], require_samples=True)
 
     def test_refuse_timing_boundary_and_lost_evidence(self):
         prediction = bank.Prediction.derive(BASELINE, (), STEPS[0])
@@ -162,7 +205,8 @@ class PhysicalTests(unittest.TestCase):
                 self.launch(probe)
 
     def test_evidence_failure_before_release(self):
-        for name in ("pre-reset.bin", "reset.json", "release-intent.json"):
+        for name in ("running.bin", "pre-reset.bin", "catch-armed.bin", "pin-released.bin",
+                     "reset.json", "release-intent.json"):
             probe = BankProbe(name)
             original = bank.preserve
 
@@ -175,7 +219,7 @@ class PhysicalTests(unittest.TestCase):
                     t, "preserve", side_effect=save), self.assertRaises(OSError):
                 self.launch(probe)
             self.assertEqual((probe.pulses, probe.starts, probe.resumes),
-                             (int(name != "pre-reset.bin"), 0, 0))
+                             (int(name.endswith(".json")), 0, 0))
 
     def test_prior_watchdog_and_inconsistent_reset(self):
         for fault in ("prior", "lost-history"):
@@ -186,7 +230,8 @@ class PhysicalTests(unittest.TestCase):
             with self.assertRaisesRegex(t.RecoveryError, "reset history"):
                 self.launch(probe)
             folder = self.root / fault
-            self.assertEqual((folder / "pre-reset.bin").read_bytes(), t.WORD.pack(history))
+            self.assertEqual((folder / "running.bin").read_bytes(), t.WORD.pack(history))
+            self.assertEqual((folder / "pre-reset.bin").exists(), fault != "prior")
             self.assertEqual((probe.pulses, probe.starts), (int(fault != "prior"), 0))
             if fault != "prior":
                 self.assertEqual(json.loads((folder / "reset.json").read_bytes())["before"], history)

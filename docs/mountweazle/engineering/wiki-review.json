@@ -1,9 +1,9 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-30 · #52 #69 Reviewed the private 916–920 durability results, interrupted sessions and recovery evidence. No supported settings, user recovery steps or guide changes.",
+  "review": "2026-12-31 · #52 #69 Reviewed the private physical host checks, reset evidence and completion wait. No supported settings, user recovery steps or guide changes.",
   "reviewed": {
     "artwork": "bda08df1d435747f2b2635a0729b49d41055b45b0c28782e94e590afa62bd848",
-    "engineering": "2e782d57b7941c31c9ee15312ab4a678ae6e3df31bc3bcb303417fdd32d85a68",
+    "engineering": "bb50aba009a9d480a606e665bd1e2da08005ecacb65ebc171182289079f3f8b1",
     "firmware": "00027d81ba7e5e999d5ed32f9324091c158b89c2d78c352b17cf6d651b8edc0d",
     "project and support": "8e24b53c2d5697062bad4a3f904adc2f568e03baed5efad50798df6e45d7c149",
     "tools and delivery": "d9b215f21779d1a4a34b788ae1432802d9f53241dc290a483b4b503e9e9e8e45",

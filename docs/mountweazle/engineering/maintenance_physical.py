@@ -118,6 +118,7 @@ def verify_report(raw, prediction, step):
 
 class PhysicalSession(StoppedSession):
     entry = ENTRY
+    initial_poll_delay = 0.100
 
     def _capture(self, baseline, history):
         self._caught()
@@ -135,26 +136,35 @@ class PhysicalSession(StoppedSession):
         self.entry = binding(step.operation)[1]
         folder.mkdir(mode=0o700)
         started = monotonic()
-        self._begin(baseline, prediction.before, False, False)
+        self._preflight(baseline, prediction.before, False, False)
         elapsed = monotonic() - started
         require(self.initial_status & (t.STATE & ~t.RESET) == 0, "not running at initial contact")
         preserve(folder, "initial.bin", t.WORD.pack(self.initial_status))
-        self.stage = "physical reset"
         history = self._read(t.RESET_HISTORY)
-        preserve(folder, "pre-reset.bin", t.WORD.pack(history))
-        require((history | t.PIN_RESET) & t.CAUSES in (PIN_POWER, PIN_POWER | SOFTWARE),
-                "unsafe prior reset history")
-        if step.operation in qualification.COMMANDS:
-            try:
-                require(verification_fits(elapsed), "probe too slow for verification reserve")
-                check_history(step, (history | t.PIN_RESET) & t.CAUSES)
-            except t.RecoveryError:
-                # The verified stock target is still running. Release debug
-                # power only on this local refusal, never after a wire fault.
-                self._finish()
-                self.stage = "stopped before reset"
-                raise
-        self._pulse(baseline, history=history, evidence=folder)
+        preserve(folder, "running.bin", t.WORD.pack(history))
+        try:
+            flags = (history | t.PIN_RESET) & t.CAUSES
+            require(flags in (PIN_POWER, PIN_POWER | SOFTWARE), "unsafe prior reset history")
+            require(verification_fits(elapsed), "probe too slow for verification reserve")
+            check_history(step, flags)
+        except t.RecoveryError:
+            # The verified stock target is still running. Release debug
+            # power only on this local refusal, never after a wire fault.
+            self._finish()
+            self.stage = "stopped before reset"
+            raise
+
+        def checkpoint(name):
+            # Save each sample before refusing a changed history. Never
+            # issue a bus read while the reset line is asserted.
+            sample = self._read(t.RESET_HISTORY)
+            preserve(folder, name + ".bin", t.WORD.pack(sample))
+            require(sample == history, "changed reset history at " + name)
+
+        self._halt()
+        self.stage = "physical reset"
+        checkpoint("pre-reset")
+        self._pulse(baseline, history=history, evidence=folder, checkpoint=checkpoint)
         observation = self.observations[-1]
         history = observation.after
         require(observation.consistent() and history & t.CAUSES in (PIN_POWER, PIN_POWER | SOFTWARE),
@@ -214,13 +224,14 @@ class PhysicalSession(StoppedSession):
         require(self._read(t.TASK) == 0 and self._read_bytes(t.STORE, size) == after[-size:],
                 "unspent grant or changed scratch")
         require(all(self._read_bytes(start, len(data)) == data for start, data in saved), "changed guard")
-        require(verify_evidence(folder, baseline, prior, step) == proposal, "evidence mismatch")
+        require(verify_evidence(folder, baseline, prior, step, require_samples=True) == proposal,
+                "evidence mismatch")
         self._resume_stock(baseline, prediction.after)
         self._finish()
         return proposal
 
 
-def verify_evidence(folder, baseline, prior, step):
+def verify_evidence(folder, baseline, prior, step, *, require_samples=False):
     """Check preserved pairs against independent inputs, without a probe.
 
     A valid record establishes the observed transition, not stock resumption.
@@ -241,6 +252,11 @@ def verify_evidence(folder, baseline, prior, step):
             and reset.stage == "physical reset" and reset.consistent()
             and reset.after & t.CAUSES in (PIN_POWER, PIN_POWER | SOFTWARE),
             "invalid reset observation")
+    # Earlier captures predate all three additional samples.
+    samples = ("running.bin", "catch-armed.bin", "pin-released.bin")
+    if require_samples or any((folder / name).exists() for name in samples):
+        for name in samples:
+            require(load(name, t.WORD.size) == t.WORD.pack(reset.before), "changed pre-pulse evidence")
     check_history(step, (reset.before | t.PIN_RESET) & t.CAUSES)
     check_history(step, reset.after & t.CAUSES)
     receipt = Review(baseline.uid, reset.after, step, t.FLASH + prediction.start, binding(step.operation)[0],

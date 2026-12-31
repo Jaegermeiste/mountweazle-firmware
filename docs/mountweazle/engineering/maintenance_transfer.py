@@ -292,7 +292,7 @@ class Session:
             require(data == expected, "halted recovery baseline")
         return history
 
-    def _pulse(self, baseline, *, history=None, evidence=None):
+    def _pulse(self, baseline, *, history=None, evidence=None, checkpoint=None):
         def level(high):
             want = NRST if high else 0
             result = self._cmd(16, bytes((want, NRST)) + WORD.pack(10000))
@@ -304,7 +304,11 @@ class Session:
         require(history is None or history == before, "changed pre-reset history")
         self._debug(DEMCR, CATCH)
         require(self._read(DEMCR) == CATCH, "catch unavailable")
+        if checkpoint is not None:
+            checkpoint("catch-armed")
         level(True)
+        if checkpoint is not None:
+            checkpoint("pin-released")
         try:
             level(False)
             sleep(0.05)
@@ -369,6 +373,10 @@ class Session:
         self._stock(baseline, expected)
 
     def _begin(self, baseline, expected, recovering, after_reset, evidence=None):
+        self._preflight(baseline, expected, recovering, after_reset, evidence)
+        self._halt()
+
+    def _preflight(self, baseline, expected, recovering, after_reset, evidence=None):
         require(self.stage == "new", "session consumed")
         self.stage = "connect"
         self._connect(recovering, after_reset)
@@ -390,6 +398,9 @@ class Session:
                     "unrecognized recovery state")
             require(self._read_bytes(FLASH, FLASH_BYTES) == expected, "recovery baseline")
         self._identity(baseline)
+
+    def _halt(self):
+        require(self.stage == "preflight", "missing preflight")
         self.stage = "halt"
         self._debug(DHCSR, DEBUG_KEY | ENABLE | STOP)
         for _ in range(60):

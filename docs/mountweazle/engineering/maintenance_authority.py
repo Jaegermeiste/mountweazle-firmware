@@ -71,6 +71,8 @@ def prepare(baseline, image, prior, step):
 class StoppedSession(t.Session):
     """Shared reset-catch checks. Each concrete launcher pins its own PC."""
 
+    initial_poll_delay = 0.0
+
     def _halted(self):
         require(self._read(t.DHCSR) & t.STATE == HALTED and self._read(t.DEMCR) == t.CATCH,
                 "lost reset stop")
@@ -107,6 +109,10 @@ class StoppedSession(t.Session):
         # A denial breakpoint, running timeout or watchdog must never be
         # mistaken for the verified software reset. No second release.
         limit = monotonic() + 3
+        # Allow the physical controller to reset before the first SWD
+        # transaction. This consumes part of the existing timeout.
+        if self.initial_poll_delay:
+            sleep(self.initial_poll_delay)
         while monotonic() < limit:
             self.completion_status = self._read(t.DHCSR)
             status = self.completion_status & t.STATE

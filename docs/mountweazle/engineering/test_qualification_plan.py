@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Offline negative controls for the closed 915 continuation."""
 from dataclasses import replace
+import json
 import struct
 import unittest
 from pathlib import Path
@@ -56,19 +57,67 @@ class Qualification(unittest.TestCase):
             with self.assertRaises(transfer.RecoveryError):
                 bank.verify_report(raw[:-1], None, step)
 
-    def test_slow_preflight_disconnects_without_reset(self):
+    def test_slow_preflight_disconnects_before_halt(self):
         self.assertTrue(bank.verification_fits(49.1))
         self.assertFalse(bank.verification_fits(80))
         probe = Probe()
         probe.flash[:] = transfer.committed_image(BASELINE, PRIOR)
         session = bank.PhysicalSession(probe.exchange)
         with (TemporaryDirectory() as root, patch.object(bank, "validate"),
+              patch.object(probe, "_debug", wraps=probe._debug) as debug,
               patch.object(transfer, "sleep"), patch.object(bank, "monotonic", side_effect=[0, 80])):
             with self.assertRaisesRegex(transfer.RecoveryError, "too slow"):
                 session.run(BASELINE, bytes(transfer.IMAGE_BYTES), PRIOR, PLAN[0],
                             lambda _: self.fail("unexpected review"), Path(root) / "reads")
         self.assertEqual(session.stage, "stopped before reset")
-        self.assertFalse(probe.pulses or probe.resumes or probe.written)
+        debug.assert_not_called()
+        self.assertEqual(probe.regs[transfer.DHCSR] & transfer.STATE, 0)
+        self.assertEqual(probe.regs[transfer.DEMCR], 0)
+        self.assertFalse(probe.power or probe.pulses or probe.resumes or probe.written)
+
+    def test_cold_observer_refuses_new_software_flag(self):
+        # Reproduce the 920 stop and move the same fault to each earlier
+        # boundary. A warm start must be rejected before the initial halt.
+        class ColdProbe(Probe):
+            def _debug(self, address, value):
+                super()._debug(address, value)
+                if (address, self.fault) in ((transfer.DHCSR, "pre-reset"), (transfer.DEMCR, "catch-armed")):
+                    self.regs[transfer.RESET_HISTORY] |= SOFTWARE
+
+            def _pin(self, data):
+                result = super()._pin(data)
+                if self.pin and self.fault == ("reset" if self.pulses else "pin-released"):
+                    self.regs[transfer.RESET_HISTORY] |= SOFTWARE
+                return result
+
+        prior = PRIOR + PLAN[1:-1]
+        before = transfer.committed_image(BASELINE, prior)
+        for phase in ("running", "pre-reset", "catch-armed", "pin-released", "reset"):
+            probe = ColdProbe(phase)
+            probe.flash[:] = before
+            probe.regs[transfer.RESET_HISTORY] = PIN_POWER | (SOFTWARE if phase == "running" else 0)
+            session = bank.PhysicalSession(probe.exchange)
+            with (self.subTest(phase=phase), TemporaryDirectory() as root,
+                  patch.object(bank, "validate"), patch.object(transfer, "sleep")):
+                folder = Path(root) / "reads"
+                reason = "cold observation required" if phase == "running" else "reset history"
+                with self.assertRaisesRegex(transfer.RecoveryError, reason):
+                    session.run(BASELINE, bytes(transfer.IMAGE_BYTES), prior, PLAN[-1],
+                                lambda _: self.fail("unexpected review"), folder)
+                if phase == "reset":
+                    record = json.loads((folder / "reset.json").read_bytes())
+                    self.assertEqual(record["caught"], 0x02030003)
+                    self.assertEqual(record["before"], PIN_POWER)
+                    sample = record["after"]
+                else:
+                    sample, = transfer.WORD.unpack((folder / (phase + ".bin")).read_bytes())
+                self.assertEqual(sample, PIN_POWER | SOFTWARE)
+                self.assertEqual((probe.pulses, probe.resumes, probe.written), (int(phase == "reset"), 0, 0))
+                self.assertFalse((folder / "proposal.json").exists())
+                self.assertEqual(probe.flash, before)
+                if phase == "running":
+                    self.assertEqual(probe.regs[transfer.DHCSR] & transfer.STATE, 0)
+                    self.assertFalse(probe.power)
 
     def test_history_boundary(self):
         for step in PLAN[1:-1]:

@@ -2454,12 +2454,67 @@ setup. They do not determine the cause or justify accepting unexpected
 flags. Investigate the boundary between the initial halt and the pin
 pulse offline before another separately approved trial.
 
-**Host review.** The slow-session refusal check in
-`maintenance_physical.py` follows `Session._begin`, which has already
-halted the CPU. The existing regression verifies no pulse, resume or
-payload transfer. It does not establish continued execution on refusal.
-Move the estimate ahead of halt and test the final CPU state before
-another launch. The refusal was not triggered on this bench run.
+### Cold reset boundary and physical host checks
+
+**2026-12-31 offline review for #67 and #68.** Four running-stock
+samples from the two cold read pairs and both post-halt samples for
+the first 916 and 920 showed 0x0C000000. Each first catch recorded
+DHCSR 0x02030003 and CRM_CTRLSTS 0x1C000000. The other seven captures
+(including all three recoveries) already had bit 28 set on entry.
+They cannot tell us whether another software reset occurred.
+
+For the V4.1 AT32F403A, the pinned RM 2.06 §§4.2.1 and 4.3.10
+distinguish NRST from SWRSTF. System reset can preserve previous
+causes. ES0002 revision 2.0.17 page 17 describes an explicit software
+reset in a workaround for the low-speed external oscillator. The v1.6
+stock sources have no matching reset-cause branch. The host arms
+vector catch and uses [DAP_SWJ_Pins](https://arm-software.github.io/CMSIS_5/develop/DAP/html/group__DAP__SWJ__Pins.html)
+to control NRST. Its pre-launch debug writes exclude AIRCR. Neither
+stopped attempt reached SRAM transfer. The captures bracket the
+change between the halted sample and reset catch. They cannot
+distinguish probe behavior, reset circuitry and silicon behavior.
+
+The physical launcher now saves CRM_CTRLSTS while running, after
+halt, after arming catch and after requesting NRST high before the
+pulse. Any changed sample stops the sequence. No memory access occurs
+with NRST held low. Keep the first DHCSR sample after release since
+reading it consumes the reset indication. Live verification requires
+all samples. Offline review still accepts complete older records
+that predate the three extra samples. The simulated 919 bank rejects
+a warm start and a new software flag at each later boundary before
+proposal or upload. No cause clear or broader acceptance is allowed.
+
+The original throughput check ran after halt. It never tripped on
+this bench run. Physical sessions now time the running stock check
+and apply the 240-second reserve before halt. A simulated 80-second
+preflight refused with debug power released, CPU running and no
+debug write, pulse or SRAM transfer. The 49.1-second estimate fits.
+The session limit remains 600 seconds.
+
+The physical completion poll now waits 100 ms once after release,
+inside the existing three-second window. The temporary host used for
+918 and 919 recorded 100.39 and 100.36 ms respectively. Both passed.
+This reduces possible overlap with reset. The cause of the lost 917
+reply remains uncertain. Subsequent running polls retain 10 ms
+spacing. An expired wait skips polling and a transport error stops
+the session without retry.
+
+Offline checks passed all 146 engineering tests and both ARM profiles.
+The rebuilt observer and batch images matched the bench bytes exactly.
+Measured emulator stack peaks stayed at 2,280 and 724 bytes respectively.
+Replaying the two recorded transitions with the observer image and
+reconstructed banks stopped before approval. Keeping 0x0C000000 in
+both controls reached review, where the model withheld approval.
+Neither control transferred a payload. These checks do not establish
+the cause of the physical change.
+
+**Next bench decision.** A warm pulse cannot discriminate a newly set
+bit 28. Reserve one fresh, separately approved cold session for reset
+characterization against 919. Check both cold reads and capture the
+extra boundaries without granting an SRAM launch or flash operation.
+Require a separately authorized recovery from any halted state.
+Do not reuse 920. A future cold firmware observation needs a fresh
+reviewed operation and an explanation for any unexpected flag.
 
 ### Proposed shared evidence run after separate approvals
 
