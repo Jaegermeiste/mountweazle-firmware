@@ -893,3 +893,70 @@ recovery qualification. The model does not operate a probe. A physical
 session needs separate reviewed image binding, live identity and stock
 checks, quiesced peripherals, bounded halt and independent recovery.
 Do not infer drive readiness from an idle capture.
+
+## Sampler binding and independent recovery
+
+Offline review of the guarded acquisition at a4e8268. Keep the M1
+maintenance image, reset guards and write permissions unchanged.
+
+| Issue | Acceptance for this review | Outside this review |
+| --- | --- | --- |
+| #30 T-DRV-05/06 | Bind the reviewed binary, nonce, entry and bounded stop to the same emulated 256-record run. Reject fault-handler stops. | Real elapsed time and electrical timing. |
+| #31 T-CFG-04 | Reject the reset-clock state, missing port clocks and active peripherals. | Choosing or operating a drive. |
+| #32 T-HW-02, T-REL-01 | Require the reconstructed 919 bank and board identity. Exercise independent low-first recovery against the packet model including refusal cases. | Physical release or recovery authorization. |
+
+### Review findings and offline evidence
+
+The M1 maintenance launcher stops at the boot vector with peripheral
+clocks off. That fails the sampler clock test. Conversely a halt in
+running stock can leave DMA, USB, timers and interrupts active. Masking
+interrupts alone cannot quiesce DMA. Neither entry is ready for physical
+use. Prefer a dedicated reset-to-sampler clock and idle transition over
+borrowing the live stock state. Qualify that transition separately,
+including pin configuration and inactive output levels throughout.
+Do not force a register match by cutting clocks to active peripherals.
+
+The [offline checks](../../../mountweazle/probes/drive-sampling/binding.py)
+use a synthetic quiet state with the stock 216 MHz configuration,
+AHB 0x14, APB1 off, only GPIO A/B enabled on APB2, SysTick stopped,
+three clear NVIC enable and pending words and inactive sampled outputs.
+These are model inputs, not measured board values. The local -Os image
+matched the independent 1,136-byte pin above. A different compiler
+output must fail that pin. CI can substitute its build digest inside
+the test only after checking the rejection. That exercises the model
+without approving another binary.
+
+Require the prepared vector, stack, masked privileged thread state and
+full upload readback before release. A fault and normal completion share
+the same breakpoint. Check thread mode, the exact breakpoint address
+and opcode, stack bounds, unchanged history, clocks and guards, then
+both copies of the report for the original nonce. The proposed 250 ms
+host stop deadline is synthetic. The emulator stops before BKPT.
+A different observed PC or a timeout requires separate diagnosis.
+Never resume stock from the interrupted sampler context.
+
+The [packet tests](../../../mountweazle/probes/drive-sampling/test_binding.py)
+reconstruct the 919 bank from a synthetic stock backup plus operations
+911–915 and 917–919. Two independent stock preflights check the UID,
+controller, protection, running tick and full contents. A separate
+session starts from a modeled halt. With either cold or warm history,
+the existing recovery code checks three full copies before driving
+RESET low first for 50 ms, then releases it once. It verifies reset
+catch, unchanged history and the bank before and after stock resume.
+The test counts requests with delays mocked. Both histories passed.
+An earlier 918 bank, altered controller or identity registers and
+corruption on each of the five comparisons stopped without retry.
+A failure after resume cannot undo that resume.
+
+Run the four additional tests from the root in the emulator environment.
+
+```sh
+PYTHONPATH=docs/mountweazle/engineering python3 -B mountweazle/probes/drive-sampling/test_binding.py -v
+```
+
+The four groups and 21 maintenance transfer tests passed locally. The
+ARM and debugger simulations are separate. No physical transport,
+deadline enforcement, target-specific clock transition or automatic
+recovery was added. A future bench review needs the retained private
+backups and UID, a fresh nonce, independent full comparisons, a verified
+halt and separate approval for recovery. No drive or ribbon is needed.

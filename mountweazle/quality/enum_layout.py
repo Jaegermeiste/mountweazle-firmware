@@ -85,6 +85,9 @@ def align_enum(node, lines):
         row = variant(child, lines[line_number(child)])
         if row:
             rows.append(row)
+        elif child.type in ("enumerator", "enum_variant") and not field(child, "value"):
+            # Implicit values occupy no column but belong to the same enum.
+            continue
         elif child.type not in ("line_comment", "block_comment", "comment", "attribute_item"):
             align_group(rows, indent, lines)
             rows = []

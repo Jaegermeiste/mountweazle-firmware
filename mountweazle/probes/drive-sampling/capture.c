@@ -38,7 +38,7 @@ enum result {
     torn,
     active,
     restore_failed,
-    complete = 0x4d325631
+    complete    = 0x4d325631
 };
 
 struct report {

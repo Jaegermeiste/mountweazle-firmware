@@ -2108,3 +2108,12 @@ passed local Thumb emulation, transfer fault tests and Rust replay. #30
 and #32 now have an offline idle acquisition path. #31 still needs trusted
 mechanism limits. No board access or physical sign-off. The next review
 covers the live loader and independent recovery before any powered trial.
+
+### M2 sampler entry and recovery review on a4e8268
+
+The [offline review](engineering/M2_SIMULATION.md#sampler-binding-and-independent-recovery)
+for #30–32 reproduced the 919 storage history on a synthetic baseline.
+The recovery model passed both reset histories. Physical launch remains
+blocked on an isolated transition from reset to the sampler clock with
+idle outputs. The maintenance reset state lacks GPIO clocks and live
+stock may still own peripherals. No hardware was operated.

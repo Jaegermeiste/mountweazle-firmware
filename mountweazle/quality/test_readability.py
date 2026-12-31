@@ -54,6 +54,13 @@ enum Key {
         expected = "enum {\n    A      =  1,\n    Longer = 12,\n    End    = Longer + 1\n};\n"
         self.assertEqual(checked(c, False), expected)
 
+    def test_implicit_values_preserve_explicit_columns(self):
+        for rust, end in ((True, "}"), (False, "};")):
+            source = "enum Result {\n    Started = 1,\n    Busy,\n    OK = 0x42,\n" + end + "\n"
+            expected = source.replace("OK =", "OK      =")
+            self.assertEqual(checked(source, rust), expected)
+            self.assertEqual(checked(expected, rust), expected)
+
     def test_comment_safety_and_boundaries(self):
         source = """// UNUSED: Outer=2,
 enum Flag {
