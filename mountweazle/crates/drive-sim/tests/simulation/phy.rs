@@ -539,3 +539,6 @@ fn unknown_track_zero_and_failed_post_block_outputs() {
         (OFF, Err(Denied::Unsafe))
     );
 }
+
+#[path = "sampling.rs"]
+mod sampling;

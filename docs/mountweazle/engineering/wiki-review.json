@@ -1,10 +1,10 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/53",
-  "review": "2026-12-31 · #53 Reviewed #30–32 with the setup and settings preview. Reversed routing, profile checks, fault handling and the C handoff use simulated drives only. No supported wiring, procedure, INI or capability changes. Keep real drive guidance open.",
+  "review": "2026-12-31 · #53 Reviewed #30–32 against hardware setup, settings and drive guidance. The offline controller trace reader neither samples a real device nor changes supported wiring or drive limits. Mechanism guidance remains open.",
   "reviewed": {
     "artwork": "d2be93cb2b58fade3e2f4898b1a6c28133147a1e5331f7692cfa7154e4651cd3",
-    "engineering": "a05eed903b8a72972edbdf8dd0761d6b035a25ddfc2fe9bd9f4c10b9a49e1b04",
-    "firmware": "124d6e31bab190471b6c09e5be8add106dc74a88adfd53bf85c67fd8238dbbcf",
+    "engineering": "0f28bddef0df0f5f8507489ae5e47d9576c49b774f22edc4d912a6d38d3a19fd",
+    "firmware": "c4f095cc38d59cd0f5bd798dac4fbf89b46e3b1849dcc9ed0888cb2bfe024d9d",
     "project and support": "fd0536298a2f0f04c38116bb62194e13a9205fc6afb7d5d0654936565e3ebc5b",
     "tools and delivery": "b94666ccc69f9076bc60bbdabd0b62befd6c852afe5e68b7e61a5b549f6efcae",
     "wiki": "ede1ba2d5fce968d2af6f83ad8d2031a91deaaeb"

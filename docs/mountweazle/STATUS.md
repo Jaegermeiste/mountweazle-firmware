@@ -2086,3 +2086,15 @@ Estimates describe engineering progress. Each hardware gate remains
 required. Prepare one controller-only session, then a single mechanism
 and finally both mechanisms. Each needs separate authorization. No UAC
 is planned. Keep profile and safety checks together in each setup.
+
+### M2 controller-only sampling on 88098ed
+
+The integrated #30–32 package passed all five hosted workflows on
+[88098ed](https://github.com/Jaegermeiste/mountweazle-firmware/commit/88098edebcb45d22ddc15cf3ce13d4427cfea527)
+with zero results across four CodeQL languages. The subsequent
+[local trace harness](engineering/M2_SIMULATION.md#controller-only-sampling-and-timing-harness)
+replays V4.1 PC-bus snapshots. #30 shared signal attribution and #32
+idle inhibition passed simulation. #31 physical ratings remain open.
+No device was connected or operated for this work. Next, review coherent
+capture, the time source and an independent idle reference before the
+controller-only bench session. Keep the drives disconnected.

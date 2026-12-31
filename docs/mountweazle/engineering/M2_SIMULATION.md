@@ -698,3 +698,98 @@ Pins three, both byte aligned. The standalone Cortex-M4 C fixture
 text and zero data/BSS. No heap, firmware image, flash layout, timer,
 IRQ, DMA or PMA allocation changed. Target stack and runtime cost remain
 unmeasured. Keep EXP-09–11 and #12 open.
+
+## Controller-only sampling and timing harness
+
+Entry is the verified [88098ed package](https://github.com/Jaegermeiste/mountweazle-firmware/commit/88098edebcb45d22ddc15cf3ce13d4427cfea527).
+Apply ADR-002/009/017 and EXP-09/11. This is a passive V4.1 PC-bus
+replay. No hardware access, output generation or write permission.
+
+| Issue | Acceptance before using a trace | Open physical evidence |
+| --- | --- | --- |
+| #30 T-SYS-02, T-DRV-04–06 | Bind TRACK0, WP and INDEX only to a settled one-hot selection. Account for dead time, sampling gaps, wrap and re-selection. | Verify board mapping and timing with independent traces. |
+| #31 T-CFG-04 | Use explicit fixture limits, reject invalid bounds and keep observations independent of profile permissions. | Derive mechanism-specific limits. |
+| #32 T-HW-02, T-REL-01 | Latch ambiguous selection, active motor, STEP or write gate as a failed controller-only run. Never report a write-capable sample. | Qualify idle levels and physical inhibition. |
+
+Use constant state and one bounded update per supplied snapshot. Require
+native and Thumb builds, timestamp and polarity regressions, both LLVM
+gates and the host ABI check. No changes to the mounted or Flux paths.
+
+### Source and timing contract
+
+**Documented in source.** Compared these files against the pinned upstream
+revision `e6396e9ca5fa8b58b8bfbb76805443cc215c339c`. All three matched.
+Use the V4.1 branch of `mcu_board_init`, the V4 PC pin map and BUS_IBMPC
+only. V4 Slim and Shugart assignments are outside this replay.
+
+| Source and section | SHA-256 |
+| --- | --- |
+| `src/mcu/at32f4/board.c` lines 17–35, 63–66 and 136–144 | `e100615267ea5b0a799cd0cf83964a62a9ac416d2f851c64d10dd9a63983ebf0` |
+| `src/mcu/at32f4/floppy.c` lines 12–33 | `2a8ca224a8b4614a08f7ed06ebce8970b21b9dc349142ee693f74791cd2cfb20` |
+| `src/floppy.c` delay defaults, selection, motor and falling INDEX interrupt at lines 49–56, 219–247, 257–281 and 661–662 | `85eb55f393c19bffe42be7e9280b1efb653b8e04c33cc6ad8e4066b6a56c74c3` |
+
+| Active-low observation | Controller pins | Interpretation |
+| --- | --- | --- |
+| Select 0 / 1 | PA4 / PB9 | Physical connector, independent of logical A/B |
+| Motor 0 / 1 | PA3 / PA1 | Either active ends the controller-only run |
+| STEP / WRITE GATE | PB6 / PB7 | Either active ends the run |
+| TRACK0 / write protect / INDEX | PB4 / PB3 / PB10 | Only for one continuously selected, settled connector |
+
+The [monitor](../../../mountweazle/crates/drive-sim/src/sampling.rs)
+accepts one coherent pair of port levels per timestamp. It discards edge
+history on deselection. A low first INDEX observation cannot start a
+pulse. Measure pulse width between observed falling and rising edges and
+period between observed falling edges. No interpolation or attribution to
+an unselected unit. The board enable remains inhibited even with WP clear.
+This harness cannot infer drive presence or authorize a write.
+
+### Replay and verification
+
+From `mountweazle/crates/drive-sim`, run the
+[offline reader](../../../mountweazle/crates/drive-sim/examples/controller_trace.rs)
+with minimum deselection, minimum selection settling and maximum sample
+gap, all in microseconds. The numbers below are synthetic test inputs.
+
+```sh
+python3 - <<'PY' | cargo run --frozen --example controller_trace -- 5 10 250000
+import struct, sys
+for time, low_a, low_b in [(0,0,0), (5,16,0), (15,16,0), (20,16,1024),
+                           (32,16,0), (200020,16,1024), (200025,0,0),
+                           (200030,0,0), (200035,0,512), (200045,0,536),
+                           (200046,0,0), (200051,0,0)]:
+    sys.stdout.buffer.write(struct.pack('<IHH', time, 65535 ^ low_a, 65535 ^ low_b))
+PY
+```
+
+Each eight-byte little-endian record holds a wrapping 32-bit microsecond
+timestamp and two 16-bit **levels** (A then B). The example inverts its
+assertion masks to produce these levels. Start and end deselected. Require
+exit status zero and the final completion line before using any output.
+A complete idle-only capture can have zero settled samples. Report that
+as idle evidence only. Reject duplicate timestamps, gaps over the limit,
+and deltas of at least half a counter range. The capture source must
+guarantee monotonic time, coherent samples and no unobserved full wraps.
+Timing is relative to the first observed level change. A sample stream
+can miss activity between observations, so choosing a large gap for a
+sparse synthetic trace cannot establish physical pulse widths or safety.
+
+**Measured offline on 88098ed plus local harness.** The example returned
+12 records, four settled connector 0 observations and one on connector 1.
+It measured 12 µs low and a 200,000 µs period. Empty, truncated, active
+gate and selected-at-end inputs all returned errors. The
+[regressions](../../../mountweazle/crates/drive-sim/tests/simulation/sampling.rs)
+also cover wrap during a pulse, overlapping selects, direct switching,
+stale edge rejection, clock faults and the write veto at the linked C ABI.
+
+The same five quality modes as the integration package passed. Native
+debug and release each passed 98 tests. The reader test and 15 linked
+scenarios passed separately. LLVM covered 110/110 lines and 42/42 branch
+outcomes in sampling.rs. The whole simulator reached 1,324/1,331 lines
+and 385/400 branch outcomes without changing the gate. Valgrind and
+AddressSanitizer passed on the simulator suite. Rust 1.100.1 Thumb
+release layout constants give 64 bytes for Monitor including its limits,
+8 for Snapshot, 12 for Timing and 48 for Sample. No firmware linkage,
+new peripherals, target allocation, DMA or hardware operation. Stack,
+sampling cadence, board levels, signal integrity and timing accuracy
+remain unmeasured. An independently reviewed acquisition path and
+separate bench authorization are still required.

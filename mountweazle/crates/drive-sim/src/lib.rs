@@ -8,3 +8,4 @@ pub mod health;
 pub mod motion_queue;
 pub mod phy;
 pub mod profile;
+pub mod sampling;

@@ -101,6 +101,7 @@ PY
         cargo test --frozen --release
         cargo build --frozen --release --target thumbv7em-none-eabi
         if [[ $suite == drive-sim ]]; then
+            cargo test --frozen --example controller_trace
             # Link the same Rust scenarios against a real by-value C call.
             # Keep the C fixture out of firmware, Miri and pure Rust coverage.
             cc -std=c11 -Wall -Wextra -Werror -Wconversion -Wshadow -Wstrict-prototypes -pedantic -c \
