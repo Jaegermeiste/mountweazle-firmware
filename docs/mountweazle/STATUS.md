@@ -1,6 +1,6 @@
 # Status and evidence ledger
 
-Updated 2026-12-31. Requirements Baseline 1.0 was approved 2026-12-10. The owner accepted the M0 software feasibility gate. M1 is in [acceptance review](engineering/M1_BENCH_READINESS.md#decision-for-the-remaining-m1-work). The GitHub M0 milestone is closed with all eight items complete. Thirteen open destination issues retain the outstanding qualification work. [Closeout and verification checklists](https://github.com/Jaegermeiste/mountweazle-firmware/issues/2#issuecomment-7712565279) User-reported stock flux reads on GW A/B remain preliminary.
+Updated 2026-12-31. Requirements Baseline 1.0 was approved 2026-12-10. The owner accepted the M0 software feasibility gate. The owner [accepted private M1](engineering/M1_BENCH_READINESS.md#owner-acceptance) on 2026-12-31 UTC. M2 is next. The GitHub M0 milestone is closed with all eight items complete. Thirteen open destination issues retain the outstanding qualification work. [Closeout and verification checklists](https://github.com/Jaegermeiste/mountweazle-firmware/issues/2#issuecomment-7712565279) User-reported stock flux reads on GW A/B remain preliminary.
 
 ## M0 — Baseline and feasibility
 
@@ -11,6 +11,13 @@ The [formal M0 assessment](engineering/M0_EXECUTION.md) records the individual g
 The installed MCU marking establishes 256 KiB nominal flash. The owner approved the 2 KiB update guard and verified-backup recovery policy with an explicitly confirmed factory reset fallback. The [layout and host checks](engineering/FLASH_UPDATE_ENVELOPE.md#approved-layout-and-host-acceptance) document the tested erase boundaries and settings recovery cases. The hosted M0 workflow passed the recovery, persistence and mixed-link checks at development head `fdd3604`. [Owner acceptance](https://github.com/Jaegermeiste/mountweazle-firmware/issues/10#issuecomment-7710516860) · [Hosted check](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/49367443253) Runtime stack, timing, Windows identity and physical recovery remain unqualified. The saved stock capture identifies the development MCU, SRAM and USB personality under firmware 1.6.
 
 ## M1 — Transport and early observability
+
+**2026-12-31 UTC · Accepted for private M1.** All 15 test IDs were
+reconciled. The owner accepted the preview guide and the separate
+Windows, ARM, host and physical durability results. See the
+[decision and follow-up issues](engineering/M1_BENCH_READINESS.md#owner-acceptance).
+The dated entries below preserve the sequence of tests and earlier
+estimates. No M1 bench session or owner decision remains.
 
 2026-12-23 UTC · #26 · [Integrated FAT repair on USB reset](engineering/M1_DIAGNOSTIC_INTEGRATION.md#integrated-fat-repair-on-usb-reset).
 The protected FAT repair trial passed across four live resets. The
@@ -281,26 +288,19 @@ can start upon allocation and blocks release under [M8 #66](https://github.com/J
 The [joint settings and journal simulation](engineering/M1_FLASH_HEADROOM.md#shared-controller-simulation)
 completes the initial load comparison for #27.
 
-2026-12-31 UTC · [Acceptance review at 1d968ab](engineering/M1_BENCH_READINESS.md#decision-for-the-remaining-m1-work).
-Three review tasks remain by estimated effort. Five tracking tasks are
-open pending disposition of #67 and #68. M1 is approximately 97% complete.
-[#90](https://github.com/Jaegermeiste/mountweazle-firmware/issues/90) closed for best-effort M1 protection at [`d486a7e`](engineering/M1_FLASH_HEADROOM.md#best-effort-brownout-handling-and-interrupted-pages). Physical brownout behavior remains unmeasured. [#94](https://github.com/Jaegermeiste/mountweazle-firmware/issues/94) closed after hosted verification at `b1ab04c`. Issue estimates include completed work. The subtask estimates below cover only the remaining packages of work.
-These estimates do not change requirements, gates or issue status.
+The final review completed the three remaining tasks. The hardware
+evidence and simulation limits are recorded separately in the
+[acceptance decision](engineering/M1_BENCH_READINESS.md#owner-acceptance).
+[#90](https://github.com/Jaegermeiste/mountweazle-firmware/issues/90) closed for best-effort M1 protection at [`d486a7e`](engineering/M1_FLASH_HEADROOM.md#best-effort-brownout-handling-and-interrupted-pages). Physical brownout behavior remains unmeasured. [#94](https://github.com/Jaegermeiste/mountweazle-firmware/issues/94) closed after hosted verification at `b1ab04c`.
 
-| Issue | Estimate | Left | Remaining work | Cabling | Required UAC |
-|---|---:|---:|---|---:|---:|
-| #24 | 100% of SRAM scope | 0 | Closed for M1 | 0 | 0 |
-| #25 | 100% of M1 evidence scope | 0 | Closed for M1, production identity tracked by #66 | 0 | 0 |
-| #26 | 100% of SRAM scope | 0 | Review host regeneration using recovered records alongside Windows RAM evidence | 0 | 0 |
-| #27 | Ready for review | 0 | #67 physical persistence and simulated interruption evidence complete | 0 | 0 |
-| #28 | Ready for review | 0 | #68 physical rollback and simulated interruption evidence complete | 0 | 0 |
-| #29 | 100% of SRAM scope | 0 | Experiment accepted with limitations, awaiting #26 | 0 | 0 |
-| #52 | 90% | 1 | Decide preview scope and approve guide revision | 0 | 0 |
-| #11 | 75% | 2 | Reconcile evidence and outstanding limitations • owner exit review | 0 | 0 |
-| Total | ~97% | 3 | Guide, evidence and owner review | 0 planned | 0 expected |
+| Work package | Final M1 disposition |
+|---|---|
+| #24, #25 | Transport, private USB identity and console evidence accepted. |
+| #26, #27, #28 | Diagnostic recovery, physical persistence and simulated interruption evidence accepted. |
+| #29 | Windows experimental results accepted with the recorded limitations. |
+| #52, #11 | Guide preview and evidence review accepted by the owner. |
 
-The table at `6be3597` estimated 77% with 24 subtasks left. Twenty-one now have
-physical, private SRAM or offline evidence. [Integrated USB evidence](engineering/M1_SPLIT_USB.md)
+[Integrated USB evidence](engineering/M1_SPLIT_USB.md)
 covers #24 EP0 and reset handling, #25 concurrent console and storage,
 and #29 Windows identity on powered reconnect. [Windows staging evidence](engineering/M1_DIAGNOSTIC_INTEGRATION.md#guarded-arm-staging-on-windows)
 covers #26 protected staging and the GUI save and remount. The final #26
@@ -415,18 +415,10 @@ Physical durability remains an M1 exit requirement for both tasks.
 
 #### Remaining M1 subtasks and operator involvement
 
-These are engineering estimates of effort completed within each open
-subtask. A passing emulator result contributes to preparation. Only a
-qualified target run can complete a hardware subtask. Update these rows
-with the work, including any change in expected operator involvement.
-
-| Parent issue | Blocking Task | Estimate | Evidence and next decision | Cable changes | Power cycles | UAC prompts |
-|---|---|---:|---|---|---|---|
-| [#27](https://github.com/Jaegermeiste/mountweazle-firmware/issues/27) | [#67](https://github.com/Jaegermeiste/mountweazle-firmware/issues/67) · Qualify journal writes and retained crash archive on target | 100% | Recommend acceptance. Both rings and crash archive survived cold restart. Priority exercised in ARM replay. | None planned | None | 0 |
-| [#28](https://github.com/Jaegermeiste/mountweazle-firmware/issues/28) | [#68](https://github.com/Jaegermeiste/mountweazle-firmware/issues/68) · Qualify durable activation, rollback and interrupted settings recovery | 100% | Recommend acceptance. Both slots matched and 921 selected generation 3. Mid-write cuts simulated. | None planned | None | 0 |
-| [#52](https://github.com/Jaegermeiste/mountweazle-firmware/issues/52) | [#69](https://github.com/Jaegermeiste/mountweazle-firmware/issues/69) · Check settings and recovery guide against the supported build | 90% | Defaults, errors and examples match. Decide preview scope for unavailable controls and approve the guide revision. | None planned | None | 0 |
-| [#11](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11) | [#70](https://github.com/Jaegermeiste/mountweazle-firmware/issues/70) · Reconcile the exit evidence and limitations | 95% | All 15 tests mapped. Record guide disposition and resolve #26 integration scope before #29 and #11. | None planned | None | 0 |
-| [#11](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11) | [#71](https://github.com/Jaegermeiste/mountweazle-firmware/issues/71) · Obtain owner exit decision | 0% | **Owner decision required** after the evidence review. | None | None | 0 |
+**Complete for M1.** #67 and #68 qualified both durable stores.
+#69 and #70 covered the guide and evidence. The owner cleared #71
+on 2026-12-31 UTC. Remaining M1 tasks, cable changes, power cycles
+and elevation prompts are all zero.
 
 The shared bench work is complete. The EP-0243 remains retired.
 The following dated evidence preserves earlier gate decisions.
@@ -487,17 +479,6 @@ Both independent recoveries passed.
 used the shared low-first launcher in the same continuously powered
 cold session. The observer verified generation 3 SCSI settings and the
 synthetic crash archive. Stock resumed with the entire 919 bank intact.
-
-The original 24 subtasks represented 23 percentage points of work.
-Counting #67 and #68 as engineering complete leaves three. The estimate
-100 − 23 × 3 / 24 rounds to 97%. It does not imply issue closure or
-owner acceptance. No additional cabling, power cycles or UAC prompts
-are planned for the review. Any new physical trial needs approval.
-
-Refresh this estimate after each package or live trial and at M1 handoff.
-Report changes, outstanding tasks and subtasks, cable and elevation counts,
-power events and decisions separately. Count shared prompts once and keep
-compact bench results distinct from integrated acceptance.
 
 2026-12-23 UTC · #24/#25/#29 · [Split reconnect, concurrent traffic and UFI](engineering/M1_SPLIT_USB.md#split-reconnect-concurrent-traffic-and-ufi--2026-12-23-utc). Windows preserved both SCSI floppy identities and disposable files across reconnect. Concurrent CDC passed. UFI failed driver installation with Code 28 while diagnostics and CDC remained available. Targeted class resets were emulated. Stock restored.
 

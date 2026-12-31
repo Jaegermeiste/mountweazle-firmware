@@ -1,4 +1,28 @@
-# M1 bench readiness and remaining evidence
+# M1 bench evidence and acceptance
+
+## Owner acceptance
+
+**Accepted on 2026-12-31 UTC for private M1.** The owner approved the
+published guide as a preview, accepted the evidence and limitations for
+all 15 [test IDs](#evidence-against-the-15-m1-tests), and authorized
+closure of [#3](https://github.com/Jaegermeiste/mountweazle-firmware/issues/3)
+and [M1](https://github.com/Jaegermeiste/mountweazle-firmware/milestone/2).
+This completes the transport and early observability gate and permits
+progression to M2. It grants no permission to publish firmware, change
+USB identity, operate hardware or write media.
+
+| Decision | Evidence accepted | Limits carried forward |
+|---|---|---|
+| #69 and #52 · Guide | [Settings](https://github.com/Jaegermeiste/mountweazle-firmware/wiki/Understanding-settings), [troubleshooting](https://github.com/Jaegermeiste/mountweazle-firmware/wiki/Settings-help) and [backup](https://github.com/Jaegermeiste/mountweazle-firmware/wiki/Settings-backups) at wiki revision `ede1ba2d5fce968d2af6f83ad8d2031a91deaaeb`. The walkthrough covered defaults, error messages, examples and undo choices. | Complete the supported access, apply, export and restore walkthrough with live maintenance and release documentation in M5 #43/#56 and M8 #57. |
+| #70 and #11 · Evidence | Windows exercised synthetic disks, the editor and FAT repair. The V4.1 retained both settings slots, both journals and the synthetic crash archive across power removal. The host and ARM replays consumed the recovered records. | These runs used separate builds. Interruptions during programming were simulated. Brownout protection remains best effort. Revisit integrated operation and fault handling in M5 #43 and M8 #16. |
+| #71 and #3 · Exit | The Windows experiment established a private SCSI/BOT baseline. No physical floppy was required. | M2–M4 cover mechanisms and physical media. Recheck 1.2 MB formatting in M4 #40. Carry UFI Code 28, letter assignment and generic fallback into M8 #44. Production identity remains a release blocker under M8 #66. |
+
+The accepted development tip was [4417c3f](https://github.com/Jaegermeiste/mountweazle-firmware/commit/4417c3f16bd19c7ba056f95e332fe29ef7c050f1).
+The changes since the tested code at `1d968ab` were documentation,
+traceability, guide metadata and illustrations. All five workflows
+passed, including [both ARM profiles and AT32F4](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/52925960453)
+and [four CodeQL analyses](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/52925959811).
+The dated plans and intermediate stops below remain as historical evidence.
 
 ## M1 exit review for durable storage
 
@@ -17,7 +41,7 @@ passed. All four CodeQL analyses returned zero results. The optional
 extended, profiler and diagnostic-volume jobs skipped this push.
 The supplemental local replay below used private copies of the records.
 
-**Recommend accepting #67 and #68 for private M1. Keep #11 open.**
+**The owner accepted #67 and #68 for private M1.**
 The board demonstrated persistence across complete power removal. Tests
 interrupted programming in simulation. The controller did not lose power
 mid-write on the bench. No real floppy media were involved.
@@ -27,7 +51,7 @@ The [test matrix](../TRACEABILITY.csv) explicitly calls for simulated
 power cuts in T-LOG-02. T-CFG-01 requires recovery and T-CFG-02 includes
 torn commits and restore. Neither specifies a number of physical cuts.
 The [owner review](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11#issuecomment-8013345116)
-keeps actual store integration open. A clean cold boot tests persistence.
+originally held the gate for actual store integration. A clean cold boot tests persistence.
 A deliberate interruption during programming tests a different failure
 and needs a separate decision. No write, restore or interruption is
 authorized by this review.
@@ -117,8 +141,8 @@ review added no firmware code.
 
 This joins physical records to the host renderer. The earlier Windows
 session used synthetic snapshots. No single deployed USB build performed
-this entire sequence. Recommend accepting #26 with this split
-record and then applying [#29's Windows disposition](https://github.com/Jaegermeiste/mountweazle-firmware/issues/29#issuecomment-8013328426).
+this entire sequence. The owner accepted #26 with this split
+record and applied [#29's Windows disposition](https://github.com/Jaegermeiste/mountweazle-firmware/issues/29#issuecomment-8013328426).
 No descriptor change arose from this work. Keep the 1.2 MB format
 failure and UFI Code 28 visible. The production identity gate remains
 with #66 in M8.
@@ -130,7 +154,7 @@ Rechecked the [local guide](#local-guide-and-evidence-review) against
 [Home](https://github.com/Jaegermeiste/mountweazle-firmware/wiki/Home)
 and the local sidebar lead to Understanding-settings, Settings-help and
 Settings-backups. Relative links resolve, four diagrams parse and all
-17 error messages match. The local drafts remain unpublished.
+17 error messages match. The published pages match the reviewed drafts.
 
 Both host profiles reproduced the Letterless, Floppy and SCSI defaults,
 12 supported combinations and six UFI refusals. A missing profile and
@@ -139,8 +163,7 @@ and backup examples agree with the library checks. A reader can identify
 the active file and repair a draft. The preview refers to future release
 instructions for opening a letterless volume, applying a set and
 exporting or restoring it. There is no supported end-user walkthrough
-of those controls on this revision. Keep #69 open for that scope decision
-and a reviewed guide revision.
+of those controls on this revision. The owner accepted this preview scope under #69.
 
 For T-SEC-01 the local Linux runs used MW_SEED=921 and MW_RUNS=1000000
 with [host.sh](../../../mountweazle/quality/host.sh) (Clang 21.1.8)
@@ -148,18 +171,15 @@ and [rust.sh](../../../mountweazle/quality/rust.sh) (Rust nightly
 4d56d8a17), both in fuzz mode. These exercise packet memory allocation
 and settings parsing. No physical motor or media was present.
 
-All 15 IDs below match #11 and TRACEABILITY.csv exactly once. For #70,
-retain the guide gap and the split between host, ARM, Windows and board
-evidence. For #71 request an explicit owner decision on that scope and
-the interruption limits. Record date, conditions and blockers before
-closing #11 or #3. No further bench operation is scheduled by this review.
+All 15 IDs below match #11 and TRACEABILITY.csv exactly once.
+The [owner decision](#owner-acceptance) records the accepted limits.
 
 ### Evidence against the 15 M1 tests
 
 | Test | Evidence and disposition |
 |---|---|
 | T-USB-01 | #24 closed. [BOT cases and endpoint recovery](M1_SPLIT_USB.md#m1-bot-acceptance-review-and-integrated-timing-method) cover the M1 boundary. |
-| T-USB-02 | #29 experiment accepted. [Windows observations](M1_DIRECT_IDENTITY.md) include occupied letters, sleep and restart. Preserve the 1.2 MB format failure, generic fallback and UFI Code 28. Close after #26. |
+| T-USB-02 | #29 experiment accepted. [Windows observations](M1_DIRECT_IDENTITY.md) include occupied letters, sleep and restart. Preserve the 1.2 MB format failure, generic fallback and UFI Code 28. Closed after #26. |
 | T-USB-03 | #25 closed for private M1. [Concurrent traffic and Flux separation](M1_SPLIT_USB.md#cdc-fallback-and-flux-protocol-isolation) do not qualify every release command. |
 | T-USB-05 | Private identity only. Production authorization and collision review remain with [M8 #66](https://github.com/Jaegermeiste/mountweazle-firmware/issues/66). |
 | T-SCSI-01 | #24 closed. Retain the [command matrix](M1_COMMANDS.md) and the distinction between host traces and emulated paths. |
@@ -2838,21 +2858,9 @@ restore. The host test cannot supply those user actions. No publication.
 
 ### Closure order
 
-* Record separate outcomes for #27 and #28 from the same evidence set.
-  If an actual power interruption remains untested, list that limitation
-  for explicit owner review. Do not sign off on physical brownout behavior
-  from a prefix simulation or a clean power cycle.
-* Complete [#26 integration](https://github.com/Jaegermeiste/mountweazle-firmware/issues/26#issuecomment-8013327114),
-  then apply the [#29 disposition](https://github.com/Jaegermeiste/mountweazle-firmware/issues/29#issuecomment-8013328426).
-  Reopen identity testing only where the integrated behavior changes.
-* Walk through [#52](https://github.com/Jaegermeiste/mountweazle-firmware/issues/52)
-  against the supported build. Record settings, defaults, errors,
-  activation, rollback, recovery and wiki revision. Keep drafts local
-  pending approval. This is a companion review, not a sixth storage test.
-* Attach the final evidence and remaining limitations to #11 for owner
-  disposition before closing parent #3. The [five-subtask estimate](../STATUS.md#m1-remaining-work-and-operator-time--2026-12-24-utc)
-  includes integrated diagnostics in the evidence review. The checks
-  above break down that work without claiming additional completed gates.
+The [owner decision](#owner-acceptance) supersedes the planning checklist.
+#67 and #68 supplied the evidence for #27 and #28, followed by #26 and
+#29. The guide and evidence reviews feed #71 and the exit gate in #11.
 
 ## Historical bench plan
 
