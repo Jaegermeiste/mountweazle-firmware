@@ -473,8 +473,10 @@ cause change before launch. Stock resumed after independent recovery.
 The [host checks](engineering/M1_BENCH_READINESS.md#cold-reset-boundary-and-physical-host-checks)
 now reject slow probes before halt, record reset stages and delay
 the first completion poll by 100 ms within its existing deadline.
-The physical cause of the flag change and cold firmware archive
-retrieval remain open.
+[Cold characterization](engineering/M1_BENCH_READINESS.md#cold-reset-characterization-on-the-v41)
+caught a reset after the first NRST high request, before any commanded
+low. All five independent recovery comparisons matched 919 and stock
+resumed. The cause and cold firmware archive retrieval remain open.
 
 For continuity, distribute the remaining 23 percentage points at that
 baseline evenly across its 24 subtasks. With 5 left, 100 − 23 × 5 / 24

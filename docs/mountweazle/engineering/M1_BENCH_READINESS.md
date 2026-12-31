@@ -2508,13 +2508,58 @@ both controls reached review, where the model withheld approval.
 Neither control transferred a payload. These checks do not establish
 the cause of the physical change.
 
-**Next bench decision.** A warm pulse cannot discriminate a newly set
-bit 28. Reserve one fresh, separately approved cold session for reset
-characterization against 919. Check both cold reads and capture the
-extra boundaries without granting an SRAM launch or flash operation.
-Require a separately authorized recovery from any halted state.
-Do not reuse 920. A future cold firmware observation needs a fresh
-reviewed operation and an explanation for any unexpected flag.
+### Cold reset characterization on the V4.1
+
+**2026-12-31 at 767a9d8, #67 and #68.** Two independent running
+stock reads matched the 256 KiB 919 bank in 48.16 and 48.18 s.
+The operator safely removed the directly connected Treedix, unplugged
+debugger USB first and powered both boards down for at least 30 s.
+After GW power, debugger reconnection and two minutes of settling,
+two new sessions matched in 48.16 and 48.15 s. The cause register
+changed from 0x1C000000 warm to 0x0C000000 cold. Independent decoding
+confirmed generation 3 SCSI and generation 2 UFI settings, 32 critical
+and 31 routine batch events, the synthetic crash text and 48 erased
+storage pages. No GW USB, drives or ribbon were attached.
+
+A separate host diagnostic repeated the full comparison and used the
+committed reset checkpoints without a payload. The following samples
+are raw CRM_CTRLSTS values (AT32F403A RM 2.06 §4.3.10).
+
+| Boundary | Flags |
+| --- | --- |
+| Running stock | 0x0C000000 |
+| CPU halted | 0x0C000000 |
+| Reset vector catch armed | 0x0C000000 |
+| First NRST high request returned | 0x1C000000 |
+
+The host stopped before requesting NRST low. It issued only the initial
+[SWJ Pins](https://arm-software.github.io/CMSIS_5/develop/DAP/html/group__DAP__SWJ__Pins.html)
+high request (command 0x10, output and mask 0x80, wait 10,000 µs).
+The fresh diagnostic session preserved first DHCSR 0x02030003,
+verified the stock reset PC and SP, reset clock, unchanged warm flags,
+locked idle controller and a full 919 match. A reset occurred in the
+interval containing the high request. These observations cannot identify
+the internal behavior of the Treedix firmware or the electrical waveform.
+A high readback cannot exclude a transient. Keep the refusal intact.
+
+The expected sequence was release high, assert low for 50 ms, then
+release high. The 10 ms wait field limits stabilization time. The
+AT32F403A datasheet 2.04 §5.3.12 identifies an active-low NRST input.
+NRSTF was already set at cold startup. It cannot distinguish another
+pin assertion. SWRSTF was clear and became set before the intended low.
+Do not infer that the requested high level itself generated a software
+reset or that the proprietary probe executed a particular instruction.
+
+After separate approval and offline fault tests, a fresh recovery
+session matched the complete 919 bank three times before one recovery
+pin reset. History stayed 0x1C000000 at the stock reset catch. Two
+more full comparisons around resume passed, stock was running and
+the debugger session closed. No SRAM payload or flash operation ran.
+
+**Next decision.** Compare a monitor-only SWJ Pins request with the
+initial high request under separate authorization. A logic trace of NRST
+and SWD could discriminate line behavior from an internal reset request.
+A fresh cold firmware archive observation remains open. Never reuse 920.
 
 ### Proposed shared evidence run after separate approvals
 
