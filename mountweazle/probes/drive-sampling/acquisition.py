@@ -15,12 +15,16 @@ SIZE = HEADER.size + SAMPLES * RECORD.size + WORD.size
 VECTORS = struct.Struct("<128I")
 
 
-def build(folder, optimization, *, reset_replay=False):
+def build(folder, optimization, *, reset_replay=False, select_replay=False):
     """Build only from the adjacent source. Keep all outputs temporary."""
     if optimization not in ("-Os", "-O2"):
         raise ValueError("unreviewed build options")
     elf, binary = folder / "capture.elf", folder / "capture.bin"
     extra = ["-DMW_RESET_REPLAY", HERE / "reset_clock.c"] if reset_replay else []
+    if select_replay:
+        if not reset_replay:
+            raise ValueError("selection requires reset replay")
+        extra.append("-DMW_SELECT_REPLAY")
     subprocess.run(["arm-none-eabi-gcc", "-mcpu=cortex-m4", "-mthumb", optimization,
                     "-ffreestanding", "-nostdlib", "-Wall", "-Wextra", "-Wconversion",
                     "-Werror", "-fstack-usage", "-T", HERE / "capture.ld",
@@ -81,8 +85,8 @@ def check_upload(regions, read):
             raise ValueError("SRAM readback")
 
 
-def verify(image, nonce, expected_digest, read):
-    """Accept only stable complete evidence. Export original 8-byte records."""
+def checked_records(image, nonce, expected_digest, read):
+    """Check integrity and cadence. The caller must still validate the pin sequence."""
     regions = prepare(image, nonce, expected_digest)
     del regions[MAIL]
     check_upload(regions, read)
@@ -100,9 +104,16 @@ def verify(image, nonce, expected_digest, read):
         digest = (digest ^ word) * 16777619 & 0xFFFFFFFF
     if digest != checksum:
         raise ValueError("integrity")
-    for index, (stamp, port_a, port_b) in enumerate(RECORD.iter_unpack(records), 1):
+    for index, (stamp, _, _) in enumerate(RECORD.iter_unpack(records), 1):
         if not 0 <= stamp - index * PERIOD <= 2:
             raise ValueError("cadence")
+    return records
+
+
+def verify(image, nonce, expected_digest, read):
+    """The physical adapter always requires an idle, disconnected bus."""
+    records = checked_records(image, nonce, expected_digest, read)
+    for _, port_a, port_b in RECORD.iter_unpack(records):
         if port_a != A_IDLE or port_b & ~B_INPUTS != B_IDLE:
             raise ValueError("non-idle or unexpected signals")
     return records

@@ -2158,3 +2158,9 @@ The 1,748-byte SRAM sampler passed one warm run. All 256 samples
 showed idle controls and all ten full comparisons matched bank 919.
 Stock resumed and the debugger closed. No flash writes or physical
 drives were involved. Drive-level validation remains open.
+
+The [select-only ARM replay](engineering/M2_SIMULATION.md#select-only-handoff-in-arm-emulation)
+for #30–32 produced 63 settled samples per connector with an idle
+interval between selections. Both builds rejected all 24 fault cases
+and the physical loader refused both images. Asynchronous shutdown
+and electrical review remain open before any active bench trial.

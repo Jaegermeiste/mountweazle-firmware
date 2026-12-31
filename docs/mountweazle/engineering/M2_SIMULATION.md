@@ -1277,3 +1277,50 @@ integer microseconds. They cannot establish sub-microsecond jitter,
 absolute clock accuracy or signal levels between samples. No connected
 drive, spindle, head motion, write protection or media behavior was
 qualified. Keep physical drive trials separate.
+
+## Select-only handoff in ARM emulation
+
+Entry 061b780. Use the same V4.1 PC-bus map, reset profile and timing
+contract as the controller-only capture. ADR-002/009/017, EXP-09/11.
+Exercise the decoded select handoff from Thumb to the Rust trace reader.
+No bench actions, drive attachment or expanded loader permission.
+
+| Issue | Offline acceptance | Still needs hardware |
+| --- | --- | --- |
+| #30 T-SYS-02, T-DRV-06 | Observe PA4, idle, PB9 and idle in order, with one-hot feedback and settled samples for both connectors. | Verify routing and timing independently. |
+| #31 T-CFG-04 | Use fixed V4.1 and PC-bus assumptions. Refuse other inherited modes. Keep evidence separate from drive profiles. | Confirm the intended cable, drive selection and mechanism limits. |
+| #32 T-HW-02, T-REL-01 | Preload released levels. Reject motor, STEP, gate, feedback and timing faults. Release selects on ordinary failure exits. Prove the physical loader rejects this build. | Review electrical drive, asynchronous shutdown and independent inhibition before enabling outputs. |
+
+Build the private replay with `test_selection.py` in the sampler test
+environment. Both optimization levels use the 216 MHz reset model.
+Only the replay preloads PA4 and PB9 high before enabling outputs.
+The other control pins stay inputs. Each transition follows a clean
+sample. A low level selects the corresponding ribbon position.
+
+| Records (inclusive) | Feedback |
+| --- | --- |
+| 0–31 | Neither |
+| 32–95 | PA4 only (pin 14) |
+| 96–127 | Neither |
+| 128–191 | PB9 only (pin 12) |
+| 192–255 | Neither |
+
+The 32 intervening samples represent 640 µs at the nominal cadence.
+The Rust trace reader with synthetic limits `600 10 22` accepted 63
+settled samples per connector. Both images used 80 bytes of observed
+stack in emulation. The physical adapter rejected the 2,332-byte
+`-Os` and 2,476-byte `-O2` images. The pinned 1,748-byte passive
+image and its idle-only verification are unchanged.
+
+Each build rejected 24 injected cases. Ten faults during each selection
+covered clock loss, guard damage, missing feedback, inconsistent samples,
+a frozen counter, both motor lines, STEP, write gate and overlapping
+selection. The other four covered stuck feedback at either release,
+a missing preload and unexpected input configuration. The model checks
+latch release and return to inputs after ordinary aborts. A stuck
+external line can still remain low.
+
+Before any output trial, review the circuit and qualify shutdown if an
+exception or halt interrupts selection. This replay assumes synchronous
+GPIO feedback and cannot establish physical propagation delays, electrical
+inhibition or mechanical timing. Keep this variant out of the live loader.

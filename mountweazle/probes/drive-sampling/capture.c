@@ -68,6 +68,10 @@ static int clock_ok(void)
 #endif
 }
 
+#ifdef MW_SELECT_REPLAY
+#include "selection.h"
+#endif
+
 // Unsigned differences cover one CYCCNT rollover. Every wait has an
 // independent iteration bound. Never catch up by emitting a burst.
 static enum result acquire(void)
@@ -99,10 +103,16 @@ static enum result acquire(void)
             return skew;
         if (first_a != last_a || first_b != last_b)
             return torn;
+#ifdef MW_SELECT_REPLAY
+        if (!guarded() || !select_modes() || !select_levels(index, first_a, first_b))
+            return active;
+        advance_selects(index + 1);
+#else
         if (first_a != idle_a || (first_b & idle_b) != idle_b)
             return active;
         if (!clock_ok())
             return clock_fault;
+#endif
 
         if (width > worst)
             worst = width;
@@ -133,8 +143,15 @@ static enum result measure(void)
             uint32_t saved = CYCLES;
             if (!(control & run_counter))
                 DWT_CTL = control | run_counter;
-            if (DWT_CTL & run_counter)
+            if (DWT_CTL & run_counter) {
+#ifdef MW_SELECT_REPLAY
+                result = configure_selects() ? acquire() : active;
+                if (!release_selects())
+                    result = restore_failed;
+#else
                 result = acquire();
+#endif
+            }
             if (!(control & run_counter)) {
                 DWT_CTL = control;
                 CYCLES  = saved;

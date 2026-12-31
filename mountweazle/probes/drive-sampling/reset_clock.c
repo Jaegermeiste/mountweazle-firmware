@@ -72,6 +72,16 @@ int sampler_clock_ready(void)
         && APB2 == gpio_clocks && quiet() && inputs();
 }
 
+#ifdef MW_SELECT_REPLAY
+// The select fixture checks the two output mode words separately.
+int selection_clock_ready(void)
+{
+    return locked() && CONFIG == (profile | 10) && post_pll_misc3_ok()
+        && APB2 == gpio_clocks && quiet()
+        && REG(0x40010804) == 0x88844444u && REG(0x40010c00) == 0x44484444;
+}
+#endif
+
 static int wait_source(uint32_t ready)
 {
     for (unsigned int i = 0; i < polls; i++)
