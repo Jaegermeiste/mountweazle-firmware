@@ -1,6 +1,6 @@
 # Status and evidence ledger
 
-Updated 2026-12-30. Requirements Baseline 1.0 was approved 2026-12-10. The owner accepted the M0 software feasibility gate. M1 is in durable storage qualification. The GitHub M0 milestone is closed with all eight items complete. Thirteen open destination issues retain the outstanding qualification work. [Closeout and verification checklists](https://github.com/Jaegermeiste/mountweazle-firmware/issues/2#issuecomment-7712565279) User-reported stock flux reads on GW A/B remain preliminary.
+Updated 2026-12-31. Requirements Baseline 1.0 was approved 2026-12-10. The owner accepted the M0 software feasibility gate. M1 is in [acceptance review](engineering/M1_BENCH_READINESS.md#decision-for-the-remaining-m1-work). The GitHub M0 milestone is closed with all eight items complete. Thirteen open destination issues retain the outstanding qualification work. [Closeout and verification checklists](https://github.com/Jaegermeiste/mountweazle-firmware/issues/2#issuecomment-7712565279) User-reported stock flux reads on GW A/B remain preliminary.
 
 ## M0 — Baseline and feasibility
 
@@ -281,7 +281,9 @@ can start upon allocation and blocks release under [M8 #66](https://github.com/J
 The [joint settings and journal simulation](engineering/M1_FLASH_HEADROOM.md#shared-controller-simulation)
 completes the initial load comparison for #27.
 
-Five open packages plus parent #3. About 95% complete by estimated effort.
+2026-12-31 UTC · [Acceptance review at 1d968ab](engineering/M1_BENCH_READINESS.md#decision-for-the-remaining-m1-work).
+Three review tasks remain by estimated effort. Five tracking tasks are
+open pending disposition of #67 and #68. M1 is approximately 97% complete.
 [#90](https://github.com/Jaegermeiste/mountweazle-firmware/issues/90) closed for best-effort M1 protection at [`d486a7e`](engineering/M1_FLASH_HEADROOM.md#best-effort-brownout-handling-and-interrupted-pages). Physical brownout behavior remains unmeasured. [#94](https://github.com/Jaegermeiste/mountweazle-firmware/issues/94) closed after hosted verification at `b1ab04c`. Issue estimates include completed work. The subtask estimates below cover only the remaining packages of work.
 These estimates do not change requirements, gates or issue status.
 
@@ -289,16 +291,16 @@ These estimates do not change requirements, gates or issue status.
 |---|---:|---:|---|---:|---:|
 | #24 | 100% of SRAM scope | 0 | Closed for M1 | 0 | 0 |
 | #25 | 100% of M1 evidence scope | 0 | Closed for M1, production identity tracked by #66 | 0 | 0 |
-| #26 | 100% of SRAM scope | 0 | RAM evidence accepted, awaiting durable #27 and #28 | 0 | 0 |
-| #27 | 93% | 1 | Qualify logging policy and cold archive on target | 0 | 0 |
-| #28 | 97% | 1 | Verify startup activation and interrupted updates | 0 | 0 |
+| #26 | 100% of SRAM scope | 0 | Review host regeneration using recovered records alongside Windows RAM evidence | 0 | 0 |
+| #27 | Ready for review | 0 | #67 physical persistence and simulated interruption evidence complete | 0 | 0 |
+| #28 | Ready for review | 0 | #68 physical rollback and simulated interruption evidence complete | 0 | 0 |
 | #29 | 100% of SRAM scope | 0 | Experiment accepted with limitations, awaiting #26 | 0 | 0 |
-| #52 | 85% | 1 | Verify guide against supported build | 0 | 0 |
-| #11 | 65% | 2 | Reconcile evidence and outstanding limitations • owner exit review | 0 | 0 |
-| Total | ~95% | 5 | Shared physical setup below | Shared | 0 expected |
+| #52 | 90% | 1 | Decide preview scope and approve guide revision | 0 | 0 |
+| #11 | 75% | 2 | Reconcile evidence and outstanding limitations • owner exit review | 0 | 0 |
+| Total | ~97% | 3 | Guide, evidence and owner review | 0 planned | 0 expected |
 
-The table at `6be3597` estimated 77% with 24 subtasks left. Nineteen now have
-private SRAM or offline evidence. [Integrated USB evidence](engineering/M1_SPLIT_USB.md)
+The table at `6be3597` estimated 77% with 24 subtasks left. Twenty-one now have
+physical, private SRAM or offline evidence. [Integrated USB evidence](engineering/M1_SPLIT_USB.md)
 covers #24 EP0 and reset handling, #25 concurrent console and storage,
 and #29 Windows identity on powered reconnect. [Windows staging evidence](engineering/M1_DIAGNOSTIC_INTEGRATION.md#guarded-arm-staging-on-windows)
 covers #26 protected staging and the GUI save and remount. The final #26
@@ -420,15 +422,15 @@ with the work, including any change in expected operator involvement.
 
 | Parent issue | Blocking Task | Estimate | Evidence and next decision | Cable changes | Power cycles | UAC prompts |
 |---|---|---:|---|---|---|---|
-| [#27](https://github.com/Jaegermeiste/mountweazle-firmware/issues/27) | [#67](https://github.com/Jaegermeiste/mountweazle-firmware/issues/67) · Qualify journal writes and retained crash archive on target | 95% | [Both journal records](engineering/M1_BENCH_READINESS.md#independent-cold-readback-after-probe-recovery) survived cold power loss. Verify batching, priority, drops, crash retirement and cold archive recovery. | Shared setup | **Likely** | 0 expected |
-| [#28](https://github.com/Jaegermeiste/mountweazle-firmware/issues/28) | [#68](https://github.com/Jaegermeiste/mountweazle-firmware/issues/68) · Qualify durable activation, rollback and interrupted settings recovery | 97% | [Generation 3 rollback and generation 2](engineering/M1_BENCH_READINESS.md#independent-cold-readback-after-probe-recovery) survived cold power loss. Verify startup activation and interrupted updates. | Shared setup | **Likely** | 0 expected |
-| [#52](https://github.com/Jaegermeiste/mountweazle-firmware/issues/52) | [#69](https://github.com/Jaegermeiste/mountweazle-firmware/issues/69) · Check settings and recovery guide against the supported build | 80% | Draft walkthrough passed with host libraries. Check the supported build and obtain publication approval. | None | None | 0 |
-| [#11](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11) | [#70](https://github.com/Jaegermeiste/mountweazle-firmware/issues/70) · Reconcile the exit evidence and limitations | 90% | All 15 test IDs reconciled once each. Add durable results and guide revision. | None planned | None | 0 |
+| [#27](https://github.com/Jaegermeiste/mountweazle-firmware/issues/27) | [#67](https://github.com/Jaegermeiste/mountweazle-firmware/issues/67) · Qualify journal writes and retained crash archive on target | 100% | Recommend acceptance. Both rings and crash archive survived cold restart. Priority exercised in ARM replay. | None planned | None | 0 |
+| [#28](https://github.com/Jaegermeiste/mountweazle-firmware/issues/28) | [#68](https://github.com/Jaegermeiste/mountweazle-firmware/issues/68) · Qualify durable activation, rollback and interrupted settings recovery | 100% | Recommend acceptance. Both slots matched and 921 selected generation 3. Mid-write cuts simulated. | None planned | None | 0 |
+| [#52](https://github.com/Jaegermeiste/mountweazle-firmware/issues/52) | [#69](https://github.com/Jaegermeiste/mountweazle-firmware/issues/69) · Check settings and recovery guide against the supported build | 90% | Defaults, errors and examples match. Decide preview scope for unavailable controls and approve the guide revision. | None planned | None | 0 |
+| [#11](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11) | [#70](https://github.com/Jaegermeiste/mountweazle-firmware/issues/70) · Reconcile the exit evidence and limitations | 95% | All 15 tests mapped. Record guide disposition and resolve #26 integration scope before #29 and #11. | None planned | None | 0 |
 | [#11](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11) | [#71](https://github.com/Jaegermeiste/mountweazle-firmware/issues/71) · Obtain owner exit decision | 0% | **Owner decision required** after the evidence review. | None | None | 0 |
 
-Plan one shared bench setup for #27 and #28 where possible. Review
-the reset lead and USB path before reconnecting. The EP-0243 is retired.
-The number of power cycles depends on the approved recovery procedure.
+The shared bench work is complete. The EP-0243 remains retired.
+The following dated evidence preserves earlier gate decisions.
+
 Both [live SRAM trials](engineering/M1_BENCH_READINESS.md#live-journal-and-settings-authorization)
 passed on one setup. All ten full flash comparisons matched, stock is
 running and both debugger sessions closed. The [integrated bank replay](engineering/M1_BENCH_READINESS.md#integrated-supervised-bank-replay)
@@ -486,25 +488,11 @@ used the shared low-first launcher in the same continuously powered
 cold session. The observer verified generation 3 SCSI settings and the
 synthetic crash archive. Stock resumed with the entire 919 bank intact.
 
-For continuity, distribute the remaining 23 percentage points at that
-baseline evenly across its 24 subtasks. With 5 left, 100 − 23 × 5 / 24
-rounds to 95%. This is a planning approximation. Durability work may
-take longer per task. Issue estimates are independent judgments. Record
-scope changes separately before revising this baseline.
-
-No further cable changes or elevation are scheduled for the current
-SRAM plan. The late clock checks passed under #72. Before a physical
-operation, qualify the target request producer, the isolation boundary and
-independent reset recovery. See the [offline readback checks](engineering/M1_BENCH_READINESS.md#offline-comparison-for-one-completed-operation). If a live Flux comparison
-is needed, budget one additional connection and safe eject.
-Two further subtasks (#27 and #28) may require
-operator power cycling with USB already disconnected. Any flash work
-requires separate approval.
-
-Prepare all images and checks offline before requesting a connection.
-Combine independent power-loss cases only after each has a
-verified recovery checkpoint. Preserve safe eject and stock reset between
-images even when that costs another cable change.
+The original 24 subtasks represented 23 percentage points of work.
+Counting #67 and #68 as engineering complete leaves three. The estimate
+100 − 23 × 3 / 24 rounds to 97%. It does not imply issue closure or
+owner acceptance. No additional cabling, power cycles or UAC prompts
+are planned for the review. Any new physical trial needs approval.
 
 Refresh this estimate after each package or live trial and at M1 handoff.
 Report changes, outstanding tasks and subtasks, cable and elevation counts,

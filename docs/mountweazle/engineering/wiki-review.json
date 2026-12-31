@@ -1,9 +1,9 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-31 · #52 #69 Reviewed the shared low-first debug reset and private operation 921 cold archive observation. No change to supported user procedures.",
+  "review": "2026-12-31 · #52 #69 Rechecked settings, recovery and backup previews against 1d968ab. Opening letterless diagnostics, applying edits and restoring backups still need supported release instructions. Drafts remain local.",
   "reviewed": {
     "artwork": "bda08df1d435747f2b2635a0729b49d41055b45b0c28782e94e590afa62bd848",
-    "engineering": "b8a9376031bbceec4f5eda0e7af808abeaa3a3d3740cde0c5fb7256d84c42a99",
+    "engineering": "e105e21d274e7ba332b2d85b380ac3df62f62e92bc7a83f95e7c5f93242c7c83",
     "firmware": "00027d81ba7e5e999d5ed32f9324091c158b89c2d78c352b17cf6d651b8edc0d",
     "project and support": "8e24b53c2d5697062bad4a3f904adc2f568e03baed5efad50798df6e45d7c149",
     "tools and delivery": "d9b215f21779d1a4a34b788ae1432802d9f53241dc290a483b4b503e9e9e8e45",

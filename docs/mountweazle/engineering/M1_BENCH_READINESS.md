@@ -2,16 +2,25 @@
 
 ## M1 exit review for durable storage
 
-2026-12-24 UTC · [#11](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11) ·
-[reviewed revision](https://github.com/Jaegermeiste/mountweazle-firmware/commit/06b4b1d8040929fc8418dc044d2b9645a5e50781)
-· ADR-011, ADR-012 and ADR-015.
+2026-12-31 UTC · [#11](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11) ·
+[reviewed revision](https://github.com/Jaegermeiste/mountweazle-firmware/commit/1d968ab2cb5cee8034dfade1927874af7c927679)
+· ADR-011, ADR-012 and ADR-015. This review supersedes earlier planning
+estimates below. Those dated records preserve failed attempts and limits.
 
-**Keep #11 open.** Windows classification has an accepted experimental
-result. The missing evidence is that the same device can recover its
-committed settings and journal, then rebuild diagnostics from those
-records. The Windows SRAM tests and the separate flash emulator each
-establish part of that behavior. Neither ran the combined path on
-persistent storage on the board.
+All five hosted workflows passed on this revision.
+[ARM replay and AT32F4](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/52921107462)
+combined all 18 cases. [CI](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/52921107573),
+[host quality](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/52921107534),
+[guide review](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/52921107492)
+and [CodeQL](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/52921106978)
+passed. All four CodeQL analyses returned zero results. The optional
+extended, profiler and diagnostic-volume jobs skipped this push.
+The supplemental local replay below used private copies of the records.
+
+**Recommend accepting #67 and #68 for private M1. Keep #11 open.**
+The board demonstrated persistence across complete power removal. Tests
+interrupted programming in simulation. The controller did not lose power
+mid-write on the bench. No real floppy media were involved.
 
 The [roadmap](../ROADMAP.md) requires no real floppy media for M1.
 The [test matrix](../TRACEABILITY.csv) explicitly calls for simulated
@@ -25,19 +34,125 @@ authorized by this review.
 
 ### Decision for the remaining M1 work
 
-2026-12-30 UTC · #70 and #71 · **Hold for target evidence.** All 15
-test IDs agree between #11, TRACEABILITY.csv and the table below.
-The [shared cold restart](#shared-cold-restart-and-diagnostic-review)
-joins the previous offline results. The [observer review](#physical-boot-observer-and-protected-sequence-review)
-explains why the private path uses one observed reset stop per decision.
-Repeating the inert loader and clock trials cannot establish durability.
+#### Journal and crash archive · #27 / #67
 
-| Order | One deliverable | Exit condition |
-|---|---|---|
-| 1 | #67 and #68 together | The [live SRAM trials](#live-journal-and-settings-authorization) passed. The [integrated bank replay](#integrated-supervised-bank-replay) covers the paired image and host in emulation. Independently review the [device link and verifier](#device-address-deployment-and-host-verifier) before hardware access. |
-| 2 | One board qualification, after separate approval | Use one setup and one shared cold restart. Compare both slots, both rings, the retained fault and the untouched flash. Keep each operation independently bounded. Use simulated cuts for interruption evidence and record the physical limitation for owner review. |
-| 3 | #26 and #29 | Check diagnostics against those same records. Apply the existing Windows disposition unless identity or descriptor behavior changed. Production PID remains #66 in M8. |
-| 4 | #69, #70 and #71 | Walk through the supported controls, attach the final guide revision and durable results, then request an explicit decision on #11. Record scope, date, conditions and any unresolved evidence before closing #3. |
+1. **Ownership and recovery passed.** Review the [page checks](#physical-page-binding),
+   [independent recovery](#recovery-boundary) and [live operations](#physical-durability-qualification-from-915).
+   USB and drives were disconnected. Each grant named one page. Locked
+   controller readback and full bank comparisons checked untouched bytes.
+   The largest batch erase took 18.52 ms. After the lost 917 reply, the
+   team recovered independently from the predicted image without replay.
+2. **Both rings passed.** Pages 8 and 12 retained the initial events.
+   Pages 9 and 13 held 32 critical and 31 routine events. Both batches
+   reported two drops and the routine path suppressed one repeat.
+   [ARM contention](#arm-continuation-from-the-915-store) demonstrated
+   critical priority when routine arrived first. The separate physical
+   approvals exercised each writer individually.
+3. **Retirement and recovery passed.** The [writer](../../../mountweazle/probes/usb-pma/split_durability.rs)
+   requires [locked full-store equality](../../../mountweazle/probes/journal-sram/batch_sram.c)
+   before retiring the synthetic report. ARM replay checked warm retention
+   and duplicate suppression. Page 10 survived power removal. The
+   [921 observer](#low-first-integration-and-cold-archive-observation)
+   confirmed the archived text checksum from storage with no new fault.
+   A real panic was never induced.
+
+#### Settings and rollback · #28 / #68
+
+1. **Authorization and recovery passed.** The [first installation](#first-physical-settings-installation)
+   and [replacement](#physical-settings-replacement-routine-append-and-rollback)
+   used independently checked proposals and bounded destinations.
+   The host compared complete banks and verified return to stock.
+2. **Activation and rollback passed within the test split.** The board
+   stored generation 1 SCSI, generation 2 UFI and the original values at
+   generation 3. The two remaining slots matched independently after
+   power removal. Observers 916 and 921 selected generation 3 SCSI.
+   [Editor replay](M1_FLASH_HEADROOM.md#editor-activation-and-rollback-under-interruption)
+   checked deferred activation. Host tests refused missing profiles,
+   malformed and stale edits. No live USB editor controlled the writer.
+3. **Interrupted recovery passed in simulation.** Both ARM profiles
+   exercised [first-install recovery](#integrated-supervised-bank-replay)
+   and [cuts during replacement](#arm-continuation-from-the-915-store).
+   Retain ambiguous evidence and require a fresh decision. Neither a
+   clean cold restart nor the failed 917 poll proves brownout behavior.
+   The rollback used the known original payload. A user-initiated restore
+   from a backup file on the target remains outside this demonstration.
+
+#### Diagnostic review with recovered records · #26 / #70
+
+The reviewer ran `cargo test --frozen --tests` and its `--release`
+equivalent on the reviewed core (Rust 1.100.1, x86-64 Linux).
+Each passed 273 tests. The one fixture-dependent test normally runs
+in ARM replay. Two additional private host checks used copies of the
+published tests with the following input changes. Firmware was unchanged.
+
+* Supply the 55 storage pages starting at bank offset 0x24800 from
+  each independently verified 921 postimage to the [mount walkthrough](../../../mountweazle/crates/core/tests/settings_walkthrough.rs).
+  Select the crash on page 10 and render page 9 then 13 separately
+  because EVENTS.LOG has one slot. Independently construct the expected
+  newest rows using boot 917 or 918, IDs 3 or 2 and 60,000,000 µs steps.
+  A 61-byte header leaves exactly eleven 41-byte rows. The omitted
+  counts are 21 and 20 respectively. These older events remain stored.
+* Both builds and captures passed generation 3 selection, SCSI,
+  letterless attributes in both GPT copies, backup round trip with a
+  synthetic controller identity, ACTIVE.INI, SNAPSHOT.BIN, CRASH.TXT,
+  EVENTS.LOG, protected sector rejection and FAT regeneration. The
+  harness supplied boot ID 1 and selected the report inputs.
+* In the [regeneration tests](../../../mountweazle/crates/core/tests/m1_boundaries.rs),
+  use the matching recovered copy, both configured drive limits,
+  selected page 0, generation 3, page 10 crash and each event page in
+  turn. Keep disposable staging separate. All four cases passed per
+  ring in each build. They compared exported sectors, checked the
+  expected runtime repair event and rejected partial staging across
+  interrupted repair. No test persisted a new repair event to the GW.
+
+A private extension to [the split ARM replay](../../../mountweazle/probes/journal-sram/emulate_split.py)
+also started a fresh CPU per profile with the matching 55 pages and
+no retained report. Use selector 0, expected generation 3, CRC of
+the original SCSI payload and the cold archive check. Both profiles
+served both synthetic INQUIRY requests, rejected a one-byte-short
+archive comparison, accepted the complete text and preserved every
+store byte. The production and debug links respectively used 94,108
+and 95,716 flash bytes and 26,640 and 26,768 static SRAM bytes. The
+review added no firmware code.
+
+This joins physical records to the host renderer. The earlier Windows
+session used synthetic snapshots. No single deployed USB build performed
+this entire sequence. Recommend accepting #26 with this split
+record and then applying [#29's Windows disposition](https://github.com/Jaegermeiste/mountweazle-firmware/issues/29#issuecomment-8013328426).
+No descriptor change arose from this work. Keep the 1.2 MB format
+failure and UFI Code 28 visible. The production identity gate remains
+with #66 in M8.
+
+#### Guide and owner review · #52 / #69–#71
+
+Rechecked the [local guide](#local-guide-and-evidence-review) against
+`1d968ab`. The wiki base and seven-file digest below still match.
+[Home](https://github.com/Jaegermeiste/mountweazle-firmware/wiki/Home)
+and the local sidebar lead to Understanding-settings, Settings-help and
+Settings-backups. Relative links resolve, four diagrams parse and all
+17 error messages match. The local drafts remain unpublished.
+
+Both host profiles reproduced the Letterless, Floppy and SCSI defaults,
+12 supported combinations and six UFI refusals. A missing profile and
+duplicate presentation were rejected. The edit, activation, rollback
+and backup examples agree with the library checks. A reader can identify
+the active file and repair a draft. The preview refers to future release
+instructions for opening a letterless volume, applying a set and
+exporting or restoring it. There is no supported end-user walkthrough
+of those controls on this revision. Keep #69 open for that scope decision
+and a reviewed guide revision.
+
+For T-SEC-01 the local Linux runs used MW_SEED=921 and MW_RUNS=1000000
+with [host.sh](../../../mountweazle/quality/host.sh) (Clang 21.1.8)
+and [rust.sh](../../../mountweazle/quality/rust.sh) (Rust nightly
+4d56d8a17), both in fuzz mode. These exercise packet memory allocation
+and settings parsing. No physical motor or media was present.
+
+All 15 IDs below match #11 and TRACEABILITY.csv exactly once. For #70,
+retain the guide gap and the split between host, ARM, Windows and board
+evidence. For #71 request an explicit owner decision on that scope and
+the interruption limits. Record date, conditions and blockers before
+closing #11 or #3. No further bench operation is scheduled by this review.
 
 ### Evidence against the 15 M1 tests
 
@@ -49,17 +164,19 @@ Repeating the inert loader and clock trials cannot establish durability.
 | T-USB-05 | Private identity only. Production authorization and collision review remain with [M8 #66](https://github.com/Jaegermeiste/mountweazle-firmware/issues/66). |
 | T-SCSI-01 | #24 closed. Retain the [command matrix](M1_COMMANDS.md) and the distinction between host traces and emulated paths. |
 | T-DIAG-01 | #26 SRAM scope accepted. Carry early status, logs and fallback forward. Do not claim the first identity tests used durable storage. |
-| T-DIAG-02 | Letterless, opt-in and disabled-volume recovery exercised. Check the recovered policy against the selected settings generation after restart. |
-| T-DIAG-03 | [Editor and staging](M1_DIAGNOSTIC_INTEGRATION.md#guarded-arm-staging-on-windows) passed in RAM. Check protected and mixed writes against the actual stores. |
-| T-DIAG-04 | [FAT regeneration](M1_DIAGNOSTIC_INTEGRATION.md#integrated-fat-repair-on-usb-reset) passed with synthetic snapshots. Repeat using recovered stores, including interruption and a recorded repair. |
-| T-DIAG-05 | [Host walkthrough](#local-guide-and-evidence-review) checked active bytes, errors, version and provenance before and after FAT regeneration. Repeat with recovered board records. Distinguish later live CDC events. |
-| T-LOG-01 | #27 [registry, filtering and counters](M1_RETAINED_LOGGING.md) have software evidence. Compare known admitted and dropped events with the recovered record and displayed counters. |
-| T-LOG-02 | #27 [full rings](M1_FLASH_HEADROOM.md#full-ring-foreground-latency), [cuts](M1_FLASH_HEADROOM.md#journal-continuity-after-interruption) and [isolation](M1_FLASH_HEADROOM.md#journal-pool-isolation) passed offline. Target programming, readback and restart remain open. |
-| T-CFG-01 | #28 [editor activation and rollback](M1_FLASH_HEADROOM.md#editor-activation-and-rollback-under-interruption) passed in simulation. Verify last known-good behavior and reported validation errors through the target path. |
-| T-CFG-02 | #28 [schema conversion](M1_SCHEMA_2.md), [backup provenance](../../../mountweazle/crates/core/tests/snapshot.rs) and torn writes have offline evidence. First installation and interrupted retry passed in emulation. Verify target recovery from an independently validated backup. |
-| T-SEC-01 | M1 input and ownership checks include malformed BOT traffic, invalid candidates and refused maintenance. Confirm target isolation and absence of unintended writes. Keep later media and Flux tests in their respective milestones. |
+| T-DIAG-02 | Windows presentation and disabled-volume recovery exercised. Generation 3 selected Letterless on both host GPT copies. |
+| T-DIAG-03 | [Windows editor](M1_DIAGNOSTIC_INTEGRATION.md#guarded-arm-staging-on-windows) passed in RAM. Host protected and multiblock refusals passed. See recovered-record review above. |
+| T-DIAG-04 | [USB repair](M1_DIAGNOSTIC_INTEGRATION.md#integrated-fat-repair-on-usb-reset) used synthetic stores. Recovered records survived offline corruption and interrupted staging. Runtime repair event checked. |
+| T-DIAG-05 | Host files matched generation 3, archived text and each journal snapshot. Boot ID supplied by host. Live CDC has separate evidence. |
+| T-LOG-01 | #27 [registry and filtering](M1_RETAINED_LOGGING.md), batch counts and decoded records agree. Log truncation differs from queue drops. |
+| T-LOG-02 | #67 physical readback and cold retrieval passed. [Full rings](M1_FLASH_HEADROOM.md#full-ring-foreground-latency), priority and cuts exercised offline. |
+| T-CFG-01 | #68 physical startup and rollback passed. Negative edits and torn commits covered offline. |
+| T-CFG-02 | [Schema migration](M1_SCHEMA_2.md) and [backup tests](../../../mountweazle/crates/core/tests/snapshot.rs) passed offline. Physical rollback used known values. |
+| T-SEC-01 | Seed 921, 1,000,000 runs each of host.sh fuzz (PMA) and rust.sh fuzz (settings) completed without failures. ARM grant refusals and full board comparisons cover isolation separately. See [security scope](CONTROLLER_SECURITY.md). |
 
 ### What still prevents a physical write trial
+
+Historical assessment before the supervised trials. See the current [decision](#decision-for-the-remaining-m1-work) above.
 
 1. **First settings record on target.** The [core replacement planner](../../../mountweazle/crates/core/src/persistence.rs)
    distinguishes no generation from a stale generation. It checks that
