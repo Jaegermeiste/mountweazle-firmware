@@ -28,9 +28,13 @@ def verify(before, after, operation, index, generation, payload, *, boot_id=None
     return BASE + start
 
 
-def check_files(before, after, payload, operation, index, generation, boot_id=None):
+def check_files(before, after, payload, operation, index, generation, boot_id=None, previous=None):
     plan = (index, generation, payload)
     paths = [*before, *after]
+    if previous is not None:
+        if len(previous) != 2:
+            raise ValueError("expected the last accepted pair")
+        paths.extend(previous)
     if operation == "unchanged":
         if boot_id is not None or any(value is not None for value in plan):
             raise ValueError("unchanged comparison forbids a write plan")
@@ -46,6 +50,10 @@ def check_files(before, after, payload, operation, index, generation, boot_id=No
     initial, final = read_dump(before[0]), read_dump(after[0])
     if initial != read_dump(before[1]) or final != read_dump(after[1]):
         raise ValueError("duplicate reads disagree")
+    # A locally valid page transition can still start from the wrong
+    # device state. Compare the complete prefix and store across sessions.
+    if previous is not None and any(read_dump(path) != initial for path in previous):
+        raise ValueError("baseline differs from last accepted pair")
     if operation == "unchanged":
         if initial != final:
             raise ValueError("expected unchanged images")
@@ -64,6 +72,8 @@ def main():
     parser.add_argument("--generation", type=int, help="planned new generation")
     parser.add_argument("--payload", type=Path, help="independent expected payload")
     parser.add_argument("--boot-id", type=int, help="required for batches, default 2 for single events, omit for crash or settings")
+    parser.add_argument("--previous", type=Path, nargs=2,
+                        help="require both prior accepted images to match the two fresh before reads")
     for name in ("before", "after"):
         parser.add_argument("--" + name, type=Path, nargs=2, required=True)
     args = parser.parse_args()

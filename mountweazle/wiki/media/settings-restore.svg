@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="414" viewBox="0 0 1000 414" role="img" aria-labelledby="title desc">
+<title id="title">Which recovery step fits my situation?</title>
+<desc id="desc">Fix a rejected draft, restore a trusted backup on the same board, or import on a different board. Stop if the backup is damaged.</desc>
+<rect x="0" y="0" width="1000" height="414" rx="20" fill="#f7f5ef"/>
+<text x="32" y="46" fill="#23383d" font-family="Segoe UI, DejaVu Sans, sans-serif" font-size="29" font-weight="700">Which recovery step fits my situation?</text>
+<rect x="27" y="76" width="945" height="70" rx="14" fill="#d8efe6"/>
+<text x="46" y="119" fill="#23383d" font-family="Segoe UI, DejaVu Sans, sans-serif" font-size="21" font-weight="700">Edit rejected</text>
+<text x="274" y="119" fill="#006b5b" font-family="Segoe UI, DejaVu Sans, sans-serif" font-size="20" font-weight="700">Fix the draft</text>
+<text x="530" y="119" fill="#23383d" font-family="Segoe UI, DejaVu Sans, sans-serif" font-size="19" font-weight="400">The old settings are still active.</text>
+<rect x="27" y="158" width="945" height="70" rx="14" fill="#d8efe6"/>
+<text x="46" y="201" fill="#23383d" font-family="Segoe UI, DejaVu Sans, sans-serif" font-size="21" font-weight="700">Change applied</text>
+<text x="274" y="201" fill="#006b5b" font-family="Segoe UI, DejaVu Sans, sans-serif" font-size="20" font-weight="700">Undo on this board</text>
+<text x="530" y="201" fill="#23383d" font-family="Segoe UI, DejaVu Sans, sans-serif" font-size="19" font-weight="400">Restore a trusted earlier backup.</text>
+<rect x="27" y="240" width="945" height="70" rx="14" fill="#d8efe6"/>
+<text x="46" y="283" fill="#23383d" font-family="Segoe UI, DejaVu Sans, sans-serif" font-size="21" font-weight="700">Different board</text>
+<text x="274" y="283" fill="#006b5b" font-family="Segoe UI, DejaVu Sans, sans-serif" font-size="20" font-weight="700">Import settings</text>
+<text x="530" y="283" fill="#23383d" font-family="Segoe UI, DejaVu Sans, sans-serif" font-size="19" font-weight="400">Check drive limits and wiring first.</text>
+<rect x="27" y="322" width="945" height="70" rx="14" fill="#ffead7"/>
+<text x="46" y="365" fill="#23383d" font-family="Segoe UI, DejaVu Sans, sans-serif" font-size="21" font-weight="700">Damaged copy</text>
+<text x="274" y="365" fill="#ad4519" font-family="Segoe UI, DejaVu Sans, sans-serif" font-size="20" font-weight="700">Stop here</text>
+<text x="530" y="365" fill="#23383d" font-family="Segoe UI, DejaVu Sans, sans-serif" font-size="19" font-weight="400">Keep the working set. Find another copy.</text>
+</svg>

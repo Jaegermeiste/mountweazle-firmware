@@ -1,6 +1,6 @@
 # Status and evidence ledger
 
-Updated 2026-12-29. Requirements Baseline 1.0 was approved 2026-12-10. The owner accepted the M0 software feasibility gate. M1 is in durable storage qualification. The GitHub M0 milestone is closed with all eight items complete. Thirteen open destination issues retain the outstanding qualification work. [Closeout and verification checklists](https://github.com/Jaegermeiste/mountweazle-firmware/issues/2#issuecomment-7712565279) User-reported stock flux reads on GW A/B remain preliminary.
+Updated 2026-12-31. Requirements Baseline 1.0 was approved 2026-12-10. The owner accepted the M0 software feasibility gate. The owner [accepted private M1](engineering/M1_BENCH_READINESS.md#owner-acceptance) on 2026-12-31 UTC. M2 is next. The GitHub M0 milestone is closed with all eight items complete. Thirteen open destination issues retain the outstanding qualification work. [Closeout and verification checklists](https://github.com/Jaegermeiste/mountweazle-firmware/issues/2#issuecomment-7712565279) User-reported stock flux reads on GW A/B remain preliminary.
 
 ## M0 — Baseline and feasibility
 
@@ -11,6 +11,13 @@ The [formal M0 assessment](engineering/M0_EXECUTION.md) records the individual g
 The installed MCU marking establishes 256 KiB nominal flash. The owner approved the 2 KiB update guard and verified-backup recovery policy with an explicitly confirmed factory reset fallback. The [layout and host checks](engineering/FLASH_UPDATE_ENVELOPE.md#approved-layout-and-host-acceptance) document the tested erase boundaries and settings recovery cases. The hosted M0 workflow passed the recovery, persistence and mixed-link checks at development head `fdd3604`. [Owner acceptance](https://github.com/Jaegermeiste/mountweazle-firmware/issues/10#issuecomment-7710516860) · [Hosted check](https://github.com/Jaegermeiste/mountweazle-firmware/actions/runs/49367443253) Runtime stack, timing, Windows identity and physical recovery remain unqualified. The saved stock capture identifies the development MCU, SRAM and USB personality under firmware 1.6.
 
 ## M1 — Transport and early observability
+
+**2026-12-31 UTC · Accepted for private M1.** All 15 test IDs were
+reconciled. The owner accepted the preview guide and the separate
+Windows, ARM, host and physical durability results. See the
+[decision and follow-up issues](engineering/M1_BENCH_READINESS.md#owner-acceptance).
+The dated entries below preserve the sequence of tests and earlier
+estimates. No M1 bench session or owner decision remains.
 
 2026-12-23 UTC · #26 · [Integrated FAT repair on USB reset](engineering/M1_DIAGNOSTIC_INTEGRATION.md#integrated-fat-repair-on-usb-reset).
 The protected FAT repair trial passed across four live resets. The
@@ -281,24 +288,19 @@ can start upon allocation and blocks release under [M8 #66](https://github.com/J
 The [joint settings and journal simulation](engineering/M1_FLASH_HEADROOM.md#shared-controller-simulation)
 completes the initial load comparison for #27.
 
-Six open packages plus parent #3. About 95% complete by estimated effort.
-Five top-level tasks remain plus #90 under #67, shared with #68. Issue estimates include completed work. The subtask estimates below cover only the remaining packages of work.
-These estimates do not change requirements, gates or issue status.
+The final review completed the three remaining tasks. The hardware
+evidence and simulation limits are recorded separately in the
+[acceptance decision](engineering/M1_BENCH_READINESS.md#owner-acceptance).
+[#90](https://github.com/Jaegermeiste/mountweazle-firmware/issues/90) closed for best-effort M1 protection at [`d486a7e`](engineering/M1_FLASH_HEADROOM.md#best-effort-brownout-handling-and-interrupted-pages). Physical brownout behavior remains unmeasured. [#94](https://github.com/Jaegermeiste/mountweazle-firmware/issues/94) closed after hosted verification at `b1ab04c`.
 
-| Issue | Estimate | Left | Remaining work | Cabling | Required UAC |
-|---|---:|---:|---|---:|---:|
-| #24 | 100% of SRAM scope | 0 | Closed for M1 | 0 | 0 |
-| #25 | 100% of M1 evidence scope | 0 | Closed for M1, production identity tracked by #66 | 0 | 0 |
-| #26 | 100% of SRAM scope | 0 | RAM evidence accepted, awaiting durable #27 and #28 | 0 | 0 |
-| #27 | 90% | 1 | Qualify durable driver and archive on target | 0 | 0 |
-| #28 | 95% | 1 | Integrate and qualify durable activation and power-loss recovery | 0 | 0 |
-| #29 | 100% of SRAM scope | 0 | Experiment accepted with limitations, awaiting #26 | 0 | 0 |
-| #52 | 85% | 1 | Verify guide against supported build | 0 | 0 |
-| #11 | 65% | 2 | Reconcile evidence and outstanding limitations • owner exit review | 0 | 0 |
-| Total | ~95% | 5 + #90 | Shared physical setup below | Shared | 0 expected |
+| Work package | Final M1 disposition |
+|---|---|
+| #24, #25 | Transport, private USB identity and console evidence accepted. |
+| #26, #27, #28 | Diagnostic recovery, physical persistence and simulated interruption evidence accepted. |
+| #29 | Windows experimental results accepted with the recorded limitations. |
+| #52, #11 | Guide preview and evidence review accepted by the owner. |
 
-The table at `6be3597` estimated 77% with 24 subtasks left. Nineteen now have
-private SRAM or offline evidence. [Integrated USB evidence](engineering/M1_SPLIT_USB.md)
+[Integrated USB evidence](engineering/M1_SPLIT_USB.md)
 covers #24 EP0 and reset handling, #25 concurrent console and storage,
 and #29 Windows identity on powered reconnect. [Windows staging evidence](engineering/M1_DIAGNOSTIC_INTEGRATION.md#guarded-arm-staging-on-windows)
 covers #26 protected staging and the GUI save and remount. The final #26
@@ -345,51 +347,138 @@ and [the supply task](https://github.com/Jaegermeiste/mountweazle-firmware/issue
 Keep #26 integration in the #70 review and retain #29 limitations until
 that evidence is accepted. Estimates count the shared gate once.
 
+2026-12-30 UTC · #67 and #68 · [Read-only preflight](engineering/M1_BENCH_READINESS.md#read-only-stock-preflight-for-both-stores).
+Both live reads matched both backups. Controller idle and locked, guard
+and store blank. Stock clock and reset history correctly fall outside
+maintenance admission. Physical writes remain unapproved.
+
+2026-12-30 UTC · #67 and #68 · [Startup and page binding](engineering/M1_BENCH_READINESS.md#maintenance-startup-and-exact-page-binding).
+Both ARM profiles passed 290 page decisions each. Four post-unlock
+changes per build forced relock before erase. A changed plan after
+erase blocked programming. The startup offer is still synthetic.
+
+2026-12-30 UTC · #67 and #68 · [Board-address replay](engineering/M1_BENCH_READINESS.md#detached-board-startup-and-bank-1-replay).
+Production and debug executed detached startup and five bank 1 transaction
+types in emulation. Thirty refusal or failure cases passed per build.
+The default permit is empty. Both the linked size and the SRAM shadow
+conflict with the existing SRAM loader. Physical qualification stays open.
+
+2026-12-30 UTC · #67 and #68 · [Guarded SRAM maintenance replay](engineering/M1_BENCH_READINESS.md#guarded-maintenance-loader-in-arm-emulation).
+The separate 24,268 B image fits alongside all 55 simulated pages.
+Both ARM profiles passed five operations, 26 refusals and 48 loader
+checks each. Peak stack use was 1,264 B. The existing USB loader and
+stock startup remain unchanged. Target qualification stays open.
+
+2026-12-30 UTC · #67 and #68 · [Transfer and recovery review](engineering/M1_BENCH_READINESS.md#physical-sram-transfer-and-stock-recovery-review).
+The template overlaps the boot stack. The new SWD path catches reset
+before placement and again before releasing stock. It never starts
+the SRAM image. The offline probe model checked all 224 KiB of SRAM,
+compared all 256 KiB of stock flash and recovered separately from an
+interrupted copy. Live placement, recovery and persistence remain open.
+
+2026-12-30 UTC · #67 and #68 · [Live inert placement and stock recovery](engineering/M1_BENCH_READINESS.md#live-inert-placement-and-stock-recovery).
+Both controlled resets passed on `c4222fb`. Full SRAM readback and
+stock flash comparisons passed in 325.33 seconds. The template never
+ran. Durable journal and settings acceptance remains open.
+
+2026-12-30 UTC · #67 and #68 · [Startup and authority review](engineering/M1_BENCH_READINESS.md#maintenance-startup-and-authority-review).
+Both ARM profiles refused 63 ineligible reset histories with a synthetic
+grant and all three inert handoffs. Verified the clock write sequence
+for all five synthetic operations. Next isolate the reset-clock transition
+from storage. Physical authorization and durable evidence remain open.
+
+2026-12-30 UTC · #67 and #68 · [Live reset clock to 144 MHz](engineering/M1_BENCH_READINESS.md#live-reset-clock-to-144-mhz).
+The isolated SRAM control passed on V4.1. Both resets and full stock
+verification passed. Mixed reset flags remained intact. The clock
+check closed one shared prerequisite for both target tasks.
+
+2026-12-30 UTC · #67 and #68 · [One-use startup authorization](engineering/M1_BENCH_READINESS.md#one-use-authorization-across-a-supervised-reset).
+The private ARM board and SRAM replays completed all five approved
+operations and refused 65 and 25 changed or interrupted handoffs per
+profile respectively. Live authorization remains blocked by mixed reset
+history and the absence of a trusted physical supervisor.
+
+2026-12-30 UTC · #67 and #68 · [Interrupted authorization](engineering/M1_BENCH_READINESS.md#reset-accounting-and-interrupted-authorization).
+The offline supervisor records raw reset history and revokes prior
+approval on every reset. Host checks covered 64 cause masks and 1,023
+first-install cuts. Physical reset accounting and durable results remain
+open. The estimates below still reflect those hardware dependencies.
+
+2026-12-30 UTC · #26, #67–#71 · [Consolidated exit review](engineering/M1_BENCH_READINESS.md#decision-for-the-remaining-m1-work).
+The shared ARM rehearsal now carries one store through crash archival,
+settings rollback, both journals and a cold foreground boot. The host
+rebuilds diagnostic files from those bytes. The reset observer cannot
+count unseen resets. The [single-operation rehearsal](engineering/M1_BENCH_READINESS.md#single-operation-approval-and-committed-recovery)
+binds one approval to one halt. A separate packet model recovers stock
+against a reconstructed committed store, preserving the pristine backups.
+Physical durability remains an M1 exit requirement for both tasks.
+
 #### Remaining M1 subtasks and operator involvement
 
-These are engineering estimates of effort completed within each open
-subtask. A passing emulator result contributes to preparation. Only a
-qualified target run can complete a hardware subtask. Update these rows
-with the work, including any change in expected operator involvement.
+**Complete for M1.** #67 and #68 qualified both durable stores.
+#69 and #70 covered the guide and evidence. The owner cleared #71
+on 2026-12-31 UTC. Remaining M1 tasks, cable changes, power cycles
+and elevation prompts are all zero.
 
-| Parent issue | Blocking Task | Estimate | Evidence and next decision | Cable changes | Power cycles | UAC prompts |
-|---|---|---:|---|---|---|---|
-| [#27](https://github.com/Jaegermeiste/mountweazle-firmware/issues/27) | [#67](https://github.com/Jaegermeiste/mountweazle-firmware/issues/67) · Qualify journal writes and retained crash archive on target | 75% | Independent recovery passed. Verify page ownership, timing, both pools and cold archive after approval. | Shared setup | **Likely** | 0 expected |
-| [#28](https://github.com/Jaegermeiste/mountweazle-firmware/issues/28) | [#68](https://github.com/Jaegermeiste/mountweazle-firmware/issues/68) · Qualify durable activation, rollback and interrupted settings recovery | 80% | Reset catch passed. Verify trusted request binding, activation, rollback and interrupted recovery after approval. | Shared setup | **Likely** | 0 expected |
-| #67 under #27 | [#90](https://github.com/Jaegermeiste/mountweazle-firmware/issues/90) · Supply admission for both stores | 80% | 16 nominal readings and separate watchdog timeout passed. Qualify settling, limits and warning response before writes. | Controlled supply setup | Likely | 0 expected |
-| [#52](https://github.com/Jaegermeiste/mountweazle-firmware/issues/52) | [#69](https://github.com/Jaegermeiste/mountweazle-firmware/issues/69) · Check settings and recovery guide against the supported build | 80% | Draft walkthrough passed with host libraries. Check the supported build and obtain publication approval. | None | None | 0 |
-| [#11](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11) | [#70](https://github.com/Jaegermeiste/mountweazle-firmware/issues/70) · Reconcile the exit evidence and limitations | 85% | All 15 test IDs reconciled once each. Add durable results and guide revision. | None planned | None | 0 |
-| [#11](https://github.com/Jaegermeiste/mountweazle-firmware/issues/11) | [#71](https://github.com/Jaegermeiste/mountweazle-firmware/issues/71) · Obtain owner exit decision | 0% | **Owner decision required** after the evidence review. | None | None | 0 |
+The shared bench work is complete. The EP-0243 remains retired.
+The following dated evidence preserves earlier gate decisions.
 
-Plan one shared bench setup for #27 and #28 where possible. Review
-the reset lead and USB path before reconnecting. The EP-0243 is retired.
-The number of power cycles depends on the approved recovery procedure.
-The current work is offline. Neither wiring nor elevation is requested.
+Both [live SRAM trials](engineering/M1_BENCH_READINESS.md#live-journal-and-settings-authorization)
+passed on one setup. All ten full flash comparisons matched, stock is
+running and both debugger sessions closed. The [integrated bank replay](engineering/M1_BENCH_READINESS.md#integrated-supervised-bank-replay)
+passed both full ARM profiles. Each verified five full-image transitions,
+stopped an interrupted install and recovered into the spare slot on a
+fresh CPU. The [device-address image and host verifier](engineering/M1_BENCH_READINESS.md#device-address-deployment-and-host-verifier)
+now have offline evidence. The [independent review](engineering/M1_BENCH_READINESS.md#independent-deployment-review)
+matched both templates. The [host safeguards](engineering/M1_BENCH_READINESS.md#release-uncertainty-and-independent-recovery-qualification)
+passed offline qualification for uncertain release and halted recovery.
+Both ARM profiles passed with the unchanged deployment image.
+Operation 911 installed generation 1 on physical settings page 0. Operation 912 appended one synthetic critical event to page 8. Operations 913–915 installed generation 2, appended a routine record and restored the original payload at generation 3. Stock resumed with both slots and both journals intact. Further durability work remains in M1 and needs separate authorization.
 
-For continuity, distribute the remaining 23 percentage points at that
-baseline evenly across its 24 subtasks. With 5 left, 100 − 23 × 5 / 24
-rounds to 95%. This is a planning approximation. Durability work may
-take longer per task. Issue estimates are independent judgments. Record
-scope changes separately before revising this baseline.
+2026-12-30 UTC · #67 and #68 · [Shared cold restart](engineering/M1_BENCH_READINESS.md#shared-cold-restart-and-incomplete-readback).
+Both pre-shutdown reads matched 915. Two cold boots reached stock but
+the debugger timed out during both bank reads.
 
-No further cable changes or elevation are scheduled for the current
-SRAM plan. The late clock checks passed under #72. Before a physical
-operation, qualify the target request producer, the isolation boundary and
-independent reset recovery. See the [offline readback checks](engineering/M1_BENCH_READINESS.md#offline-comparison-for-one-completed-operation). If a live Flux comparison
-is needed, budget one additional connection and safe eject.
-Two further subtasks (#27 and #28) may require
-operator power cycling with USB already disconnected. Any flash work
-requires separate approval.
+2026-12-30 UTC · #67 and #68 · [Independent cold readback](engineering/M1_BENCH_READINESS.md#independent-cold-readback-after-probe-recovery).
+After another cold cycle, two paced 256 KiB reads matched the warm
+pair and 915 exactly. Both settings slots and both synthetic journal
+records survived. The HID timeout cause remains open.
 
-Prepare all images and checks offline before requesting a connection.
-Combine independent power-loss cases only after each has a
-verified recovery checkpoint. Preserve safe eject and stock reset between
-images even when that costs another cable change.
+2026-12-30 UTC · #67 and #68 · [ARM continuation from 915](engineering/M1_BENCH_READINESS.md#arm-continuation-from-the-915-store).
+Both profiles verified settings selection across four interruption points,
+critical priority, overflow and repeat counters, and cold retrieval of
+a verified crash archive. Physical activation and journal policy remain
+open. No additional board operations occurred.
 
-Refresh this estimate after each package or live trial and at M1 handoff.
-Report changes, outstanding tasks and subtasks, cable and elevation counts,
-power events and decisions separately. Count shared prompts once and keep
-compact bench results distinct from integrated acceptance.
+2026-12-30 UTC · #67 and #68 · [Consolidated durability rehearsal](engineering/M1_BENCH_READINESS.md#consolidated-durability-qualification-from-915).
+The read-only activation observer and the separate journal batch and
+synthetic archive image now cover the proposed 916–920 sequence in ARM
+emulation. Hardware qualification remains open. The proposed session
+uses three individually approved page writes and one shared cold restart.
+No additional physical operations have occurred.
+
+2026-12-30 UTC · #67 and #68 · [Physical durability results](engineering/M1_BENCH_READINESS.md#physical-durability-qualification-from-915).
+Warm 916 verified generation 3 SCSI activation. The 917 transfer lost
+its completion reply. Separate readback and recovery confirmed the
+commit. Both subsequent writes passed. Two cold reads matched the
+entire 919 bank, including the 63 new events and synthetic crash text.
+The first 916 attempt and 920 stopped at the same unexpected reset
+cause change before launch. Stock resumed after independent recovery.
+The [host checks](engineering/M1_BENCH_READINESS.md#cold-reset-boundary-and-physical-host-checks)
+now reject slow probes before halt, record reset stages and delay
+the first completion poll by 100 ms within its existing deadline.
+[Cold characterization](engineering/M1_BENCH_READINESS.md#cold-reset-characterization-on-the-v41)
+caught a reset after the first NRST high request, before any commanded
+low. All five independent recovery comparisons matched 919 and stock
+resumed. The [command comparison](engineering/M1_BENCH_READINESS.md#monitor-explicit-release-and-low-first-comparison)
+found no reset on monitor alone. Explicit high reproduced the extra
+software flag. Two low-first resets on one cold start avoided it.
+Both independent recoveries passed.
+
+2026-12-31 UTC · #67 and #68 · [Operation 921](engineering/M1_BENCH_READINESS.md#low-first-integration-and-cold-archive-observation)
+used the shared low-first launcher in the same continuously powered
+cold session. The observer verified generation 3 SCSI settings and the
+synthetic crash archive. Stock resumed with the entire 919 bank intact.
 
 2026-12-23 UTC · #24/#25/#29 · [Split reconnect, concurrent traffic and UFI](engineering/M1_SPLIT_USB.md#split-reconnect-concurrent-traffic-and-ufi--2026-12-23-utc). Windows preserved both SCSI floppy identities and disposable files across reconnect. Concurrent CDC passed. UFI failed driver installation with Code 28 while diagnostics and CDC remained available. Targeted class resets were emulated. Stock restored.
 

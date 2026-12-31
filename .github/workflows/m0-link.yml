@@ -96,6 +96,12 @@ jobs:
           python3 -B test_repeat_identity.py -v
           python3 -B test_stock_backups.py -v
           python3 -B test_swd_recovery.py -v
+          python3 -B test_maintenance_transfer.py -v
+          python3 -B test_maintenance_authority.py -v
+          python3 -B test_maintenance_outcome.py -v
+          python3 -B -S test_maintenance_physical.py -v
+          python3 -B -S test_qualification_plan.py -v
+          python3 -B test_maintenance_windows.py -v
           python3 -B test_store_readback.py -v
           python3 -B test_persistence_cuts.py -v
           python3 -B test_probe_assertions.py -v
@@ -125,6 +131,7 @@ jobs:
           bash .github/ci/python.sh "$emu" emulator
           "$emu/bin/python" -B "$probe/test_stack_profile.py"
           "$emu/bin/python" -B "$probe/test_arm_crc.py"
+          "$emu/bin/python" -B "$probe/test_authority.py"
           "$emu/bin/python" -B "$probe/test_cpu_probe.py"
           # Keep fast trace unit tests on pull requests where the profiler job is skipped.
           "$emu/bin/python" -B "$probe/test_profile_trace.py"

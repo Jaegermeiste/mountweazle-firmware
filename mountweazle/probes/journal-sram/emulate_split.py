@@ -45,6 +45,7 @@ def verify_split(build, app, linked, base, capacity, ram, ram_bytes, *, writable
         run("arm-none-eabi-objcopy", "--dump-section", ".window=busy.bin",
             "services.elf", cwd=app)
         reset_flags = verify_busy((app / "busy.bin").read_bytes(), linked)
+    restart_board = None
     selectors = (2, 0, 1, 3) if saved is not None else (2, 0, 1)
     for selector in ((0,) if writable or traces_only else selectors):
         profile = Profile(linked["_thread_stacktop"], run("arm-none-eabi-nm", "-nC", app / "services.elf"))
@@ -72,13 +73,39 @@ def verify_split(build, app, linked, base, capacity, ram, ram_bytes, *, writable
                 from profile_trace import Symbols
                 symbols = Symbols(run("arm-none-eabi-nm", "-nSC", app / "services.elf"))
                 diagnostics = folder, build, symbols
+
+            # Preserve this foreground link and profile across the temporary
+            # board link. Each invocation still constructs fresh CPU and RAM.
+            def archive(pages, profile=profile):
+                mailbox, record = emulate_store.crash_record(2)
+                expected = bytearray(pages)
+                expected[9 * emulate_store.PAGE:10 * emulate_store.PAGE] = record
+                return exercise(image, linked, base, capacity, ram, ram_bytes, 1, peaks, profile,
+                                False, False, pages, restart=(2, crc32(emulate_store.UFI)),
+                                archive=(mailbox, expected, False))
+
+            def restart_board(pages, *, warm, profile=profile):
+                if warm:
+                    return bytes(archive(pages))
+                exercise(image, linked, base, capacity, ram, ram_bytes, 0, peaks, profile,
+                         False, False, pages, restart=(3, crc32(emulate_store.SCSI)), cold_archive=True)
+                profile.report(build, "store-scsi")
+
             replays = verify_maintenance(image, linked, profile, siblings, diagnostics,
-                                         pairs_only=bool(traces_only))
+                                         archive=archive, pairs_only=bool(traces_only))
             if traces_only:
                 # The generator must finish without producing any restart cases.
                 if next(replays, None) is not None:
                     raise RuntimeError("unexpected restart in profiler job")
                 return
+            # Run the shared persistence check on the foreground link only.
+            from emulate_continuity import verify_continuity
+
+            def boot_store(pages, mode, **options):
+                return exercise(image, linked, base, capacity, ram, ram_bytes, mode,
+                                peaks, profile, False, False, pages, **options)
+
+            verify_continuity(boot_store, reset_flags)
             for pages, watchdog, expected in replays:
                 # A first installation can also activate UFI at generation 1.
                 generation, payload = expected
@@ -129,12 +156,16 @@ def verify_split(build, app, linked, base, capacity, ram, ram_bytes, *, writable
         protocol = ("scsi", "ufi", "cdc-only", "full")[selector]
         if saved is not None:
             protocol = "store-" + protocol
-        profile.report(build, "diagnostic-ram" if diagnostic_ram else "scsi-ram" if writable else protocol)
+        # Report the store SCSI peaks only after the shared cold boot.
+        if saved is None or selector != 0:
+            profile.report(build, "diagnostic-ram" if diagnostic_ram else "scsi-ram" if writable else protocol)
     print(f"Thumb split peaks {peaks} B, thread budget "
           f"{linked['_thread_stacktop'] - linked['_thread_stackbottom']} B")
 
+    return restart_board
 
-def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, profile, writable, diagnostic_ram, saved, restart=None, archive=None, reset_flags=0, blocked=None, degraded=None, evidence=None, timeline=None):
+
+def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, profile, writable, diagnostic_ram, saved, restart=None, archive=None, reset_flags=0, blocked=None, degraded=None, evidence=None, timeline=None, cold_archive=False, continuation=None):
     ufi = selector == 1
     cpu = uc.Uc(uc.UC_ARCH_ARM, uc.UC_MODE_THUMB | uc.UC_MODE_MCLASS)
     cpu.ctl_set_cpu_model(arm.UC_CPU_ARM_CORTEX_M4)
@@ -667,10 +698,10 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, pro
 
         def store_turn(command, mailbox, journal):
             role = "journal" if journal else "settings"
-            if command == 7:
+            if command in (7, 11):
                 role = "archive_scan"
             result = call("mw_store_poll", state, log, command, mailbox, workload=role)
-            if command == 7:
+            if command in (7, 11):
                 limit = emulate_store.ARCHIVE_LIMIT
             elif journal:
                 limit = emulate_store.JOURNAL_LIMIT
@@ -703,18 +734,29 @@ def exercise(image, linked, base, capacity, ram, ram_bytes, selector, peaks, pro
                 store_usb()
                 assert cpu.mem_read(end, 5) == b"GUARD"
                 return
-        if archive is not None:
-            emulate_store.archive_replay(cpu, linked["MW_STORE_RETAINED"], store_turn, archive)
-            store_usb()
-            assert cpu.mem_read(end, 5) == b"GUARD"
-            return
         if restart:
             generation, crc = restart
             assert not export_pair(False)
             assert store_turn(5, emulate_store.MAILBOX, False) == generation
             assert store_turn(6, emulate_store.MAILBOX, False) == crc
+            assert cpu.mem_read(emulate_store.NOR, len(saved)) == saved
+        if archive is not None:
+            emulate_store.archive_replay(cpu, linked["MW_STORE_RETAINED"], store_turn, archive)
+            store_usb()
+            assert cpu.mem_read(end, 5) == b"GUARD"
+            return cpu.mem_read(emulate_store.NOR, len(saved))
+        if cold_archive:
+            # No retained mailbox is injected on the cold boot. Discovery
+            # must find nothing to retire and must leave the archive alone.
+            assert cpu.mem_read(linked["MW_STORE_RETAINED"], 4) == bytes(4)
+            assert store_turn(7, emulate_store.MAILBOX, False) == 1
+        if restart:
             store_usb()
             assert cpu.mem_read(emulate_store.NOR, len(saved)) == saved
+            if continuation is not None:
+                result = continuation(cpu, store_turn, store_usb, advance_clock)
+                assert cpu.mem_read(end, 5) == b"GUARD"
+                return result
             if degraded is not None:
                 pages = emulate_store.degraded_replay(cpu, linked["MW_STORE_RETAINED"], store_turn,
                                                        degraded, saved, generation == 2)

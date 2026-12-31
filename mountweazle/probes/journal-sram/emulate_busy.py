@@ -23,7 +23,18 @@ WDT_RESET = 1 << 29
 SETTINGS, JOURNAL = 15, 23
 
 
+# V4.1 private maintenance owner, 8 MHz crystal and PLL x18.
+CRM, CFG, MISC2 = 0x40021000, 0x40021004, 0x40021054
+CLOCK_144 = 0xA845E40A
+INTEN, RISING, FALLING, PENDING = 0x40010400, 0x40010408, 0x4001040C, 0x40010414
+WARNING = 1 << 16
+
+
 def supply(cpu):
+    cpu.mem_map(INTEN & ~4095, 4096)
+    for address, value in ((CRM, 0x03030000), (CFG, CLOCK_144),
+                           (INTEN, WARNING), (RISING, WARNING), (FALLING, WARNING)):
+        cpu.mem_write(address, struct.pack("<I", value))
     cpu.mem_map(PWC, 4096)
     cpu.mem_write(APB, struct.pack("<I", PWC_CLOCK))
     cpu.mem_write(PWC, struct.pack("<I", 0xf0))
@@ -46,6 +57,7 @@ def verify_busy(blob, symbols):
         cpu.mem_map(RESET & ~4095, 4096)
         cpu.mem_map(WDT, 4096)
         supply(cpu)
+        cpu.mem_write(symbols["sysclk_mhz"], struct.pack("<I", 144))
         cpu.mem_write(RELOAD, struct.pack("<I", 4095))
         if override:
             address, value = override
@@ -116,7 +128,8 @@ def verify_busy(blob, symbols):
             nonlocal observed, last, first
             if SRAM <= address < SRAM + 32768:
                 return
-            if address in (RESET, AHB, APB, DIV, RELOAD, UPDATE, VTOR, PWC, MONITOR, CLKINT):
+            if address in (RESET, AHB, APB, DIV, RELOAD, UPDATE, VTOR, PWC, MONITOR, CLKINT,
+                           CRM, CFG, MISC2, INTEN, RISING, FALLING, PENDING):
                 assert size == 4 and uc.reg_read(UC_ARM_REG_PRIMASK) == 1
                 return
             protected()

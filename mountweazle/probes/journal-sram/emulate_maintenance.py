@@ -8,6 +8,7 @@ from unicorn import arm_const as arm
 
 from emulate_busy import (AHB, APB, CLKINT, MONITOR, PWC, PWC_CLOCK, supply, BUSY, DIV, DONE, JOURNAL, PROGRAM, PROTECT, RELOAD, RESET,
                           SETTINGS, TICK, VTOR, WDT, WDT_RESET)
+from emulate_busy import CFG, CLOCK_144, CRM, FALLING, INTEN, MISC2, PENDING, RISING, WARNING
 from emulate_store import MAILBOX, NOR, PAGE, SCSI, UFI, committed, prepare, start
 
 # Only the relocated register page is mapped. The sector selector still
@@ -17,15 +18,33 @@ KEY, STATUS, CTRL, ADDR = BANK + 4, BANK + 12, BANK + 16, BANK + 20
 USD, EPPS = BANK + 28, BANK + 32
 REVISION, EXTENDED, DEBUG, OWNED = (BANK + 0x100 + i * 4 for i in range(4))
 SOFTWARE = 1 << 28
+# Separate, read-only startup owner. Do not restore it with retained RAM.
+OFFER = BANK + 4096
+PLAN = OFFER + 16
+SELECTOR = OFFER + 12
+STORE = 0x08024800
+UNLOCK_DRIFT = ("unlock-page", "unlock-density", "unlock-protection", "unlock-owner")
 # One invalid observation at a time. Leave the main flash controller unmapped.
 REFUSED = {
     "reset": (RESET, SOFTWARE | WDT_RESET), "window-reset": (RESET, SOFTWARE | (1 << 30)),
+    "stock-reset": (RESET, 0x0C000000), "stock-clock": (CFG, 0xA869E40A),
+    "other-boot": (OFFER + 4, 3), "missing-boot": (OFFER + 4, 0),
+    "attached": (OFFER + 8, 6), "dma-active": (OFFER + 8, 5), "flux-active": (OFFER + 8, 3),
+    "guard": (SELECTOR, STORE - PAGE), "other-slot": (SELECTOR, STORE),
+    "misaligned": (SELECTOR, STORE + PAGE + 1), "past-end": (SELECTOR, STORE + 55 * PAGE),
+    "wrapped-index": (PLAN, 0x200001),  # Same selector if multiplied in u32 first.
     "cold": (RESET, 1 << 27), "unknown-reset": (RESET, 0),
     "auto-wdt": (USD, 0), "fap": (USD, 6), "usd-error": (USD, 5),
     "protected": (EPPS, 0x7FFFFFFF), "mask": (REVISION, 0),
     "sram": (EXTENDED, 0xFF), "paused": (DEBUG, 1 << 8), "owned": (OWNED, 1),
     "mixed": (RESET, SOFTWARE | (1 << 26)), "bad-inverse": (EXTENDED, 0xFE),
     "dma": (AHB, 1), "dma2": (AHB, 2), "usb": (APB, PWC_CLOCK | (1 << 23)),
+    "pll-216": (CFG, CLOCK_144 ^ (11 << 18)),  # x18 -> x27
+    "no-pll": (CRM, 0x00030000), "bypass": (CRM, 0x03070000),
+    "ahb-div": (CFG, CLOCK_144 | 128), "apb-div": (CFG, CLOCK_144 ^ 1024),
+    "wrong-source": (CFG, CLOCK_144 ^ 4), "auto-step": (MISC2, 0x30),
+    "masked": (INTEN, 0), "no-rise": (RISING, 0), "no-fall": (FALLING, 0),
+    "pending": (PENDING, WARNING),
     "low": (MONITOR, 4), "clock-fail": (CLKINT, 128), "no-pwc": (APB, 0),
     "no-pvm": (PWC, 0), "wrong-level": (PWC, 0xd0),
     "divider": (DIV, 2), "sync": (WDT + 12, 1), "reload": (RELOAD, 1),
@@ -33,8 +52,10 @@ REFUSED = {
 PLAN_FIELDS = ("missing-plan", "missing-command", "different-boot", "different-page",
                "different-generation", "different-expected", "different-length")
 PLAN_REFUSALS = PLAN_FIELDS + ("different-data", "same-region", "oversized", "journal-data")
-ADMISSION_FAULTS = ("usb", "dma", "dma2", "low", "clock-fail", "no-pwc", "no-pvm", "wrong-level")
-STORE = 0x08024800
+ADMISSION_FAULTS = ("usb", "dma", "dma2", "low", "clock-fail", "no-pwc", "no-pvm", "wrong-level",
+                    "pll-216", "pending")
+BUSY_WARNINGS = ("pulse", "held")
+WARNINGS = BUSY_WARNINGS + ("edge", "verify-warning", "exit-warning")
 LOCK = 0x80
 AIRCR = VTOR + 4
 RESET_REQUEST = 0x05FA0004
@@ -55,6 +76,24 @@ def journal_page(kind, generation, boot_id, sequence=1):
     event = struct.pack("<HIIQ", kind, boot_id, sequence, 0)
     body = b"MWEV" + committed(event, generation)[4:-6]
     return body + struct.pack("<IH", zlib.crc32(body), 0)
+
+
+def interrupted_destinations(snapshots, command):
+    """Model damage confined to the selected page. Never disturb its siblings."""
+    start = PAGE * (RINGS[command][0] if command in RINGS else 1)
+    before, mailbox = snapshots[command, "before-clear"]
+    end = start + PAGE
+    old = before[start:end]
+    new = snapshots[command, "committed"][0][start:end]
+    assert old[-2:] == new[-2:] == bytes(2) and old != new
+    # A partial erase can leave a valid-looking stamp. A partial program
+    # can leave a torn body pair or just one unprogrammed marker bit.
+    erased = bytes(value | 0x55 for value in old[:-2]) + old[-2:]
+    body = new[:2] + bytes(value | 0x55 for value in new[2:4]) + b"\xff" * (PAGE - 4)
+    marker = new[:-2] + b"\x01\x00"
+    for damaged in (erased, body, marker):
+        assert damaged not in (old, new)
+        yield before[:start] + damaged + before[end:], mailbox
 
 
 def check_history(pages, command, point):
@@ -110,7 +149,41 @@ def verify_history_limits(trial, command, baseline):
     return (("stale-epoch", damaged), ("exhausted", exhausted))
 
 
-def verify_maintenance(image, linked, profile, siblings, diagnostics=None, *, pairs_only=False):
+def shared_history(trial, archive):
+    """Carry one 55-page store across detached writes and fresh foreground boots."""
+    pages = b"\xff" * (MAILBOX - NOR)
+
+    def issue(command, boot, slot, generation, payload=b"", fault=""):
+        nonlocal pages
+        pages = trial(command, fault, resume=(pages, "shared"),
+                      intent=(boot, slot, generation, payload))
+
+    issue(PROVISION, 1, 0, 1, SCSI)
+    yield pages, False, (1, SCSI)
+    issue(3, 2, 8, 1)
+    issue(2, 3, 1, 2, UFI)
+    issue(4, 4, 12, 1)
+    yield pages, False, (2, UFI)
+
+    # Archive a retained report in the next critical slot. Use the actual
+    # foreground readback as the starting point for the rollback attempt.
+    pages = archive(pages)
+    issue(2, 6, 0, 3, SCSI, fault="marker")
+    assert pages[:PAGE] == committed(SCSI, 3)[:-2] + b"\xff\xff"
+    yield pages, True, (2, UFI)
+
+    # A watchdog restart may read but cannot authorize another operation.
+    # Supply an independent offer only on a subsequent clean boot.
+    trial(2, "reset-history", reset_flags=WDT_RESET, resume=(pages, "shared"),
+          intent=(7, 0, 3, SCSI))
+    issue(2, 8, 0, 3, SCSI)
+    issue(3, 9, 10, 3)
+    issue(4, 10, 13, 2)
+    yield pages, False, (3, SCSI)
+    print("Shared store: install, both rings, archive, failed marker and rollback passed")
+
+
+def verify_maintenance(image, linked, profile, siblings, diagnostics=None, *, archive, pairs_only=False):
     """Run each case on a fresh CPU. The caller reboots the returned pages."""
     base = linked["vector_table"]
     ram = 0x20000000
@@ -121,16 +194,17 @@ def verify_maintenance(image, linked, profile, siblings, diagnostics=None, *, pa
 
     plan = linked["mw_boot_plan"]
     assert linked["_sbss"] <= plan <= linked["_ebss"] - (20 + PAGE)
-    offer = linked["boot_command"]
-    assert linked["_sbss"] <= offer <= linked["_ebss"] - 4
+    latch = linked["attempted"]
+    assert linked["_sbss"] <= latch <= linked["_ebss"] - 4
     snapshots = {}
+    final_launch = {}
 
     operations = {2: "replace", 3: "critical", 4: "routine",
                   PROVISION: "install", RECOVER_FIRST: "recover-first"}
     checked_plans = []
 
-    def trial(command, fault="", grant=None, mhz=216, rotated=False, retained=None, resume=None,
-              gate=None, inject_after=0, reset_flags=SOFTWARE, sample=None):
+    def trial(command, fault="", grant=None, mhz=144, rotated=False, retained=None, resume=None,
+              gate=None, inject_after=0, reset_flags=SOFTWARE, sample=None, intent=None, startup_page=None):
         cpu = uc.Uc(uc.UC_ARCH_ARM, uc.UC_MODE_THUMB | uc.UC_MODE_MCLASS)
         cpu.ctl_set_cpu_model(arm.UC_CPU_ARM_CORTEX_M4)
         cpu.mem_map(base, 128 * 1024, uc.UC_PROT_READ | uc.UC_PROT_EXEC)
@@ -142,6 +216,16 @@ def verify_maintenance(image, linked, profile, siblings, diagnostics=None, *, pa
         cpu.mem_map(buffers, linked["mw_upper_end"] - buffers)
         for register in (STATUS, RESET, VTOR, WDT):
             cpu.mem_map(register & ~4095, 4096)
+        # Unicorn cannot change page permissions inside a live write hook.
+        # Allow host corruption only in these two trials. Trap guest stores.
+        corrupt_offer = fault in ("unlock-page", "unlock-owner")
+        cpu.mem_map(OFFER, 4096, uc.UC_PROT_READ | (uc.UC_PROT_WRITE if corrupt_offer else 0))
+
+        def forbid_publication(*_):
+            raise AssertionError("firmware wrote the independent startup offer")
+
+        if corrupt_offer:
+            cpu.hook_add(uc.UC_HOOK_MEM_WRITE, forbid_publication, begin=OFFER, end=OFFER + 4095)
         supply(cpu)
         if "mw_crc_model" in linked:
             import emulate_crc
@@ -157,7 +241,7 @@ def verify_maintenance(image, linked, profile, siblings, diagnostics=None, *, pa
         cpu.mem_write(TICK - 4, WORD.pack(0xFFFFFF))
         # A fresh CPU reconstructs DATA and zeroes BSS. Only the synthetic
         # pages and mailbox survive. Never infer an offer from their bytes.
-        assert cpu.mem_read(offer, 4) == bytes(4)
+        assert cpu.mem_read(latch, 4) == bytes(4)
         expected = 0 if fault == "stale" else 1 + int(rotated)
         if command in (PROVISION, RECOVER_FIRST):
             expected = 1 if fault == "unexpected-generation" else 0
@@ -194,15 +278,20 @@ def verify_maintenance(image, linked, profile, siblings, diagnostics=None, *, pa
         slot = 0 if command == PROVISION else int(not rotated)
         if command in RINGS:
             slot = RINGS[command][0] + advance
+        if intent is not None:
+            assert resume is not None and retained is None and not rotated
+            boot_id, slot, generation, candidate = intent
+            expected = 0 if command in RINGS else generation - 1
         target = NOR + PAGE * slot
         predicted = None
         if retained is None:
             # Independent producer fixture, derived from known trial history.
             # Never use a value computed by the ARM planner as authority.
-            generation = expected + 1
-            if command in RINGS:
-                generation = MAX_GENERATION if last_generation else RINGS[command][1] + 1 + advance
-            if not fault:
+            if intent is None:
+                generation = expected + 1
+                if command in RINGS:
+                    generation = MAX_GENERATION if last_generation else RINGS[command][1] + 1 + advance
+            if not fault or intent is not None:
                 # Before publication, require the independent history scan to
                 # agree with the scripted intent. Never learn it from readback.
                 journal = command in RINGS
@@ -210,6 +299,8 @@ def verify_maintenance(image, linked, profile, siblings, diagnostics=None, *, pa
                 checked_slot, predicted = prepare(bytes(before), operations[command], generation,
                                                   payload, boot_id=boot_id if journal else None)
                 assert checked_slot == slot, (command, checked_slot, slot)
+                if fault:
+                    predicted = None  # Check the failed operation separately below.
             length = PAGE + 1 if fault == "oversized" else len(candidate)
             if fault == "journal-data":
                 # Even a matching grant cannot give a journal command a payload.
@@ -218,7 +309,7 @@ def verify_maintenance(image, linked, profile, siblings, diagnostics=None, *, pa
                 approved = struct.pack("<5I", slot ^ int(fault == "different-page"),
                                        generation ^ int(fault == "different-generation"),
                                        boot_id, expected, length)
-                cpu.mem_write(plan, approved + candidate)
+                cpu.mem_write(PLAN, approved + candidate)
             if fault == "different-data":
                 candidate = candidate.replace(b"ms=12", b"ms=13")
                 assert candidate != UFI and len(candidate) == len(UFI)
@@ -227,11 +318,12 @@ def verify_maintenance(image, linked, profile, siblings, diagnostics=None, *, pa
                                  length ^ int(fault == "different-length"))
             cpu.mem_write(MAILBOX, header + candidate)
             if fault != "missing-command":
-                cpu.mem_write(offer, WORD.pack(4 if fault == "wrong-command" else command))
+                operation = 4 if fault == "wrong-command" else command
+                cpu.mem_write(OFFER, struct.pack("<4I", operation, boot_id, 7, STORE + PAGE * slot))
         cpu.mem_write(RESET, WORD.pack(reset_flags))
         cpu.mem_write(USD, WORD.pack(0x03FFFFFC))
         cpu.mem_write(EPPS, WORD.pack(0xFFFFFFFF))
-        cpu.mem_write(REVISION, struct.pack("<4I", 0x1A if mhz == 144 else 0x25, 0x01FE, 0, 0))
+        cpu.mem_write(REVISION, struct.pack("<4I", 0x1A if rotated else 0x25, 0x01FE, 0, 0))
         if fault in REFUSED:
             register, number = REFUSED[fault]
             cpu.mem_write(register, WORD.pack(number))
@@ -240,6 +332,21 @@ def verify_maintenance(image, linked, profile, siblings, diagnostics=None, *, pa
                                 (arm.UC_ARM_REG_R2, linked["mw_log_storage"]),
                                 (arm.UC_ARM_REG_R3, MAILBOX)):
             cpu.reg_write(register, value)
+
+        if startup_page is not None:
+            # Exercise the compiled gate alone. An allowed page still needs
+            # the independent Rust history scan before controller ownership.
+            assert command in operations and fault == "page-policy"
+            cpu.mem_write(PLAN, WORD.pack(startup_page))
+            cpu.mem_write(SELECTOR, WORD.pack((STORE + PAGE * startup_page) & 0xFFFFFFFF))
+            cpu.reg_write(arm.UC_ARM_REG_R0, MAILBOX)
+            cpu.reg_write(arm.UC_ARM_REG_R1, command)
+            cpu.emu_start(linked["mw_maintenance_take"] | 1, base, count=50_000)
+            assert cpu.reg_read(arm.UC_ARM_REG_PC) == base
+            assert cpu.mem_read(MAILBOX, 4) == bytes(4) and cpu.mem_read(latch, 4) == WORD.pack(1)
+            assert cpu.mem_read(CTRL, 4) == WORD.pack(LOCK) and cpu.mem_read(KEY, 4) == bytes(4)
+            assert cpu.mem_read(WDT, 4) == bytes(4) and cpu.mem_read(NOR, MAILBOX - NOR) == before
+            return cpu.reg_read(arm.UC_ARM_REG_R0)
 
         armed = active = completed = requested = expired = False
         launches = feeds = clock = polls = 0
@@ -262,21 +369,34 @@ def verify_maintenance(image, linked, profile, siblings, diagnostics=None, *, pa
         def capture(point):
             # Fork from the actual compiled transaction without modifying
             # the uninterrupted control. Never snapshot an in-flight write.
-            if sample or fault or rotated or mhz != 216 or resume is not None:
+            if sample or fault or rotated or mhz != 144 or resume is not None:
                 return
             assert not active and (command, point) not in snapshots
             mailbox = bytes(cpu.mem_read(MAILBOX, 3 * PAGE))
             assert WORD.unpack_from(mailbox)[0] == (grant if point == "before-clear" else 0)
+            if point == "committed":
+                final_launch[command] = launches
             snapshots[command, point] = bytes(cpu.mem_read(NOR, MAILBOX - NOR)), mailbox
 
         def clear_token(machine, access, address, length, value, data):
             # Unicorn invokes a write hook before the store becomes visible.
             assert address == MAILBOX and length == 4 and value == 0
             assert machine.reg_read(arm.UC_ARM_REG_PRIMASK) == 1
-            assert machine.mem_read(offer, 4) == bytes(4)
+            assert machine.mem_read(latch, 4) == WORD.pack(1)
             capture("before-clear")
 
         at_injection = None
+        injected = False
+
+        def warn(machine):
+            nonlocal injected
+            assert not injected
+            injected = True
+            # Level-only injection tests the busy poll independently of
+            # edge capture. A pending-only case models a recovered rail.
+            register, bits = (MONITOR, 4) if fault in BUSY_WARNINGS else (PENDING, WARNING)
+            machine.mem_write(register, WORD.pack(bits))
+
 
         def redirect(machine, address, length, data):
             nonlocal at_injection
@@ -298,6 +418,8 @@ def verify_maintenance(image, linked, profile, siblings, diagnostics=None, *, pa
                 machine.reg_write(arm.UC_ARM_REG_R0, target + (PAGE if command != 2 else -PAGE))
             elif fault == "late-protection":
                 machine.mem_write(EPPS, bytes(4))
+            elif fault == "changed-plan" and launches:
+                machine.mem_write(plan, WORD.pack(0))
             elif fault == "reset-after-erase" and launches:
                 machine.mem_write(RESET, WORD.pack(SOFTWARE | WDT_RESET))
 
@@ -384,6 +506,11 @@ def verify_maintenance(image, linked, profile, siblings, diagnostics=None, *, pa
             if address == STATUS:
                 if active:
                     polls += 1
+                    if launches == inject_after:
+                        if polls == 1 and fault in BUSY_WARNINGS:
+                            warn(machine)
+                        elif polls == 2 and fault == "pulse":
+                            machine.mem_write(MONITOR, WORD.pack(0))
                     status = BUSY
                     if polls > 1 and fault != "stuck":
                         active = False
@@ -400,6 +527,8 @@ def verify_maintenance(image, linked, profile, siblings, diagnostics=None, *, pa
             if completed and target <= address < target + PAGE:
                 assert not status and machine.mem_read(CTRL, 4) == WORD.pack(LOCK)
                 assert address == target + (0 if launches == 1 else offset) + checked
+                if fault == "verify-warning" and launches == inject_after and not checked:
+                    warn(machine)
                 checked += length
 
         def write(machine, access, address, length, value, data):
@@ -444,12 +573,27 @@ def verify_maintenance(image, linked, profile, siblings, diagnostics=None, *, pa
                 assert value == (0xCDEF89AB if first_key else 0x45670123)
                 if first_key and fault != "unlock":
                     machine.mem_write(CTRL, bytes(4))
+                    if fault == "unlock-warning" and launches == 0:
+                        warn(machine)
+                    if fault in UNLOCK_DRIFT:
+                        register, number = {
+                            "unlock-page": (SELECTOR, STORE),
+                            "unlock-density": (linked["flash_kb"], 128),
+                            "unlock-protection": (EPPS, 0),
+                            "unlock-owner": (OFFER + 8, 3),
+                        }[fault]
+                        machine.mem_write(register, WORD.pack(number))
                 first_key = not first_key
             elif address == ADDR:
                 assert not launches and value == STORE + target - NOR
                 assert machine.mem_read(CTRL, 4) == bytes(4)
             elif address == CTRL:
                 if value == LOCK:
+                    if fault in ("unlock", "unlock-warning") + UNLOCK_DRIFT:
+                        assert keys == 2 and not (active or completed or launches or feeds)
+                        return
+                    if fault == "edge" and launches == inject_after:
+                        warn(machine)
                     assert completed and not active
                 else:
                     assert machine.mem_read(CTRL, 4) == bytes(4)
@@ -490,9 +634,13 @@ def verify_maintenance(image, linked, profile, siblings, diagnostics=None, *, pa
                 if fault != "lost-reset":
                     machine.emu_stop()
 
+        if fault == "exit-warning":
+            entry = linked["mw_maintenance_exit"]
+            cpu.hook_add(uc.UC_HOOK_CODE, lambda machine, *_: warn(machine), begin=entry, end=entry)
         cpu.hook_add(uc.UC_HOOK_CODE, step)
         cpu.hook_add(uc.UC_HOOK_MEM_WRITE, clear_token, begin=MAILBOX, end=MAILBOX + 3)
-        if fault in ("late-clock", "same-region", "wrong-pool", "overflow", "redirect", "late-protection", "reset-after-erase"):
+        if fault in ("late-clock", "same-region", "wrong-pool", "overflow", "redirect",
+                     "late-protection", "reset-after-erase", "changed-plan"):
             entry = linked["mw_maintenance_" + ("begin" if fault in ("same-region", "wrong-pool", "overflow") else "issue")]
             cpu.hook_add(uc.UC_HOOK_CODE, redirect, begin=entry, end=entry)
         cpu.hook_add(uc.UC_HOOK_MEM_READ, read, begin=TICK, end=TICK + 3)
@@ -522,23 +670,23 @@ def verify_maintenance(image, linked, profile, siblings, diagnostics=None, *, pa
             in_fault = True
             cpu.emu_start(handler, base, count=70_000)
         assert cpu.mem_read(MAILBOX, 4) == bytes(4)
-        assert cpu.mem_read(offer, 4) == bytes(4)
+        assert cpu.mem_read(latch, 4) == WORD.pack(1)
         if retained is not None:
             assert not samples and not armed and not keys and not launches
             assert cpu.mem_read(MAILBOX + 4, len(mailbox) - 4) == mailbox[4:]
         if fault == "stale":
             # Replace the stale plan with a fully valid one. Only the
             # per-boot latch should prevent the second complete attempt.
-            cpu.mem_write(plan, struct.pack("<5I", 1, 2, boot_id, 1, len(UFI)) + UFI)
+            cpu.mem_write(PLAN, struct.pack("<5I", 1, 2, boot_id, 1, len(UFI)) + UFI)
             for token in (0, SETTINGS):
                 cpu.mem_write(MAILBOX, struct.pack("<4I", token, 2, boot_id, 1))
-                cpu.mem_write(offer, WORD.pack(2))
+                cpu.mem_write(OFFER, struct.pack("<4I", 2, boot_id, 7, STORE + PAGE))
                 for index, value in enumerate((NOR, buffers, linked["mw_log_storage"], MAILBOX)):
                     cpu.reg_write(arm.UC_ARM_REG_R0 + index, value)
                 cpu.reg_write(arm.UC_ARM_REG_LR, base | 1)
                 cpu.emu_start(linked["mw_store_maintain"] | 1, base, count=10_000)
                 assert cpu.mem_read(MAILBOX, 4) == bytes(4)
-                assert cpu.mem_read(offer, 4) == bytes(4)
+                assert cpu.mem_read(latch, 4) == WORD.pack(1)
                 assert cpu.reg_read(arm.UC_ARM_REG_R0) == 5 and not armed and not keys
         if fault == "cumulative":
             assert samples == 5
@@ -575,13 +723,24 @@ def verify_maintenance(image, linked, profile, siblings, diagnostics=None, *, pa
             assert not (armed or keys or launches or requested or expired) and before == after, (command, fault)
             assert cpu.mem_read(CTRL, 4) == WORD.pack(LOCK)
         refused_start = fault in (
-            "reset-history", "history", "retained", "wrong-command", "grant", "stale",
+            "fast-clock", "reset-history", "history", "retained", "wrong-command", "grant", "stale",
             "density", "geometry", "series", "source", "flags", "lock", "overflow",
             "wrong-pool", "stopped", "deadline", "cumulative", "mid-scan",
         )
         if refused_settings or refused_start or fault in PLAN_REFUSALS or fault in REFUSED:
             assert cpu.reg_read(arm.UC_ARM_REG_PC) == base and cpu.reg_read(arm.UC_ARM_REG_R0) == 5
             assert not armed and not keys and before == after
+        elif fault in WARNINGS:
+            assert injected and configured and expired and not requested and not active
+            assert cpu.mem_read(CTRL, 4) == WORD.pack(LOCK) and not status
+            assert keys == 2 * launches and launches == inject_after
+            assert feeds == launches - int(fault != "exit-warning")
+            if fault not in BUSY_WARNINGS:
+                assert cpu.mem_read(PENDING, 4) == WORD.pack(WARNING)
+            if launches == final_launch[command]:
+                assert after == snapshots[command, "committed"][0]
+            else:
+                assert after == snapshots[command, "erased" if launches == 1 else "partial"][0]
         elif fault == "late-clock":
             assert configured and expired and not requested and not unlocked
             assert cpu.mem_read(CTRL, 4) == WORD.pack(LOCK)
@@ -589,10 +748,15 @@ def verify_maintenance(image, linked, profile, siblings, diagnostics=None, *, pa
             assert at_injection is not None and after == at_injection
         elif fault in ("redirect", "late-protection"):
             assert expired and not requested and not keys and not launches and before == after
-        elif fault == "reset-after-erase":
+        elif fault in ("reset-after-erase", "changed-plan"):
             assert expired and not requested and keys == 2 and launches == feeds == 1
             assert page == bytes([255]) * PAGE
-        elif fault in ("unlock", "unlock-fault"):
+        elif fault in UNLOCK_DRIFT:
+            assert keys == 2 and not launches and not feeds and before == after
+            assert expired and not requested and cpu.mem_read(CTRL, 4) == WORD.pack(LOCK)
+        elif fault in ("unlock", "unlock-fault", "unlock-warning"):
+            if fault == "unlock-warning":
+                assert injected and keys == 2 and cpu.mem_read(CTRL, 4) == WORD.pack(LOCK)
             assert expired and not requested and not launches and before == after
         elif fault == "late-body":
             assert expired and not requested and feeds == launches
@@ -603,10 +767,9 @@ def verify_maintenance(image, linked, profile, siblings, diagnostics=None, *, pa
         else:
             assert requested and expired == (fault == "lost-reset"), (command, fault, launches, feeds)
             if command in (2, PROVISION, RECOVER_FIRST):
-                assert page == committed(UFI, expected + 1)
+                assert page == committed(candidate, expected + 1)
             else:
-                _, count, kind = RINGS[command]
-                generation = MAX_GENERATION if last_generation else count + 1 + advance
+                kind = RINGS[command][2]
                 assert page == journal_page(kind, generation, boot_id), (command, page[:30])
         if predicted is not None:
             assert page == predicted and before[(target - NOR):(target - NOR) + PAGE] != page
@@ -643,7 +806,11 @@ def verify_maintenance(image, linked, profile, siblings, diagnostics=None, *, pa
     for fault in ("late-protection", "density", "geometry", "series", "source", "flags", "lock",
                   "unlock", "clear", "protection", "erase-timeout", "write-timeout"):
         trial(2, fault)
-    trial(2, mhz=144)
+    trial(2, "unlock-warning")
+    for fault in UNLOCK_DRIFT:
+        trial(2, fault)
+    trial(2, "changed-plan")
+    print("Startup binding: four post-key changes relocked, changed plan blocked after erase")
     trial(2, rotated=True)
     trial(2, "unlock-fault")
     trial(2, "reset-after-erase")
@@ -688,6 +855,16 @@ def verify_maintenance(image, linked, profile, siblings, diagnostics=None, *, pa
         if point in ("partial", "committed"):
             trial(PROVISION, "no-active-set", resume=(pages, point))
     print("First installation: generation 1, refusal cases and six retained handoffs passed")
+
+    # Independently specified layout including every staging and receipt
+    # page. The final three indices test end, multiplication wrap and guard.
+    policy = {2: (SETTINGS, range(2)), PROVISION: (INITIAL, (0,)), RECOVER_FIRST: (RECOVERY, (1,)),
+              3: (JOURNAL, range(8, 12)), 4: (JOURNAL, range(12, 53))}
+    for command, (token, allowed) in policy.items():
+        for page in (*range(56), 0x200001, 0xFFFFFFFF):
+            observed = trial(command, "page-policy", startup_page=page)
+            assert observed == (token if page in allowed else 0), (command, page, observed)
+    print("Startup page policy: 290 command and index combinations passed")
 
     for command in (2, 3, 4, PROVISION, RECOVER_FIRST):
         for fault in PLAN_FIELDS:
@@ -739,6 +916,18 @@ def verify_maintenance(image, linked, profile, siblings, diagnostics=None, *, pa
     assert late == body + complete + rest
     recovered = trial(RECOVER_FIRST)
     assert recovered == partial[:PAGE] + complete + partial[2 * PAGE:]
+    # Derive the last operation from the nominal marker, never a fixed
+    # write count. A warning cannot undo bytes already committed to NOR.
+    for command in operations:
+        trial(command, "fast-clock", mhz=216)
+        trial(command, "pll-216")
+        final = final_launch[command]
+        for fault in BUSY_WARNINGS:
+            for position in (1, 2, final):
+                trial(command, fault, inject_after=position)
+        for fault in ("edge", "verify-warning", "exit-warning"):
+            trial(command, fault, inject_after=final)
+    print("144 MHz only: 10 fast-clock refusals, 30 busy and 15 late warning watchdog exits passed")
     yield recovered, False, (1, UFI)
     for point in points:
         retained = snapshots[RECOVER_FIRST, point]
@@ -760,6 +949,16 @@ def verify_maintenance(image, linked, profile, siblings, diagnostics=None, *, pa
                 # Issue an independent grant on a new CPU. The trial verifies
                 # the entire new record and every byte outside its one page.
                 trial(command, resume=(pages, point))
+    for command in (2, 3, 4):
+        for interrupted in interrupted_destinations(snapshots, command):
+            pages = trial(command, "retained", retained=interrupted)
+            assert pages == interrupted[0]
+            if command == 2:
+                yield pages, True, (1, SCSI)
+            # The independent planner and ARM implementation must agree
+            # on the exact page and generation for a fresh authorization.
+            trial(command, resume=(pages, "damaged"))
+    print("Nine damaged destinations: refused replay and recovered under fresh grants")
     for command in RINGS:
         histories = verify_history_limits(trial, command, snapshots[command, "before-clear"][0])
         for point, pages in histories:
@@ -768,6 +967,7 @@ def verify_maintenance(image, linked, profile, siblings, diagnostics=None, *, pa
             healthy = 4 if command == 3 else 3
             trial(healthy, resume=(pages, point))
             siblings.append((command, pages))
+    yield from shared_history(trial, archive)
     assert set(checked_plans) == set(operations)
     print(f"Independent store plans: {len(checked_plans)} prior scans and exact pages across five commands")
     print("Detached isolation: four fresh grants committed only to the healthy pool")

@@ -1,13 +1,13 @@
 {
-  "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-29 · #52 Reviewed M2 sync with dev, SRAM evidence, profiler checks, simulator dependency checks and CRC. No changes to user settings or procedures.",
+  "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/53",
+  "review": "2026-12-31 · #53 Reviewed the M2 simulator and quality checks against the accepted #52 M1 preview. No change to supported hardware, setup, settings or recovery. Mechanism guidance remains open for M2.",
   "reviewed": {
-    "artwork": "bda08df1d435747f2b2635a0729b49d41055b45b0c28782e94e590afa62bd848",
-    "engineering": "8894ef04b46e46871d9bbc0f43253820016268eb3ed07f79bc3b8f6b5c73d222",
+    "artwork": "d2be93cb2b58fade3e2f4898b1a6c28133147a1e5331f7692cfa7154e4651cd3",
+    "engineering": "64b60681bc425621374c52b14108d8831705922a1df9fa7e318d549922d6dfdc",
     "firmware": "7e1c60e01e75044b69ab494e518679da0fc057dd83f8ae9dcfd21d0454f65a54",
     "project and support": "cfb64531bdeb8ede84130c358a847636d824bf3a38a301b14ac9030f26600306",
-    "tools and delivery": "a2e07c4f497594312eec437165e6ac956ad816631f103ee1e9beebade4a210ae",
-    "wiki": "ded6bc0a3078acd653a69e6ec1d8bc2c94809805"
+    "tools and delivery": "b94666ccc69f9076bc60bbdabd0b62befd6c852afe5e68b7e61a5b549f6efcae",
+    "wiki": "ede1ba2d5fce968d2af6f83ad8d2031a91deaaeb"
   },
   "media": {
     "images/Barlow-OFL.txt": "mountweazle/brand/Barlow-OFL.txt",
@@ -24,6 +24,10 @@
     "images/explorer-floppy-drives.svg": "mountweazle/wiki/media/explorer-floppy-drives.svg",
     "images/hardware-usb.svg": "mountweazle/wiki/media/hardware-usb.svg",
     "images/hardware-ribbon.svg": "mountweazle/wiki/media/hardware-ribbon.svg",
-    "images/hardware-power.svg": "mountweazle/wiki/media/hardware-power.svg"
+    "images/hardware-power.svg": "mountweazle/wiki/media/hardware-power.svg",
+    "images/settings-apply.svg": "mountweazle/wiki/media/settings-apply.svg",
+    "images/settings-map.svg": "mountweazle/wiki/media/settings-map.svg",
+    "images/settings-profile.svg": "mountweazle/wiki/media/settings-profile.svg",
+    "images/settings-restore.svg": "mountweazle/wiki/media/settings-restore.svg"
   }
 }
