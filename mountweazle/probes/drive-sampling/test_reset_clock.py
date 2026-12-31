@@ -16,8 +16,8 @@ SYSTICK = 0xE000E010
 
 
 class Transition(Replay):
-    def __init__(self, image, *, history=0x0C000000, failure=None, delay=3):
-        super().__init__(image, start=0xFFFFE000)
+    def __init__(self, image, *, history=0x0C000000, failure=None, delay=3, **entry):
+        super().__init__(image, start=0xFFFFE000, **entry)
         self.failure = failure
         self.delay = delay
         self.writes = []

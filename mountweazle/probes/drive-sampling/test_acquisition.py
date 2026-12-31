@@ -18,7 +18,7 @@ CLOCK = 0xA869E40A
 
 
 class Replay:
-    def __init__(self, image, *, active=False, start=0, fault=None):
+    def __init__(self, image, *, active=False, start=0, fault=None, staged=None, nonce=TAG):
         self.image = image
         self.fault = fault
         self.reads = []
@@ -30,8 +30,15 @@ class Replay:
         for page in (0x40010000, 0x40021000, 0xE0001000, 0xE000E000):
             cpu.mem_map(page, 4096, uc.UC_PROT_READ | uc.UC_PROT_WRITE)
         self.digest = sha256(image).digest()
-        self.request = ac.prepare(image, TAG, self.digest)
-        ac.transfer(image, TAG, self.digest, self.put, self.get)
+        self.nonce = nonce
+        self.request = ac.prepare(image, nonce, self.digest)
+        if staged is None:
+            ac.transfer(image, nonce, self.digest, self.put, self.get)
+        else:
+            # Import exactly what survived the halted transfer, including gaps.
+            if len(staged) != ac.TOP - ac.BASE:
+                raise ValueError("staged window")
+            cpu.mem_write(ac.BASE, bytes(staged))
         ac.check_upload(self.request, cpu.mem_read)
         cpu.mem_protect(ac.BASE, ac.MAIL - ac.BASE, uc.UC_PROT_READ | uc.UC_PROT_EXEC)
         cpu.mem_protect(ac.MAIL, ac.TOP - ac.MAIL, uc.UC_PROT_READ | uc.UC_PROT_WRITE)
@@ -107,17 +114,17 @@ class Replay:
             return
         raise AssertionError(f"unexpected write {address:#x}")
 
-    def run(self):
+    def run(self, *, instruction_limit=500000):
         stack, entry, stop = ac.vectors(self.image)
         if self.cpu.reg_read(arm.UC_ARM_REG_SP) != stack:
             raise ValueError("initial stack")
-        self.cpu.emu_start(entry | 1, stop, count=500000)
+        self.cpu.emu_start(entry | 1, stop, count=instruction_limit)
         if self.cpu.reg_read(arm.UC_ARM_REG_PC) != stop or self.cpu.mem_read(stop, 2) != b'\x00\xbe':
             raise ValueError("missed stop")
         return self.get(ac.MAIL)
 
     def verify(self):
-        return ac.verify(self.image, TAG, self.digest, self.cpu.mem_read)
+        return ac.verify(self.image, self.nonce, self.digest, self.cpu.mem_read)
 
 
 class Acquisition(unittest.TestCase):

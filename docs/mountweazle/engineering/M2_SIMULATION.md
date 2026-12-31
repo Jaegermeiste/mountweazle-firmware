@@ -1024,3 +1024,78 @@ drive interpretation. A separate reset-entry binding must verify the
 halted reset context, executable identity, independent watchdog or host
 timeout strategy and recovery before any physical trial. The existing
 216 MHz entry gate remains unchanged.
+
+## Integrated reset-halt and recovery rehearsal
+
+Entry [017a46e](https://github.com/Jaegermeiste/mountweazle-firmware/commit/017a46e5b0f2b9612773e79703a90e1ef11da930).
+Same V4.1 references, ADR-002/009/017 and EXP-09/11 as the isolated
+transition. Limit this package to the packet model and Unicorn. Keep
+the direct sampler pin, M1 transfer limits and physical permissions intact.
+
+| Issue | Offline acceptance |
+| --- | --- |
+| #30 T-DRV-05/06 | Carry the staged image and fresh request into execution without restaging. Accept records only at the expected stop within the modeled deadline and after independent stock verification. |
+| #31 T-CFG-04 | Distinguish reset entry from the 216 MHz exit. Bind cold and warm histories and reject the direct-entry binary. |
+| #32 T-HW-02, T-REL-01 | Check stock, identity, exact reset catch, full 919 bank, bounded packet writes, core register readback and all 224 KiB of staged SRAM. Exercise low-first recovery in a new session on the same simulated target. Reject interrupted transfers, unexpected state and recovery mismatches without retry. |
+
+### Joined packet and ARM results
+
+Run from the root with the linkage emulator and compiler.
+
+```sh
+PYTHONPATH=docs/mountweazle/engineering python3 -B -W error mountweazle/probes/drive-sampling/test_reset_binding.py -v
+```
+
+The [integrated test](../../../mountweazle/probes/drive-sampling/test_reset_binding.py)
+keeps one synthetic board through both sessions. The
+[offline verifier](../../../mountweazle/probes/drive-sampling/binding.py)
+uses the 1,728-byte reset image hash above. The 1,136-byte direct image
+is ineligible for reset entry. If CI builds different bytes it must
+demonstrate rejection under the local pin before substituting its own
+digest within the test. This grants no physical image approval.
+
+| Phase | Evidence required |
+| --- | --- |
+| Launch | Running stock comparison, low-first pulse, first caught status, exact stock PC and MSP, unchanged cold or warm flags, controller and second full 919 comparison |
+| Placement | Untouched zero boot flag, one image, 2,076-byte mailbox and stack guard. Compare all 224 KiB, including gaps. Recheck the catch before clearing it. |
+| Entry | Masked privileged Thumb thread, reset clocks, exact PC, MSP and VTOR. Unicorn imports the verified 24 KiB window without restaging the image or replacing the nonce. |
+| Capture | Model the transition and require the exact breakpoint within 250 modeled milliseconds. Check the 216 MHz state, idle controls, bounds and matching records twice. Keep the result pending. |
+| Recovery | Bind a new session before recovery. Require three full comparisons before a low-first reset, two around stock resume, stable reset history and the same reconstructed bank before returning records. |
+
+Both histories delivered 256 records (2,048 bytes) identical to the idle
+prediction after seven complete bank comparisons and two low-first
+pulses each. A regression case reproduced an ambiguity in the generic
+session label. Disconnecting the launch model also reports stock verified.
+The new check rejects that session and requires the fresh session's own
+stock reset observation. M1 transport behavior is unchanged.
+
+The ten groups cover missed or wrong reset catches, DMA, stale
+history, an interrupted word transfer, adjacent memory damage, a stale
+nonce, wrong clocks, lost lock, an instruction limit before the stop,
+a late halt and corruption before reset or after resume. A missing
+halt blocks recovery. A known late halt permits a separate modeled
+recovery without returning records. A post-resume discrepancy discards
+the result even though stock has already resumed.
+
+Local results with GCC 14.2.1 and Unicorn 2.1.4 were 103 passing
+sampler, controller, SRAM, maintenance, qualification and recovery tests
+plus 40 readability tests. Both compiler profiles retained the prior
+hashes and stack observations. No target instructions or storage were
+added by the integration.
+
+The [simulated probe](../../../mountweazle/probes/drive-sampling/simulated_transfer.py)
+checks each packet against the three prepared regions. Each successful
+run transfers 3,808 bytes in blocks of at most 14 words without crossing
+1 KiB boundaries. It verifies VTOR, PRIMASK, MSP, inherited Thumb state and
+PC before entering the emulator. The tests refused an oversized block,
+a window crossing, a flash address, a partial acknowledgement and a
+wrong PC. Corruption just below the image failed the full SRAM comparison.
+
+**Boundary for a future bench review.** The M1 transfer limit is exclusive
+at 0x20026000, exactly where the sampler mailbox starts. The stack guard
+is at 0x20027000. Only the synthetic probe accepts those sampler packets.
+The register handoff to Unicorn, breakpoint observation and elapsed times
+remain modeled. No physical adapter, wall-clock enforcement or automatic
+recovery was added. Review the sampler-specific transfer permissions,
+host stop deadline and failure procedure before any live implementation.
+Keep M1 permissions unchanged and obtain separate bench authorization.

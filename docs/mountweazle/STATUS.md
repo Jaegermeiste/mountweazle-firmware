@@ -2126,3 +2126,14 @@ Four CodeQL uploads reported zero findings. The subsequent local
 for #30–32 produced identical captures in both builds and refused 38
 fault cases per build. The next offline step is to bind the reset-entry
 image to a verified halt and independent recovery. No hardware was used.
+
+### M2 reset-halt and independent recovery on 017a46e
+
+The [joined packet and ARM rehearsal](engineering/M2_SIMULATION.md#joined-packet-and-arm-results)
+for #30–32 preserved the reconstructed 919 bank across cold and warm
+simulations. Both returned 256 records only after fresh-session recovery.
+The simulation rejected reuse of the launch session as recovery proof.
+Packet limits and register readback passed in the synthetic model.
+Review host timeout handling and the sampler-specific transfer window
+before implementing a live adapter. M1 permissions remain unchanged.
+No hardware access or physical timing claim.
