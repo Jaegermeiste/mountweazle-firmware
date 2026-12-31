@@ -2098,3 +2098,13 @@ idle inhibition passed simulation. #31 physical ratings remain open.
 No device was connected or operated for this work. Next, review coherent
 capture, the time source and an independent idle reference before the
 controller-only bench session. Keep the drives disconnected.
+
+### M2 controller-only SRAM acquisition on 5fff637
+
+[5fff637](https://github.com/Jaegermeiste/mountweazle-firmware/commit/5fff6370d330ec4ce734cf0de53a382eaa27d82d)
+passed five hosted workflows and all four CodeQL languages with zero
+findings. The subsequent [guarded acquisition](engineering/M2_SIMULATION.md#guarded-sram-acquisition)
+passed local Thumb emulation, transfer fault tests and Rust replay. #30
+and #32 now have an offline idle acquisition path. #31 still needs trusted
+mechanism limits. No board access or physical sign-off. The next review
+covers the live loader and independent recovery before any powered trial.

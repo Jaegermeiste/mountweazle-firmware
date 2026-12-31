@@ -1,0 +1,107 @@
+# SPDX-License-Identifier: MIT
+"""Offline SRAM image layout and capture verification. No debugger I/O."""
+import struct
+import subprocess
+from hashlib import sha256
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+BASE, MAIL, GUARD, TOP = 0x20022000, 0x20026000, 0x20027000, 0x20028000
+CANARY, DONE = 0x4D573031, 0x4D325631
+SAMPLES, US, PERIOD = 256, 216, 20
+A_IDLE, B_IDLE, B_INPUTS = 0x1A, 0x2C0, 0x418
+WORD, HEADER, RECORD = struct.Struct("<I"), struct.Struct("<6I"), struct.Struct("<IHH")
+SIZE = HEADER.size + SAMPLES * RECORD.size + WORD.size
+VECTORS = struct.Struct("<128I")
+
+
+def build(folder, optimization):
+    """Build only from the adjacent source. Keep all outputs temporary."""
+    if optimization not in ("-Os", "-O2"):
+        raise ValueError("unreviewed build options")
+    elf, binary = folder / "capture.elf", folder / "capture.bin"
+    subprocess.run(["arm-none-eabi-gcc", "-mcpu=cortex-m4", "-mthumb", optimization,
+                    "-ffreestanding", "-nostdlib", "-Wall", "-Wextra", "-Wconversion",
+                    "-Werror", "-fstack-usage", "-T", HERE / "capture.ld",
+                    HERE / "capture.c", "-o", elf], check=True)
+    subprocess.run(["arm-none-eabi-objcopy", "-O", "binary", elf, binary], check=True)
+    image = binary.read_bytes()
+    _, entry, stop = vectors(image)
+    listing = subprocess.check_output(["arm-none-eabi-nm", elf], text=True)
+    addresses = {name: int(addr, 16) for addr, _, name in
+                 (line.split() for line in listing.splitlines())}
+    if (addresses["vectors"], addresses["capture"], addresses["stop"]) != (BASE, entry, stop):
+        raise ValueError("vector targets")
+    print(optimization, len(image), "bytes", sha256(image).hexdigest())
+    return image
+
+
+def vectors(image):
+    if not VECTORS.size < len(image) <= MAIL - BASE or len(image) % WORD.size:
+        raise ValueError("image extent")
+    stack, entry, *faults = VECTORS.unpack_from(image)
+    if stack != TOP or len(set(faults)) != 1 or entry == faults[0]:
+        raise ValueError("vector table")
+    for address in (entry, faults[0]):
+        if not address & 1 or not BASE + VECTORS.size <= address - 1 < BASE + len(image):
+            raise ValueError("handler")
+    return stack, entry - 1, faults[0] - 1
+
+
+def prepare(image, nonce, expected_digest):
+    """The caller supplies the digest of the separately retained build."""
+    image = bytes(image)
+    vectors(image)
+    if sha256(image).digest() != expected_digest:
+        raise ValueError("image identity")
+    if not 0 < nonce <= 0xFFFFFFFF:
+        raise ValueError("capture nonce")
+    request = HEADER.pack(0, nonce, 0, 0, 0, CANARY)
+    return {BASE: image, MAIL: request + bytes(SAMPLES * RECORD.size) + WORD.pack(CANARY),
+            GUARD: WORD.pack(CANARY)}
+
+
+def transfer(image, nonce, expected_digest, write_word, read_word):
+    """Stage only in the isolated model. No reset, register setup or release."""
+    regions = prepare(image, nonce, expected_digest)
+    words = [(base + offset, WORD.unpack_from(data, offset)[0])
+             for base, data in regions.items() for offset in range(0, len(data), WORD.size)]
+    for address, word in words:
+        write_word(address, word)
+    # A full second pass also detects aliasing and later clobbers.
+    for address, word in words:
+        if read_word(address) != word:
+            raise ValueError(f"SRAM readback at {address:#x}")
+
+
+def check_upload(regions, read):
+    for address, expected in regions.items():
+        if read(address, len(expected)) != expected:
+            raise ValueError("SRAM readback")
+
+
+def verify(image, nonce, expected_digest, read):
+    """Accept only stable complete evidence. Export original 8-byte records."""
+    regions = prepare(image, nonce, expected_digest)
+    del regions[MAIL]
+    check_upload(regions, read)
+    report = bytes(read(MAIL, SIZE))
+    if len(report) != SIZE or report != read(MAIL, SIZE):
+        raise ValueError("unstable report")
+    state, tag, count, checksum, width, guard = HEADER.unpack_from(report)
+    if (state, tag, count, guard) != (DONE, nonce, SAMPLES, CANARY):
+        raise ValueError("completion")
+    if not 0 < width <= 2 * US or report[-4:] != WORD.pack(CANARY):
+        raise ValueError("bounds")
+    records = report[HEADER.size:-WORD.size]
+    digest = 2166136261
+    for word in (tag, *struct.unpack(f"<{2 * SAMPLES}I", records), width):
+        digest = (digest ^ word) * 16777619 & 0xFFFFFFFF
+    if digest != checksum:
+        raise ValueError("integrity")
+    for index, (stamp, port_a, port_b) in enumerate(RECORD.iter_unpack(records), 1):
+        if not 0 <= stamp - index * PERIOD <= 2:
+            raise ValueError("cadence")
+        if port_a != A_IDLE or port_b & ~B_INPUTS != B_IDLE:
+            raise ValueError("non-idle or unexpected signals")
+    return records

@@ -793,3 +793,103 @@ new peripherals, target allocation, DMA or hardware operation. Stack,
 sampling cadence, board levels, signal integrity and timing accuracy
 remain unmeasured. An independently reviewed acquisition path and
 separate bench authorization are still required.
+
+## Guarded SRAM acquisition
+
+Entry is [5fff637](https://github.com/Jaegermeiste/mountweazle-firmware/commit/5fff6370d330ec4ce734cf0de53a382eaa27d82d).
+Use the controller-only contract above, ADR-002/009/017 and EXP-09/11.
+
+| Issue | Offline acceptance | Remaining evidence |
+| --- | --- | --- |
+| #30 T-DRV-05/06 | Run linked Thumb code on synthetic registers. Require bounded, bracketed, timestamped records across timer wrap and independent Rust replay. | Measure real timing and compare to an external reference. |
+| #31 T-CFG-04 | Reject other clocks and inactive GPIO clocks. Do not infer a drive profile. | Qualify the physical setup independently. |
+| #32 T-HW-02, T-REL-01 | Refuse active outputs, torn reads, damaged guards, incomplete or stale captures. Restrict writes to private SRAM and temporary counter controls. | Separate physical loader, identity and reset review. |
+
+Stay inside the small SRAM window. No board connection, USB service,
+firmware installation, GPIO writes, DMA or live debugger commands.
+
+### Acquisition contract and limits
+
+The [Thumb fixture](../../../mountweazle/probes/drive-sampling/capture.c)
+accepts **only an idle, disconnected controller**. The host replay model
+supplies masked interrupts, the private vector base, a clean mailbox,
+a nonzero run tag and the stack pointer. Both GPIO clocks must already
+be enabled. The stock 216 MHz configuration check uses the observed
+`0xa869e40a` from [M1 readiness](M1_BENCH_READINESS.md). This check
+cannot measure the crystal frequency or prove board identity.
+
+Use the V4.1 mapping above. The pinned [ArteryTek library](reference-manifest.json)
+v2.2.3, revision `ff2e35beda7d96421754dc7c990cc53cd9e50fc9`, matched
+SHA-256 `68f95686a98f707f783b01e5a7f9f7f141c1bba424edbafc3024cea1471a4299`.
+Reviewed AT32F403A GPIOA/B base addresses in `at32f403a_407.h`, input data
+offset in the GPIO driver, APB2 clock enables in the CRM driver and the
+DWT cycle counter and CoreDebug trace fields in `core_cm4.h`. The counter
+ownership follows the [isolated M1 control](../../../mountweazle/probes/journal-sram/cycle_probe.rs).
+
+| Region | Allocation | Guard |
+| --- | ---: | --- |
+| 0x20022000–0x20025FFF | 16 KiB maximum | 128 vectors, bound image digest and full word readback |
+| 0x20026000–0x2002681B | 2,076 bytes | Header and tail markers around 256 eight-byte snapshots |
+| 0x20027000–0x20027FFF | 4 KiB | First word reserved as stack canary, initial MSP 0x20028000 |
+
+The [staging and evidence checks](../../../mountweazle/probes/drive-sampling/acquisition.py)
+construct all addresses before writing. The model takes its reference digest
+from the local build. It compares all words in a second pass before execution.
+An error stops the operation without retry. This does not authorize a binary
+for physical loading. Existing M1 allowlists are unchanged.
+
+The fixture uses absolute deadlines relative to a starting cycle count.
+The synthetic schedule requests 256 samples at 20 µs intervals over 5.12 ms.
+It allows up to 2 µs of lateness and a nonzero read bracket of at most
+2 µs. Each poll loop has a separate 1,024-iteration ceiling. Time is the
+bracket start rounded down to microseconds. Read A, B, B, A and compare
+both pairs under the pin masks. Reject disagreement, any active selection,
+motor, STEP or write gate and any failed clock recheck. No GPIO configuration
+or timer peripheral changes. Restore temporary debug and counter controls
+before publishing success. An already running counter continues uninterrupted.
+
+The fixture folds each timestamp and level word into a rolling checksum
+before storing the sample. It includes the run tag and worst read bracket.
+The checksum detects accidental damage and provides no authentication.
+A successful completion word is written last. Execution stops at the
+breakpoint. The verifier rechecks the image, guard and two copies of the
+mailbox, then checks completion, tag, count, checksum, timestamps and idle
+signals before returning any records to the Rust reader.
+
+### Offline acceptance results
+
+Run from the repository root with the pinned emulator environment and
+ARM compiler used by the linkage workflow.
+
+```sh
+python3 -B -W error mountweazle/probes/drive-sampling/test_acquisition.py -v
+```
+
+**Measured locally** on 5fff637 plus these changes using ARM GCC 14.2.1
+and Unicorn 2.1.4. The [seven test groups](../../../mountweazle/probes/drive-sampling/test_acquisition.py)
+passed. Both builds ran with a stopped and running counter across rollover.
+All four nominal runs matched the independent 2,048-byte prediction and the
+Rust reader reported zero settled samples on both connectors, as expected
+with neither selected.
+
+| Build | Image bytes including vectors | Deepest observed SRAM stack write | Local SHA-256 |
+| --- | ---: | ---: | --- |
+| -Os | 1,136 | 44 bytes | `203a006af3a95a774bef13955769fe9910daef863e587afe21515885d07be68c` |
+| -O2 | 1,232 | 36 bytes | `1bf24dc8ecf4b3369740308ef3fe8e45ec4dc65bc84d5be751f64786ec6ba827` |
+
+The replay excludes flash, makes the image read-only during execution
+and checks data accesses against permitted ranges. Fault cases include
+interrupted staging, stale metadata, masked-entry violations, damaged
+guards, late and stalled clocks, denied tracing, restoration failure,
+changing port levels and active outputs. The verifier rejected single-word
+damage at each of the 519 mailbox positions and rejected inconsistent
+cadence and levels even with a matching checksum. All five existing SRAM
+window and ten CPU control tests also passed.
+
+**Unverified on hardware.** Counter progress is synthetic. Double sampling
+cannot rule out brief excursions or prove simultaneous capture. This run
+provides no electrical, inrush, real latency, stack worst-case or reset
+recovery qualification. The model does not operate a probe. A physical
+session needs separate reviewed image binding, live identity and stock
+checks, quiesced peripherals, bounded halt and independent recovery.
+Do not infer drive readiness from an idle capture.
