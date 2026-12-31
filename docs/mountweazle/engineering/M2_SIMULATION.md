@@ -960,3 +960,67 @@ deadline enforcement, target-specific clock transition or automatic
 recovery was added. A future bench review needs the retained private
 backups and UID, a fresh nonce, independent full comparisons, a verified
 halt and separate approval for recovery. No drive or ribbon is needed.
+
+## Reset to 216 MHz in isolation
+
+Entry [ea087c7](https://github.com/Jaegermeiste/mountweazle-firmware/commit/ea087c73df393e81a52110c023398549f8fa80ec).
+Same ADR-002/009/017 and EXP-09/11 boundaries as the acquisition review.
+The scope is a masked Thumb entry in SRAM with modeled reset peripherals.
+No physical launch, flash, pin configuration, drive connection or USB.
+
+| Issue | Offline acceptance |
+| --- | --- |
+| #30 T-DRV-05/06 | Verify ordered ready, lock and switch handshakes including 20 executed NOPs. Compare the complete capture to the existing 216 MHz control. |
+| #31 T-CFG-04 | Use only V4.1 with the modeled 8 MHz crystal. Reject inherited clocks, failed starts and incorrect readback. |
+| #32 T-HW-02, T-REL-01 | Remain within the 16 KiB image window. Require quiet peripherals, input configuration and idle controls. Reject interrupted transitions without retry. Preserve the separate image pin and recovery checks. |
+
+Verified the local hashes against the reference manifest for Artery
+AT32F403A RM 2.06 §§4.1.5, 4.3.1–2, 4.3.14 and 6.3.1–2, DS 2.04
+§5.3.8 table 31, firmware library 2.2.3 and board archive. See also
+`src/mcu/at32f4/board.c` and `stm32.c` at entry. The manual and BSP
+call the auto-step register CRM_MISC3 at offset 0x54. The stock header
+names the same address RCC_MISC2. Avoid the unrelated offset 0x50.
+
+### Reset-clock replay results
+
+Run `python3 -B -W error mountweazle/probes/drive-sampling/test_reset_clock.py -v`
+in the linkage emulator environment. The separate `MW_RESET_REPLAY` build
+links [reset_clock.c](../../../mountweazle/probes/drive-sampling/reset_clock.c).
+The existing direct-entry control retains both of its original hashes.
+The reset variant has no physical image grant.
+
+With GCC 14.2.1 and Unicorn 2.1.4 the [model](../../../mountweazle/probes/drive-sampling/test_reset_clock.py)
+observed the following local results. Stack extent is the deepest observed
+write below the initial stack pointer in successful runs.
+
+| Build | Bytes with vectors | Added bytes | Stack extent | Local SHA-256 |
+| --- | ---: | ---: | ---: | --- |
+| -Os | 1,728 | 592 | 80 | `d91cfef75d40b701cecf284cf60bdb8431a2fcb2f178bf24fd869e29f75129f6` |
+| -O2 | 1,892 | 660 | 64 | `5b7e56b8f90f62d357367d72fa0a928e88a945f7f1f5344afbe75667342ed546` |
+
+The replay starts on HICK with calibration preserved. It checks 16,384
+stable crystal observations, locks the PLL, enables auto-step, requests
+the switch, executes 20 NOPs before polling and clears auto-step after
+confirmation. Decoding 0xA869E40A gives 8 MHz × 27 with AHB /1 and both
+APBs /2. Only the two GPIO port clocks are then enabled. The memory hooks
+reject other peripheral writes except the existing trace counter controls.
+USB, DMA, drive outputs and interrupt service remain unused.
+
+Both builds completed with cold history on the first allowed poll and
+warm history on the last (4,096). Each produced the same 2,048 record
+bytes as its control across counter rollover. Per build, 16 entry cases,
+17 transition failures and five idle or capture faults refused evidence.
+The inherited debug bit from the original control correctly blocked the
+first replay. Reset fixtures now explicitly clear it and test rejection
+when present. A failed transition can leave clocks partially switched.
+Stop at the breakpoint for independent recovery. Do not retry or resume
+the sampler in place.
+
+Timing and register responses are synthetic. Poll counts do not establish
+a physical oscillator timeout, a measured 216 MHz clock or a bound if
+the bus stalls. GPIO configuration and level checks cannot prove electrical
+inactivity between reads. PB3/PB4 retain debug functions. Ignore their
+drive interpretation. A separate reset-entry binding must verify the
+halted reset context, executable identity, independent watchdog or host
+timeout strategy and recovery before any physical trial. The existing
+216 MHz entry gate remains unchanged.

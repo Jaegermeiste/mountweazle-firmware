@@ -15,15 +15,16 @@ SIZE = HEADER.size + SAMPLES * RECORD.size + WORD.size
 VECTORS = struct.Struct("<128I")
 
 
-def build(folder, optimization):
+def build(folder, optimization, *, reset_replay=False):
     """Build only from the adjacent source. Keep all outputs temporary."""
     if optimization not in ("-Os", "-O2"):
         raise ValueError("unreviewed build options")
     elf, binary = folder / "capture.elf", folder / "capture.bin"
+    extra = ["-DMW_RESET_REPLAY", HERE / "reset_clock.c"] if reset_replay else []
     subprocess.run(["arm-none-eabi-gcc", "-mcpu=cortex-m4", "-mthumb", optimization,
                     "-ffreestanding", "-nostdlib", "-Wall", "-Wextra", "-Wconversion",
                     "-Werror", "-fstack-usage", "-T", HERE / "capture.ld",
-                    HERE / "capture.c", "-o", elf], check=True)
+                    HERE / "capture.c", *extra, "-o", elf], check=True)
     subprocess.run(["arm-none-eabi-objcopy", "-O", "binary", elf, binary], check=True)
     image = binary.read_bytes()
     _, entry, stop = vectors(image)

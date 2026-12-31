@@ -54,9 +54,18 @@ static int guarded(void)
     return MAIL->guard == GUARD && MAIL->tail == GUARD && REG(0x20027000) == GUARD;
 }
 
+#ifdef MW_RESET_REPLAY
+int start_sampler_clock(uint32_t history);
+int sampler_clock_ready(void);
+#endif
+
 static int clock_ok(void)
 {
+#ifdef MW_RESET_REPLAY
+    return sampler_clock_ready();
+#else
     return CFG == 0xa869e40au && (APB2 & 12u) == 12u;
+#endif
 }
 
 // Unsigned differences cover one CYCCNT rollover. Every wait has an
@@ -159,8 +168,16 @@ __attribute__((noreturn)) void capture(void)
 
     MAIL->state = in_progress;
     enum result result = guard_fault;
-    if (guarded())
+    if (guarded()) {
+#ifdef MW_RESET_REPLAY
+        uint32_t history = REG(0x40021024);
+        result = start_sampler_clock(history) ? measure() : clock_fault;
+        if (result == complete && (!clock_ok() || REG(0x40021024) != history || DEBUG_CTL))
+            result = clock_fault;
+#else
         result = clock_ok() ? measure() : clock_fault;
+#endif
+    }
     if (!guarded())
         result = guard_fault;
     __asm__ volatile("dsb" ::: "memory");

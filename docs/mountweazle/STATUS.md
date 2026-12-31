@@ -2117,3 +2117,12 @@ The recovery model passed both reset histories. Physical launch remains
 blocked on an isolated transition from reset to the sampler clock with
 idle outputs. The maintenance reset state lacks GPIO clocks and live
 stock may still own peripherals. No hardware was operated.
+
+### M2 isolated clock transition on ea087c7
+
+All five hosted workflows passed on [ea087c7](https://github.com/Jaegermeiste/mountweazle-firmware/commit/ea087c73df393e81a52110c023398549f8fa80ec).
+Four CodeQL uploads reported zero findings. The subsequent local
+[reset-clock replay](engineering/M2_SIMULATION.md#reset-clock-replay-results)
+for #30–32 produced identical captures in both builds and refused 38
+fault cases per build. The next offline step is to bind the reset-entry
+image to a verified halt and independent recovery. No hardware was used.

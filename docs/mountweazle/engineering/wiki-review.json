@@ -1,12 +1,12 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/53",
-  "review": "2026-12-31 · #53 Reviewed hardware setup, drive limits and recovery. The #30–32 offline sampler and synthetic recovery checks leave user procedures unchanged.",
+  "review": "2026-12-31 · #53 Reviewed setup, drive limits and recovery for #30–32. The reset-clock replay is emulator-only and introduces no user-facing image, wiring or procedure change.",
   "reviewed": {
     "artwork": "d2be93cb2b58fade3e2f4898b1a6c28133147a1e5331f7692cfa7154e4651cd3",
-    "engineering": "d8b91d4349ce2fb17dc43d5e06f9795ad469f657108de879ba67639583db9f51",
+    "engineering": "b7e1c08f9ff1d579b35f8002729e119fbadca8335f24e09b0199a73d68a9b779",
     "firmware": "c4f095cc38d59cd0f5bd798dac4fbf89b46e3b1849dcc9ed0888cb2bfe024d9d",
     "project and support": "fd0536298a2f0f04c38116bb62194e13a9205fc6afb7d5d0654936565e3ebc5b",
-    "tools and delivery": "50aa2af61c31e3e395ca69a962fc7343b7a90020bc5f32ea67a826c87fd4438b",
+    "tools and delivery": "e109be29ad26f31952d5ea14251d3f4204efb1cdb2b4d7b367560dbbad41b105",
     "wiki": "ede1ba2d5fce968d2af6f83ad8d2031a91deaaeb"
   },
   "media": {
