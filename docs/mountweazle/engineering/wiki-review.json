@@ -1,12 +1,12 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/53",
-  "review": "2026-12-31 · #53 Reviewed setup, drive limits and recovery for #30–32. The integrated reset and recovery rehearsal uses a synthetic probe only. User wiring and procedures remain unchanged.",
+  "review": "2026-12-31 · #53 Reviewed hardware setup, drive safety and recovery for #30–32. The private sampler adapter and clarified post-919 reference have no public image or user entry point. User setup and recovery instructions are unchanged.",
   "reviewed": {
     "artwork": "d2be93cb2b58fade3e2f4898b1a6c28133147a1e5331f7692cfa7154e4651cd3",
-    "engineering": "1869bf4cf09b91d70d2a9050ad7051a9fe85d14e861a7295a6808677e12b60b1",
+    "engineering": "fa95f9ef69aa117e239797da6c3b68a8071d866c34e563dc2acf24408ca0aa20",
     "firmware": "c4f095cc38d59cd0f5bd798dac4fbf89b46e3b1849dcc9ed0888cb2bfe024d9d",
     "project and support": "fd0536298a2f0f04c38116bb62194e13a9205fc6afb7d5d0654936565e3ebc5b",
-    "tools and delivery": "8094b9d082f96745d5ac9580a1d929574459974bde80cb561642ffc67e8fce8a",
+    "tools and delivery": "fcb6f87f428121d1747debe9fb540e0fea9d4fe3b11842808c962bd94d898ed0",
     "wiki": "ede1ba2d5fce968d2af6f83ad8d2031a91deaaeb"
   },
   "media": {

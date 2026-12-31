@@ -2137,3 +2137,12 @@ Packet limits and register readback passed in the synthetic model.
 Review host timeout handling and the sampler-specific transfer window
 before implementing a live adapter. M1 permissions remain unchanged.
 No hardware access or physical timing claim.
+
+### M2 guarded sampler adapter on c8f23c0
+
+The [adapter review and rehearsal](engineering/M2_SIMULATION.md#guarded-sampler-adapter)
+for #30–32 exercised the private Windows transport, bounded placement,
+a shared stop deadline and separately authorized recovery. All 18
+adapter cases passed offline. No M1 transfer permissions changed. No
+board was accessed. Physical qualification requires a separate approved
+bench context, preflight, halted release and fresh recovery.

@@ -1099,3 +1099,97 @@ remain modeled. No physical adapter, wall-clock enforcement or automatic
 recovery was added. Review the sampler-specific transfer permissions,
 host stop deadline and failure procedure before any live implementation.
 Keep M1 permissions unchanged and obtain separate bench authorization.
+
+## Guarded sampler adapter
+
+Entry [c8f23c0](https://github.com/Jaegermeiste/mountweazle-firmware/commit/c8f23c0317b116028c0bd6c753b5b798f342ecec).
+Private adapter development only. Keep ADR-002/009/017 and EXP-09/11,
+the reset replay reference set and the pinned Cortex-M4 DUI 0553B
+exception model. No device discovery, live access, flash operations,
+automatic reset on failure or change to maintenance transfer permissions.
+
+| Issue | Offline acceptance |
+| --- | --- |
+| #30 T-DRV-05/06 | One monotonic 250 ms acceptance window covers release through halt observation, including HID I/O. Reject late, missing or unexpected stops. |
+| #31 T-CFG-04 | Verify the retained 919 bank and V4.1 identity, require exact reset state and the pinned reset sampler alone. |
+| #32 T-HW-02, T-REL-01 | Require an exact single-use halted approval, fixed image, mailbox and guard writes, full SRAM comparison and independent recovery before delivering records. Exercise through synthetic HID and Thumb execution. |
+
+### Transfer permissions and time limits
+
+The [private adapter](../../../mountweazle/probes/drive-sampling/sampler_adapter.py)
+uses the existing exclusive 65-byte Treedix HID transport. It has no
+discovery or command line. The operator must identify the V4.1 board,
+probe path, backup pair, recovery artifact and expected reset history
+independently. The “919 bank” means the full 256 KiB flash contents
+expected after operation 919, the last approved persistent write. Rebuild
+the expected bytes from the pristine stock backups and operations 911–915
+and 917–919. This preserves stock firmware and accounts for test settings,
+journal events and the synthetic crash archive. Read-only observations
+do not advance the reference. Never substitute a new device dump.
+The local reset image is pinned by SHA-256 and exact length. No caller
+selects an address, register, payload, alternate program or timeout.
+
+| SRAM object | Start | Last byte | Bytes |
+| --- | --- | --- | ---: |
+| Thumb image and vectors | 0x20022000 | 0x200226BF | 1,728 |
+| Empty report with fresh nonce | 0x20026000 | 0x2002681B | 2,076 |
+| Stack canary | 0x20027000 | 0x20027003 | 4 |
+
+The separate placement loop handles only these 3,808 bytes, respects
+the 14-word and 1 KiB packet limits and never extends M1's allowlist.
+The complete 224 KiB comparison checks untouched memory before launch.
+After the breakpoint only the report and descending stack above the
+canary may differ. VTOR, masked thread state, stack and PC are checked
+before the only release. The image has no USB service or flash writes.
+
+Normal HID operations retain the two-second wait per operation. A
+single 250 ms monotonic budget starts before sending the release packets.
+The [Windows binding](maintenance_windows.py) takes the smaller remaining
+wait before each overlapped wait, checks time again after completion
+and rejects a late success. The budget ends on observing the halted
+core. It does not include subsequent SRAM readback. As described in
+[Microsoft's CancelIoEx documentation](https://learn.microsoft.com/en-us/windows/win32/api/ioapiset/nf-ioapiset-cancelioex),
+cancellation can race completion. Keep request storage alive until the
+kernel finishes. Cleanup can exceed 250 ms. This is an acceptance limit,
+not an independent watchdog or a guarantee that execution has stopped.
+
+### Supervision and recovery boundary
+
+1. No hardware operation on this simulation branch. Before a future
+   authorized run, verify the direct probe, isolated controller, pristine
+   backups, expected identity, reset history and two independent read-only
+   full comparisons. Keep the GW data cable, drives and ribbon disconnected.
+2. Launch needs permission for one low-first pin reset. Verify the bank
+   while running and halted. Require explicit approval of the same halted
+   proposal within 90 seconds. Recheck the bank before placement. Refusal
+   leaves the target halted. Do not automatically resume it.
+3. The normal breakpoint leaves the board halted and closes the transport.
+   Keep the pending object in the supervising process. No records are
+   exported yet. A separate recovery decision opens a fresh session on
+   the same path. Require the same board, bank, first halted state, PC,
+   stack, xPSR, image, report and history. Three complete comparisons
+   precede one low-first recovery reset. Two more surround stock resume.
+   Only then may the 2,048 record bytes be returned and saved.
+4. Any mismatch, missing stop, timeout or lost supervising process ends
+   this path. Keep power and wiring unchanged for independent diagnosis.
+   Do not retry, assume a halt, force a reset or restore flash. Keep
+   evidence folders private. They can contain the UID and bank contents.
+
+### Offline adapter results
+
+Run `PYTHONPATH=docs/mountweazle/engineering python3 -B -W error mountweazle/probes/drive-sampling/test_sampler_adapter.py -v`
+from the root in the linkage emulator environment. The
+[18 adapter cases](../../../mountweazle/probes/drive-sampling/test_sampler_adapter.py)
+passed on the pinned local build, including a warm run through the real
+report framing with fake Windows functions. A different compiler output
+must first fail the real pin before test-only substitution. The cold run
+used eight bank comparisons in total, two pulses and one stock resume.
+Injected faults included an altered third bank read, short acknowledgement,
+wrong PC, exception stop, stack spill, missing or late halt, a valid but
+different capture and cancellation during a pending operation.
+
+The local run passed 131 sampler, ARM, recovery and Windows tests plus
+40 readability tests. The existing image hashes and stack observations
+are unchanged. The new code is host-side only. Physical breakpoint PC,
+HID response time, oscillator start, actual idle levels, electrical safety
+and independent recovery on this image remain unqualified.

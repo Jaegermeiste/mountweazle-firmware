@@ -4,12 +4,21 @@
 No discovery, import-time I/O, command line or automatic fallback. The operator
 must independently identify the exact HID path and board before each call.
 """
-from contextlib import contextmanager
 import ctypes as c
 import os
 import re
+from contextlib import contextmanager
+from time import monotonic
 
-from maintenance_transfer import Baseline, IMAGE_BYTES, REPORT, Session, committed_image, placement, require
+from maintenance_transfer import (
+    IMAGE_BYTES,
+    REPORT,
+    Baseline,
+    Session,
+    committed_image,
+    placement,
+    require,
+)
 
 TREEDIX = re.compile(r"\\\\\?\\hid#vid_0d28&pid_0204&mi_03#[a-z0-9&_\-]+#"
                      r"\{4d1e55b2-f16f-11cf-88cb-001111000030\}", re.ASCII | re.IGNORECASE)
@@ -28,29 +37,43 @@ def _check(ok):
         raise c.WinError(c.get_last_error())
 
 
-def _io(kernel, handle, operation, buffer):
+def _remaining(deadline):
+    if deadline is None:
+        return TIMEOUT_MS
+    seconds = deadline - monotonic()
+    if seconds <= 0:
+        raise TimeoutError("HID deadline expired")
+    return min(TIMEOUT_MS, int(seconds * 1000))
+
+
+def _io(kernel, handle, operation, buffer, deadline=None):
     event = HANDLE(kernel.CreateEventW(None, 1, 0, None))
     _check(event.value)
     request = Overlapped(event=event)
     count = DWORD()
     try:
+        _remaining(deadline)
         if not operation(handle, buffer, REPORT, c.byref(count), c.byref(request)):
             _check(c.get_last_error() == IO_PENDING)
-            if kernel.WaitForSingleObject(event, TIMEOUT_MS) != 0:
+            try:
+                ready = kernel.WaitForSingleObject(event, _remaining(deadline)) == 0
+            except TimeoutError:
+                ready = False
+            if not ready:
                 # Cancel only this operation. Keep the structure and its buffer
                 # alive until the kernel has completed or canceled the request.
                 kernel.CancelIoEx(handle, c.byref(request))
                 kernel.GetOverlappedResult(handle, c.byref(request), c.byref(count), 1)
                 raise TimeoutError("HID transfer stopped")
             _check(kernel.GetOverlappedResult(handle, c.byref(request), c.byref(count), 0))
+        _remaining(deadline)
         require(count.value == REPORT, "short HID transfer")
     finally:
         kernel.CloseHandle(event)
 
 
 @contextmanager
-def _session(path, *, shadow=False, physical=False):
-    require(not (shadow and physical), "ambiguous session")
+def _reports(path, deadline=lambda: None):
     require(isinstance(path, str) and TREEDIX.fullmatch(path), "wrong Treedix interface")
     require(os.name == "nt" and c.sizeof(HANDLE) == 8, "64-bit Windows required")
     kernel = c.WinDLL("kernel32", use_last_error=True)
@@ -70,11 +93,20 @@ def _session(path, *, shadow=False, physical=False):
 
         def exchange(report):
             require(len(report) == REPORT, "wrong output length")
-            _io(kernel, handle, kernel.WriteFile, c.create_string_buffer(report, REPORT))
+            _io(kernel, handle, kernel.WriteFile, c.create_string_buffer(report, REPORT), deadline())
             response = c.create_string_buffer(REPORT)
-            _io(kernel, handle, kernel.ReadFile, response)
+            _io(kernel, handle, kernel.ReadFile, response, deadline())
             return response.raw
 
+        yield exchange
+    finally:
+        kernel.CloseHandle(handle)
+
+
+@contextmanager
+def _session(path, *, shadow=False, physical=False):
+    require(not (shadow and physical), "ambiguous session")
+    with _reports(path) as exchange:
         if physical:
             from maintenance_physical import PhysicalSession
             yield PhysicalSession(exchange)
@@ -83,8 +115,6 @@ def _session(path, *, shadow=False, physical=False):
             yield ShadowSession(exchange)
         else:
             yield Session(exchange)
-    finally:
-        kernel.CloseHandle(handle)
 
 
 def transfer(path, *, uid, recovery, first, second, template):

@@ -142,6 +142,12 @@ class ResetCapture:
         self._recovery = session
         self.stage = "recovering"
 
+    def reconfirm(self, read):
+        """Reject a different, internally valid capture before permitting recovery."""
+        require(self.stage == "recovering", "no recovery in progress")
+        require(ac.verify(self.image, self.nonce, self.digest, read) == self._pending,
+                "changed records")
+
     def recovered(self, bank):
         self._consume("recovering")
         session = self._recovery
