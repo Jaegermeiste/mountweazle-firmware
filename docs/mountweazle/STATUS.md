@@ -479,8 +479,12 @@ low. All five independent recovery comparisons matched 919 and stock
 resumed. The [command comparison](engineering/M1_BENCH_READINESS.md#monitor-explicit-release-and-low-first-comparison)
 found no reset on monitor alone. Explicit high reproduced the extra
 software flag. Two low-first resets on one cold start avoided it.
-Both independent recoveries passed. Shared launcher integration and
-cold firmware archive retrieval remain open.
+Both independent recoveries passed.
+
+2026-12-31 UTC · #67 and #68 · [Operation 921](engineering/M1_BENCH_READINESS.md#low-first-integration-and-cold-archive-observation)
+used the shared low-first launcher in the same continuously powered
+cold session. The observer verified generation 3 SCSI settings and the
+synthetic crash archive. Stock resumed with the entire 919 bank intact.
 
 For continuity, distribute the remaining 23 percentage points at that
 baseline evenly across its 24 subtasks. With 5 left, 100 − 23 × 5 / 24

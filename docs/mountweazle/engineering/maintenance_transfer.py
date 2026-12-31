@@ -158,14 +158,20 @@ class Session:
         self.observations = ()
         self.reconnect = Reconnect()
         self._deadline = monotonic() + SESSION_SECONDS
+        self._release_pending = False
 
     def _cmd(self, code, payload=b""):
-        # Always allow a reset release request after assertion.
-        if not (code == 16 and payload[:2] == bytes((NRST, NRST))):
+        # A standalone HIGH can reset the target on Treedix 0259.
+        # Only release an attempted LOW, even if its reply was lost.
+        release = code == 16 and payload[:2] == bytes((NRST, NRST))
+        require(release == self._release_pending, "unexpected reset sequence")
+        if not release:
             require(monotonic() < self._deadline, "session deadline")
         require(len(payload) + 2 <= REPORT, "report overflow")
         prefix = bytes((0, code))
-        reply = self._exchange((prefix + payload).ljust(REPORT, b"\0"))
+        report = (prefix + payload).ljust(REPORT, b"\0")
+        self._release_pending = code == 16 and payload[:2] == bytes((0, NRST))
+        reply = self._exchange(report)
         require(type(reply) is bytes and len(reply) == REPORT and reply[:2] == prefix, "HID response")
         return reply[2:]
 
@@ -306,15 +312,19 @@ class Session:
         require(self._read(DEMCR) == CATCH, "catch unavailable")
         if checkpoint is not None:
             checkpoint("catch-armed")
-        level(True)
+        # Check the halted core without driving the pin before assertion.
+        sleep(0.1)
+        require(self._read(DHCSR) & STATE == HALT | ENABLE | STOP
+                and self._read(DEMCR) == CATCH, "unstable reset catch")
         if checkpoint is not None:
-            checkpoint("pin-released")
+            checkpoint("pre-assert")
+        require(self._read(RESET_HISTORY) == before, "changed pre-assert history")
         try:
             level(False)
             sleep(0.05)
         finally:
-            # Release the line even when assertion could not be confirmed.
-            level(True)
+            if self._release_pending:
+                level(True)
         sleep(0.1)
         # Preserve the existing first DHCSR read. A second read loses
         # S_RESET_ST. Neither sampled register is a protected boot count.

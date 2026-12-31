@@ -47,6 +47,11 @@ class Qualification(unittest.TestCase):
                 with self.assertRaises(transfer.RecoveryError):
                     predict(BASELINE, invalid, step)
 
+    def test_retired_cold_observer(self):
+        self.assertEqual(PLAN[-1].number, 921)
+        with self.assertRaisesRegex(transfer.RecoveryError, "unreviewed"):
+            predict(BASELINE, PRIOR + PLAN[1:-1], replace(PLAN[-1], number=920))
+
     def test_observer_fields(self):
         for step in (PLAN[0], PLAN[-1]):
             raw = struct.pack("<I", 3) + step.candidate + struct.pack("<I", step.number)
@@ -84,15 +89,22 @@ class Qualification(unittest.TestCase):
                 if (address, self.fault) in ((transfer.DHCSR, "pre-reset"), (transfer.DEMCR, "catch-armed")):
                     self.regs[transfer.RESET_HISTORY] |= SOFTWARE
 
+            def _single(self, data):
+                result = super()._single(data)
+                if self.fault == "pre-assert" and self.regs[transfer.DEMCR] and self.tar == transfer.RESET_HISTORY:
+                    if data[2] == transfer.DRW | transfer.READ:
+                        self.regs[transfer.RESET_HISTORY] |= SOFTWARE
+                return result
+
             def _pin(self, data):
                 result = super()._pin(data)
-                if self.pin and self.fault == ("reset" if self.pulses else "pin-released"):
+                if self.pulses and self.fault == "reset":
                     self.regs[transfer.RESET_HISTORY] |= SOFTWARE
                 return result
 
         prior = PRIOR + PLAN[1:-1]
         before = transfer.committed_image(BASELINE, prior)
-        for phase in ("running", "pre-reset", "catch-armed", "pin-released", "reset"):
+        for phase in ("running", "pre-reset", "catch-armed", "pre-assert", "reset"):
             probe = ColdProbe(phase)
             probe.flash[:] = before
             probe.regs[transfer.RESET_HISTORY] = PIN_POWER | (SOFTWARE if phase == "running" else 0)

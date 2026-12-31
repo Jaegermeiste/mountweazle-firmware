@@ -1,9 +1,9 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-31 · #52 #69 Reviewed private RESET command comparison and stock recovery. No change to supported user procedures.",
+  "review": "2026-12-31 · #52 #69 Reviewed the shared low-first debug reset and private operation 921 cold archive observation. No change to supported user procedures.",
   "reviewed": {
     "artwork": "bda08df1d435747f2b2635a0729b49d41055b45b0c28782e94e590afa62bd848",
-    "engineering": "1221db612f6aa659729f6986ef78c01017240fd41cba4678b8dc1ae7bf132140",
+    "engineering": "b8a9376031bbceec4f5eda0e7af808abeaa3a3d3740cde0c5fb7256d84c42a99",
     "firmware": "00027d81ba7e5e999d5ed32f9324091c158b89c2d78c352b17cf6d651b8edc0d",
     "project and support": "8e24b53c2d5697062bad4a3f904adc2f568e03baed5efad50798df6e45d7c149",
     "tools and delivery": "d9b215f21779d1a4a34b788ae1432802d9f53241dc290a483b4b503e9e9e8e45",

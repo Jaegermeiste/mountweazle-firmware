@@ -2599,12 +2599,42 @@ before the recovery reset and two around stock resume. Trial A used
 the prior recovery sequence with warm flags. Trial B repeated low
 first, caught the stock vector and preserved 0x0C000000 a second
 time. These two low-first pulses shared one cold start. Both sessions
-closed with stock running. The original launcher remains unchanged.
+closed with stock running. These comparisons used a separate diagnostic launcher.
 
-**Next decision.** Qualify low first in the shared host reset path.
-Retain the independent history checks, low and high readbacks,
-guaranteed release attempt and first DHCSR sample. Then review a fresh
-cold archive observer operation against 919. Never reuse 920.
+### Low-first integration and cold archive observation
+
+2026-12-31 UTC · #67 and #68 · Operation 921 passed. Operation 920
+remains retired. The shared launcher now checks for a stable halt and
+unchanged reset history 100 ms after arming reset catch. It records
+`pre-assert.bin` without driving NRST high. Its first output asserts
+low for 50 ms. It checks both levels and attempts release even if the
+low reply is lost. It preserves the first DHCSR sample after release.
+
+The host tests covered deadlines, lost replies, wrong pin levels and
+stale reset evidence. Both ARM profiles passed replay. A packet model
+exercised the approval and completion checks before the physical run.
+
+The V4.1 stayed externally powered after trial B and its recovery.
+Stock ran between resets. The direct Treedix connection and orange
+pin 15 lead stayed in place with GW USB and drives disconnected.
+This operation shares trial B's cold start. Two fresh independent
+256 KiB reads took 48.17 seconds each and matched 919 and the earlier
+cold captures. Reset history stayed at 0x0C000000 while running,
+halted, catch armed, immediately before assertion and after the
+low-first pulse. The stock vector catch returned DHCSR 0x02030003.
+
+Independent verification bound the halted proposal to 919 and the
+reviewed SRAM observer before release. The observer reported generation
+3, SCSI subclass 0x06, settings CRC 0x9D2F1EB3 and synthetic crash text
+CRC 0xE3B0038B. Both checksums matched the expected contents. This
+checks firmware retrieval. It does not exercise a Windows file export
+or induce a real crash.
+
+The deliberate software reset then changed history to 0x1C000000.
+Guard checks passed. Both pre-launch and both post-observation bank
+captures matched 919 in full. Stock resumed and the debugger closed.
+No flash operation was issued. The 63 added events, settings, archive
+and 48 blank pages were preserved.
 
 ### Proposed shared evidence run after separate approvals
 

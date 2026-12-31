@@ -40,7 +40,8 @@ PLAN = (observer(916, b""),
         Step(917, "critical-batch", 9, 2, rows(3, 917, 32)),
         Step(918, "routine-batch", 13, 2, rows(2, 918, 31)),
         Step(919, "crash", 10, 3, b"MWC1" + TEXT.ljust(192, b"\0")),
-        observer(920, TEXT))
+        # 920 stopped at reset catch. Its identifier is retired.
+        observer(921, TEXT))
 
 
 def predict(baseline, prior, step):

@@ -195,6 +195,50 @@ class TransferTests(unittest.TestCase):
         digest.start()
         self.addCleanup(digest.stop)
 
+    def test_low_first_reset_and_release_failures(self):
+        # This probe resets on a redundant HIGH. Check the wire order even
+        # when an earlier software-reset flag could hide another reset.
+        for fault in ("ok", "expired", "expire-low", "lost-low", "lost-high", "stuck-low", "pin"):
+            with self.subTest(fault=fault):
+                probe = Probe(fault)
+                levels = []
+
+                def exchange(report):
+                    if not probe.pin:
+                        self.assertEqual(report[1:4], bytes((16, 128, 128)))
+                    if report[1] != 16:
+                        if (fault == "expired" and report[1] == 5 and report[4] == 15
+                                and probe.tar == transfer.RESET_HISTORY and probe.regs[transfer.DEMCR]):
+                            session._deadline = 0
+                        return probe.exchange(report)
+                    level = report[2]
+                    levels.append(level)
+                    self.assertNotEqual(level, probe.pin)
+                    reply = probe.exchange(report)
+                    if not level and fault == "expire-low":
+                        session._deadline = 0
+                    if (level, fault) in ((0, "lost-low"), (128, "lost-high")):
+                        raise TimeoutError(fault)
+                    if level and fault == "stuck-low":
+                        return reply[:2] + bytes(1) + reply[3:]
+                    return reply
+
+                session = transfer.Session(exchange)
+                if fault == "ok":
+                    session.transfer(BASELINE, IMAGE)
+                    self.assertEqual(levels, [0, 128, 0, 128])
+                    self.assertEqual(probe.resumes, 1)
+                else:
+                    with self.assertRaises((transfer.RecoveryError, TimeoutError)):
+                        session.transfer(BASELINE, IMAGE)
+                    self.assertEqual(levels, [] if fault == "expired" else [0, 128])
+                    self.assertFalse(probe.written or probe.resumes)
+
+    def test_standalone_release_never_reaches_the_probe(self):
+        session = transfer.Session(lambda _: self.fail("unexpected command"))
+        with self.assertRaisesRegex(transfer.RecoveryError, "reset sequence"):
+            session._cmd(16, bytes((128, 128)) + WORD.pack(10000))
+
     def test_recovery_history_change(self):
         class ChangedAtHalt(Probe):
             def _debug(self, address, value):

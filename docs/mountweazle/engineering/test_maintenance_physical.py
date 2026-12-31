@@ -149,7 +149,7 @@ class PhysicalTests(unittest.TestCase):
         receipt = self.launch(probe)
         folder = self.root / "saved"
         self.assertEqual(bank.verify_evidence(folder, BASELINE, (), STEPS[0]), receipt)
-        for name in ("running.bin", "catch-armed.bin", "pin-released.bin",
+        for name in ("running.bin", "catch-armed.bin", "pre-assert.bin",
                      "initial.bin", "pre-reset.bin", "reset.json", "proposal.json", "release-intent.json", "after-B.bin",
                      "before-A.bin", "completion.bin", "stop.json"):
             with self.subTest(name=name):
@@ -160,10 +160,18 @@ class PhysicalTests(unittest.TestCase):
                     bank.verify_evidence(folder, BASELINE, (), STEPS[0])
                 path.write_bytes(saved)
 
+    def test_high_first_sample_cannot_replace_live_idle_check(self):
+        receipt = self.launch(BankProbe("old-pins"))
+        folder = self.root / "old-pins"
+        (folder / "pre-assert.bin").rename(folder / "pin-released.bin")
+        self.assertEqual(bank.verify_evidence(folder, BASELINE, (), STEPS[0]), receipt)
+        with self.assertRaisesRegex(t.RecoveryError, "high-first"):
+            bank.verify_evidence(folder, BASELINE, (), STEPS[0], require_samples=True)
+
     def test_legacy_evidence_only_for_offline_review(self):
         folder = self.root / "legacy"
         receipt = self.launch(BankProbe("legacy"))
-        for name in ("running.bin", "catch-armed.bin", "pin-released.bin"):
+        for name in ("running.bin", "catch-armed.bin", "pre-assert.bin"):
             (folder / name).unlink()
         self.assertEqual(bank.verify_evidence(folder, BASELINE, (), STEPS[0]), receipt)
         with self.assertRaises(FileNotFoundError):
@@ -205,7 +213,7 @@ class PhysicalTests(unittest.TestCase):
                 self.launch(probe)
 
     def test_evidence_failure_before_release(self):
-        for name in ("running.bin", "pre-reset.bin", "catch-armed.bin", "pin-released.bin",
+        for name in ("running.bin", "pre-reset.bin", "catch-armed.bin", "pre-assert.bin",
                      "reset.json", "release-intent.json"):
             probe = BankProbe(name)
             original = bank.preserve

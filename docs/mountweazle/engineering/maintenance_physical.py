@@ -252,9 +252,12 @@ def verify_evidence(folder, baseline, prior, step, *, require_samples=False):
             and reset.stage == "physical reset" and reset.consistent()
             and reset.after & t.CAUSES in (PIN_POWER, PIN_POWER | SOFTWARE),
             "invalid reset observation")
-    # Earlier captures predate all three additional samples.
-    samples = ("running.bin", "catch-armed.bin", "pin-released.bin")
-    if require_samples or any((folder / name).exists() for name in samples):
+    # Only offline review may accept the earlier high-first evidence.
+    legacy = (folder / "pin-released.bin").exists()
+    require(not legacy or (not require_samples and step != qualification.PLAN[-1]
+                           and not (folder / "pre-assert.bin").exists()), "unexpected high-first evidence")
+    samples = ("running.bin", "catch-armed.bin", "pin-released.bin" if legacy else "pre-assert.bin")
+    if require_samples or step == qualification.PLAN[-1] or any((folder / name).exists() for name in samples):
         for name in samples:
             require(load(name, t.WORD.size) == t.WORD.pack(reset.before), "changed pre-pulse evidence")
     check_history(step, (reset.before | t.PIN_RESET) & t.CAUSES)
