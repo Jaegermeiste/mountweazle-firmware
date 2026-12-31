@@ -463,6 +463,15 @@ emulation. Hardware qualification remains open. The proposed session
 uses three individually approved page writes and one shared cold restart.
 No additional physical operations have occurred.
 
+2026-12-30 UTC · #67 and #68 · [Physical durability results](engineering/M1_BENCH_READINESS.md#physical-durability-qualification-from-915).
+Warm 916 verified generation 3 SCSI activation. The 917 transfer lost
+its completion reply. Separate readback and recovery confirmed the
+commit. Both subsequent writes passed. Two cold reads matched the
+entire 919 bank, including the 63 new events and synthetic crash text.
+The first 916 attempt and 920 stopped at the same unexpected reset
+cause change before launch. Stock resumed after independent recovery.
+Cold firmware archive retrieval and host reset handling remain open.
+
 For continuity, distribute the remaining 23 percentage points at that
 baseline evenly across its 24 subtasks. With 5 left, 100 − 23 × 5 / 24
 rounds to 95%. This is a planning approximation. Durability work may

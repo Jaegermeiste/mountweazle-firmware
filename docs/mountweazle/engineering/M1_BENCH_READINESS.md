@@ -2382,6 +2382,85 @@ unchanged. Allow two minutes to settle, check the probe and obtain
 two independent cold reads against 919 before requesting 920. Do not
 interrupt a live erase or program. No elevation is expected.
 
+### Physical durability qualification from 915
+
+2026-12-30 UTC · #27/#67 and #28/#68 · MW-LOG-01/02, MW-CFG-01/02,
+MW-SEC-01. Measured on the same V4.1 with stock 1.6, Windows,
+direct Treedix 0259 at 100 kHz, independent GW supply and RESET.
+No GW USB, floppy ribbon or drives. Revision
+`959be7dbfce58b766677aa9e6d0c24e7ec281081` passed the five hosted
+workflows and four managed CodeQL analyses. Both 24,268-byte SRAM
+templates matched the pinned digests. Private evidence includes the
+exact one-use decisions, bank pairs and separate interrupted sessions.
+
+Both stock preflights matched 915 and took 48.17 seconds each.
+The first 916 reset catch added the software cause to the existing pin
+and power flags (0x0C000000 to 0x1C000000). The host stopped before
+proposal, SRAM placement or release. A separately approved recovery
+verified 915 three times before a pin reset and twice around stock
+resume. A fresh 916 then passed with unchanged warm flags. The active
+generation was 3, settings CRC 0x9D2F1EB3, subclass 0x06 and crash
+snapshot empty. Both complete banks matched 915. This observes firmware
+selection and descriptor generation while detached.
+
+| Operation | Only changed store page | Generation and decoded payload | Erase ticks | Halfwords programmed | Longest program ticks |
+|---|---|---|---:|---:|---:|
+| 917 | 9 | 2, 32 critical events | 333271 | 297 | 157 |
+| 918 | 13 | 2, 31 routine events | 234585 | 288 | 157 |
+| 919 | 10 | 3, synthetic crash archive | 234537 | 107 | 157 |
+
+At 18 ticks per microsecond, measured erases took 13.03–18.52 ms
+and the maximum program interval was 8.73 microseconds rounded up.
+The probe checked two drops per batch and one suppressed routine repeat
+internally. Host decoding independently verified every retained event,
+its sequence and timestamp. The archive was a fixed synthetic report.
+No deliberate supply interruption during a write was attempted.
+
+**917 lost completion reply.** The first status poll observed execution.
+A later SWD transfer failed. The original incomplete record stayed
+unchanged and the operation was never replayed. Two debug port readings
+showed 0xF0000000. A separately approved read-only diagnostic required
+that exact stable value, checked MEM-AP identity, then required
+0xF0000040 before memory reads. The first CPU status was 0x02030003
+with reset catch armed, unchanged warm flags and a locked, idle bank.
+The 917 completion report, consumed token and two independent full reads
+matched the approved postimage. A separate recovery verified three more
+matches before its single pin reset and two around stock resume.
+
+For 918 and 919 the private Windows harness delayed the first status
+poll by 100 ms inside the same three-second deadline. Both returned
+ordinary completion evidence and passed full stock checks. The timing
+change is a candidate mitigation. The transfer failure cause remains
+unconfirmed. The committed transfer code still uses the original timing.
+
+**Power removal.** The operator safely removed the debugger, powered
+both boards off for at least 30 seconds, then powered GW first and
+reconnected the debugger. Following 121 seconds of settling, both
+independent 256 KiB reads matched 919 byte for byte. The initial CPU
+reset indication was present on the first read. Both cause registers
+were 0x0C000000. Independent decoding found both settings slots, both
+original journal records, all 63 new events and the exact synthetic
+archive, with 48 erased storage pages. Only pages 9, 13 and 10 differed
+from 915. Flash persistence passed.
+
+**920 stopped before launch.** The first reset catch after cold
+readback again changed 0x0C000000 to 0x1C000000. No proposal, SRAM
+placement or release occurred. The separately authorized recovery
+matched the complete 919 bank three times before its single pin reset
+and twice around stock resume. Stock was running at disconnect from
+the debug session. The physical cold foreground observation
+remains open. The two occurrences establish reproducibility on this
+setup. They do not determine the cause or justify accepting unexpected
+flags. Investigate the boundary between the initial halt and the pin
+pulse offline before another separately approved trial.
+
+**Host review.** The slow-session refusal check in
+`maintenance_physical.py` follows `Session._begin`, which has already
+halted the CPU. The existing regression verifies no pulse, resume or
+payload transfer. It does not establish continued execution on refusal.
+Move the estimate ahead of halt and test the final CPU state before
+another launch. The refusal was not triggered on this bench run.
+
 ### Proposed shared evidence run after separate approvals
 
 Keep drives and physical media out. Group readback and restart evidence
