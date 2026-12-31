@@ -1,13 +1,13 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/52",
-  "review": "2026-12-31 · #52 #69 Rechecked settings, recovery and backup previews against 1d968ab. Opening letterless diagnostics, applying edits and restoring backups still need supported release instructions. Drafts remain local.",
+  "review": "2026-12-31 · #52 #69 Published the illustrated settings, troubleshooting and backup preview. Checked 18 combinations, 17 messages and four original diagrams. Release-specific access, apply and restore instructions remain pending.",
   "reviewed": {
-    "artwork": "bda08df1d435747f2b2635a0729b49d41055b45b0c28782e94e590afa62bd848",
+    "artwork": "d2be93cb2b58fade3e2f4898b1a6c28133147a1e5331f7692cfa7154e4651cd3",
     "engineering": "e105e21d274e7ba332b2d85b380ac3df62f62e92bc7a83f95e7c5f93242c7c83",
     "firmware": "00027d81ba7e5e999d5ed32f9324091c158b89c2d78c352b17cf6d651b8edc0d",
     "project and support": "8e24b53c2d5697062bad4a3f904adc2f568e03baed5efad50798df6e45d7c149",
     "tools and delivery": "d9b215f21779d1a4a34b788ae1432802d9f53241dc290a483b4b503e9e9e8e45",
-    "wiki": "ded6bc0a3078acd653a69e6ec1d8bc2c94809805"
+    "wiki": "ede1ba2d5fce968d2af6f83ad8d2031a91deaaeb"
   },
   "media": {
     "images/Barlow-OFL.txt": "mountweazle/brand/Barlow-OFL.txt",
@@ -24,6 +24,10 @@
     "images/explorer-floppy-drives.svg": "mountweazle/wiki/media/explorer-floppy-drives.svg",
     "images/hardware-usb.svg": "mountweazle/wiki/media/hardware-usb.svg",
     "images/hardware-ribbon.svg": "mountweazle/wiki/media/hardware-ribbon.svg",
-    "images/hardware-power.svg": "mountweazle/wiki/media/hardware-power.svg"
+    "images/hardware-power.svg": "mountweazle/wiki/media/hardware-power.svg",
+    "images/settings-apply.svg": "mountweazle/wiki/media/settings-apply.svg",
+    "images/settings-map.svg": "mountweazle/wiki/media/settings-map.svg",
+    "images/settings-profile.svg": "mountweazle/wiki/media/settings-profile.svg",
+    "images/settings-restore.svg": "mountweazle/wiki/media/settings-restore.svg"
   }
 }

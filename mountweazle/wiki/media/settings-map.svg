@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="462" viewBox="0 0 1000 462" role="img" aria-labelledby="title desc">
+<title id="title">Where do my settings live?</title>
+<desc id="desc">MOUNTWEAZLE holds the settings. Read ACTIVE.INI, edit CONFIG.INI and look in REPORTS for CONFIG.ERR.</desc>
+<rect x="0" y="0" width="1000" height="462" rx="20" fill="#f7f5ef"/>
+<text x="32" y="46" fill="#23383d" font-family="Segoe UI, DejaVu Sans, sans-serif" font-size="29" font-weight="700">Where do my settings live?</text>
+<rect x="28" y="70" width="944" height="326" rx="14" fill="white"/>
+<rect x="48" y="87" width="254" height="286" rx="14" fill="#23383d"/>
+<text x="70" y="127" fill="white" font-family="Segoe UI, DejaVu Sans, sans-serif" font-size="24" font-weight="700">On the board</text>
+<text x="76" y="179" fill="white" font-family="Segoe UI, DejaVu Sans, sans-serif" font-size="21" font-weight="400">Floppy drive A</text>
+<text x="76" y="237" fill="white" font-family="Segoe UI, DejaVu Sans, sans-serif" font-size="21" font-weight="400">Floppy drive B</text>
+<rect x="59" y="265" width="230" height="44" rx="7" fill="#d8efe6"/>
+<text x="76" y="295" fill="#23383d" font-family="Segoe UI, DejaVu Sans, sans-serif" font-size="21" font-weight="700">MOUNTWEAZLE</text>
+<g transform="translate(326 95)" stroke="#23383d" stroke-width="2.6" fill="white" stroke-linejoin="round">
+<path d="M1 1H23L35 13V45H1Z"/>
+<path d="M23 1V13H35M8 23H28M8 31H23"/>
+</g>
+<text x="378" y="127" fill="#23383d" font-family="DejaVu Sans Mono, monospace" font-size="20" font-weight="700">STATUS.TXT</text>
+<text x="645" y="127" fill="#23383d" font-family="Segoe UI, DejaVu Sans, sans-serif" font-size="20" font-weight="400">Read the board summary</text>
+<g transform="translate(326 151)" stroke="#23383d" stroke-width="2.6" fill="white" stroke-linejoin="round">
+<path d="M1 1H23L35 13V45H1Z"/>
+<path d="M23 1V13H35M8 23H28M8 31H23"/>
+</g>
+<text x="378" y="183" fill="#23383d" font-family="DejaVu Sans Mono, monospace" font-size="20" font-weight="700">ACTIVE.INI</text>
+<text x="645" y="183" fill="#23383d" font-family="Segoe UI, DejaVu Sans, sans-serif" font-size="20" font-weight="400">Check settings in use</text>
+<g transform="translate(326 207)" stroke="#006b5b" stroke-width="2.6" fill="white" stroke-linejoin="round">
+<path d="M1 1H23L35 13V45H1Z"/>
+<path d="M23 1V13H35M8 23H28M8 31H23"/>
+</g>
+<text x="378" y="239" fill="#006b5b" font-family="DejaVu Sans Mono, monospace" font-size="20" font-weight="700">CONFIG.INI</text>
+<text x="645" y="239" fill="#23383d" font-family="Segoe UI, DejaVu Sans, sans-serif" font-size="20" font-weight="400">Edit your draft here</text>
+<g transform="translate(326 263)" stroke="#006b5b" stroke-width="2.6" fill="white" stroke-linejoin="round">
+<path d="M1 1H23L35 13V45H1Z"/>
+<path d="M23 1V13H35M8 23H28M8 31H23"/>
+</g>
+<text x="378" y="295" fill="#006b5b" font-family="DejaVu Sans Mono, monospace" font-size="20" font-weight="700">BENCH.INI</text>
+<text x="645" y="295" fill="#23383d" font-family="Segoe UI, DejaVu Sans, sans-serif" font-size="20" font-weight="400">Example drive profile</text>
+<g transform="translate(326 319)" stroke="#23383d" stroke-width="2.6" fill="white" stroke-linejoin="round">
+<path d="M1 1H23L35 13V45H1Z"/>
+<path d="M23 1V13H35M8 23H28M8 31H23"/>
+</g>
+<text x="378" y="351" fill="#23383d" font-family="DejaVu Sans Mono, monospace" font-size="20" font-weight="700">REPORTS/CONFIG.ERR</text>
+<text x="645" y="351" fill="#23383d" font-family="Segoe UI, DejaVu Sans, sans-serif" font-size="20" font-weight="400">Find a settings error</text>
+<text x="46" y="433" fill="#006b5b" font-family="Segoe UI, DejaVu Sans, sans-serif" font-size="22" font-weight="700">MOUNTWEAZLE may have no drive letter. Your floppies are separate.</text>
+</svg>

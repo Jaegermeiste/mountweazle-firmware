@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="314" viewBox="0 0 1000 314" role="img" aria-labelledby="title desc">
+<title id="title">Saving a draft is only the first step</title>
+<desc id="desc">Save, request the change, check all files and use the new set at startup. A failed check leaves the old settings in place.</desc>
+<rect x="0" y="0" width="1000" height="314" rx="20" fill="#f7f5ef"/>
+<text x="32" y="46" fill="#23383d" font-family="Segoe UI, DejaVu Sans, sans-serif" font-size="29" font-weight="700">Saving a draft is only the first step</text>
+<rect x="24" y="76" width="206" height="117" rx="14" fill="white"/>
+<text x="39" y="119" fill="#23383d" font-family="Segoe UI, DejaVu Sans, sans-serif" font-size="23" font-weight="700">1. Save</text>
+<text x="39" y="158" fill="#23383d" font-family="Segoe UI, DejaVu Sans, sans-serif" font-size="19" font-weight="400">Make a draft</text>
+<path d="M238 132h24l-8 -8m8 8 -8 8" fill="none" stroke="#006b5b" stroke-width="4"/>
+<rect x="272" y="76" width="206" height="117" rx="14" fill="white"/>
+<text x="287" y="119" fill="#23383d" font-family="Segoe UI, DejaVu Sans, sans-serif" font-size="23" font-weight="700">2. Apply</text>
+<text x="287" y="158" fill="#23383d" font-family="Segoe UI, DejaVu Sans, sans-serif" font-size="19" font-weight="400">Request a change</text>
+<path d="M486 132h24l-8 -8m8 8 -8 8" fill="none" stroke="#006b5b" stroke-width="4"/>
+<rect x="520" y="76" width="206" height="117" rx="14" fill="white"/>
+<text x="535" y="119" fill="#23383d" font-family="Segoe UI, DejaVu Sans, sans-serif" font-size="23" font-weight="700">3. Check</text>
+<text x="535" y="158" fill="#23383d" font-family="Segoe UI, DejaVu Sans, sans-serif" font-size="19" font-weight="400">All files together</text>
+<path d="M734 132h24l-8 -8m8 8 -8 8" fill="none" stroke="#006b5b" stroke-width="4"/>
+<rect x="768" y="76" width="206" height="117" rx="14" fill="white"/>
+<text x="783" y="119" fill="#23383d" font-family="Segoe UI, DejaVu Sans, sans-serif" font-size="23" font-weight="700">4. Start up</text>
+<text x="783" y="158" fill="#23383d" font-family="Segoe UI, DejaVu Sans, sans-serif" font-size="19" font-weight="400">Use the new set</text>
+<path d="M623 193v34" stroke="#ad4519" stroke-width="4"/>
+<rect x="24" y="224" width="950" height="64" rx="14" fill="#ffead7"/>
+<text x="48" y="264" fill="#ad4519" font-family="Segoe UI, DejaVu Sans, sans-serif" font-size="22" font-weight="700">If a check fails, the old settings stay in use. Fix the draft and try again.</text>
+</svg>
