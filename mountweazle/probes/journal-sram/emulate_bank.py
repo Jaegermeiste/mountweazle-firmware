@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 """Supervised bank rehearsal. Only the packet model can run this fixture."""
+from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -11,6 +12,59 @@ import maintenance_transfer as transfer
 from maintenance_outcome import Outcome, Prediction
 from test_maintenance_authority import ShadowProbe
 import test_maintenance_transfer as packets
+
+
+# The M2 settings parser changes linked bytes and permit locations. Pin
+# these fixtures independently of the reviewed M1 hardware allowlists.
+REPLAY_IMAGES = {
+    "caught": ("90a9e33babefab62ae5fdf8bb82e3d0e7e1514570f817ebefa3b17b9b31f1437",
+               0x20000ec0, 0x20000b30, 0x20004868),
+    "physical": ("af81bdbe564189a6436915372d930e9a05b45960168b19f70a87d5b2a99aea6d",
+                 0x20001028, 0x20000c78, 0x200049d0),
+    "observe": ("027863d34e716ac98bc18bbbbc630aaeed0a3cefd409fd09e44eda453578779b",
+                0x20000e9c, 0x20000aec, 0x20003638),
+    "batch": ("c1db6ac8ea51227bf7bfc332b8cae5c8d40e6c75a0d7aff4b48555e2ce921f5f",
+              0x20000ff8, 0x20000c48, 0x20003b24),
+}
+
+
+@contextmanager
+def replay_binding(stem, loader, image):
+    """Use pinned M2 inputs only inside the single-threaded packet model."""
+    import maintenance_physical as physical
+    import qualification_plan as plan
+
+    expected = REPLAY_IMAGES[stem]
+    loader.validate(image)
+    transfer.require((loader.digest.hex(), loader.reset, loader.trap, loader.permit) == expected,
+                     "unexpected M2 replay image")
+    digest, _, _, permit = expected
+    if stem == "caught":
+        validator = authority.validate
+        binding = patch.multiple(authority, DIGEST=digest, PERMIT=permit)
+    elif stem == "physical":
+        validator = physical.validate
+        binding = patch.multiple(physical, DIGEST=digest, PERMIT=permit)
+    else:
+        operation = "observe" if stem == "observe" else "critical-batch"
+
+        def validator(raw):
+            physical.validate(raw, operation)
+
+        binding = patch.dict(plan.IMAGES, {stem: expected})
+
+    def require_hardware_refusal():
+        try:
+            validator(image)
+        except transfer.RecoveryError:
+            return
+        raise AssertionError("M2 fixture accepted outside replay")
+
+    require_hardware_refusal()
+    with binding:
+        validator(image)
+        yield
+    require_hardware_refusal()
 
 
 class Snapshot:

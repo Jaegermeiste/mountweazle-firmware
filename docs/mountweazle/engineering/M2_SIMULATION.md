@@ -2149,3 +2149,30 @@ defaults or physical authority. Run the core and drive-sim suites with
 `mountweazle/quality/rust.sh` in check, coverage and branches modes.
 Four line references in the drive controller follow the same two defensive
 exits as before. The reviewed gap count and coverage limits are unchanged.
+
+### Classic POST maintenance replay isolation
+
+The smaller settings parser also changes the linked maintenance images.
+The original M1 permit offsets fell inside other data for three links.
+The batch permit stayed in place but the image digest changed. The
+following offsets are absolute SRAM addresses from the M2 ELF symbols.
+
+| Packet fixture | M1 permit | M2 permit |
+| --- | --- | --- |
+| Shadow (caught) | 0x20004A64 | 0x20004868 |
+| Physical address model | 0x20004BCC | 0x200049D0 |
+| Observer | 0x2000381C | 0x20003638 |
+| Batch | 0x20003B24 | 0x20003B24 |
+
+MW-SEC-01 review for #32. The single-threaded emulator pins the digest,
+entry, trap and permit for each fixture in `emulate_bank.py`. It checks
+the empty permit and image before temporarily binding the packet model
+to the pinned fixture. The original host verifier must refuse that fixture
+before and after replay. Context exit restores the hardware bindings even
+on exceptions. Local checks changed a code byte and a permit byte in each
+image and interrupted each binding. All eight mutations were refused and
+all four interrupted bindings restored the original pins.
+
+The deployment tools retain the M1 pins. Exporting these M2 images for a
+physical run remains blocked pending separate review. No board operation
+or change to the flash, stack or coverage budgets is part of this replay.

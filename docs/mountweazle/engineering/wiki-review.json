@@ -1,12 +1,12 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/53",
-  "review": "2027-01-01 UTC · #53 Reviewed Classic POST size and coverage corrections against wiki ede1ba2 and the M2 guide draft. No change to settings syntax, defaults or user steps.",
+  "review": "2027-01-01 UTC · #53 Reviewed Classic POST maintenance replay isolation against wiki ede1ba2 and the M2 guide draft. No change to settings syntax, defaults or user steps.",
   "reviewed": {
     "artwork": "d2be93cb2b58fade3e2f4898b1a6c28133147a1e5331f7692cfa7154e4651cd3",
-    "engineering": "70068ee9f540f2ba4ddfcdb93ffb220174271ddfa0b9a6012dc3e0a6a1116a03",
+    "engineering": "31b3ef0fce51d91280fa1be358614ebc030cdf15f632e05c48360916d532db34",
     "firmware": "6a01f51e29542a9f1deeb1769adacd96aab9031e0ff19ded14790aadfab27e50",
     "project and support": "fd0536298a2f0f04c38116bb62194e13a9205fc6afb7d5d0654936565e3ebc5b",
-    "tools and delivery": "5ddd2d7a084143836083e946c68e59e7b55a89b4a842066d4582299edbad4730",
+    "tools and delivery": "5054eb95bc5a36a3feec72f68d97b51e9ea7d8ff8873ade791f9ce377ef32a78",
     "wiki": "ede1ba2d5fce968d2af6f83ad8d2031a91deaaeb"
   },
   "media": {

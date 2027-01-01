@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Build two disposable stock ELFs with a flash-loaded IRQ19 journal window."""
 import argparse
+from contextlib import nullcontext
 import json
 from pathlib import Path
 import re
@@ -357,9 +358,14 @@ def verify_maintenance_sram(app, board, board_symbols, profile, hardware_crc):
         if packets or qualification or stem in ("bank", "physical"):
             import sys
             sys.path.insert(0, str(REPO / "docs/mountweazle/engineering"))
-        replay(app, linked, profile, image, loader, caught=stem != "maintenance", packets=packets,
-               bank=bool(qualification) or stem in ("bank", "physical"),
-               physical=bool(qualification) or stem == "physical", qualification=qualification)
+        binding = nullcontext()
+        if packets or qualification or stem == "physical":
+            from emulate_bank import replay_binding
+            binding = replay_binding(stem, loader, image)
+        with binding:
+            replay(app, linked, profile, image, loader, caught=stem != "maintenance", packets=packets,
+                   bank=bool(qualification) or stem in ("bank", "physical"),
+                   physical=bool(qualification) or stem == "physical", qualification=qualification)
 
 
 def link_services(app, extra, profile, roots, accounted, upper, opt, level, helpers, *, writable=False, diagnostic_ram=False, store=False):
