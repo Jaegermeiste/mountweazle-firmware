@@ -214,7 +214,7 @@ __attribute__((noreturn)) void capture(void)
             result = clock_fault;
 #else
 #ifdef MW_SELECT_REPLAY
-        result = start_sampler_clock(history) && arm_selection_watchdog(history)
+        result  =  start_sampler_clock(history) && arm_selection_watchdog(history)
             ? measure() : clock_fault;
         history |= lick_running;
 #else

@@ -126,10 +126,11 @@ static int arm_selection_watchdog(uint32_t history)
     for (unsigned int poll = 0; poll < watch_polls && WATCH_STATUS; poll++)
         __asm__ volatile("nop");
 #ifdef MW_RETENTION_REPLAY
-    if (!watch_settings(sync_reload, select_reload, history | lick_running)) {
+    int synchronized = watch_settings(sync_reload, select_reload, history | lick_running);
 #else
-    if (!watchdog_ready()) {
+    int synchronized = watchdog_ready();
 #endif
+    if (!synchronized) {
         WATCH_CMD = 0;
         return 0;
     }
