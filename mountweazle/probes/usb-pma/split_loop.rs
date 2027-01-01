@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! Bounded split foreground dispatch for the synthetic sector probe.
+//! Bounded split foreground dispatch for scheduled or synthetic media.
 //! The IRQ owner freezes all stopped banks through plan application. Reset
 //! supersedes a batch. Discard every plan and drain on a bank or ticket error.
 use super::{
@@ -17,6 +17,10 @@ use mountweazle_core::{
     split_usb::{DIAGNOSTIC_IN, DIAGNOSTIC_OUT, DIAGNOSTICS, FLOPPY, Split},
     transport::{Phase, Pipe, Transport},
 };
+
+#[cfg(split_scheduled)]
+#[path = "split_scheduled.rs"]
+pub mod scheduled;
 
 #[cfg(split_ram)]
 #[path = "split_scratch.rs"]
@@ -75,6 +79,15 @@ pub struct Sector {
 }
 
 impl Sector {
+    #[cfg(split_scheduled)]
+    pub const EMPTY: Self = Self {
+        data              : [0; BLOCK],
+        next              : 0,
+        end               : 0,
+        drive_b           : 0,
+        clear_after_status: 0,
+    };
+
     fn chunk(&mut self, source: &Source, diagnostic: bool) -> Result<&[u8], Error> {
         let offset = self.next % BLOCK;
 
@@ -119,6 +132,33 @@ fn halt<const TX: u8, const RX: u8>(
         Phase::HaltBoth                 => Ok(Submit::Halt(input()?, output()?)),
         _                               => Err(Error::Bank),
     }
+}
+
+// Event::Clear already denotes a confirmed EP0 status ACK with DATA0
+// readback. Reconstruct the matching stopped register for the PMA validator.
+fn clear<const TX: u8, const RX: u8>(
+    channel  : &mut Channel<TX, RX>,
+    transport: &mut Transport,
+    words    : &Image,
+    observed : &Observation<TX>,
+    address  : u8,
+) -> Result<(), Error> {
+    let clear = channel
+                    .begin_clear(transport, [2, 1, 0, 0, address, 0, 0, 0])
+                    .map_err(|_| Error::Bank)?;
+
+    let nak = if address == TX {
+        observed.input
+    } else {
+        observed.output
+    };
+
+    let halted = nak ^ if address == TX { 0x70 } else { 0x7000 };
+    let change = split_banks::plan(words, halted, address, 2)?;
+    channel
+        .finish_clear(transport, clear, halted ^ (change & 0x7070) == nak, true)
+        .map_err(|_| Error::Bank)?;
+    Ok(())
 }
 
 fn advance<const TX: u8, const RX: u8>(
@@ -290,22 +330,7 @@ fn advance<const TX: u8, const RX: u8>(
         }
 
         Event::Clear(address) => {
-            // The emulator models the EP0 status ACK and readback here.
-            let clear = channel
-                            .begin_clear(transport, [2, 1, 0, 0, address, 0, 0, 0])
-                            .map_err(|_| Error::Bank)?;
-
-            let nak = if address == TX {
-                observed.input
-            } else {
-                observed.output
-            };
-
-            let halted = nak ^ if address == TX { 0x70 } else { 0x7000 };
-            let change = split_banks::plan(words, halted, address, 2)?;
-            channel
-                .finish_clear(transport, clear, halted ^ (change & 0x7070) == nak, true)
-                .map_err(|_| Error::Bank)?;
+            clear(channel, transport, words, &observed, address)?;
             &[]
         }
 
@@ -380,18 +405,24 @@ pub struct Plans {
 /// One packet per ready storage channel and one CDC turn. A waiting
 /// interface never spins or consumes the other interface's opportunity.
 pub fn poll(
-    owner    : &mut Split,
-    log      : &mut super::ControllerLog,
-    uptime_us: u64,
-    words    : &mut Image,
-    batch    : Batch,
-    sectors  : &mut [Sector; 2],
-    source   : &mut Source,
+    owner: &mut Split,
+    log  : &mut super::ControllerLog,
+    #[cfg(not(split_scheduled))] uptime_us: u64,
+    words  : &mut Image,
+    batch  : Batch,
+    sectors: &mut [Sector; 2],
+    source : &mut Source,
+    #[cfg(split_scheduled)] drive: scheduled::Turn<'_, impl mountweazle_drive_sim::media::Media>,
 ) -> Result<Plans, Error> {
     if !split_banks::valid(words) {
         return Err(Error::Bank);
     }
 
+    #[cfg(split_scheduled)]
+    let uptime_us = drive.uptime_us;
+    #[cfg(split_scheduled)]
+    let floppy = drive.service(owner, words, batch.floppy, &mut sectors[0])?;
+    #[cfg(not(split_scheduled))]
     let floppy     = batch
                          .floppy
                          .map(|event| {

@@ -2581,3 +2581,67 @@ Interrupt handling, cable identity and real drive timing still require
 qualification. Native flux decoding, changing media and cache integration
 belong to M3. Magnetic write-through, recovery and format verification
 belong to M4.
+
+## Scheduled USB foreground
+
+For #30, #31 and #32, the [Mount foreground library](../../../mountweazle/probes/usb-pma/scheduled_usb.rs)
+links the [scheduled floppy transport](../../../mountweazle/probes/usb-pma/split_scheduled.rs)
+into the shared split USB poll. Compile with `split_scheduled` and
+`split_probe` to use the C packet memory (PMA) validator. The scheduler
+and USB owner must use the same settings, LUN order and media. The
+existing M1 fixture keeps its synchronous synthetic path.
+
+### Integration contract
+
+1. Keep one `Split`, `Scheduled` and sector pair across turns. Supply a
+   fresh connector frame, the corresponding uptime and a synchronous
+   job sink. Serialize the stopped banks against reset. Call the poll
+   even without endpoint activity so POST and outstanding work advance.
+2. Consume the original completion ticket once. Apply each returned
+   register plan once. While work is pending, leave stopped endpoints
+   at NAK. An absent plan after an ACK means the ticket was consumed
+   and no replacement is ready. Do not replay the ACK.
+3. Each turn services at most one packet or drive transition for the
+   floppy channel, plus independent diagnostic and CDC service. A write
+   reaches the backend only as a complete sector. Only committed OUT
+   data and acknowledged IN packets reduce residue. The original host
+   allocation remains in the BOT transport even for short replies.
+4. Route reset through `Turn::bus_reset` or `Turn::setup` before accepting
+   further packets. Discard superseded plans, quiesce the affected banks
+   and drain the same owner. A floppy class reset needs both endpoint
+   clears in order. A diagnostic class reset leaves floppy work alone.
+   A clear observation requires confirmed DATA0 and the EP0 status ACK.
+   On dispatch failure stop outputs and drain before reconfiguration.
+
+### ARM evidence
+
+The existing `mountweazle/quality/phy/replay.py` command now also builds a
+separate Thumb library and [USB replay](../../../mountweazle/quality/phy/usb.rs).
+It uses the AT32F403A core, the CRC peripheral model, the production log
+dimensions and `bulk_copy.c`. The host simulator keeps its own dependency
+graph. The C routines read a RAM image of stopped endpoints. The replay
+injects completion and reset observations without a physical USB host.
+
+- Both LUNs passed 42 SCSI and 38 UFI cases in total, with reply data
+  checked against the complete-transfer reference. All 160 malformed
+  variants returned failed status and matching per-LUN sense.
+- A diagnostic INQUIRY and CDC STATUS exchange completed during a
+  two-sector write. Readback matched both distinct sectors. Protection
+  asserted during the second lease left the previous second sector
+  intact and returned 512 bytes of residue.
+- During POST, readiness returned the existing aborted-command sense,
+  while INQUIRY remained available. Tests also cover truncated OUT, command cancellation, independent class
+  resets, stale tickets after a bus reset, invalid wrapper recovery and
+  a 36-byte INQUIRY reply to a 131,072-byte host allocation.
+- On the local Thumb build, the engine occupied 1,144 bytes and its
+  scheduled wrapper occupied 1,184 bytes including the engine. The
+  adapter reuses the existing 528-byte sector per channel. Each
+  diagnostic workspace occupied 5,120 bytes outside the test stack.
+  The USB fixture used 92,659 image bytes and 24,676 of 32,768 stack
+  bytes, including the host, reference and assertions. It consumed 90
+  emulated CRC results and left the clock gated.
+
+These figures describe an emulation fixture. A deployable board link
+still needs IRQ and register integration, its own stack and timing
+measurements, and live host qualification. No live drive, cable, write
+gate, flux data or physical media was involved.

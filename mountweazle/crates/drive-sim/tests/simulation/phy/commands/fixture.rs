@@ -16,7 +16,7 @@ use mountweazle_drive_sim::{
     profile::{BENCH, Envelope, FixtureEvidence, Mechanism, Recording},
 };
 
-const MATRIX: &str =
+pub const MATRIX: &str =
     include_str!("../../../../../../../docs/mountweazle/engineering/command-compliance.csv");
 pub const GOOD: Checks = Checks {
     clock: Outcome::Pass,
@@ -43,8 +43,8 @@ const LIMIT: Envelope = Envelope {
     rpm: 300,
     writes_supported: true,
 };
-const SCSI: &str = "[system]\nschema_version=2\n[usb]\nfloppy_subclass=SCSI\n[drive_a]\nphysical_unit=1\npost_seek=Minimal\ninstance_id=first\nprofile=lab\n[drive_b]\nphysical_unit=0\npost_seek=Minimal\ninstance_id=second\nprofile=lab\n[profile.lab]\nhead_settle_ms=12\n";
-const UFI: &str = "[system]\nschema_version=2\n[usb]\nfloppy_subclass=UFI\n[drive_a]\nphysical_unit=1\npost_seek=Minimal\ninstance_id=first\nprofile=lab\n[drive_b]\nphysical_unit=0\npost_seek=Minimal\ninstance_id=second\nprofile=lab\n[profile.lab]\nhead_settle_ms=12\n";
+pub const SCSI: &str = "[system]\nschema_version=2\n[usb]\nfloppy_subclass=SCSI\n[drive_a]\nphysical_unit=1\npost_seek=Minimal\ninstance_id=first\nprofile=lab\n[drive_b]\nphysical_unit=0\npost_seek=Minimal\ninstance_id=second\nprofile=lab\n[profile.lab]\nhead_settle_ms=12\n";
+pub const UFI: &str = "[system]\nschema_version=2\n[usb]\nfloppy_subclass=UFI\n[drive_a]\nphysical_unit=1\npost_seek=Minimal\ninstance_id=first\nprofile=lab\n[drive_b]\nphysical_unit=0\npost_seek=Minimal\ninstance_id=second\nprofile=lab\n[profile.lab]\nhead_settle_ms=12\n";
 
 pub fn bus(ufi: bool) -> Bus {
     let mut page = [0xff; PAGE_BYTES];
@@ -119,7 +119,7 @@ pub fn frame(now_ms: u64) -> Frame {
     }
 }
 
-fn vector(opcode: u8, width: u8, lun: u8, data: &mut [u8; BLOCK]) -> [u8; 31] {
+pub fn vector(opcode: u8, width: u8, lun: u8, data: &mut [u8; BLOCK]) -> [u8; 31] {
     let mut packet = [0; 31];
     packet[..4].copy_from_slice(b"USBC");
     packet[4] = opcode;

@@ -1,12 +1,12 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/53",
-  "review": "2027-01-01 UTC · Reviewed shared CDB planning, no-medium sense, scheduled RAM sectors and Thumb regression for #30–32 against wiki ede1ba2. Offline integration only. No installed firmware, public configuration, wiring or supported media changes.",
+  "review": "2027-01-01 UTC · Reviewed the scheduled USB foreground and Cortex-M4 replay for #30–32 against wiki ede1ba2. Synthetic media only. No installed firmware, public configuration, wiring or supported media changes.",
   "reviewed": {
     "artwork": "d2be93cb2b58fade3e2f4898b1a6c28133147a1e5331f7692cfa7154e4651cd3",
-    "engineering": "4d9c166604f420216405daf9ba1c91e770976591e2ac776ce894445da547050e",
-    "firmware": "bb69aff1676d155d2e6444185ff8abe937623785e60696c17981015b674732bc",
+    "engineering": "f9cedac591594d8789ce72fdca99f853f69a66ca3ce02921ea10a694420d52dd",
+    "firmware": "cb80b739a8724356072e7e96352ee38ef482ace2aeb7aa07366df412f9724908",
     "project and support": "ace42b5c1e255d6bff59812b7b229de477f7f3477c63599b6c56d18ea0e3a446",
-    "tools and delivery": "c591cd62ae80c67781cf80076d7b2c6d8b20ced6a8ad4b72883e659739c5709b",
+    "tools and delivery": "40dddfdec55a14b38c7742f4bd29526092b4ff7dd61c6a421f6392b4b54d3301",
     "wiki": "ede1ba2d5fce968d2af6f83ad8d2031a91deaaeb"
   },
   "media": {

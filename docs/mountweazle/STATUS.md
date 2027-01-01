@@ -2258,3 +2258,13 @@ independent startup policies for #30, #31 and #33. The simulator defaults
 to Classic and verifies cylinder bounds, motor order, health evidence
 and interrupted motion. The local guide explains each setting. Physical
 qualification, sound comparison and guide publication remain open.
+
+## M2 scheduled USB foreground
+
+The [shared foreground](engineering/M2_SIMULATION.md#scheduled-usb-foreground)
+now dispatches floppy commands to the M2 scheduler in an isolated ARM link.
+The replay covers both LUNs, 80 valid commands, 160 malformed variants,
+concurrent diagnostic and console traffic, recovery and partial writes.
+The scheduled adapter adds 40 bytes around the engine and reuses the
+existing sector buffer. Production board startup, IRQ timing and physical
+media remain outside this evidence.
