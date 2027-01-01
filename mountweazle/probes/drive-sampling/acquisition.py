@@ -15,7 +15,7 @@ SIZE = HEADER.size + SAMPLES * RECORD.size + WORD.size
 VECTORS = struct.Struct("<128I")
 
 
-def build(folder, optimization, *, reset_replay=False, select_replay=False):
+def build(folder, optimization, *, reset_replay=False, select_replay=False, clock_loss=False):
     """Build only from the adjacent source. Keep all outputs temporary."""
     if optimization not in ("-Os", "-O2"):
         raise ValueError("unreviewed build options")
@@ -25,6 +25,10 @@ def build(folder, optimization, *, reset_replay=False, select_replay=False):
         if not reset_replay:
             raise ValueError("selection requires reset replay")
         extra.append("-DMW_SELECT_REPLAY")
+    if clock_loss:
+        if not select_replay:
+            raise ValueError("clock loss requires selection replay")
+        extra.append("-DMW_CLOCK_LOSS_REPLAY")
     subprocess.run(["arm-none-eabi-gcc", "-mcpu=cortex-m4", "-mthumb", optimization,
                     "-ffreestanding", "-nostdlib", "-Wall", "-Wextra", "-Wconversion",
                     "-Werror", "-fstack-usage", "-T", HERE / "capture.ld",

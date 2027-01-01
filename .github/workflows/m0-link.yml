@@ -140,6 +140,7 @@ jobs:
           PYTHONPATH=docs/mountweazle/engineering "$emu/bin/python" -B -W error mountweazle/probes/drive-sampling/test_sampler_adapter.py -v
           PYTHONPATH=docs/mountweazle/engineering "$emu/bin/python" -B -W error mountweazle/probes/drive-sampling/test_selection.py -v
           PYTHONPATH=docs/mountweazle/engineering "$emu/bin/python" -B -W error mountweazle/probes/drive-sampling/test_watchdog_recovery.py -v
+          PYTHONPATH=docs/mountweazle/engineering "$emu/bin/python" -B -W error mountweazle/probes/drive-sampling/test_clock_loss.py -v
           PYTHONPATH=docs/mountweazle/engineering "$emu/bin/python" -B -W error mountweazle/probes/drive-sampling/test_connector_trace.py -v
           # Keep fast trace unit tests on pull requests where the profiler job is skipped.
           "$emu/bin/python" -B "$probe/test_profile_trace.py"

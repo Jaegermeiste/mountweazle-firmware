@@ -2210,3 +2210,14 @@ adds measurement sources, units and optional host synchronization time to
 STATUS.TXT. All three health files share one snapshot. Missing readings
 remain unavailable. Production status composition, real measurements
 and physical timing remain open.
+
+## M2 offline acceptance review
+
+[Exit review #12](engineering/M2_EXIT_REVIEW.md) maps the 19 acceptance
+checks to the evidence for #30–33 and #92. The ARM clock-loss replay
+checks select release before the acknowledgement request. The Rust
+model cancels work without waiting for time to advance. The simulated
+controller report now distinguishes declared write capability from
+matching profile evidence. See the [#53 beginner draft](engineering/M2_DRIVE_GUIDE_DRAFT.md).
+No guide publication or hardware operation. M2 stays open for integration
+and physical qualification.

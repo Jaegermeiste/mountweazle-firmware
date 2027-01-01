@@ -66,17 +66,48 @@ static int post_pll_misc3_ok(void)
     return (MISC3 & ~(uint32_t)post_pll_bit) == misc3_reset;
 }
 
+#ifdef MW_CLOCK_LOSS_REPLAY
+// RM 2.06 §§4.3.1–3. Arm only after watchdog admission. No automatic
+// switch back to HEXT, even if the oscillator later looks ready.
+#define CLOCK_FLAGS REG(0x40021008)
+enum { detector = 1u << 19, failure = 1u << 7 };
+
+static int monitored(void)
+{
+    uint32_t flags = CLOCK_FLAGS;
+    return (SOURCE & ~0xff00u) ==
+        (0x83 | external_on | external_ready | pll_on | pll_ready | detector)
+        && !(flags & failure);
+}
+
+int arm_clock_monitor(void)
+{
+    if (!locked() || CONFIG != (profile | 10) || (CLOCK_FLAGS & failure))
+        return 0;
+    SOURCE |= detector;
+    __asm__ volatile("dsb; isb" ::: "memory");
+    return monitored();
+}
+#else
+#define monitored locked
+#endif
+
+static int ready_inputs(void)
+{
+    return CONFIG == (profile | 10) && post_pll_misc3_ok()
+        && APB2 == gpio_clocks && quiet() && inputs();
+}
+
 int sampler_clock_ready(void)
 {
-    return locked() && CONFIG == (profile | 10) && post_pll_misc3_ok()
-        && APB2 == gpio_clocks && quiet() && inputs();
+    return monitored() && ready_inputs();
 }
 
 #ifdef MW_SELECT_REPLAY
 // The select fixture checks the two output mode words separately.
 int selection_clock_ready(void)
 {
-    return locked() && CONFIG == (profile | 10) && post_pll_misc3_ok()
+    return monitored() && CONFIG == (profile | 10) && post_pll_misc3_ok()
         && APB2 == gpio_clocks && quiet()
         && REG(0x40010804) == 0x88844444u && REG(0x40010c00) == 0x44484444;
 }
@@ -129,7 +160,13 @@ int start_sampler_clock(uint32_t history)
             return 0;
         APB2 = gpio_clocks;
         __asm__ volatile("dsb; isb" ::: "memory");
+#ifdef MW_CLOCK_LOSS_REPLAY
+        if (!locked() || !ready_inputs())
+            return 0;
+        return (PORT_A & 0x1a) == 0x1a && (PORT_B & 0x2c0) == 0x2c0;
+#else
         return sampler_clock_ready() && (PORT_A & 0x1a) == 0x1a && (PORT_B & 0x2c0) == 0x2c0;
+#endif
     }
     return 0;
 }

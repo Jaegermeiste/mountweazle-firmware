@@ -116,6 +116,14 @@ impl Bus {
         self.controller.profiles()
     }
 
+    /// Model the hardware emergency path without sampling pins or waiting
+    /// for the next foreground turn. The returned job requests all outputs off.
+    #[must_use]
+    pub fn clock_loss(&mut self) -> Job {
+        self.controller.clock_loss();
+        self.controller.outputs()
+    }
+
     fn request(&mut self, command: Command) -> Result<Option<Ticket>, Denied> {
         let controller = &mut self.controller;
         match command {

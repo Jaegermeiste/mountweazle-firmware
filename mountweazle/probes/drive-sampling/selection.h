@@ -101,8 +101,16 @@ static void deselect(void)
     __asm__ volatile("dsb" ::: "memory");
 }
 
+#ifdef MW_CLOCK_LOSS_REPLAY
+int arm_clock_monitor(void);
+#endif
+
 static int configure_selects(void)
 {
+#ifdef MW_CLOCK_LOSS_REPLAY
+    if (!watchdog_ready() || !arm_clock_monitor())
+        return 0;
+#endif
     // Preload both latches high before changing either pin to output.
     deselect();
     if (!clock_ok() || !watchdog_ready() || !select_levels(0, PORT_A & idle_a, PORT_B))
@@ -161,6 +169,21 @@ __attribute__((naked, noreturn)) static void shutdown_selects(void)
         "movt r0, #0x2002\n"   // report.state
         "movs r1, #10\n"       // interrupted
         "str r1, [r0]\n"
+        "dsb\n");
+#ifdef MW_CLOCK_LOSS_REPLAY
+    __asm__ volatile(
+        // Only after both release stores and report invalidation. Preserve
+        // interrupt enables and acknowledge CFDF alone, never other flags.
+        "movw r0, #0x1008\n"
+        "movt r0, #0x4002\n"
+        "ldr r1, [r0]\n"
+        "tst r1, #128\n"
+        "beq 1f\n"
+        "and r1, r1, #0x1f00\n"
+        "orr r1, r1, #0x800000\n"
+        "str r1, [r0]\n"
         "dsb\n"
-        "1: b 1b\n");
+        "1:\n");
+#endif
+    __asm__ volatile("2: b 2b\n");
 }

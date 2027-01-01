@@ -986,6 +986,18 @@ impl<const UNITS: usize> Controller<UNITS> {
             _ => {}
         }
     }
+    /// An asynchronous oscillator failure invalidates the time base itself.
+    /// No elapsed time, fresh observation or callback can be trusted. Only a
+    /// new controller lifetime can issue work after this event.
+    pub fn clock_loss(&mut self) {
+        self.clock_failed = true;
+        self.checks.clock = Outcome::Fail;
+        self.pulse = crate::phy::Step::None;
+        self.reset();
+        for drive in &mut self.drives {
+            drive.motion.cylinder = None;
+        }
+    }
 }
 
 fn motion_budget(profile: Profile) -> u64 {

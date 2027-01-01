@@ -545,3 +545,88 @@ mod sampling;
 
 #[path = "phy/spindles.rs"]
 mod spindles;
+
+#[test]
+fn oscillator_loss_revokes_both_roles_without_another_tick_or_replay() {
+    for role in 0..2 {
+        for access in [WRITE, Access::Read] {
+            let mut bus = started();
+            let start = || Command::Begin {
+                role,
+                access,
+                generation: 7,
+                duration_ms: 20,
+            };
+            let (job, result) = run(&mut bus, 2025, GOOD, BOTH, start());
+            assert_eq!(job.select, 1 << (1 - role));
+            assert_ne!(job.transfer, 0);
+            let ticket = result.unwrap().unwrap();
+            for _ in 0..2 {
+                let emergency = bus.clock_loss();
+                assert_eq!(emergency, OFF);
+                #[cfg(mw_phy_abi)]
+                assert_eq!(dispatch(emergency, BOTH), OFF);
+                assert!(!bus.controller().write_gate());
+                assert_eq!(bus.controller().diagnostics().clock, Outcome::Fail);
+                for peer in 0..2 {
+                    assert_eq!(bus.controller().motion(peer).unwrap().cylinder, None);
+                }
+            }
+            for command in [
+                Command::Finish(ticket),
+                Command::Reset,
+                Command::Tick,
+                start(),
+                Command::Motor(1 - role),
+            ] {
+                assert_eq!(
+                    run(&mut bus, 2026, GOOD, BOTH, command),
+                    (OFF, Err(Denied::Clock))
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn oscillator_loss_cancels_motion_before_a_delayed_wake_can_observe_pins() {
+    for role in 0..2 {
+        let mut sim = ready();
+        sim.seek(role, 1).unwrap();
+        let mut queue = MotionQueue::default();
+        assert_eq!(queue.enqueue(sim.motion_wake().unwrap()), Enqueue::Queued);
+        sim.clock_loss();
+        sim.fresh_attach();
+        assert_eq!(
+            queue.dispatch(&mut sim, u64::MAX, || panic!("obsolete wake")),
+            Ok(Dispatch::Stale)
+        );
+        assert_eq!(sim.tick(2026, GOOD, [SIGNAL; 2]), Err(Denied::Clock));
+        assert_eq!(sim.selected_unit(), None);
+    }
+}
+
+#[test]
+fn oscillator_loss_clears_a_step_and_stops_initial_spin_up() {
+    let mut bus = cold();
+    assert_ne!(tick(&mut bus, 0, BOTH).motors, 0);
+    assert_eq!(bus.clock_loss(), OFF);
+    assert_eq!(
+        run(&mut bus, 500, GOOD, BOTH, Command::Tick),
+        (OFF, Err(Denied::Clock))
+    );
+
+    for role in 0..2 {
+        let mut bus = started();
+        assert_eq!(
+            run(&mut bus, 2025, GOOD, BOTH, Command::Seek(role, 1)).1,
+            Ok(None)
+        );
+        assert_ne!(tick(&mut bus, 2025, BOTH).step, 0);
+        assert_eq!(bus.clock_loss(), OFF);
+        assert_eq!(
+            run(&mut bus, 2029, GOOD, BOTH, Command::Tick),
+            (OFF, Err(Denied::Clock))
+        );
+    }
+}

@@ -1939,3 +1939,91 @@ coverage, branches, valgrind and asan. Debug and release each passed
 127 Rust tests, with 40 linked PHY cases and one control also passing.
 The new module covered 60/60 lines and 6/6 branches.
 Targeted Miri passed ten export cases and the recovered-trend case.
+
+## External clock failure during simulated selection
+
+Entry ff0a238, #92 under #32. Exercise T-HW-02 and T-REL-01 at both
+selection positions. Require a running independent watchdog, clean source
+and detector readback before enabling outputs. Require release ahead of
+acknowledgement, no return to the interrupted selection and independent
+restart verification. No live loader, hardware, drive or flash operation.
+
+### Detector and release evidence
+
+The pinned AT32F403A/407/407A RM 2.06, §4.1.4 p.58 and §§4.3.1–3
+pp.60–63, describes the HEXT failure event, HICK fallback, NMI and
+CFDF clear. Verified the cached PDF against reference-manifest.json,
+SHA-256 `b7c44693d70e3b86fe0f56b14ed9c2fcc30f409ac4931de01e144ed259eef84b`.
+The V4.1 selection model uses HEXT through the PLL. No assumption here
+about fallback latency, oscillator tolerance or an electrical waveform.
+
+Run the [clock-loss regression](../../../mountweazle/probes/drive-sampling/test_clock_loss.py)
+in the same environment as test_watchdog_recovery.py. The ARM workflow
+includes the following command.
+
+```sh
+PYTHONPATH=docs/mountweazle/engineering python3 -B -W error mountweazle/probes/drive-sampling/test_clock_loss.py -v
+```
+
+Only the dedicated replay arms the detector after watchdog startup.
+It checks source, PLL selection, pre-existing failure and detector readback
+before enabling either select output. An invalid observation during
+sampling also prevents publication. The non-returning emergency vector
+first requests both selects inactive and marks the capture interrupted.
+Only then does it inspect CRM_CLKINT. A pending CFDF causes one CFDFC
+write retaining bits 12–8 and excluding other clear bits. An unrelated
+NMI performs no clear. The watchdog provides the exit even if no further
+foreground turn occurs.
+
+| Optimization | Bytes | Replay SHA-256 |
+| --- | ---: | --- |
+| -Os | 2768 | `4fc657c4f37c87194da5bdfdd4c3496bb92f90f6e6453eee8f67df8b3ff742be` |
+| -O2 | 2964 | `387e5d536f56fa3d8a0585e7fe6a0cf4da8191f2da4bbc500e44e6529dca0914` |
+
+Both builds rejected a pending flag, a lost enable, a flag racing
+enablement and a flag after selection. The live sampler identity check
+rejected both images. Both original select builds retained their digests,
+and the guarded input-only -Os image remained 1,748 bytes. The first
+development replay stopped at an unmapped write. Reading the volatile
+flags into a separate local before comparing the source eliminated that
+stop. No new address was mapped. The original stop does not establish a
+hardware fault or an emulator defect.
+
+Across two optimization levels, two reset histories, two connector
+positions and two NMI sources, all 16 cases passed. The emulator models
+completed failover and exception entry. It checks exact load/store order,
+the acknowledgement request, untouched guard and stack position, no
+return, rejected capture, watchdog expiry and three independent model bank
+comparisons across two sessions. Reset history prevents restarting the
+fixture. The model does not prove the silicon clears the flag, delivers
+the interrupt or releases a connector. Another 12 cases interrupted HardFault after one or both releases or mailbox invalidation. Both releases repeated before the clock acknowledgement. All 71 tests in the nine
+drive-sampling scripts passed, including synthetic trace screening.
+
+The independent Rust model's clock_loss event needs no timestamp. It
+clears STEP, selection, transfer intent and motor requests and invalidates
+both positions. Clock loss stays latched for this controller lifetime.
+A later good poll, reset request, new attachment or delayed completion
+cannot grant a write. A routine non-passing POST check remains separate.
+The Rust model is not called by the Thumb emergency vector. The latter
+only operates the simulated select pins. Motor, STEP and write-gate
+electrical inhibition still require independent evidence.
+
+## Checking profiles from the simulated diagnostic disk
+
+For #31 T-DRV-01 and #33 T-HLT-02, STATUS.TXT now maps logical role
+to physical unit. ProfileWrite reports the declared write capability.
+Matched requires connector-specific evidence for the same instance and
+the entire effective mechanism profile. Neither column represents current
+write permission. Five read-only FAT12 examples cover a match, replacement,
+different test evidence and both matched and unmatched read-only drives.
+The report omits names and IDs. The maximum-width bound grows from 447
+to 505 bytes, leaving seven bytes. A truncated heading or final row fails
+without consuming the sequence. Revisit the layout before adding fields.
+
+Run the drive-sim check, coverage, branches, valgrind and asan modes above.
+Debug and release each passed 131 tests plus a separate 44 linked PHY cases
+and one control. The status module covered 69 lines and 12 branches with
+no misses. Targeted Miri passed eleven export cases, one recovery case and
+three oscillator-loss cases (15 total).
+No new persistent fields, allocator or deployed binary. Stack peak and
+physical timing remain unmeasured.

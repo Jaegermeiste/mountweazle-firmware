@@ -1,12 +1,12 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/53",
-  "review": "2026-12-31 · #53 Reviewed simulated #33 controller measurements, unavailable values and host time provenance. Production status text and user procedures are unchanged.",
+  "review": "2027-01-01 UTC · #53 Reviewed #31 profile evidence and #32/#92 simulated clock shutdown against wiki ede1ba2. M2_DRIVE_GUIDE_DRAFT.md covers setup, startup and recovery for later review. No deployed control or public guide changed.",
   "reviewed": {
     "artwork": "d2be93cb2b58fade3e2f4898b1a6c28133147a1e5331f7692cfa7154e4651cd3",
-    "engineering": "7e7ecf06a8e917c98d7c4a0a58d210aff58300538060139f080caf2d44b0db59",
-    "firmware": "0b8feae5ee76eed948487121af6fe2f78cf54490382869f9578eda17a7fcee0f",
+    "engineering": "cd2dbb72dec22cd81785073a1cdaeda7f92c6553dc8dfa3374637db6472bfe42",
+    "firmware": "1bfb4688098fae88592d4ac784ef125b5a31907be90cd2321225add06033a924",
     "project and support": "fd0536298a2f0f04c38116bb62194e13a9205fc6afb7d5d0654936565e3ebc5b",
-    "tools and delivery": "b2a8505b0c0f6e2e91b047dbcb521a01c827115b05e9e8cb86e10b12dd79cd02",
+    "tools and delivery": "c20d4294402c3081ca8c833f7bec0ede3601398a684fe979205cbd494e593752",
     "wiki": "ede1ba2d5fce968d2af6f83ad8d2031a91deaaeb"
   },
   "media": {

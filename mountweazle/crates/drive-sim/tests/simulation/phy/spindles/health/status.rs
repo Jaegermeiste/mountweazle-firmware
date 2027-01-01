@@ -77,7 +77,10 @@ fn source_units_clock_corrections_and_redaction_share_a_mount() {
         "clock\tHz\tdirect\t216000000\r\n",
         "flash_erases\tcount\tdirect\t8\r\n",
         "temperature\tmC\tNA\t-\r\n",
-        "supply\tmV\tNA\t-\r\n"
+        "supply\tmV\tNA\t-\r\n",
+        "Role\tUnit\tProfileWrite\tMatched\r\n",
+        "A\t1\tyes\tyes\r\n",
+        "B\t0\tyes\tyes\r\n"
     )));
     sample.values.idle_and_total_cycles = Some((9, 8));
     for (sequence, utc) in [(2, Some(9999)), (3, Some(123)), (4, None)] {
@@ -161,7 +164,21 @@ fn stale_samples_and_partial_metrics_cannot_commit_a_snapshot() {
             Err(Error::Observation)
         );
     }
-    for limit in [0, 44, 80, 150, 250] {
+    let mut reference = [[0; 512]; 3];
+    let size = observed()
+        .freeze(
+            reference.each_mut().map(|sector| &mut sector[..]),
+            &bus,
+            monitors,
+            &mut Timeline::default(),
+            FULL,
+            LIMITS,
+        )
+        .unwrap()
+        .status
+        .len();
+    // Stop inside the profile header and the last drive row as well.
+    for limit in [0, 44, 80, 150, 250, size - 30, size - 1] {
         assert_eq!(attempt(observed(), limit, monitors), Err(Error::Capacity));
     }
     assert_eq!(attempt(observed(), 512, monitors), Ok(1));
@@ -207,6 +224,60 @@ fn maximum_counter_widths_fit_and_utc_overflow_preserves_the_source() {
     assert!(stats.contains("host_utc_ms=-\r\n"));
     // Both four-digit uptimes can grow to 20 digits, the sequence to 10.
     let upper_bound = status.len() + 2 * (20 - 4) + (10 - 1);
-    assert_eq!(upper_bound, 447);
+    assert_eq!(upper_bound, 505);
     assert!(upper_bound <= size_of::<Sector>());
+}
+
+#[test]
+fn write_declaration_and_exact_match_are_independent_of_authority() {
+    for (instance, spec, evidence, row) in [
+        ("first", MECHANISM, MECHANISM, "A\t1\tyes\tyes"),
+        ("other", MECHANISM, MECHANISM, "A\t1\tyes\tno"),
+        ("first", MECHANISM, BENCH, "A\t1\tyes\tno"),
+        ("first", BENCH, BENCH, "A\t1\tno\tyes"),
+        ("other", BENCH, BENCH, "A\t1\tno\tno"),
+    ] {
+        let settings = page(1, &CONFIG.replace("first", instance));
+        let bus = Bus::recover(
+            [&settings, &[0xff; PAGE_BYTES]],
+            &[("lab", spec)],
+            [None, Some(LIMIT)],
+            [
+                None,
+                Some(FixtureEvidence {
+                    instance: "first",
+                    mechanism: evidence,
+                }),
+            ],
+            GOOD,
+        )
+        .unwrap();
+        let monitor = Monitor::new(
+            0,
+            Identity {
+                media_session: None,
+                ..FIRST
+            },
+            None,
+        );
+        let mut buffers = [[0; 512]; 3];
+        let sample = Sample {
+            uptime_ms: 0,
+            ..observed()
+        };
+        let snapshot = sample
+            .freeze(
+                buffers.each_mut().map(|sector| &mut sector[..]),
+                &bus,
+                [Some(&monitor), None],
+                &mut Timeline::default(),
+                Privacy::default(),
+                LIMITS,
+            )
+            .unwrap();
+        let [status, _, _] = read_mount(&snapshot);
+        assert_eq!(status.lines().last(), Some(row));
+        assert!(!status.contains(instance));
+        assert!(!status.contains("lab"));
+    }
 }

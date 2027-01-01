@@ -88,6 +88,20 @@ impl Sample {
             };
             write!(out, "{name}\t{unit}\t{source}\t{}\r\n", Number(value))?;
         }
+        // Matching evidence belongs to a specific unit, instance and complete
+        // profile. Neither field grants permission for a live write.
+        out.write_str("Role\tUnit\tProfileWrite\tMatched\r\n")?;
+        for (role, profile) in ["A", "B"].into_iter().zip(bus.profiles()) {
+            if let Some(profile) = profile {
+                let declared = if profile.declared().writable {
+                    "yes"
+                } else {
+                    "no"
+                };
+                let matched = if profile.tested() { "yes" } else { "no" };
+                write!(out, "{role}\t{}\t{declared}\t{matched}\r\n", profile.unit())?;
+            }
+        }
         *clock = preview;
         Ok(Snapshot {
             status: out.finish(),
