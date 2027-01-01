@@ -2027,3 +2027,99 @@ no misses. Targeted Miri passed eleven export cases, one recovery case and
 three oscillator-loss cases (15 total).
 No new persistent fields, allocator or deployed binary. Stack peak and
 physical timing remain unmeasured.
+
+## Classic drive POST
+
+For #30, #31 and #33, ADR-017, T-DRV-01 through T-DRV-06 and T-HLT-01.
+This supersedes the earlier home-only default in the M2 simulator. The
+existing fixed-time scheduler and ARM profiling controls explicitly use
+Minimal so their sample schedules and comparisons remain meaningful.
+
+### Historical reference
+
+The [IBM PC AT BIOS listing](https://github.com/kaneton/appendix-bios/blob/fa52ed6c6e197b79bcbfc865b9555aabf55adc82/README.md)
+identifies itself as version 2, June 10, 1985. Its
+[POST setup call](https://github.com/kaneton/appendix-bios/blob/fa52ed6c6e197b79bcbfc865b9555aabf55adc82/src/test2.asm#L1367-L1378)
+leads to the [drive loop](https://github.com/kaneton/appendix-bios/blob/fa52ed6c6e197b79bcbfc865b9555aabf55adc82/src/diskette.asm#L1985-L2011).
+[DRIVE_DET](https://github.com/kaneton/appendix-bios/blob/fa52ed6c6e197b79bcbfc865b9555aabf55adc82/src/diskette.asm#L1915-L1962)
+uses [targets 48 and 10](https://github.com/kaneton/appendix-bios/blob/fa52ed6c6e197b79bcbfc865b9555aabf55adc82/src/postequ.inc#L180-L181)
+and checks the home sensor after successive single-cylinder seeks.
+This is separate from the earlier drive-zero test at tracks 1 and 34.
+The historical code inferred capacity from early arrival at home.
+MountWeazle uses the validated physical profile and treats an unexpected
+TRACK 0 as a fault. No overtravel, impact or density detection is intended.
+The recording motivated the cadence. Its sound cannot identify exact
+cylinder numbers, the BIOS revision or the source of the last clunk.
+
+### Policy and sequence
+
+In either supported INI schema, set `post_seek` once in each existing
+drive section. The parser accepts case-insensitive values and rejects
+unknown or duplicate choices. The default applies independently even
+to older files. The mode belongs to the logical role, so switching
+connector assignments does not exchange policies. Older firmware may
+reject the new key. Remove it before importing into an older parser.
+
+| Mode | Automatic action on startup or genuine fresh attach |
+| --- | --- |
+| Classic (default) | Bounded home, serialized spin and settling, excursion, verified return, then INDEX check. |
+| Minimal | Bounded home, serialized spin and INDEX check without the excursion. |
+| Disabled | Skip automatic drive motion. Position stays unknown until an explicit home succeeds. Controller checks and transfer safeguards still apply. |
+
+Use physical cylinders independent of disk geometry and double stepping.
+From confirmed zero, head to 48 on mechanisms with at least 80 cylinders,
+otherwise 32, capped at the final configured cylinder. A one-cylinder
+fixture stays home. Reverse after settling. Run continuously back to
+cylinder 10, then settle after each step to zero. A short fixture starts
+the incremental return at its actual turnaround point. Check TRACK 0
+before each step and again after the final delay. On a local fault,
+stop and quarantine that role and let the peer proceed. Ordinary resets
+cancel outstanding motion and do not initiate a new POST.
+
+The simulated step interval is the greater of 6 ms and the profile step
+interval. Add the configured head settle delay at reversal, on reaching
+10 during return and after each remaining step. A cooperative turn changes
+direction without emitting a pulse. Emit at most one step per tick and
+never catch up by bursting. The excursion deadline covers both legs at
+the slowest per-step delay plus scheduler slack. These are simulation
+choices, not IBM timings or physical ratings.
+
+### Qualification
+
+Run `bash mountweazle/quality/rust.sh check drive-sim` and the corresponding
+core check with the project formatter environment. The
+[Classic tests](../../../mountweazle/crates/drive-sim/tests/simulation/phy/classic.rs)
+feed TRACK 0 back from an independent count of accepted pulses on the
+mapped connector. The C dispatch check runs the same traces. With the
+head initially at zero the expected counts are:
+
+| Cylinders | Turnaround | Total steps |
+| ---: | ---: | ---: |
+| 80 | 48 | 96 |
+| 40 | 32 | 64 |
+| 8 | 7 | 14 |
+| 1 | 0 | 0 |
+
+The reversed 80-cylinder pair starts A at 0 ms and B at 1,601 ms with
+1 ms ticks and INDEX at 600, 800, 1,400 and 1,600 ms relative to each
+start. The first edge supplies derived spin-up timing. Rotation needs
+two fresh edges after settling at zero. Both reports record 96 steps
+and successful home and rotation. The test with an initial three-step
+home counts 99 steps. Sensor contradictions, safety-only polling,
+cancellation, reset and deadline expiry exercise fail-closed behavior.
+These traces demonstrate startup ordering and accounting. Mechanical
+timing, audible similarity and real connector behavior remain open.
+
+The reference cadence test starts at home with 750 ms spin-up, 15 ms
+settling and 6 ms effective step spacing. The first pulse occurs at
+766 ms. Cylinder 48 is reached at 1,048 ms. The return starts at
+1,070 ms and reaches 10 at 1,292 ms. The final ten steps run 21 ms
+apart, ending at 1,502 ms. The controller confirms home at 1,523 ms
+before the INDEX window. These are virtual timestamps from the regression
+fixture, not predictions of the sound or a required physical boot time.
+
+Compared with 329a81c on thumbv7em-none-eabi using Rust 1.100.1,
+`size_of` was unchanged for settings Drive (24 bytes), Candidate (60),
+Profile (40) and `Controller<2>` (656). These measurements do not bound
+the final linked firmware or stack. The simulation adds no heap or
+per-cylinder table. The fixed C job layout is unchanged.

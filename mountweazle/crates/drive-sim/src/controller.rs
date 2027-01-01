@@ -3,7 +3,7 @@
 //! milliseconds. The model can never select, move or write a real mechanism.
 use crate::{
     health::{Checks, Outcome},
-    profile::{Invalid, Profile, Recording},
+    profile::{Invalid, PostSeek, Profile, Recording},
 };
 
 const MS_PER_MINUTE: u64 = 60_000;
@@ -765,6 +765,18 @@ impl<const UNITS: usize> Controller<UNITS> {
                 self.fail(role, Fault::Sensor);
                 continue;
             }
+            // Safety polls can veto a Classic step once its sensor deadline
+            // arrives. A later good sample cannot erase that contradiction.
+            if selected
+                && self.post == Some(role)
+                && let Some((_, Job::Seek { due, .. })) = self.job
+                && now_ms >= due
+                && self.signals[role].track_zero
+                    != self.drives[role].motion.cylinder.map(|track| track == 0)
+            {
+                self.fail(role, Fault::Sensor);
+                continue;
+            }
             let drive = &mut self.drives[role];
             if selected
                 && match self.job {
@@ -784,10 +796,7 @@ impl<const UNITS: usize> Controller<UNITS> {
                     Motor::Starting | Motor::Settling | Motor::Ready
                 )
             {
-                drive.index(
-                    now_ms,
-                    matches!(self.job, Some((_, Job::Spin | Job::Index { .. }))),
-                );
+                drive.index(now_ms, self.post == Some(role));
                 // The first edge after reselection clears the displayed period.
                 // A contrary revolution still retires older write evidence.
                 if drive
@@ -827,7 +836,12 @@ impl<const UNITS: usize> Controller<UNITS> {
             && self.job.is_none()
         {
             if let Ok(profile) = self.eligible(role) {
-                self.start_home(role, profile);
+                if profile.post_seek == PostSeek::Disabled {
+                    // No automatic movement. A later explicit home must establish position.
+                    self.advance_post(role);
+                } else {
+                    self.start_home(role, profile);
+                }
             } else {
                 if self.profiles[role].is_some() && self.drives[role].motion.fault.is_none() {
                     self.drives[role].motion.home = Outcome::Unavailable;
@@ -885,6 +899,15 @@ impl<const UNITS: usize> Controller<UNITS> {
         Ok(())
     }
 
+    fn begin_index(&mut self, role: usize, timeout_ms: u32) {
+        self.job = Some((
+            role,
+            Job::Index {
+                until: self.now + u64::from(timeout_ms),
+            },
+        ));
+    }
+
     fn motion_turn(&mut self, role: usize, job: Job) {
         let Ok(profile) = self.eligible(role) else {
             self.fail(role, Fault::Mechanism);
@@ -925,12 +948,24 @@ impl<const UNITS: usize> Controller<UNITS> {
                 self.release(role);
             }
             Job::Spin if drive.motion.motor == Motor::Ready => {
-                self.job = Some((
-                    role,
-                    Job::Index {
-                        until: self.now + u64::from(spec.index_timeout_ms),
-                    },
-                ));
+                let target = classic_extent(profile);
+                if target == 0 {
+                    self.begin_index(role, spec.index_timeout_ms);
+                } else {
+                    // One deadline covers both legs, even if the scheduler stalls.
+                    let worst_step = spec.step_ms.max(CLASSIC_STEP_MS) + spec.settle_ms;
+                    self.motion_timeout = self.now
+                        + 2 * u64::from(target) * u64::from(worst_step)
+                        + OBSERVATION_SLACK_MS;
+                    drive.motion.home = Outcome::Skipped;
+                    self.job = Some((
+                        role,
+                        Job::Seek {
+                            target,
+                            due: self.now,
+                        },
+                    ));
+                }
             }
             Job::Index { until } if drive.motion.period_ms.is_some() || self.now >= until => {
                 drive.motion.rotation = if let Some(period) = drive.motion.period_ms {
@@ -954,8 +989,28 @@ impl<const UNITS: usize> Controller<UNITS> {
                 if self.signals[role].track_zero != Some(current == 0) {
                     self.fail(role, Fault::Sensor);
                 } else if current == target {
-                    drive.evidence_since = self.now;
-                    self.release(role);
+                    if self.post.is_none() {
+                        drive.evidence_since = self.now;
+                        self.release(role);
+                    } else if target != 0 {
+                        // The last outward step already included the reversal settle.
+                        self.job = Some((
+                            role,
+                            Job::Seek {
+                                target: 0,
+                                due: self.now,
+                            },
+                        ));
+                    } else {
+                        // Preserve time to first INDEX but require a fresh
+                        // steady revolution after the last step has settled.
+                        drive.last_edge = None;
+                        drive.motion.period_ms = None;
+                        drive.motion.jitter_ms = None;
+                        drive.motion.home = Outcome::Pass;
+                        drive.evidence_since = self.now;
+                        self.begin_index(role, spec.index_timeout_ms);
+                    }
                 } else {
                     let next = if target < current {
                         current - 1
@@ -963,7 +1018,9 @@ impl<const UNITS: usize> Controller<UNITS> {
                         current + 1
                     };
                     drive.motion.cylinder = Some(next);
-                    let delay = if next == target {
+                    let delay = if self.post.is_some() {
+                        classic_delay(profile, target, next)
+                    } else if next == target {
                         spec.settle_ms.max(spec.step_ms)
                     } else {
                         spec.step_ms
@@ -997,6 +1054,30 @@ impl<const UNITS: usize> Controller<UNITS> {
         for drive in &mut self.drives {
             drive.motion.cylinder = None;
         }
+    }
+}
+
+// IBM-style long seek and incremental return in physical cylinders. Never
+// probe capacity by seeking past the configured end of travel.
+const CLASSIC_STEP_MS: u32 = 6;
+const QUIET_RETURN: u16 = 10;
+
+fn classic_extent(profile: Profile) -> u16 {
+    if profile.post_seek != PostSeek::Classic {
+        return 0;
+    }
+    let cylinders = profile.spec.cylinders;
+    let excursion = if cylinders >= 80 { 48 } else { 32 };
+    excursion.min(cylinders - 1)
+}
+
+// Settle before reversing and between the last ten individual return steps.
+fn classic_delay(profile: Profile, target: u16, next: u16) -> u32 {
+    let cadence = profile.spec.step_ms.max(CLASSIC_STEP_MS);
+    if next == target || (target == 0 && next <= QUIET_RETURN) {
+        cadence + profile.spec.settle_ms
+    } else {
+        cadence
     }
 }
 

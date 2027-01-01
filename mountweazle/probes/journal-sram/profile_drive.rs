@@ -7,7 +7,7 @@ use mountweazle_drive_sim::{
     controller::{Controller, Signals},
     health::{Checks, Outcome},
     motion_queue::{Dispatch, Enqueue, MotionQueue},
-    profile::{BENCH, Envelope, Profile, Recording},
+    profile::{BENCH, Envelope, PostSeek, Profile, Recording},
 };
 
 const LIMITS: Envelope = Envelope {
@@ -55,7 +55,9 @@ fn panic(_: &core::panic::PanicInfo<'_>) -> ! {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn profile_geometry(cylinder: u16) -> u32 {
-    let drive = Profile::checked(1, BENCH, LIMITS, Some(BENCH)).unwrap();
+    let drive = Profile::checked(1, BENCH, LIMITS, Some(BENCH))
+                    .unwrap()
+                    .with_post_seek(PostSeek::Minimal);
     let disk  = Recording {
         cylinders  : 40,
         heads      : 2,
@@ -68,8 +70,13 @@ pub extern "C" fn profile_geometry(cylinder: u16) -> u32 {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn profile_motion(role: usize) -> u32 {
-    let     drives     =
-        [1, 0].map(|unit| Some(Profile::checked(unit, BENCH, LIMITS, Some(BENCH)).unwrap()));
+    let     drives     = [1, 0].map(|unit| {
+                             Some(
+                                 Profile::checked(unit, BENCH, LIMITS, Some(BENCH))
+                                     .unwrap()
+                                     .with_post_seek(PostSeek::Minimal),
+                             )
+                         });
     let mut controller = Controller::<2>::new(drives, 2, CHECKS).unwrap();
 
     for now in [0, 500, 512, 1012, 1013, 1513, 1525, 2025] {

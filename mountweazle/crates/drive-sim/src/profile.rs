@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Trusted limits and simulated validation evidence are separate from user declarations.
 use mountweazle_core::settings;
+pub use settings::PostSeek;
 
 /// Synthetic scheduler clock budget, not a mechanism rating.
 const MAX_INTERVAL_MS: u32 = 60_000;
@@ -61,6 +62,7 @@ pub struct Profile {
     pub(crate) unit: usize,
     pub(crate) spec: Mechanism,
     tested: bool,
+    pub(crate) post_seek: PostSeek,
 }
 
 impl Profile {
@@ -106,8 +108,18 @@ impl Profile {
         Ok(Self {
             unit,
             spec,
+            post_seek: PostSeek::default(),
             tested: tested_for_unit == Some(spec),
         })
+    }
+    /// Startup policy belongs to the role, independent of the mechanism limits.
+    #[must_use]
+    pub fn with_post_seek(mut self, mode: PostSeek) -> Self {
+        self.post_seek = mode;
+        self
+    }
+    pub fn post_seek(self) -> PostSeek {
+        self.post_seek
     }
     pub fn unit(self) -> usize {
         self.unit
@@ -176,14 +188,17 @@ pub fn bind_candidate(
                 .ok_or(Invalid::Profile)?
                 .1;
             spec.settle_ms = u32::from(drive.head_settle_ms);
-            result[role] = Some(Profile::checked(
-                drive.unit,
-                spec,
-                limit,
-                tested[drive.unit]
-                    .filter(|record| record.instance == drive.instance)
-                    .map(|record| record.mechanism),
-            )?);
+            result[role] = Some(
+                Profile::checked(
+                    drive.unit,
+                    spec,
+                    limit,
+                    tested[drive.unit]
+                        .filter(|record| record.instance == drive.instance)
+                        .map(|record| record.mechanism),
+                )?
+                .with_post_seek(drive.post_seek),
+            );
         }
     }
     Ok(result)

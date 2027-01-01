@@ -1033,3 +1033,32 @@ fn first_recovery_requires_an_uncommitted_prefix_and_an_erased_spare() {
     source[last - 1] = 0;
     assert_eq!(recover(&source, &blank, candidate), Err(Error::Damaged));
 }
+
+#[test]
+fn post_seek_is_local_strict_and_survives_migration() {
+    use settings::{PostSeek, Schema};
+    let     source   = format!("{ONE}{TWO}").replace(
+                           "instance_id=test-b",
+                           "instance_id=test-b\npost_seek=dIsAbLeD",
+                       );
+    let mut scratch  = [0; 512];
+    let     migrated = settings::migrate(&source, Schema::Two, &LIMITS, &mut scratch).unwrap();
+
+    for bytes in [source.as_bytes(), migrated] {
+        let candidate       = validate(bytes, &LIMITS).unwrap();
+        let [first, second] = candidate.drives();
+        assert_eq!(first.unwrap().post_seek,  PostSeek::Classic);
+        assert_eq!(second.unwrap().post_seek, PostSeek::Disabled);
+    }
+
+    for (value, problem) in [
+        ("fast",                       Problem::InvalidValue),
+        ("Classic\npost_seek=Minimal", Problem::Duplicate),
+    ] {
+        let bad = source.replace("dIsAbLeD", value);
+        assert_eq!(
+            validate(bad.as_bytes(), &LIMITS).unwrap_err().problem,
+            problem
+        );
+    }
+}

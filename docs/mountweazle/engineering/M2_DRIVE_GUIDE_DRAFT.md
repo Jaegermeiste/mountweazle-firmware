@@ -41,6 +41,30 @@ A pause between starts is expected. A drive light can stay on while the
 drive is selected. Lights vary by model, so don’t use one to decide
 whether a write finished or a disk is safe to remove.
 
+## Why does the drive buzz?
+
+The head is the part that reads the disk. Its starting line is called
+track zero. With **Classic**, the drive checks that starting point,
+moves the head away and then brings it back in smaller steps near home.
+You may hear two short buzzes and a few softer clicks. The sound varies
+by drive. The check does not write to the disk.
+
+Choose a setting for each drive in its existing section of CONFIG.INI.
+For example, keep the familiar startup on A and use a shorter check on B.
+
+```ini
+[drive_a]
+post_seek=Classic
+
+[drive_b]
+post_seek=Minimal
+```
+
+Keep the other lines in those sections. If you leave the setting out,
+that drive uses Classic. **Minimal** still finds home and checks the
+motor. **Disabled** skips automatic movement for that drive. It will
+need a separate home operation before it can read a disk.
+
 **Stop if you hear repeated hard knocks or grinding.** Stop using the
 drive and power down safely before inspecting it. Don’t keep retrying
 or change the timing to make the warning go away.
@@ -91,6 +115,7 @@ for your model.
 
 | File and section | Example | How to choose |
 |---|---|---|
+| CONFIG.INI, [drive_a] or [drive_b] | post_seek=Classic | Optional. Choose Classic, Minimal or Disabled for that drive. |
 | CONFIG.INI, [drive_a] or [drive_b] | physical_unit=1 | Required. Choose 0 or 1 for the connection. Don’t reuse the other drive’s number. |
 | Same section | instance_id=left | Required. Use a unique name with letters, digits, dashes or underscores. Give a replacement a new name so it won’t inherit the old drive’s history. |
 | Same section | profile=bench | Required. Use the supplied profile name without .INI. For this example the file is BENCH.INI. See [profile names](Understanding-settings). |

@@ -58,7 +58,11 @@ const SIGNAL: Signals = Signals {
 };
 const CONFIG: &str = "[system]\nschema_version=1\n[drive_a]\nphysical_unit=1\ninstance_id=first\nprofile=lab\n[profile.lab]\nhead_settle_ms=12\n";
 fn tested(unit: usize) -> Option<Profile> {
-    Some(Profile::checked(unit, MECHANISM, LIMIT, Some(MECHANISM)).unwrap())
+    Some(
+        Profile::checked(unit, MECHANISM, LIMIT, Some(MECHANISM))
+            .unwrap()
+            .with_post_seek(PostSeek::Minimal),
+    )
 }
 fn pair() -> Controller<2> {
     Controller::new([tested(1), tested(0)], 2, GOOD).unwrap()
@@ -490,7 +494,9 @@ fn index_first_edge_period_jitter_and_wrong_speed() {
         (300, 166, Outcome::Warning),
     ] {
         let spec = Mechanism { rpm, ..BENCH };
-        let profile = Profile::checked(0, spec, Envelope { rpm, ..LIMIT }, Some(spec)).unwrap();
+        let profile = Profile::checked(0, spec, Envelope { rpm, ..LIMIT }, Some(spec))
+            .unwrap()
+            .with_post_seek(PostSeek::Minimal);
         let mut sim = Controller::new([Some(profile)], 1, GOOD).unwrap();
         let edge = Signals {
             index_edge: true,
@@ -962,7 +968,9 @@ fn repeated_rehoming_cannot_bypass_profile_step_spacing() {
     };
     for step_ms in [LIMIT.min_step_ms, BENCH.settle_ms + 1, 60_000] {
         let spec = Mechanism { step_ms, ..BENCH };
-        let profile = Profile::checked(0, spec, LIMIT, Some(spec)).unwrap();
+        let profile = Profile::checked(0, spec, LIMIT, Some(spec))
+            .unwrap()
+            .with_post_seek(PostSeek::Minimal);
         let interval = u64::from(step_ms);
         for interruption in 0..3 {
             let mut sim = Controller::new([Some(profile)], 1, GOOD).unwrap();
@@ -1093,7 +1101,9 @@ fn cancelled_last_step_preserves_the_longer_settling_interval() {
 fn travel_exhaustion_still_permits_a_track_zero_observation_on_the_last_step() {
     for cylinders in [1, 2, 40, 80] {
         let spec = Mechanism { cylinders, ..BENCH };
-        let profile = Profile::checked(0, spec, LIMIT, Some(spec)).unwrap();
+        let profile = Profile::checked(0, spec, LIMIT, Some(spec))
+            .unwrap()
+            .with_post_seek(PostSeek::Minimal);
         let mut sim = Controller::new([Some(profile)], 1, GOOD).unwrap();
         let interval = u64::from(spec.step_ms);
         let travel = u64::from(cylinders - 1);

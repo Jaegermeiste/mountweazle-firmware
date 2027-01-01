@@ -12,7 +12,7 @@ inrush, transfer integrity or media safety.
 | Issue | Tests | Reproducible evidence | Remaining acceptance |
 | --- | --- | --- | --- |
 | #30 | T-SYS-02, T-DRV-06 | [Routing and ownership](M2_SIMULATION.md#integrated-simulated-drive-results), third simulated unit, invalid topology, cancellation and stale ticket rejection. | Trace each physical select, motor and shared line against role and connector. |
-| #30 | T-DRV-02, T-DRV-03 | [POST and handoff](M2_SIMULATION.md#drive-ownership-at-post-handoff), serialized start, cancellation, missing INDEX and isolated failure. | Measure both startup windows and current under concurrent requests and reset. Verify either mechanism can remain available independently. |
+| #30 | T-DRV-02, T-DRV-03 | [POST and handoff](M2_SIMULATION.md#drive-ownership-at-post-handoff), serialized start, cancellation, missing INDEX and isolated failure. | Trace the ordered motor commands and startup windows during POST, concurrent requests, cancellation and reset. Verify either mechanism can remain available independently. |
 | #30 | T-DRV-04, T-DRV-05 | [Recovery](M2_SIMULATION.md#interrupted-motion-and-bounded-recovery) and [independent spindles](M2_SIMULATION.md#independently-timed-spindles). Bounded travel, stuck sensor, 300/360 RPM, lost and delayed edges. | Confirm safe homing bounds and step timing, then measure speed, settle time and jitter on known expendable media. |
 | #31 | T-SYS-03, T-DRV-01, T-CFG-04 | [Profiles](M2_SIMULATION.md#checking-profiles-from-the-simulated-diagnostic-disk). Portable no_std core, catalog and custom values, override bounds, conflict rejection, unit and instance matching. | Confirm the actual model, revision, wiring and supported limits. Lab profiles are synthetic. |
 | #32 and #92 | T-HW-02, T-REL-01 | [Selection shutdown](M2_SIMULATION.md#interrupted-selection-and-electrical-inhibition) and [clock loss](M2_SIMULATION.md#external-clock-failure-during-simulated-selection). C and Rust reject unsafe intent. Thumb replay releases select pins and cannot resume work. | Independent electrical captures, real detector and watchdog behavior and separate sacrificial-media approval. No physical write authority. |
@@ -20,6 +20,24 @@ inrush, transfer integrity or media safety.
 | #33 | T-HLT-01, T-HLT-02, T-HW-03 | [Controller POST](M2_SIMULATION.md#controller-post-combinations-and-fault-containment) and [measurements](M2_SIMULATION.md#controller-measurements-in-the-simulated-mount). Source, units and unavailable states are explicit. | Connect target measurements and compose existing maintenance status without losing errors. |
 | #33 | T-HLT-03, T-HLT-04 | [Mechanism observations](M2_SIMULATION.md#mechanism-health-during-simulated-reads) and [checkpoints](M2_SIMULATION.md#recovering-mechanism-statistics-after-an-interruption). Synthetic interruptions, replacement, reset and correlation. | Qualify real timing thresholds, identity provisioning, replacement history, physical persistence and wear. |
 | #33 | T-LOG-03, T-SEC-02 | [Report snapshots](M2_SIMULATION.md#bounded-diagnostic-health-reports). Boot-relative order, corrected and absent UTC, all eight identifier policies, no raw correlation keys. | Check host refresh and every production export surface, including logs and restored identity. |
+
+## Staggered startup for #30
+
+See [Classic POST qualification](M2_SIMULATION.md#classic-drive-post) for the simulated sequence, drive settings and health evidence.
+
+The owner clarified that the purpose of T-DRV-02 is to spread startup
+load by sequencing the drives as a BIOS would. On cold startup or genuine
+fresh attachment, check logical A first. Confirm TRACK 0 or attempt bounded
+homing if needed. Complete its checks or safely isolate a local failure
+before checking B. Skip media-dependent checks when no disk is present.
+A USB reset or ordinary resume must not restart POST.
+
+Record timestamped motor control changes at the hardware interface,
+logical roles, physical units, settling deadlines and POST outcomes.
+Check that competing requests cannot start both motors together or bypass
+the configured startup interval. Both may spin once startup is complete.
+This verifies command timing without measuring current. It makes no claim
+about peak amperage or the shape of either drive’s current transient.
 
 ## Guide review for #53
 
@@ -47,10 +65,11 @@ Repeat the beginner walkthrough against supported firmware before closure.
    for the unpowered checks and stock baseline. Retain the earlier 256
    idle samples separately. Record the actual drive labels, cable and
    available equipment. This stage involves PC USB and bench power.
-2. **Independent measurement.** Resolve EXP-09 and EXP-11 with an
-   instrumented setup. A multimeter and SWD cannot resolve brief pulses
-   or simultaneous inrush. Arrange connector capture and current measurement
-   before active tests. Review the loader, reset path, electrical
+2. **Independent measurement.** Resolve EXP-09 and EXP-11 with
+   instrumented firmware and actual drive responses where applicable.
+   The proposed independent connector recording for #32 remains a separate
+   review item. No recorder is available on this bench. A multimeter and
+   SWD cannot rule out brief cable-side pulses. Review the loader, reset path, electrical
    inhibition and independent recovery first.
 3. **Drive and media evidence.** Separate approval is required before
    attaching drives, running motors, moving heads or using sacrificial

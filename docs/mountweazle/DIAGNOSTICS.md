@@ -17,6 +17,10 @@ the diagnostic storage interface and requires independent recovery.
 Existing schema 1 files retain their boolean keys. Never mix the two
 syntaxes. Opening a file does not convert it.
 
+[M2 startup policy](engineering/M2_SIMULATION.md#classic-drive-post) accepts optional
+`post_seek=Classic` (default), `Minimal` or `Disabled` per logical drive
+in schema 1 and 2. Mechanical behavior is currently simulated.
+
 The longer example below also includes future sections. It is a design
 illustration and cannot be loaded as a complete M1 configuration.
 ```ini
@@ -25,11 +29,13 @@ schema_version=2
 [drive_a]
 physical_unit=0
 presentation=Floppy
+post_seek=Classic
 profile=teac_fd505_525
 instance_id=fd505-original-525
 [drive_b]
 physical_unit=1
 presentation=Auto
+post_seek=Minimal
 profile=teac_fd505_35
 [drive_b.overrides]
 # head_settle_ms=<validated value>

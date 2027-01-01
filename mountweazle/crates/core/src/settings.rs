@@ -19,6 +19,15 @@ pub enum Diagnostics {
     AutoLetter,
 }
 
+/// Mechanical self-test for a logical drive on startup or fresh attach.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PostSeek {
+    #[default]
+    Classic,
+    Minimal,
+    Disabled,
+}
+
 /// Transparent SCSI presentation request for one logical drive.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Presentation {
@@ -61,6 +70,7 @@ pub type Limits = [Option<core::ops::RangeInclusive<u16>>; 2];
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Drive<'a> {
     pub unit          : usize,
+    pub post_seek     : PostSeek,
     pub presentation  : Presentation,
     pub instance      : &'a str,
     pub profile       : &'a str,
@@ -96,6 +106,7 @@ impl<'a> Candidate<'a> {
 struct Binding<'a> {
     line        : usize,
     unit        : Option<usize>,
+    post_seek   : Option<PostSeek>,
     presentation: Option<Presentation>,
     instance    : Option<&'a str>,
     profile     : Option<&'a str>,
@@ -242,6 +253,20 @@ impl<'a> Parser<'a> {
                 assign(&mut self.version, schema)
             }
 
+            (Section::Drive(drive_index), "post_seek") => {
+                let mode = if value.eq_ignore_ascii_case("Classic") {
+                    PostSeek::Classic
+                } else if value.eq_ignore_ascii_case("Minimal") {
+                    PostSeek::Minimal
+                } else if value.eq_ignore_ascii_case("Disabled") {
+                    PostSeek::Disabled
+                } else {
+                    return Err(Problem::InvalidValue);
+                };
+
+                assign(&mut self.drives[drive_index].post_seek, mode)
+            }
+
             (Section::Drive(drive_index), "presentation") => {
                 let policy = if value.eq_ignore_ascii_case("Floppy") {
                     Presentation::Floppy
@@ -309,6 +334,7 @@ impl<'a> Parser<'a> {
             instance      : binding.instance.ok_or(Problem::Missing)?,
             profile       : name,
             head_settle_ms: effective,
+            post_seek     : binding.post_seek.unwrap_or_default(),
             presentation  : binding.presentation.unwrap_or_default(),
         })
     }

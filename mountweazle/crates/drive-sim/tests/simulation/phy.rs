@@ -5,8 +5,8 @@ use mountweazle_drive_sim::phy::{Bus, Command, Job, Pins};
 
 type Page = [u8; PAGE_BYTES];
 const PAIR: &str = "[system]\nschema_version=2\n\
-    [drive_a]\nphysical_unit=1\ninstance_id=first\nprofile=lab\n\
-    [drive_b]\nphysical_unit=0\ninstance_id=second\nprofile=lab\n\
+    [drive_a]\nphysical_unit=1\npost_seek=Minimal\ninstance_id=first\nprofile=lab\n\
+    [drive_b]\nphysical_unit=0\npost_seek=Minimal\ninstance_id=second\nprofile=lab\n\
     [profile.lab]\nhead_settle_ms=12\n";
 const CLEAR: Pins = Pins {
     track_zero_n: 0,
@@ -630,3 +630,6 @@ fn oscillator_loss_clears_a_step_and_stops_initial_spin_up() {
         );
     }
 }
+
+#[path = "phy/classic.rs"]
+mod classic;

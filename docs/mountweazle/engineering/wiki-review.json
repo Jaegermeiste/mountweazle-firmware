@@ -1,12 +1,12 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/53",
-  "review": "2027-01-01 UTC · #53 Reviewed #31 profile evidence and #32/#92 simulated clock shutdown against wiki ede1ba2. M2_DRIVE_GUIDE_DRAFT.md covers setup, startup and recovery for later review. No deployed control or public guide changed.",
+  "review": "2027-01-01 UTC · #53 Reviewed staggered startup and per-drive Classic, Minimal and Disabled policies for #30 #31 #33 against wiki ede1ba2. M2_DRIVE_GUIDE_DRAFT.md covers the setting and expected sounds. No hardware release or public guide change.",
   "reviewed": {
     "artwork": "d2be93cb2b58fade3e2f4898b1a6c28133147a1e5331f7692cfa7154e4651cd3",
-    "engineering": "cd2dbb72dec22cd81785073a1cdaeda7f92c6553dc8dfa3374637db6472bfe42",
-    "firmware": "1bfb4688098fae88592d4ac784ef125b5a31907be90cd2321225add06033a924",
+    "engineering": "04c652f2af95d08eb92ff097033692113e3313a9dd585433d0cab43b87bcbb3b",
+    "firmware": "cee8ecf9f74ee2d22eb86b59c38016173b6763b915afddfc5a01dd0c46cdd263",
     "project and support": "fd0536298a2f0f04c38116bb62194e13a9205fc6afb7d5d0654936565e3ebc5b",
-    "tools and delivery": "c20d4294402c3081ca8c833f7bec0ede3601398a684fe979205cbd494e593752",
+    "tools and delivery": "5ddd2d7a084143836083e946c68e59e7b55a89b4a842066d4582299edbad4730",
     "wiki": "ede1ba2d5fce968d2af6f83ad8d2031a91deaaeb"
   },
   "media": {

@@ -2221,3 +2221,11 @@ controller report now distinguishes declared write capability from
 matching profile evidence. See the [#53 beginner draft](engineering/M2_DRIVE_GUIDE_DRAFT.md).
 No guide publication or hardware operation. M2 stays open for integration
 and physical qualification.
+
+## M2 Classic POST simulation
+
+[Classic POST](engineering/M2_SIMULATION.md#classic-drive-post) adds
+independent startup policies for #30, #31 and #33. The simulator defaults
+to Classic and verifies cylinder bounds, motor order, health evidence
+and interrupted motion. The local guide explains each setting. Physical
+qualification, sound comparison and guide publication remain open.
