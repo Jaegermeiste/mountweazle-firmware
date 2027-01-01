@@ -1054,6 +1054,44 @@ impl Controller<2> {
     }
 }
 
+impl<const UNITS: usize> Controller<UNITS> {
+    /// Capture only a current read lease, in logical role order.
+    pub(crate) fn active_read(&self, role: usize) -> Option<(Ticket, u64)> {
+        match self.job {
+            Some((
+                owner,
+                Job::Transfer {
+                    ticket,
+                    access: Access::Read,
+                    ..
+                },
+            )) if owner == role => Some((ticket, self.now)),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn health_frame(&self, role: usize) -> Option<crate::mechanism::Frame> {
+        if self.clock_failed {
+            return None;
+        }
+        let profile = self.profiles.get(role)?.as_ref()?;
+        let drive = &self.drives[role];
+        let fresh = drive
+            .last_edge
+            .is_some_and(|edge| self.now - edge < u64::from(profile.spec.index_timeout_ms));
+        Some(crate::mechanism::Frame {
+            now_ms: self.now,
+            generation: self.signals[role].generation,
+            motion: drive.motion,
+            fresh,
+            nominal: drive
+                .motion
+                .period_ms
+                .is_some_and(|period| nominal(period, profile.spec.rpm)),
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

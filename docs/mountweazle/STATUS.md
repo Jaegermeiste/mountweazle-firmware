@@ -2185,3 +2185,10 @@ handoff, idle cutoff and missing or inconsistent INDEX signals. For #95,
 a contradictory period now invalidates earlier write evidence across
 reselection on that drive. These are host simulation results. Active
 connector timing and hardware write inhibition remain open.
+
+The [#33 mechanism health simulation](engineering/M2_SIMULATION.md#mechanism-health-during-simulated-reads)
+distinguishes historical POST from live speed, times reads using uptime
+and correlates failures only across independently confirmed disks.
+Canceled work and missing INDEX add no media failures. Synthetic tests
+cover both roles, privacy and replacement. Physical calibration, durable
+history and user-visible reporting remain open.

@@ -5,6 +5,7 @@
 
 pub mod controller;
 pub mod health;
+pub mod mechanism;
 pub mod motion_queue;
 pub mod phy;
 pub mod profile;

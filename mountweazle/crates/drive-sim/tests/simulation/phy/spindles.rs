@@ -222,3 +222,6 @@ fn contradicted_sample_stays_revoked_on_the_correct_connector() {
     assert_eq!(rig.job.select, 1);
     assert_ne!(rig.job.transfer, 0);
 }
+
+#[path = "spindles/health.rs"]
+mod health;

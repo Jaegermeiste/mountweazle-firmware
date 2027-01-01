@@ -1660,3 +1660,81 @@ release build and Valgrind. LLVM reported 1,331/1,337 lines and 388/402
 branch outcomes. Four existing reviewed line references moved with the
 guard. No new coverage exception or relaxed limit. Physical qualification
 remains subject to the connector measurement plan above.
+
+## Mechanism health during simulated reads
+
+Entry 09bf5e2, #33, ADR-016. Extend the host model only. Use the existing
+controller clock, drive profiles, history and privacy projection. A health
+observation must never request motion, complete a lease or grant access.
+
+| Issue and tests | Offline acceptance | Outside this package |
+| --- | --- | --- |
+| #33 T-HLT-01/03, T-DRV-05 | Separate POST from fresh INDEX, check exact timing thresholds, expiry, selection and fault isolation. | Mechanical calibration and real jitter. |
+| #33 T-HLT-03/04 | Attribute one result per active read, reject stale work, distinguish repeated failures on one confirmed disk from multiple disks. | Physical read quality and durable history. |
+| #33 T-LOG-03, T-SEC-02, T-HW-03 | Preserve uptime ordering, redaction and unavailable signals. | Real clock provenance and public exports. |
+
+### What counts as an observation
+
+The [monitor](../../../mountweazle/crates/drive-sim/src/mechanism.rs)
+borrows the simulated controller immutably. Bind one monitor per logical
+role for the lifetime of one controller instance and boot. Fixture identity
+is trusted input. Use the current connector generation as media session.
+Before replacement, archive the history and bind a fresh mechanism model
+and monitor. Local ticket numbers can repeat on independent controllers.
+Never move a live monitor or a pending observation between them.
+
+Capture the ticket immediately after read admission. Supply the explicit
+synthetic result immediately before finishing that lease. Read duration
+uses controller uptime between these two calls. This is a fixture interval,
+not a measured physical sector time. Report polling, writes, denied starts,
+expired leases, controller faults and canceled work supply no read results.
+A statistics reset retires pending evidence without restarting the motor
+or clearing controller counters.
+
+The simulation distinguishes three kinds of evidence.
+
+* Home and rotation POST are historical. Spin-up measures time from
+  motor start to the first observed INDEX. Neither proves current speed.
+* Live speed needs a full period during uninterrupted selection. Stability
+  needs two periods for jitter, though one contrary period can warn early.
+  Losing selection or reaching the profile's INDEX timeout suppresses
+  live speed and jitter. The monitor compares whole milliseconds before
+  displaying derived microseconds.
+* The trend uses completed read results from the same mechanism. The
+  fixture can supply one independently confirmed key per session.
+  A generation change is insufficient to identify a different disk.
+  Multiple failing disks warrant investigation. They cannot establish
+  that the mechanism caused the failures.
+
+### Local simulation evidence
+
+The [six integration tests](../../../mountweazle/crates/drive-sim/tests/simulation/phy/spindles/health.rs)
+run against the Rust bus and in the linked C PHY suite.
+
+| Synthetic case | Result |
+| --- | --- |
+| 360 RPM at 1 ms resolution | 166 and 167 ms yield 361 and 359 RPM. A 1 ms jitter limit passes at equality. A zero limit warns. |
+| INDEX stops during a read | Speed is available at 499 ms and unavailable at 500 ms. Missing INDEX contributes no disk failures. |
+| Same confirmed disk twice, unknown disk, different confirmed disk | With two samples and two failures required, the trend progresses from unknown to marginal, remains marginal, then reports multiple media failures. |
+| Clock correction from 9,000 to 100 ms UTC | The 3,028–3,053 ms read interval remains 25 ms. A regressing controller clock blocks a report. |
+| Fault, expiry, cancellation, reset and replacement | No synthetic media failure from a stopped lease. No peer fault. Prior totals remain archived. Replacement starts with zero runtime and no prior POST. |
+
+MW-SEC-01/02 review. No new external input channel, persistence, dispatch
+authority or outgoing telemetry. The report uses existing redaction
+controls. Confirmed keys stay in private history. Never export the raw
+history or its debug representation.
+
+Run `bash mountweazle/quality/rust.sh MODE drive-sim` for `check`,
+`coverage`, `branches`, `valgrind` and `asan` with the appropriate
+toolchain. Local checks passed with 98 integration cases in debug and
+release, 25 PHY cases through C, Clippy and a Thumb release build.
+LLVM reported 1,480/1,486 lines and 422/436 branch outcomes. The new
+module exercised all 126 lines and 30 outcomes. Existing exceptions and
+limits are unchanged.
+
+Rust 1.100.1 release layout constants for thumbv7em-none-eabi give 240
+bytes per monitor, 224 per report and 664 for the bus. Two monitors and
+one report would add 704 bytes excluding stack and the shared timeline.
+The simulator allocates these explicitly. No firmware image changed.
+Remaining work includes durable statistics, hardware timing and review
+of any user-visible export.
