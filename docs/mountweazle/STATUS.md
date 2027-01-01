@@ -2288,3 +2288,13 @@ reset during a pending write. All 18 startup faults blocked enumeration.
 The standard image is 81,878 bytes. The 10,452-byte startup stack usage
 is separate from the 2,520-byte foreground and 8-byte interrupt peaks.
 Live startup, electrical behavior and host timing remain open.
+
+## M2 integrated controller SRAM rehearsal
+
+The [guarded SRAM replay](engineering/M2_SIMULATION.md#guarded-sram-relocation-for-the-integrated-controller)
+fits the 96 KiB window with 16,396 bytes free in the GCC build. It separates
+startup from the two simulated drives and the runtime stacks. Both USB
+profiles passed the application and SRAM replays. Placement checks rejected
+28 invalid cases and 17 forbidden writes. No hardware was accessed. A board
+clock, private USB identity and independent recovery rehearsal remain open
+before a controller-only bench run.

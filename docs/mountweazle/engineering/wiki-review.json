@@ -1,9 +1,9 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/53",
-  "review": "2027-01-01 UTC · Reviewed emulated board startup, IRQ20 vector and USB reset recovery for #30–32 against wiki ede1ba2. Synthetic media only. No installed firmware, public configuration, wiring or supported media changes.",
+  "review": "2027-01-01 UTC · Reviewed guarded SRAM relocation and memory ownership for #30–32 against wiki ede1ba2. Synthetic media only. No installed firmware, public configuration, wiring or supported media changes.",
   "reviewed": {
     "artwork": "d2be93cb2b58fade3e2f4898b1a6c28133147a1e5331f7692cfa7154e4651cd3",
-    "engineering": "36c02736a3f74bf466e0e97b157e242521008461d92bafa185ec265f6e1c3f48",
+    "engineering": "f8d26eb75a6c74cb6bf3cc37fa1dd1d132dccda20947fe98a97bd829a7cb8cb1",
     "firmware": "2f38fab56b28aead024a68dafb0dcbb912f969abb91f71ad79ad4caed7d98d05",
     "project and support": "ace42b5c1e255d6bff59812b7b229de477f7f3477c63599b6c56d18ea0e3a446",
     "tools and delivery": "8d097c4d14fa9565f284cfab132d1d6d006cf17b7c5d1c9f02a37f7a75a13e55",

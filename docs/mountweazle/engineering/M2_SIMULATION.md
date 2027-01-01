@@ -2793,3 +2793,88 @@ real timing, oscillator accuracy, Windows driver behavior or physical
 drive safety. The hardware mapping and guarded loader need separate
 review before a live run. This test uses no physical USB, flash programming,
 drive outputs or deployable USB identity.
+
+## Guarded SRAM relocation for the integrated controller
+
+The [board replay](../../../mountweazle/quality/phy/board_replay.py)
+now runs twice, once at the application address and once in an isolated
+224 KiB V4.1 SRAM model. Both links use the same Rust entry, clock setup,
+assembly vectors and IRQ20 handler. The [linker script](../../../mountweazle/quality/phy/irq.ld)
+selects the second placement only when the replay defines `mw_ram`.
+There is no flash mapping in the SRAM run.
+
+Copying the first layout would put its fixture at `0x20010000`, inside
+the upload window. The 10,452 bytes touched during startup also exceed
+the 8 KiB between the control area and the loader's entry stack pointer.
+The reset stub masks interrupts and moves MSP before its first call.
+The entry value is never used for a push. The post-initialization switch
+to PSP for the foreground and MSP for exceptions is unchanged.
+
+| Start | End, exclusive | Owner during this replay |
+| --- | --- | --- |
+| `20000000` | `2000E000` | Outside the replay, including the stock boot flag |
+| `2000E000` | `20026000` | Existing 96 KiB image window, including 128 vectors |
+| `20026000` | `20026020` | Eight control words, including synthetic time and the IRQ token |
+| `20026020` | `20028000` | Reserved, no entry stack use |
+| `20028000` | `20030000` | Fixture reservation, 17,048 bytes used by both drives, workspace, log and controller |
+| `20030000` | `20030040` | Startup guard |
+| `20030040` | `20034040` | 16 KiB startup stack, retired before normal polling |
+| `20034040` | `20035000` | Reserved |
+| `20035000` | `20036040` | 64-byte guard and 4 KiB thread stack |
+| `20036040` | `20036480` | 64-byte guard and 1 KiB IRQ stack |
+| `20036480` | `20038000` | Reserved |
+
+Addresses are hexadecimal. This model owns upper SRAM exclusively.
+It cannot coexist with the stock stream ring, a previous SRAM probe or
+a retained report in that space. Preserve any required evidence before
+a future transfer. The emulated guard checks do not provide hardware
+memory protection.
+
+### Placement and replay checks
+
+Run `python -B mountweazle/quality/phy/replay.py` in the ARM emulator
+environment. The [SRAM replay](../../../mountweazle/quality/phy/sram_replay.py)
+checks all handlers, the Thumb entry, linker symbols and the Rust fixture
+size before boot. It stages only the image, eight control words and startup
+guard using the existing 14-word write and 15-word read limits. Transfers
+restart at each 1 KiB boundary. The complete 168 KiB from the vector base
+through the last byte of SRAM must match the independently constructed
+expectation, including every gap. Poison and stack paint are emulator
+initial conditions, not extra transfer permissions.
+
+The image becomes read-only before execution. Attempts to execute vectors
+or constants are trapped separately from data permissions. The emulator
+watches forbidden write ranges and compares the unused fixture space,
+image and guards. A no-op Unicorn write callback covering legitimate
+fixture stores changed conditional Thumb execution during initialization
+and led to a bad return. Restricting callbacks to forbidden ranges kept
+the nominal replay consistent with the uninstrumented run. A separate
+virtual CPU executes real Thumb stores to verify the exclusions.
+
+| Local link | Application and SRAM bytes each | Free in 96 KiB | Startup bytes touched | Foreground / IRQ peak bytes |
+| --- | ---: | ---: | ---: | ---: |
+| GCC | 81,908 | 16,396 | 10,452 | 2,520 / 8 |
+| Clang | 82,384 | 15,920 | 10,452 | 2,520 / 8 |
+
+The shared reset and symbol changes add 30 bytes to the preceding GCC
+application link. Each SRAM build rejects 28 invalid cases, including
+use of the old M1 loader, and catches 17 forbidden stores. Both profiles
+repeat enumeration, two independent disks, CDC and diagnostic traffic,
+preemption, cancellation of an in-flight write at USB reset and the
+terminal overrun stop. All 18 startup fault cases still block enumeration.
+
+### Controller-only handoff
+
+This is an offline placement proof. The M1 payload identities remain
+unchanged. The time word still comes from the emulator, the drive jobs
+end at a mailbox and the descriptor has zero VID/PID. Before requesting
+a live session, supply a bounded board time source, a reviewed private
+USB identity and a separate pinned transfer and recovery path. Rehearse
+a failed transfer, pre-USB halt, lost connection and independent return
+to stock against bank 919. A fresh halt requires an exact proposal and
+operator approval. A failed comparison stops the session.
+
+Keep the ribbon and mechanisms disconnected. Start with GW USB out,
+verify stock and the idle controller first, and require a separate
+prompt before any USB connection. No physical media, write enable,
+flash programming or UAC is needed for this proposed synthetic trial.

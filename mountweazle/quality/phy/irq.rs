@@ -38,8 +38,15 @@ struct State {
     log      : MaybeUninit<ControllerLog>,
 }
 
-const CLOCK : *mut u32 = 0x2000_a000 as _;
-const OUTPUT: *mut u32 = 0x2000_a004 as _;
+// Both emulator links reserve disjoint, aligned regions for these symbols.
+unsafe extern "C" {
+    static mut _control: [u32; 8];
+    static mut _fixture: [u64; 4096];
+}
+
+const CLOCK: *mut u32 = (&raw mut _control).cast();
+
+core::arch::global_asm!(".global fixture_bytes", ".equ fixture_bytes, {size}", size = const size_of::<State>());
 
 fn sample() -> Frame {
     // SAFETY: private aligned word supplied by the virtual clock.
@@ -57,17 +64,21 @@ fn sample() -> Frame {
 
 fn publish(job: Job) -> bool {
     // SAFETY: one aligned output word observed by the emulator after return.
-    unsafe { OUTPUT.write_volatile(u32::from(job.select) | (u32::from(job.transfer) << 8)) };
+    unsafe {
+        CLOCK
+            .add(1)
+            .write_volatile(u32::from(job.select) | (u32::from(job.transfer) << 8))
+    };
     job.select <= 2 && (job.transfer == 0 || job.select != 0)
 }
 
 // SAFETY: invoked once with a fresh 32 KiB area and disjoint output words.
 #[unsafe(no_mangle)]
 pub extern "C" fn matrix_entry(ufi: u32) -> u32 {
-    const _: () = assert!(size_of::<State>() <= 32768);
+    const _: () = assert!(size_of::<State>() <= 32768 && align_of::<State>() <= 8);
     // SAFETY: exclusive aligned emulator arena. Initialize in place before
     // constructing any references. Slots contain Rust types with niches.
-    let state = 0x2001_0000 as *mut State;
+    let state = (&raw mut _fixture).cast::<State>();
     let state = unsafe {
         (&raw mut (*state).slots).write([[Slot::EMPTY; 2]; 2]);
         (&raw mut (*state).sectors).write([Sector::EMPTY, Sector::EMPTY]);
@@ -104,7 +115,7 @@ pub extern "C" fn matrix_entry(ufi: u32) -> u32 {
                       JournalPools::new(NonZeroU32::MIN, 1).unwrap(),
                   ));
     // SAFETY: return the opaque, stable log address to the emulator.
-    unsafe { (0x2000_a008 as *mut u32).write_volatile(core::ptr::from_mut(log) as u32) };
+    unsafe { CLOCK.add(2).write_volatile(core::ptr::from_mut(log) as u32) };
     core::ptr::from_mut(fixture) as u32
 }
 

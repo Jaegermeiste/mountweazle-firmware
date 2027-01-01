@@ -4,7 +4,7 @@
 .syntax unified
 .thumb
 .section .vectors,"a",%progbits
-.word _boot_top, board_reset
+.word _entry_stack, board_reset
 .rept 34
 .word board_stop
 .endr
@@ -29,10 +29,14 @@ board_usb:
 .thumb_func
 board_reset:
     cpsid i
+    /* Leave the loader entry stack before the first call or spill. */
+    ldr r0, =_boot_top
+    msr msp, r0
+    isb
     bl board_start
     cbz r0, board_stop_local
     mov r4, r0
-    ldr r5, =0x2000a008
+    ldr r5, =_control + 8
     ldr r5, [r5]
     ldr r6, =0x40006000
     ldr r7, =0x40005c00

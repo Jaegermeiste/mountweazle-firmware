@@ -80,13 +80,21 @@ def build(directory, usb=False):
                             "-ffreestanding", "-ffunction-sections", "-DMW_RESET_REPLAY",
                             "-Wall", "-Wextra", "-Werror", "-c", str(path), "-o", str(target)], check=True)
             objects.extend(["-C", f"link-arg={target}"])
-        irq = directory / "irq.elf"
-        subprocess.run([*common,
-                        "-C", f"link-arg=-T{HERE / 'irq.ld'}", *extra, *objects,
-                        str(HERE / "irq.rs"), "-o", str(irq)], check=True, cwd=CRATE)
-        from irq_replay import verify
+        from irq_replay import load_elf, verify
         from board_replay import run as run_board
-        run_board(*verify(irq))
+        sys.path.insert(0, str(PROBES / "usb-pma"))
+        sys.path.insert(0, str(HERE.parents[2] / "docs/mountweazle/engineering"))
+        import sram_replay
+
+        def link(name, *flags):
+            elf = directory / name
+            subprocess.run([*common, *flags,
+                            "-C", f"link-arg=-T{HERE / 'irq.ld'}", *extra, *objects,
+                            str(HERE / "irq.rs"), "-o", str(elf)], check=True, cwd=CRATE)
+            return elf
+
+        run_board(*verify(link("irq.elf")))
+        sram_replay.run(*load_elf(link("sram.elf", "-C", "link-arg=--defsym=mw_ram=1")))
     return image, entry
 
 

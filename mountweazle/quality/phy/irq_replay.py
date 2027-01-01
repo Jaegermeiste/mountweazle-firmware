@@ -38,6 +38,8 @@ BANKS = {0: 64, 2: 128, 4: 192, 10: 208, 12: 272, 16: 336, 22: 400, 24: 464, 30:
 
 class Bus:
     peer = PEER
+    control = CLOCK
+    token = MAILBOX
 
     def __init__(self, image, symbols, listing, ufi):
         self.symbols = symbols
@@ -55,20 +57,25 @@ class Bus:
         self.reg.update(enumerate([0x3220, 0x621, 0x2002, 0x23, 0x24, 0x2005, 0x26, 0x2007]))
         cpu = self.cpu = uc.Uc(uc.UC_ARCH_ARM, uc.UC_MODE_MCLASS | uc.UC_MODE_THUMB)
         cpu.ctl_set_cpu_model(arm.UC_CPU_ARM_CORTEX_M4)
-        cpu.mem_map(START, 128 * 1024, uc.UC_PROT_READ | uc.UC_PROT_EXEC)
-        cpu.mem_write(START, image)
-        cpu.mem_map(STACK, 36864, uc.UC_PROT_READ | uc.UC_PROT_WRITE)
+        self.map_memory(image)
         cpu.mem_map(PMA, 4096, uc.UC_PROT_READ | uc.UC_PROT_WRITE)
-        cpu.mem_map(CLOCK, 4096, uc.UC_PROT_READ | uc.UC_PROT_WRITE)
-        cpu.mem_map(STACK + 65536, 32768, uc.UC_PROT_READ | uc.UC_PROT_WRITE)
-        cpu.mem_map(GUARD_BASE, 8192, uc.UC_PROT_READ | uc.UC_PROT_WRITE)
-        assert symbols["_thread_stacktop"] == THREAD and symbols["_irq_stacktop"] == IRQ
-        assert symbols["_thread_guard"] == GUARD_BASE and symbols["_irq_guard"] == THREAD
         cpu.mem_map(emulate_crc.AHB & ~4095, 4096, uc.UC_PROT_READ | uc.UC_PROT_WRITE)
         emulate_crc.install(cpu)
         cpu.mmio_map(USBD & ~4095, 4096, self.read, None, self.write, None)
         cpu.mmio_map(0xe000e000, 4096, self.vector_read, None, self.vector_write, None)
         self.initialize(ufi, listing)
+
+    def map_memory(self, image):
+        cpu = self.cpu
+        symbols = self.symbols
+        cpu.mem_map(START, 128 * 1024, uc.UC_PROT_READ | uc.UC_PROT_EXEC)
+        cpu.mem_write(START, image)
+        cpu.mem_map(STACK, 36864, uc.UC_PROT_READ | uc.UC_PROT_WRITE)
+        cpu.mem_map(CLOCK, 4096, uc.UC_PROT_READ | uc.UC_PROT_WRITE)
+        cpu.mem_map(STACK + 65536, 32768, uc.UC_PROT_READ | uc.UC_PROT_WRITE)
+        cpu.mem_map(GUARD_BASE, 8192, uc.UC_PROT_READ | uc.UC_PROT_WRITE)
+        assert symbols["_thread_stacktop"] == THREAD and symbols["_irq_stacktop"] == IRQ
+        assert symbols["_thread_guard"] == GUARD_BASE and symbols["_irq_guard"] == THREAD
 
     def initialize(self, ufi, listing):
         cpu = self.cpu
@@ -88,7 +95,7 @@ class Bus:
         self.args = self.fixture, WORD.unpack(cpu.mem_read(CLOCK + 8, 4))[0], PMA, USBD
 
     def mailbox_read(self, cpu, access, address, size, value, _):
-        assert address == MAILBOX and size == 4 and not self.handler
+        assert address == self.token and size == 4 and not self.handler
         if self.interrupt_after_load:
             self.interrupt_after_load = False
             self.interrupted = True
@@ -312,7 +319,7 @@ class Bus:
         raise AssertionError("write lease never issued")
 
     def output(self):
-        return WORD.unpack(self.cpu.mem_read(CLOCK + 4, 4))[0]
+        return WORD.unpack(self.cpu.mem_read(self.control + 4, 4))[0]
 
     def unchanged(self):
         self.out(5, self.wrapper(0x28))
@@ -423,13 +430,17 @@ def exercise(bus):
     assert bus.output() == 0 and bus.cpu.mem_read(PMA, PMA_SPAN) == before
 
 
-def verify(elf):
+def load_elf(elf):
     binary = elf.with_suffix(".bin")
     subprocess.run(["arm-none-eabi-objcopy", "-O", "binary", str(elf), str(binary)], check=True)
     symbols = {row[2]: int(row[0], 16) for line in subprocess.check_output(
         ["arm-none-eabi-nm", str(elf)], text=True).splitlines() if len(row := line.split()) == 3}
     listing = subprocess.check_output(["arm-none-eabi-nm", "-C", str(elf)], text=True)
-    image = binary.read_bytes()
+    return binary.read_bytes(), symbols, listing
+
+
+def verify(elf):
+    image, symbols, listing = load_elf(elf)
     for ufi in (False, True):
         bus = Bus(image, symbols, listing, ufi)
         exercise(bus)

@@ -23,7 +23,8 @@
 #define IPR20   (*(volatile uint8_t *)0xe000e414u)
 #define VECTORS ((uint32_t)(uintptr_t)_vectors)
 
-extern const uint32_t _vectors[];
+extern const uint32_t    _vectors[];
+extern volatile uint32_t _control[8];
 
 enum {
     usb_irq  = 1u << 20,
@@ -96,8 +97,8 @@ static int banks(void)
 
 uint32_t board_start(void)
 {
-    uint32_t profile = REG(0x2000a018u);
-    if (REG(0x2000a01cu) != marker || profile > 1 || CRM(0x5c)
+    uint32_t profile = _control[6];
+    if (_control[7] != marker || profile > 1 || CRM(0x5c)
         || !start_sampler_clock(CRM(0x24)))
         return 0;
     VTOR = VECTORS;
