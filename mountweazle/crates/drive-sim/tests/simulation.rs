@@ -2905,3 +2905,70 @@ fn reboot_preserves_relative_event_order_without_inheriting_host_time() {
 
 #[path = "simulation/phy.rs"]
 mod phy;
+
+#[test]
+fn a_single_edge_after_reselection_cannot_reinstate_contradicted_write_evidence() {
+    let mut sim = ready();
+    let edge = Signals {
+        index_edge: true,
+        ..SIGNAL
+    };
+    let write = sim.begin(0, WRITE, 7, 1000).unwrap();
+    sim.tick(2100, GOOD, [edge, SIGNAL]).unwrap();
+    sim.tick(2267, GOOD, [edge, SIGNAL]).unwrap();
+    assert!(!sim.finish(write));
+    assert_eq!(sim.begin(0, WRITE, 7, 100), Err(Denied::Unsafe));
+
+    let read = sim.begin(0, Access::Read, 7, 1000).unwrap();
+    sim.tick(2434, GOOD, [edge, SIGNAL]).unwrap();
+    assert!(sim.finish(read));
+    assert_eq!(sim.begin(0, WRITE, 7, 100), Err(Denied::Unsafe));
+
+    // An overlapping period remains invalid even after the old display clears.
+    for observed_ms in [2466, 2467] {
+        let refresh = Signals {
+            write_sample: Some(WriteSample {
+                observed_ms,
+                ..SAMPLE
+            }),
+            ..SIGNAL
+        };
+        sim.poll_safety(observed_ms, GOOD, [refresh, SIGNAL])
+            .unwrap();
+        let request = sim.begin(0, WRITE, 7, 100);
+        if observed_ms == 2466 {
+            assert_eq!(request, Err(Denied::Unsafe));
+        } else {
+            assert!(sim.finish(request.unwrap()));
+        }
+    }
+}
+
+#[test]
+fn fresh_write_sample_must_also_agree_with_the_visible_index_period() {
+    for (period, expected) in [(167, false), (200, true)] {
+        let mut sim = ready();
+        let read = sim.begin(0, Access::Read, 7, 1000).unwrap();
+        let edge = Signals {
+            index_edge: true,
+            ..SIGNAL
+        };
+        sim.tick(2100, GOOD, [edge, SIGNAL]).unwrap();
+        sim.tick(2100 + period, GOOD, [edge, SIGNAL]).unwrap();
+        assert!(sim.finish(read));
+        let refresh = Signals {
+            write_sample: Some(WriteSample {
+                observed_ms: 2500,
+                ..SAMPLE
+            }),
+            ..SIGNAL
+        };
+        sim.tick(2500, GOOD, [refresh, SIGNAL]).unwrap();
+        let result = sim.begin(0, WRITE, 7, 100);
+        if expected {
+            assert!(sim.finish(result.unwrap()));
+        } else {
+            assert_eq!(result, Err(Denied::Unsafe));
+        }
+    }
+}

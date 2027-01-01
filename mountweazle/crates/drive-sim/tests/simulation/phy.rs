@@ -542,3 +542,6 @@ fn unknown_track_zero_and_failed_post_block_outputs() {
 
 #[path = "sampling.rs"]
 mod sampling;
+
+#[path = "phy/spindles.rs"]
+mod spindles;

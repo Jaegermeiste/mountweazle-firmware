@@ -1606,3 +1606,57 @@ Group A and B could share one shutdown and restart, with no expected UAC.
 The Treedix is the observer for debugger state only. Its reset command
 and the MCU's own GPIO samples cannot independently prove connector
 release. Do not substitute repeated slow meter readings for group C.
+
+## Independently timed spindles
+
+Entry 509be28. Use ADR-002/005/009/017 and the existing simulation-only
+foreground contract. M1 settings recovery, the two-connector PHY model
+and the C dispatch fixture remain the boundaries. No new physical timing
+ratings, hardware operations, live loader changes or storage writes.
+Use fixed-size state and at most one edge per connector per instant, without replaying missed
+edges. Keep the existing coverage thresholds and check host and Thumb builds.
+
+| Issue | Offline acceptance | Independent hardware evidence |
+| --- | --- | --- |
+| #30 T-DRV-02/03/05/06 | Feed independently phased 300 and 360 RPM sources back from actual motor masks. Check startup exclusion, idle, cancellation, missing INDEX and handoff. | Motor current, real speed and select/INDEX timing under load. |
+| #31 T-DRV-01, T-CFG-04 | Bind distinct profiles in connector order and keep generated speed independent of declared speed. | Mechanism-specific calibration and verified modes. |
+| #32 T-HW-02, T-REL-01 | Revoke on contradictory speed and prevent a stale observation from authorizing a later write. | Measure release and physical inhibition. |
+| #33 T-HLT-03 | Check reported periods, jitter and runtime against the independent fixture. | Sensor precision and durable reporting. |
+
+The [spindle fixture](../../../mountweazle/crates/drive-sim/tests/simulation/phy/spindles.rs)
+tracks the motor mask returned by each bus turn. A rising bit starts
+that connector's phase and a falling bit discards it. Each revolution
+lands on the first whole millisecond at or after its ideal time. A
+delayed turn sees only an edge due at that instant. Speed comes from
+the fixture, independently of the recovered settings and catalog.
+
+| Synthetic time (ms) | Observed behavior |
+| --- | --- |
+| 0–900 | A on connector 1 starts alone. First INDEX at 100. Its steady period is 200 ms. |
+| 901–1648 | B on connector 0 starts while A remains powered. Its first INDEX is 80 ms after start. Both mechanisms pass sequential POST. |
+| 1815–2315 | B's read sees three revolutions of 166, 167 and 167 ms. The reported 1,000 µs spread comes from clock quantization. |
+| 2900 | A reaches 2,900 ms runtime and switches off. B keeps its phase. |
+
+In a separate cancellation case B is selected at 599 ms but its motor
+cannot start before 600 ms. With missing INDEX, rotation is unavailable.
+With a 360 RPM source on the 300 RPM profile, POST warns. Both cases let
+the peer finish POST. These synthetic clocks model neither acceleration
+nor motor current.
+
+### Stale write evidence (#95)
+
+On 509be28 a 167 ms revolution ending at 2267 ms revoked A's active
+write. A read reselected A and one edge at 2434 ms cleared the previous
+period. The model then incorrectly accepted the 2025 ms observation
+again. The controller now advances the affected drive's earliest valid
+observation start at the contradiction. A 200 ms sample ending at 2466
+overlaps it and fails. One ending at 2467 can qualify if the visible
+period and every other write condition also permit it. The peer retains
+its independent evidence. This affects simulated tickets only.
+
+Local drive-sim checks passed in debug and release (92 simulation cases
+each), including 19 separate PHY cases through the C ABI, Clippy, Thumb
+release build and Valgrind. LLVM reported 1,331/1,337 lines and 388/402
+branch outcomes. Four existing reviewed line references moved with the
+guard. No new coverage exception or relaxed limit. Physical qualification
+remains subject to the connector measurement plan above.

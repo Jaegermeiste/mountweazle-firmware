@@ -788,6 +788,15 @@ impl<const UNITS: usize> Controller<UNITS> {
                     now_ms,
                     matches!(self.job, Some((_, Job::Spin | Job::Index { .. }))),
                 );
+                // The first edge after reselection clears the displayed period.
+                // A contrary revolution still retires older write evidence.
+                if drive
+                    .motion
+                    .period_ms
+                    .is_some_and(|period| !nominal(period, profile.spec.rpm))
+                {
+                    drive.evidence_since = now_ms;
+                }
             }
             if now_ms < drive.deadline {
                 continue;

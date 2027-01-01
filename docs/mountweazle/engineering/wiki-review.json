@@ -1,10 +1,10 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/53",
-  "review": "2026-12-31 · #53 Reviewed the simulated watchdog recovery and the controller trace measurement plan for #30–32. The physical loader still permits only the passive sampler. No user wiring, configuration or recovery changes.",
+  "review": "2026-12-31 · #53 Reviewed independent spindle timing for #30–33 and the #95 simulated write evidence correction. The synthetic fixture changes no user controls, operating instructions or physical drive behavior.",
   "reviewed": {
     "artwork": "d2be93cb2b58fade3e2f4898b1a6c28133147a1e5331f7692cfa7154e4651cd3",
-    "engineering": "d29893bf993983851bb407b82a34d341d9e6aa038b2fe5b882c90ce95c102bd9",
-    "firmware": "c4f095cc38d59cd0f5bd798dac4fbf89b46e3b1849dcc9ed0888cb2bfe024d9d",
+    "engineering": "b89b4c25dbad8dbeb633702f3ed3181b9c31b7643e1cd632414c0a68ab6209c4",
+    "firmware": "1aff9a11c807de5006ecdc54ae3ffc600864b2c12cc8c6b333330ab90d670343",
     "project and support": "fd0536298a2f0f04c38116bb62194e13a9205fc6afb7d5d0654936565e3ebc5b",
     "tools and delivery": "b2a8505b0c0f6e2e91b047dbcb521a01c827115b05e9e8cb86e10b12dd79cd02",
     "wiki": "ede1ba2d5fce968d2af6f83ad8d2031a91deaaeb"

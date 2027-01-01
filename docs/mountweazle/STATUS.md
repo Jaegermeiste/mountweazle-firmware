@@ -2178,3 +2178,10 @@ and two synthetic debugger sessions. All eight interrupted-position cases
 passed three full comparisons against the synthetic 919 bank. The trace
 screen rejected a 100 ns reassertion in synthetic data. Physical startup,
 release timing and independent inhibition still need measurement.
+
+The [independent spindle tests](engineering/M2_SIMULATION.md#independently-timed-spindles)
+for #30–33 use separate 300 and 360 RPM clocks. They reproduce startup,
+handoff, idle cutoff and missing or inconsistent INDEX signals. For #95,
+a contradictory period now invalidates earlier write evidence across
+reselection on that drive. These are host simulation results. Active
+connector timing and hardware write inhibition remain open.
