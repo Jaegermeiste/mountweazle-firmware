@@ -2234,6 +2234,12 @@ STATUS.TXT. All three health files share one snapshot. Missing readings
 remain unavailable. Production status composition, real measurements
 and physical timing remain open.
 
+The [scheduled floppy commands](engineering/M2_SIMULATION.md#scheduled-floppy-commands)
+connect decoded SCSI and UFI requests to both simulated mechanisms. Both
+LUNs pass the matrix on the host and in Thumb emulation. M2 uses a
+one-sector window and per-transfer authorization. The production USB
+foreground and physical media paths remain separate.
+
 ## M2 offline acceptance review
 
 [Exit review #12](engineering/M2_EXIT_REVIEW.md) maps the 19 acceptance

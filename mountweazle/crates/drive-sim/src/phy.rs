@@ -5,7 +5,7 @@ use crate::{
     health::Checks,
     profile::{Envelope, FixtureEvidence, Invalid, Mechanism, Profile, bind_candidate},
 };
-use mountweazle_core::settings;
+use mountweazle_core::{scsi::DriveAttachment, settings};
 
 /// Zero is asserted, one released, everything else unknown.
 /// These levels supersede any corresponding flags in the policy sample.
@@ -80,6 +80,8 @@ pub struct Bus {
     controller: Controller<2>,
     generation: u32,
     rejected: bool,
+    pub(crate) attachments: [Option<DriveAttachment>; 2],
+    pub(crate) subclass: settings::FloppySubclass,
 }
 
 impl Bus {
@@ -101,6 +103,12 @@ impl Bus {
             controller: Controller::new(profiles, 2, checks)?,
             generation,
             rejected: false,
+            attachments: candidate.drives().each_ref().map(|entry| {
+                entry
+                    .as_ref()
+                    .and_then(|drive| DriveAttachment::attach(drive, None))
+            }),
+            subclass: candidate.floppy_subclass(),
         })
     }
 
@@ -124,8 +132,7 @@ impl Bus {
         self.controller.outputs()
     }
 
-    fn request(&mut self, command: Command) -> Result<Option<Ticket>, Denied> {
-        let controller = &mut self.controller;
+    fn request(controller: &mut Controller<2>, command: Command) -> Result<Option<Ticket>, Denied> {
         match command {
             Command::Safety | Command::Tick => (),
             Command::Motor(role) => controller.request_motor(role)?,
@@ -172,16 +179,41 @@ impl Bus {
         command: Command,
         apply: &mut dyn FnMut(Job) -> bool,
     ) -> Result<Option<Ticket>, Denied> {
+        self.cycle(
+            Frame {
+                now_ms,
+                checks,
+                units,
+            },
+            matches!(command, Command::Tick),
+            apply,
+            |controller| Self::request(controller, command),
+        )
+    }
+
+    // Exactly one sample, one scheduler action and one synchronous publication.
+    pub(crate) fn cycle<T>(
+        &mut self,
+        frame: Frame,
+        tick: bool,
+        apply: &mut dyn FnMut(Job) -> bool,
+        action: impl FnOnce(&mut Controller<2>) -> Result<T, Denied>,
+    ) -> Result<T, Denied> {
+        let Frame {
+            now_ms,
+            checks,
+            units,
+        } = frame;
         if self.rejected {
             return Err(Denied::Unsafe);
         }
         let samples = units.map(|unit| unit.map(|(pins, policy)| pins.sample(policy)));
-        let observation = if matches!(command, Command::Tick) {
+        let observation = if tick {
             self.controller.tick_units(now_ms, checks, &samples)
         } else {
             self.controller.poll_safety_units(now_ms, checks, &samples)
         };
-        let result = observation.and_then(|()| self.request(command));
+        let result = observation.and_then(|()| action(&mut self.controller));
         if !apply(self.controller.outputs()) {
             self.controller.lost_dispatch();
             self.rejected = true;
@@ -189,4 +221,12 @@ impl Bus {
         }
         result
     }
+}
+
+/// Inputs in physical connector order, observed at one virtual instant.
+#[derive(Clone, Copy)]
+pub struct Frame {
+    pub now_ms: u64,
+    pub checks: Checks,
+    pub units: [Option<(Pins, Signals)>; 2],
 }

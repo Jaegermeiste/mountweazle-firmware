@@ -637,3 +637,20 @@ fn formatted_media_preserves_independent_host_descriptor_bytes() {
         }
     }
 }
+
+#[test]
+fn short_parameter_payload_never_formats() {
+    let mut drive = attach("SCSI", "Floppy")
+                        .ram_floppy(0, DISK, false, &mut [])
+                        .unwrap();
+
+    for (transfer, length) in [(In(12), 12), (Out(12), 11)] {
+        let mut descriptor = TRACK;
+        assert_eq!(
+            drive.execute(&command(&FORMAT, transfer), &mut descriptor[..length]),
+            Err(Sense::ABORTED)
+        );
+    }
+
+    assert_eq!(drive.motion(), (false, 0));
+}

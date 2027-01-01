@@ -10,7 +10,7 @@ use core::fmt;
 pub enum SenseKey {
                NoSense        = 0x00,
     // UNUSED: RecoveredError = 0x01,
-    // UNUSED: NotReady       = 0x02,
+               NotReady       = 0x02,
                MediumError    = 0x03,
     // UNUSED: HardwareError  = 0x04,
                IllegalRequest = 0x05,
@@ -92,7 +92,7 @@ pub enum Asc {
     // UNUSED: Rounding                   = 0x37, // ASCQ 00
     // UNUSED: Notification               = 0x38, // ASCQ 00,02,04,06-09
                SavingUnsupported          = 0x39,
-    // UNUSED: MediumAbsent               = 0x3a, // ASCQ 00-04
+               MediumAbsent               = 0x3a, // ASCQ 00-04
     // UNUSED: SequentialPosition         = 0x3b, // ASCQ 00-0F,11-1C,20
     // UNUSED: 0x3c unassigned
     // UNUSED: BadIdentify                = 0x3d, // ASCQ 00
@@ -209,7 +209,7 @@ conditions! {
     // UNUSED: MediaChanged        => UnitAttention,  MediumMayHaveChanged,    Unqualified,            "Possible disk change";
     // UNUSED: Reset               => UnitAttention,  Reset,                   Unqualified,            "Device or bus reset";
     NoSavedParameters              => IllegalRequest, SavingUnsupported,       Unqualified,            "Saving unsupported";
-    // UNUSED: NoMedium            => NotReady,       MediumAbsent,            Unqualified,            "No medium";
+    NoMedium                       => NotReady,       MediumAbsent,            Unqualified,            "No medium";
     // UNUSED: InternalFailure     => HardwareError,  InternalTargetFailure,   Unqualified,            "Controller failure";
     Aborted                        => AbortedCommand, NoAdditionalInformation, Unqualified,            "Command aborted";
     // Reserved for controlled host experiments. No production error maps here.

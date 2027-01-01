@@ -9,6 +9,7 @@ fn active_keys_keep_their_wire_values() {
     use SenseKey::*;
     let keys = [
         (NoSense,         0),
+        (NotReady,        2),
         (MediumError,     3),
         (IllegalRequest,  5),
         (DataProtect,     7),
@@ -43,6 +44,7 @@ fn golden_fixed_sense_across_both_planners() {
         (Sense::BadParameter,        [5, 0x26, 0]),
         (Sense::PROTECTED,           [7, 0x27, 0]),
         (Sense::NO_SAVED_PARAMETERS, [5, 0x39, 0]),
+        (Sense::NoMedium,            [2, 0x3a, 0]),
         (Sense::ABORTED,             [0xb, 0, 0]),
     ];
     assert_eq!(cases.len(), Sense::ALL.len());

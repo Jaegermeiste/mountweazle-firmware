@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! M1 complete-transfer simulator. UFI 1.0 §§3–5 and a restricted SCSI
+//! Shared floppy planner and M1 complete-transfer reference. UFI 1.0 §§3–5 and a restricted SCSI
 //! profile. No target pointers, USB acknowledgements or physical operations.
 //! One instance per attached floppy. Drop incomplete OUT data on reset.
 use super::opcode::*;
@@ -47,90 +47,81 @@ impl Sector {
     }
 }
 
-pub struct RamFloppy<'a> {
-    medium        : Medium,
-    subclass      : FloppySubclass,
-    lun           : u8,
-    report_formats: bool,
-    protected     : bool,
-    slots         : &'a mut [Sector],
-    formatted     : [bool; CommandProfile::MAX_TRACKS],
-    track_count   : u16,
-    track_blocks  : u8,
-    sense         : Sense,
-    motor         : bool,
-    position      : u32,
+/// Validated work only. A plan grants no permission to access a mechanism.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Plan {
+    Reply(usize),
+    Ready,
+    Motor(bool),
+    Home,
+    Seek(u32),
+    Diagnostic,
+    Format {
+        first: u32,
+        end  : u32,
+    },
+    Blocks {
+        operation: BlockOp,
+        first    : u32,
+        end      : u32,
+    },
 }
 
-impl<'a> RamFloppy<'a> {
-    pub(crate) fn new(
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BlockOp {
+    Read,
+    Write,
+    Verify,
+}
+
+/// Frozen presentation and geometry. No motor, position or sector ownership.
+#[derive(Clone, Copy)]
+pub struct Protocol {
+    medium        : Medium,
+    subclass      : FloppySubclass,
+    report_formats: bool,
+    track_blocks  : u8,
+    track_count   : u16,
+}
+
+impl Protocol {
+    pub fn new(
         subclass  : FloppySubclass,
         attachment: DriveAttachment,
-        lun       : u8,
         medium    : Medium,
-        protected : bool,
-        slots     : &'a mut [Sector],
     ) -> Result<Self, Sense> {
         let layout = medium.command_profile()?.layout;
-        slots.fill(Sector::EMPTY);
         Ok(Self {
             medium,
             subclass,
-            lun,
             report_formats: attachment.report_formats,
-            protected,
-            slots,
-            formatted   : [false; CommandProfile::MAX_TRACKS],
-            track_count : layout.tracks(),
-            track_blocks: layout.track_sectors,
-            sense       : Sense::default(),
-            motor       : false,
-            position    : 0,
+            track_count   : layout.tracks(),
+            track_blocks  : layout.track_sectors,
         })
     }
 
-    pub fn motion(&self) -> (bool, u32) {
-        (self.motor, self.position)
+    pub fn track_blocks(&self) -> u8 {
+        self.track_blocks
     }
 
-    pub fn reset(&mut self) {
-        self.motor = false;
-        self.sense = Sense::default();
-    }
-
-    /// Host harness only. Supply all OUT bytes, or the entire declared IN
-    /// buffer. Only the returned prefix is valid. No buffering across calls.
-    pub fn execute(&mut self, command: &Command<'_>, data: &mut [u8]) -> Result<usize, Sense> {
-        if command.lun != self.lun {
-            return Err(Sense::BAD_FIELD);
-        }
-
+    /// Control data only for a streaming caller. Block payload sizes are
+    /// checked against the wrapper here and streamed separately by the owner.
+    pub fn plan(
+        &self,
+        command  : &Command<'_>,
+        data     : &mut [u8],
+        sense    : Sense,
+        protected: bool,
+    ) -> Result<Plan, Sense> {
         let opcode = command.cdb.first().copied().ok_or(Sense::BAD_FIELD)?;
 
         if      self.subclass == FloppySubclass::Ufi
-            &&  self.sense    != Sense::default()
+            &&  sense         != Sense::default()
             && !matches!(opcode, REQUEST_SENSE | INQUIRY | SEND_DIAGNOSTIC)
         {
-            return Err(self.sense);
+            return Err(sense);
         }
 
-        let result = self.dispatch(command, data, opcode);
-
-        match result {
-            Err(error)                 => self.sense = error,
-            Ok(_) if opcode != INQUIRY => self.sense = Sense::default(),
-            _                          => {}
-        }
-
-        result
-    }
-
-    fn dispatch(
-        &mut self,
-        command: &Command<'_>,
-        data   : &mut [u8],
-        opcode : u8,
-    ) -> Result<usize, Sense> {
         let ufi   = self.subclass == FloppySubclass::Ufi;
         let width = command_width(opcode, ufi)?;
 
@@ -156,8 +147,7 @@ impl<'a> RamFloppy<'a> {
         let operation = match cdb {
             [REZERO_UNIT, 0, 0, 0, 0, 0] => {
                 no_data(command, data)?;
-                self.seek(0);
-                return Ok(0);
+                return Ok(Plan::Home);
             }
 
             [SEEK_10, 0, _, _, _, _, 0, 0, 0, 0] => {
@@ -168,29 +158,23 @@ impl<'a> RamFloppy<'a> {
                     return Err(Sense::BAD_ADDRESS);
                 }
 
-                self.seek(address);
-                return Ok(0);
+                return Ok(Plan::Seek(address));
             }
 
             [START_STOP_UNIT, 0..=1, 0, 0, start @ 0..=1, 0] => {
                 no_data(command, data)?;
-                self.motor = *start == 1;
-                return Ok(0);
+                return Ok(Plan::Motor(*start == 1));
             }
 
             [PREVENT_ALLOW_REMOVAL, 0, 0, 0, 0, 0]
             | [SYNCHRONIZE_CACHE_10, 0, 0, 0, 0, 0, 0, 0, 0, 0] => {
-                return no_data(command, data);
+                return no_data(command, data).map(Plan::Reply);
             }
 
             [SEND_DIAGNOSTIC, SELF_TEST, 0, 0, 0, 0] => {
                 no_data(command, data)?;
 
-                for sector in self.slots.iter().filter(|sector| sector.address.is_some()) {
-                    sector.check()?
-                }
-
-                return Ok(0);
+                return Ok(Plan::Diagnostic);
             }
 
             [
@@ -208,20 +192,21 @@ impl<'a> RamFloppy<'a> {
                 0,
             ] => {
                 expect_out(command, data, FORMAT_BYTES)?;
-                self.format(*cylinder, data)?;
-                return Ok(FORMAT_BYTES);
+                return self.format(*cylinder, data, protected);
             }
 
             [MODE_SELECT_10, PAGE_FORMAT, 0, 0, 0, 0, 0, _, _, 0] => {
                 expect_out(command, data, usize::from(count))?;
-                self.select(data, &mut reply)?;
-                return Ok(data.len());
+                self.select(data, protected, &mut reply)?;
+                return Ok(Plan::Reply(data.len()));
             }
 
-            [MODE_SENSE_10, 0, page, 0, 0, 0, 0, _, _, 0] => self.mode(*page, count, &mut reply)?,
+            [MODE_SENSE_10, 0, page, 0, 0, 0, 0, _, _, 0] => {
+                self.mode(*page, protected, count, &mut reply)?
+            }
 
             [MODE_SENSE_6, 0 | 8, page, 0, allocation, 0] => {
-                self.mode(*page, u16::MAX, &mut reply)?;
+                self.mode(*page, protected, u16::MAX, &mut reply)?;
                 let size = usize::from(reply[1]) + 2;
                 reply.copy_within(HEADER..size, MODE_SHORT_HEADER);
                 let short_size = size - HEADER + MODE_SHORT_HEADER;
@@ -241,7 +226,7 @@ impl<'a> RamFloppy<'a> {
                 _,
                 _,
                 0,
-            ] => return self.blocks(command, data, opcode, lba(cdb), u32::from(count)),
+            ] => return self.blocks(command, data, protected, opcode, lba(cdb), u32::from(count)),
 
             [
                 READ_12 | WRITE_12,
@@ -260,6 +245,7 @@ impl<'a> RamFloppy<'a> {
                 return self.blocks(
                     command,
                     data,
+                    protected,
                     opcode,
                     lba(cdb),
                     u32::from_be_bytes([*high, *mid, *low, *last]),
@@ -277,9 +263,9 @@ impl<'a> RamFloppy<'a> {
                 ..,
             ] => {
                 if ufi {
-                    super::prepare_ufi_read(raw, self.sense, self.medium, &mut reply)?
+                    super::prepare_ufi_read(raw, sense, self.medium, &mut reply)?
                 } else {
-                    super::prepare(cdb, self.sense, self.medium, &mut reply)?
+                    super::prepare(cdb, sense, self.medium, &mut reply)?
                 }
             }
 
@@ -287,12 +273,13 @@ impl<'a> RamFloppy<'a> {
         };
 
         let HostTransfer::In(length) = operation.transfer() else {
-            return no_data(command, data);
+            no_data(command, data)?;
+            return Ok(Plan::Ready);
         };
-        let length                   = length as usize;
+        let length = length as usize;
 
         if length == 0 {
-            return no_data(command, data);
+            return no_data(command, data).map(Plan::Reply);
         }
 
         if     !matches!(command.transfer, HostTransfer::In(bytes) if bytes as usize == data.len())
@@ -302,31 +289,37 @@ impl<'a> RamFloppy<'a> {
         }
 
         data[..length].copy_from_slice(&reply[..length]);
-        Ok(length)
+        Ok(Plan::Reply(length))
     }
 
     fn mode(
         &self,
         page      : u8,
+        protected : bool,
         allocation: u16,
         reply     : &mut [u8; REPLY_BYTES],
     ) -> Result<Operation, Sense> {
         let result = super::mode_sense(self.medium, page, allocation, reply)?;
 
-        if !self.protected {
+        if !protected {
             reply[3] &= !WP
         }
 
         Ok(result)
     }
 
-    fn select(&self, data: &[u8], reply: &mut [u8; REPLY_BYTES]) -> Result<(), Sense> {
+    fn select(
+        &self,
+        data     : &[u8],
+        protected: bool,
+        reply    : &mut [u8; REPLY_BYTES],
+    ) -> Result<(), Sense> {
         if data.is_empty() {
             return Ok(());
         }
 
         let page = *data.get(HEADER).ok_or(Sense::BadParameter)?;
-        self.mode(page, u16::MAX, reply)
+        self.mode(page, protected, u16::MAX, reply)
             .map_err(|_| Sense::BadParameter)?;
         let length = usize::from(reply[1]) + 2;
         reply[..HEADER].fill(0);
@@ -338,19 +331,14 @@ impl<'a> RamFloppy<'a> {
         Ok(())
     }
 
-    fn seek(&mut self, position: u32) {
-        self.motor    = true;
-        self.position = position;
-    }
-
-    fn format(&mut self, cylinder: u8, data: &[u8]) -> Result<(), Sense> {
+    fn format(&self, cylinder: u8, data: &[u8], protected: bool) -> Result<Plan, Sense> {
         const DISK     : u8 = 0xa0;
         const SIDE_ZERO: u8 = 0xb0;
         const SIDE_ONE : u8 = 0xb1;
         // FORMAT UNIT encodes the head in a single bit.
         const _: () = assert!(FloppyLayout::HEADS == 2);
 
-        if self.protected {
+        if protected {
             return Err(Sense::PROTECTED);
         }
 
@@ -375,43 +363,20 @@ impl<'a> RamFloppy<'a> {
         let first = tracks.start as u32 * u32::from(self.track_blocks);
         let end   = tracks.end as u32 * u32::from(self.track_blocks);
 
-        for slot in self.slots.iter_mut() {
-            if slot
-                .address
-                .is_some_and(|address| (first..end).contains(&address))
-            {
-                slot.address = None;
-            }
-        }
-
-        self.formatted[tracks].fill(true);
-        self.seek(first);
-        Ok(())
-    }
-
-    fn read(&self, address: u32, block: &mut [u8; BLOCK]) -> Result<(), Sense> {
-        if let Some(slot) = self.slots.iter().find(|slot| slot.address == Some(address)) {
-            slot.check()?;
-            *block = slot.bytes;
-        } else if self.formatted[(address / u32::from(self.track_blocks)) as usize] {
-            block.fill(ERASED);
-        } else {
-            self.medium.synthetic_sector(address, block)?;
-        }
-
-        Ok(())
+        Ok(Plan::Format { first, end })
     }
 
     fn blocks(
-        &mut self,
-        command: &Command<'_>,
-        data   : &mut [u8],
-        opcode : u8,
-        start  : u32,
-        count  : u32,
-    ) -> Result<usize, Sense> {
+        &self,
+        command  : &Command<'_>,
+        data     : &[u8],
+        protected: bool,
+        opcode   : u8,
+        start    : u32,
+        count    : u32,
+    ) -> Result<Plan, Sense> {
         if count == 0 {
-            return no_data(command, data);
+            return no_data(command, data).map(Plan::Reply);
         }
 
         let capacity = self.medium.blocks();
@@ -420,16 +385,182 @@ impl<'a> RamFloppy<'a> {
             return Err(Sense::BAD_ADDRESS);
         }
 
-        let size  = count as usize * BLOCK;
-        let range = start..start + count;
+        let size = count as usize * BLOCK;
+
         let write = matches!(opcode, WRITE_10 | WRITE_12 | WRITE_AND_VERIFY_10);
 
-        if write {
-            if self.protected {
+        let operation = if write {
+            if protected {
                 return Err(Sense::PROTECTED);
             }
 
-            expect_out(command, data, size)?;
+            if command.transfer != HostTransfer::Out(size as u32) {
+                return Err(Sense::ABORTED);
+            }
+
+            BlockOp::Write
+        } else if opcode == VERIFY_10 {
+            no_data(command, data)?;
+            BlockOp::Verify
+        } else {
+            if command.transfer != HostTransfer::In(size as u32) {
+                return Err(Sense::ABORTED);
+            }
+
+            BlockOp::Read
+        };
+
+        Ok(Plan::Blocks {
+            operation,
+            first: start,
+            end  : start + count,
+        })
+    }
+}
+
+/// Synchronous reference backend for complete transfers.
+pub struct RamFloppy<'a> {
+    protocol : Protocol,
+    lun      : u8,
+    protected: bool,
+    slots    : &'a mut [Sector],
+    formatted: [bool; CommandProfile::MAX_TRACKS],
+    sense    : Sense,
+    motor    : bool,
+    position : u32,
+}
+
+impl<'a> RamFloppy<'a> {
+    pub(crate) fn new(
+        subclass  : FloppySubclass,
+        attachment: DriveAttachment,
+        lun       : u8,
+        medium    : Medium,
+        protected : bool,
+        slots     : &'a mut [Sector],
+    ) -> Result<Self, Sense> {
+        let protocol = Protocol::new(subclass, attachment, medium)?;
+        slots.fill(Sector::EMPTY);
+        Ok(Self {
+            protocol,
+            lun,
+            protected,
+            slots,
+            formatted: [false; CommandProfile::MAX_TRACKS],
+            sense    : Sense::default(),
+            motor    : false,
+            position : 0,
+        })
+    }
+
+    pub fn motion(&self) -> (bool, u32) {
+        (self.motor, self.position)
+    }
+
+    pub fn reset(&mut self) {
+        self.motor = false;
+        self.sense = Sense::default();
+    }
+
+    /// Host harness only. Supply all OUT bytes, or the entire declared IN
+    /// buffer. Only the returned prefix is valid. No buffering across calls.
+    pub fn execute(&mut self, command: &Command<'_>, data: &mut [u8]) -> Result<usize, Sense> {
+        if command.lun != self.lun {
+            return Err(Sense::BAD_FIELD);
+        }
+
+        let opcode = command.cdb.first().copied().ok_or(Sense::BAD_FIELD)?;
+
+        let result = self
+                         .protocol
+                         .plan(command, data, self.sense, self.protected)
+                         .and_then(|plan| self.apply(plan, data));
+
+        match result {
+            Err(error)                 => self.sense = error,
+            Ok(_) if opcode != INQUIRY => self.sense = Sense::default(),
+            _                          => {}
+        }
+
+        result
+    }
+
+    fn apply(&mut self, plan: Plan, data: &mut [u8]) -> Result<usize, Sense> {
+        match plan {
+            Plan::Reply(bytes)  => return Ok(bytes),
+            Plan::Ready         => {}
+            Plan::Motor(on)     => self.motor = on,
+            Plan::Home          => self.seek(0),
+            Plan::Seek(address) => self.seek(address),
+
+            Plan::Diagnostic => {
+                for sector in self.slots.iter().filter(|sector| sector.address.is_some()) {
+                    sector.check()?;
+                }
+            }
+
+            Plan::Format { first, end } => {
+                let width  = u32::from(self.protocol.track_blocks());
+                let tracks = (first / width) as usize..(end / width) as usize;
+
+                for slot in self.slots.iter_mut() {
+                    if slot
+                        .address
+                        .is_some_and(|address| (first..end).contains(&address))
+                    {
+                        slot.address = None;
+                    }
+                }
+
+                self.formatted[tracks].fill(true);
+                self.seek(first);
+                return Ok(FORMAT_BYTES);
+            }
+
+            Plan::Blocks {
+                operation,
+                first,
+                end,
+            } => return self.blocks(operation, first..end, data),
+        }
+
+        Ok(0)
+    }
+
+    fn seek(&mut self, position: u32) {
+        self.motor    = true;
+        self.position = position;
+    }
+
+    fn read(&self, address: u32, block: &mut [u8; BLOCK]) -> Result<(), Sense> {
+        if let Some(slot) = self.slots.iter().find(|slot| slot.address == Some(address)) {
+            slot.check()?;
+            *block = slot.bytes;
+        } else if self.formatted[(address / u32::from(self.protocol.track_blocks)) as usize] {
+            block.fill(ERASED);
+        } else {
+            self.protocol.medium.synthetic_sector(address, block)?;
+        }
+
+        Ok(())
+    }
+
+    fn blocks(
+        &mut self,
+        operation: BlockOp,
+        range    : core::ops::Range<u32>,
+        data     : &mut [u8],
+    ) -> Result<usize, Sense> {
+        let start = range.start;
+        let count = range.end - start;
+
+        if operation != BlockOp::Verify && data.len() != count as usize * BLOCK {
+            return Err(Sense::ABORTED);
+        }
+
+        let write = operation == BlockOp::Write;
+
+        if write {
             // Reserve the full range before changing any byte, including rewrites.
             let available =
                 self
@@ -441,17 +572,13 @@ impl<'a> RamFloppy<'a> {
             if available < count as usize {
                 return Err(Sense::WRITE_ERROR);
             }
-        } else if opcode == VERIFY_10 {
-            no_data(command, data)?;
-        } else if command.transfer != HostTransfer::In(size as u32) || data.len() != size {
-            return Err(Sense::ABORTED);
         }
 
         self.seek(start);
         let mut block = [0; BLOCK];
 
         for (index, address) in range.enumerate() {
-            if opcode == VERIFY_10 {
+            if operation == BlockOp::Verify {
                 self.read(address, &mut block)?;
                 continue;
             }

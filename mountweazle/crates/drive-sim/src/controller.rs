@@ -1191,6 +1191,37 @@ impl<const UNITS: usize> Controller<UNITS> {
     }
 }
 
+impl Controller<2> {
+    // Command admission and completion must use the effective observation,
+    // including stale insertion filtering performed by observe().
+    pub(crate) fn sample(&self, role: usize) -> Signals {
+        self.signals[role]
+    }
+
+    /// Called only after motion settles. Even a zero-distance seek must
+    /// agree with the sensor before the caller reports success.
+    pub(crate) fn confirm_position(&mut self, role: usize) -> Result<(), Denied> {
+        if self.signals[role].track_zero
+            != self.drives[role]
+                .motion
+                .cylinder
+                .map(|cylinder| cylinder == 0)
+        {
+            self.fail(role, Fault::Sensor);
+            return Err(Denied::Unsafe);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn valid_since(&self, role: usize) -> u64 {
+        self.drives[role].evidence_since
+    }
+
+    pub(crate) fn holds(&self, ticket: Ticket) -> bool {
+        matches!(self.job, Some((_, Job::Transfer { ticket: active, .. })) if active == ticket)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

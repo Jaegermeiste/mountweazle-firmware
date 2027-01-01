@@ -633,3 +633,6 @@ fn oscillator_loss_clears_a_step_and_stops_initial_spin_up() {
 
 #[path = "phy/classic.rs"]
 mod classic;
+
+#[path = "phy/commands.rs"]
+mod commands;

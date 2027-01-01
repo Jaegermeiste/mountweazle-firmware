@@ -137,6 +137,7 @@ jobs:
           "$emu/bin/python" -B "$probe/test_arm_crc.py"
           "$emu/bin/python" -B "$probe/test_authority.py"
           "$emu/bin/python" -B "$probe/test_cpu_probe.py"
+          "$emu/bin/python" -B mountweazle/quality/phy/replay.py
           "$emu/bin/python" -B mountweazle/probes/drive-sampling/test_acquisition.py -v
           "$emu/bin/python" -B -W error mountweazle/probes/drive-sampling/test_reset_clock.py -v
           PYTHONPATH=docs/mountweazle/engineering "$emu/bin/python" -B mountweazle/probes/drive-sampling/test_binding.py -v

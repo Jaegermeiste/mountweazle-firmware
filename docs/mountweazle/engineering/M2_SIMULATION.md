@@ -2495,3 +2495,89 @@ the C dispatch fixture. Clippy, Thumb library build and both coverage
 gates passed. Six reviewed misses in 2,137 lines and 13 misses in 548
 branch outcomes. Only the existing defensive sensor exit moved from
 986–987 to 992–993. Its text and all limits are unchanged.
+
+## Scheduled floppy commands
+
+2027-01-01 UTC · Based on `a3dc378`. M2 #30 T-DRV-02 through 06, #31
+T-DRV-01 and T-CFG-04, #32 T-HW-02 and T-REL-01. Reuses the M1
+[command matrix](command-compliance.csv), restricted forms and reference
+vectors from [M1 command coverage](M1_COMMANDS.md). ADR-002/005/009/017.
+This is offline evidence for the two synthetic 80-cylinder, two-head profiles
+(720 KiB and 1,440 KiB). It grants no physical write permission.
+
+```text
+Decoded BOT command + control payload
+                 |
+       shared SCSI/UFI planner
+           /              \
+  M1 RAM reference       M2 Engine (one active command)
+                              |
+                 Bus / Controller, pins and timestamps
+                              |
+                      per-transfer ticket
+                              |
+                     Media (one sector at a time)
+```
+
+The [planner](../../../mountweazle/crates/core/src/floppy_commands.rs)
+checks CDB width and padding, parameters, direction, declared byte count
+and address range before issuing work. The synchronous RAM reference
+keeps its own execution and storage. It shares the parser, so agreement
+checks execution and payloads. The separate M1 rejection vectors remain
+necessary for parser coverage.
+
+The [engine](../../../mountweazle/crates/drive-sim/src/bridge.rs) derives
+LUN order and presentation from the same settings snapshot as the PHY.
+The controller owns selection, motor state, cylinder, generation filtering
+and transfer permission. Missing media reports 02/3A/00. An inconsistent
+TRACK 0 reading invalidates even a seek to the current cylinder. Only the
+affected mechanism is quarantined. A different insertion requires a fresh
+backend binding. Identification and sense remain available without media.
+
+Supply fresh inputs in connector order on each turn. Submit is a safety
+observation. Only the active key may advance or cancel the command. While
+pending, retain one complete 512-byte block and poll with that key. Advance
+the buffer only on a sector boundary. The byte count is cumulative.
+Reset drops pending work and sense. A failed handoff invalidates the bus.
+A completed sector cannot be rolled back. Treat a lost handoff after media
+execution as uncertain and never retry automatically. The 500 ms lease
+and 60 s command deadline are simulation bounds.
+
+The [media contract](../../../mountweazle/crates/drive-sim/src/media.rs)
+allows delayed completion, cancellation, sparse RAM reads, capacity
+reservation, verified writes, verification and track formatting. The
+backend must verify ordinary writes as well as WRITE AND VERIFY. Every
+track in a disk format needs fresh permission for that cylinder and head.
+The simulator supplies rotational evidence. A physical backend must obtain
+it from the mechanism.
+
+### Reproduction
+
+Run the core and drive-sim quality suites as above. With the pinned
+emulator Python and ARM binutils, also run
+`python3 -B mountweazle/quality/phy/replay.py` from the repository root.
+The isolated Thumb image maps executable code and a guarded fixture stack.
+It has no reset vector, peripheral mapping, firmware installer or USB stack.
+
+- The same [vectors](../../../mountweazle/crates/drive-sim/tests/simulation/phy/commands/fixture.rs)
+  run against reversed connectors with distinct media generations. Each
+  LUN executes 21 transparent SCSI and 19 UFI cases through decoded CBWs.
+  Native and Thumb runs match the reference counts and IN data. Both
+  also reject two malformed CDBs per valid case, then retrieve and
+  compare all 160 per-LUN sense responses.
+- Native tests also cover a delayed backend, stale keys, ownership loss,
+  reset, held protection, wrong head, missing media, rehoming, write
+  reservations, counter progress, and all 160 track authorizations.
+  With protection asserted during the second block, only the first
+  512 bytes persisted. Readback confirmed the other sector was unchanged.
+- The release emulator fixture occupied 64,255 bytes and touched 7,992
+  bytes of the 32 KiB test stack. Both numbers include test inputs,
+  assertions and the RAM reference. They are not production budgets.
+  The production firmware still has no drive-sim dependency.
+
+The caller remains responsible for BOT packet collection, command tags,
+residue and status delivery. Only complete sectors enter this model.
+Interrupt handling, cable identity and real drive timing still require
+qualification. Native flux decoding, changing media and cache integration
+belong to M3. Magnetic write-through, recovery and format verification
+belong to M4.
