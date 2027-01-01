@@ -1,0 +1,390 @@
+# SPDX-License-Identifier: MIT
+"""Virtual V4.1 reset and USBFS_L vector. No debugger or device access."""
+import struct
+
+import unicorn as uc
+from unicorn import arm_const as arm
+
+from irq_replay import (BANKS, CLOCK, CNTR, GUARD, GUARD_BASE, INIT, IRQ, ISTR,
+                        MAILBOX, PMA, PMA_SPAN, SOURCES, STACK, START, THREAD,
+                        USB, USBD, WORD, Bus, transfers, stack)
+
+CRM = 0x40021000
+ACC = 0x40015800
+VTOR = 0xd08
+RESET = 0x400
+EXCEPTION = 16 + 20
+HISTORY = 0x0c000000
+PLL = 0xa869e40a
+
+
+class Board(Bus):
+    peer = 0
+
+    def __init__(self, image, symbols, listing, ufi, inject=None):
+        self.inject = inject
+        self.triggered = False
+        super().__init__(image, symbols, listing, ufi)
+
+    def challenge(self, name):
+        if self.inject != name:
+            return False
+        self.triggered = True
+        return True
+
+    def load(self, addr):
+        return WORD.unpack(self.cpu.mem_read(addr, 4))[0]
+
+    def store(self, addr, value):
+        self.cpu.mem_write(addr, WORD.pack(value))
+
+    def initialize(self, ufi, listing):
+        cpu = self.cpu
+        self.enabled = self.pending = self.vtor = self.priority = 0
+        self.reg = {CNTR: 3, 0x4c: 0, 0x50: 0, **dict.fromkeys(range(8), 0)}
+        self.phase = "boot"
+        self.history = []
+        self.peak = [0, 0]
+        self.steps = [0, 0]
+        cpu.mem_map(0x40010000, 4096)
+        cpu.mem_map(ACC & ~4095, 4096)
+        for addr, value in ((CRM, 0x83), (CRM + 20, 0x14), (CRM + 36, HISTORY),
+                            (CRM + 84, 13), (0x40010800, 0x44444444),
+                            (0x40010804, 0x88844444), (0x40010808, 0x1a),
+                            (0x40010c00, 0x44484444), (0x40010c04, 0x44444444),
+                            (0x40010c08, 0x2c0)):
+            self.store(addr, value)
+        cpu.mem_write(STACK, b"\xa5" * (INIT - STACK))
+        cpu.mem_write(GUARD_BASE, b"\xcc" * (IRQ - GUARD_BASE))
+        cpu.mem_write(PMA, b"\xa5" * PMA_SPAN)
+        cpu.mem_write(STACK + 65536, b"\xcc" * 32768)
+        self.store(MAILBOX, 0xffffffff)
+        self.store(CLOCK + 16, 0xffffffff)
+        self.store(CLOCK + 24, int(ufi))
+        self.store(CLOCK + 28, 0x4d325553)
+        cpu.hook_add(uc.UC_HOOK_MEM_READ, self.clock, begin=CRM, end=CRM + 0x5f)
+        cpu.hook_add(uc.UC_HOOK_MEM_WRITE, self.restrict, begin=0x40010000, end=0x40021fff)
+        cpu.hook_add(uc.UC_HOOK_CODE, self.stop, begin=self.symbols["board_stop"],
+                     end=self.symbols["board_stop"])
+        self.corrupt()
+        cpu.reg_write(arm.UC_ARM_REG_MSP, self.load(START))
+        cpu.emu_start(self.load(START + 4), self.symbols["board_loop"], count=2_000_000)
+        pc = cpu.reg_read(arm.UC_ARM_REG_PC)
+        if self.inject:
+            assert self.triggered and pc == self.symbols["board_stop"], (self.inject, hex(pc))
+            assert self.reg[CNTR] & SOURCES == 0 and not self.output()
+            assert cpu.reg_read(arm.UC_ARM_REG_PRIMASK) and not self.enabled and not self.reg[0x4c]
+            return
+        assert pc == self.symbols["board_loop"], hex(pc)
+        self.boot_peak = INIT - STACK - next(i for i, b in enumerate(cpu.mem_read(STACK, INIT - STACK))
+                                             if b != 0xa5)
+        assert self.boot_peak < 0.8 * (INIT - STACK)
+        assert self.vtor == START and self.priority == 0x60 and self.load(CRM + 4) == PLL
+        assert self.load(CRM + 20) == 0x14 and self.load(CRM + 36) == HISTORY
+        assert self.load(CLOCK + 16) == self.load(MAILBOX) == 0
+        assert all(self.word(pos) == addr for pos, addr in BANKS.items())
+        assert self.history == [1, 0, SOURCES]
+        self.phase = "run"
+        self.check_thread()
+        cpu.hook_add(uc.UC_HOOK_CODE, self.measure)
+        cpu.hook_add(uc.UC_HOOK_MEM_READ, self.mailbox_read, begin=MAILBOX, end=MAILBOX + 3)
+
+    def corrupt(self):
+        # Each run alters one independent prerequisite. Match the intended
+        # stop, since an unrelated startup failure must never count.
+        for name, addr, value in (("marker", CLOCK + 28, 0), ("profile", CLOCK + 24, 2),
+                                  ("history", CRM + 36, 0x2c000000),
+                                  ("remap", CRM + 0x5c, 1), ("CAN", CRM + 28, 1 << 25),
+                                  ("GPIO", 0x40010800, 0x44444447)):
+            if self.challenge(name):
+                self.store(addr, value)
+        if self.challenge("stale pending"):
+            self.pending = USB
+        if self.challenge("stale bank"):
+            self.reg[5] = 0x3005
+        if self.inject in ("calibration", "PMA"):
+            address = ACC + 16 if self.inject == "calibration" else PMA + 22 * 4
+            self.cpu.hook_add(uc.UC_HOOK_MEM_READ, self.bad_word, begin=address, end=address)
+
+    def bad_word(self, cpu, kind, addr, size, value, data):
+        self.triggered = True
+        self.store(addr, 0)
+
+    def stop(self, cpu, addr, size, data):
+        cpu.emu_stop()
+
+    def check_thread(self, at_boundary=True):
+        cpu = self.cpu
+        assert cpu.reg_read(arm.UC_ARM_REG_PRIMASK) == 0
+        assert cpu.reg_read(arm.UC_ARM_REG_CONTROL) == 2
+        sp = cpu.reg_read(arm.UC_ARM_REG_SP)
+        if at_boundary:
+            assert sp == THREAD
+        else:
+            assert GUARD_BASE + len(GUARD) + 36 <= sp < THREAD
+        assert cpu.reg_read(arm.UC_ARM_REG_MSP) == IRQ
+        assert cpu.reg_read(arm.UC_ARM_REG_IPSR) == 0
+        assert cpu.mem_read(GUARD_BASE, len(GUARD)) == cpu.mem_read(THREAD, len(GUARD)) == GUARD
+        assert self.reg[CNTR] == SOURCES and self.enabled == USB
+        assert self.load(CRM + 20) == 0x14 and self.load(CRM + 36) == HISTORY
+
+    def measure(self, cpu, addr, size, data):
+        if addr == self.until or self.interrupted:
+            cpu.emu_stop()
+            return
+        self.count += 1
+        used = (IRQ if self.handler else THREAD) - cpu.reg_read(arm.UC_ARM_REG_SP)
+        assert used >= 0
+        self.peak[self.handler] = max(self.peak[self.handler], used)
+
+    def clock(self, cpu, kind, addr, size, value, data):
+        # Model stabilization at first read and the read-only PLL switch status.
+        current = self.load(addr)
+        if addr == CRM:
+            if current & 0x10000 and self.challenge("crystal"):
+                return
+            if current & 0x1000000 and self.challenge("PLL"):
+                return
+            self.store(addr, current | ((current & 0x1010000) << 1))
+        elif addr == CRM + 4 and current == PLL - 8:
+            if not self.challenge("switch"):
+                self.store(addr, PLL)
+
+    def restrict(self, cpu, kind, addr, size, value, data):
+        assert size == 4
+        if addr == CRM + 20:
+            assert value in (0x14, 0x54)
+            return
+        assert self.phase == "boot" and cpu.reg_read(arm.UC_ARM_REG_PRIMASK)
+        assert addr in {CRM, CRM + 4, CRM + 24, CRM + 28, CRM + 48, CRM + 84,
+                        ACC + 4, ACC + 12, ACC + 16, ACC + 20}, hex(addr)
+
+    def vector_read(self, cpu, offset, size, data):
+        if offset == 0x414:
+            assert size == 1
+            return self.priority
+        assert size == 4
+        if offset == VTOR:
+            return self.vtor
+        if offset in (0x10, 0xdfc, 0x104, 0x108, 0x204, 0x208):
+            return 0
+        assert offset in (0x100, 0x200), hex(offset)
+        return self.enabled if offset == 0x100 else self.pending
+
+    def vector_write(self, cpu, offset, size, value, data):
+        if offset == 0x414:
+            assert size == 1 and self.phase == "boot" and value == 0x60
+            if not self.challenge("priority"):
+                self.priority = value
+        elif offset == VTOR:
+            assert self.phase == "boot" and value == START and size == 4
+            if not self.challenge("VTOR"):
+                self.vtor = value
+        else:
+            super().vector_write(cpu, offset, size, value, data)
+            if offset == 0x100 and self.challenge("late pending"):
+                self.pending |= USB
+
+    def read(self, cpu, offset, size, data):
+        assert self.load(CRM + 28) == 1 << 23
+        return super().read(cpu, offset, size, data)
+
+    def write(self, cpu, offset, size, value, data):
+        assert self.load(CRM + 28) == 1 << 23
+        index = offset - (USBD & 4095)
+        if self.phase != "run":
+            assert cpu.reg_read(arm.UC_ARM_REG_PRIMASK) and size == 4
+            if index == CNTR:
+                self.history.append(value)
+                assert not self.enabled
+                if value == 1 and self.challenge("power down"):
+                    return
+                self.reg[CNTR] = value
+                return
+            if index == ISTR:
+                assert self.fault == RESET and value == 0xfbff
+                self.fault = 0
+                return
+            if index in (0x50, 0x4c):
+                if value:
+                    assert index == 0x4c and value == 128 and self.enabled == USB
+                if value and self.challenge("address"):
+                    return
+                self.reg[index] = value
+                return
+        super().write(cpu, offset, size, value, data)
+
+    def interrupt(self, at_boundary=True):
+        # Unicorn delegates exception entry and exception return to the host.
+        # Model the basic frame, run the linked vector and require EXC_RETURN
+        # to thread mode on PSP before restoring the interrupted registers.
+        cpu = self.cpu
+        self.check_thread(at_boundary)
+        assert self.status() & self.reg[CNTR] and self.vtor == START
+        self.pending |= USB
+        saved = cpu.context_save()
+        regs = (arm.UC_ARM_REG_R0, arm.UC_ARM_REG_R1, arm.UC_ARM_REG_R2, arm.UC_ARM_REG_R3,
+                arm.UC_ARM_REG_R12, arm.UC_ARM_REG_LR, arm.UC_ARM_REG_PC, arm.UC_ARM_REG_XPSR)
+        sp = cpu.reg_read(arm.UC_ARM_REG_SP)
+        values = [cpu.reg_read(r) for r in regs]
+        if sp & 4:
+            values[-1] |= 1 << 9  # xPSR stack alignment padding
+        frame = struct.pack("<8I", *values)
+        frame_base = (sp & ~7) - len(frame)
+        cpu.mem_write(frame_base, frame)
+        cpu.reg_write(arm.UC_ARM_REG_PSP, frame_base)
+        cpu.reg_write(arm.UC_ARM_REG_IPSR, EXCEPTION)
+        cpu.reg_write(arm.UC_ARM_REG_LR, 0xfffffffd)
+        assert cpu.reg_read(arm.UC_ARM_REG_SP) == IRQ
+        preserved = [cpu.reg_read(arm.UC_ARM_REG_R4 + i) for i in range(8)]
+        self.until = None
+        self.handler = True
+        self.count = 0
+        self.returned = False
+        cpu.emu_start(self.load(self.vtor + EXCEPTION * 4), 0, count=64)
+        assert self.returned and cpu.reg_read(arm.UC_ARM_REG_MSP) == IRQ
+        assert preserved == [cpu.reg_read(arm.UC_ARM_REG_R4 + i) for i in range(8)]
+        assert cpu.reg_read(arm.UC_ARM_REG_PSP) == frame_base
+        assert cpu.mem_read(frame_base, len(frame)) == frame
+        cpu.context_restore(saved)
+        self.handler = False
+        self.steps[1] = max(self.steps[1], self.count)
+        assert self.load(MAILBOX) == SOURCES and not self.enabled and not self.reg[CNTR]
+
+    def exception_return(self, cpu, number, data):
+        assert self.handler and number == 8 and cpu.reg_read(arm.UC_ARM_REG_PC) == 0xfffffffc, (
+            number, hex(cpu.reg_read(arm.UC_ARM_REG_PC)))
+        self.returned = True
+        cpu.emu_stop()
+
+    def preempt_idle(self):
+        # Interrupt an in-flight poll immediately after an empty token read.
+        # The first turn must defer, leaving exactly one token and one CBW.
+        cpu = self.cpu
+        loop = self.symbols["board_loop"]
+        self.interrupt_after_load = True
+        self.count = 0
+        self.until = self.symbols["board_result"]
+        cpu.emu_start(loop | 1, 0, count=1000)
+        assert self.interrupted and not self.load(MAILBOX)
+        self.interrupted = False
+        self.out(5, self.wrapper(0x12))
+        self.interrupt(at_boundary=False)
+        self.until = loop
+        cpu.emu_start(cpu.reg_read(arm.UC_ARM_REG_PC) | 1, 0, count=1000)
+        assert cpu.reg_read(arm.UC_ARM_REG_PC) == loop and cpu.reg_read(arm.UC_ARM_REG_R0) == 2
+        assert self.load(MAILBOX) == SOURCES and self.status() == 0x8015
+        self.turn()
+        assert len(self.ack(4)) == 36
+        self.turn()
+        self.status_in()
+
+    def turn(self, expected=None):
+        self.now += 5
+        self.store(CLOCK, self.now)
+        cpu = self.cpu
+        loop = self.symbols["board_loop"]
+        assert cpu.reg_read(arm.UC_ARM_REG_PC) == loop
+        if self.status() and self.enabled & USB:
+            self.interrupt()
+        self.count = 0
+        self.until = self.symbols["board_result"]
+        cpu.emu_start(loop | 1, 0, count=100_000)
+        assert cpu.reg_read(arm.UC_ARM_REG_PC) == self.until
+        result = cpu.reg_read(arm.UC_ARM_REG_R0)
+        assert result == (expected if expected is not None else (2 if self.status() else 1))
+        assert self.load(MAILBOX) == 0
+        if result == 0:
+            assert not self.enabled and not self.reg[CNTR] and self.output() == 0
+            self.phase = "drain"
+        self.until = loop
+        cpu.emu_start(self.symbols["board_result"] | 1, 0, count=100_000)
+        self.steps[0] = max(self.steps[0], self.count)
+        if self.fault:
+            assert cpu.reg_read(arm.UC_ARM_REG_PC) == self.symbols["board_stop"]
+            assert not self.enabled and not self.reg[CNTR] and cpu.reg_read(arm.UC_ARM_REG_PRIMASK)
+            return
+        self.phase = "run"
+        assert cpu.reg_read(arm.UC_ARM_REG_PC) == loop
+        self.check_thread()
+
+    def reset_bus(self):
+        # Only hardware reset effects. The Thumb foreground must acknowledge
+        # RESET, reconstruct all banks and enable address zero on its own.
+        self.reg.update(dict.fromkeys(range(8), 0))
+        self.reg[0x4c] = 0
+        self.fault = RESET
+        self.turn(0)
+        assert not self.fault and self.reg[0x4c] == 128
+        self.enumerate()
+
+    def control_read(self, kind, code, value, index, length):
+        self.out(0, struct.pack("<BBHHH", kind, code, value, index, length))
+        self.turn()
+        reply = bytearray()
+        while len(reply) < length:
+            packet = self.ack(0)
+            reply.extend(packet)
+            self.turn()
+            if len(packet) < 64:
+                break
+        self.out(0, b"")
+        self.turn()
+        return reply
+
+    def enumerate(self):
+        device = bytes.fromhex("12010002 ef020140 00000000 01000000 0001")
+        assert self.control_read(0x80, 6, 0x100, 0, 8) == device[:8]
+        self.out(0, struct.pack("<BBHHH", 0, 5, 9, 0, 0))
+        self.turn()
+        assert self.reg[0x4c] == 128 and self.ack(0) == b""
+        self.turn()
+        assert self.reg[0x4c] == 137
+        assert self.control_read(0x80, 6, 0x100, 0, 18) == device
+        header = self.control_read(0x80, 6, 0x200, 0, 9)
+        assert header[:5] == bytes([9, 2, 121, 0, 4])
+        config = self.control_read(0x80, 6, 0x200, 0, 255)
+        assert len(config) == 121 and config[:9] == header
+        for pos, interface, subclass, tx, rx in ((75, 2, 4 if self.ufi else 6, 0x84, 5),
+                                                 (98, 3, 6, 0x86, 7)):
+            assert config[pos:pos+9] == bytes([9, 4, interface, 0, 2, 8, subclass, 0x50, 0])
+            assert config[pos+11] == tx and config[pos+18] == rx
+        self.setup(0, 9, 0, value=1)
+        assert len(self.ack(1)) == 10
+        self.turn()
+        assert self.reg[5] == 0x3005
+        assert self.control_read(0xa1, 0xfe, 0, 2, 1) == b"\x01"
+        assert self.control_read(0xa1, 0xfe, 0, 3, 1) == b"\x00"
+
+
+def run(image, symbols, listing):
+    assert WORD.unpack_from(image)[0] == INIT
+    for slot in range(1, 128):
+        name = {1: "board_reset", EXCEPTION: "board_usb"}.get(slot, "board_stop")
+        assert WORD.unpack_from(image, slot * 4)[0] == symbols[name] | 1
+    for ufi in (False, True):
+        board = Board(image, symbols, listing, ufi)
+        board.cpu.hook_add(uc.UC_HOOK_INTR, board.exception_return)
+        board.reset_bus()
+        # Allow both simulated Minimal POSTs to settle before media work.
+        for _ in range(500):
+            board.turn()
+        board.preempt_idle()
+        transfers(board, b"journal pending\r\n")
+        board.lease()
+        board.reset_bus()
+        board.unchanged()
+        board.fault = 0x4000
+        board.turn(0)
+        assert board.reg[0x4c] == 0
+        budget = stack.interrupt_budget(board.peak[0], [board.peak[1]] * 2)
+        assert "error" not in (budget["thread_level"], budget["irq_level"]), budget
+        assert board.steps[0] < 100_000 and board.steps[1] <= 64 and board.peak[1] <= 64
+        print("Vector", "UFI" if ufi else "SCSI", "boot bytes", board.boot_peak,
+              "peak bytes", board.peak, "max instructions", board.steps, flush=True)
+    cases = ("marker", "profile", "history", "remap", "CAN", "GPIO", "stale pending",
+             "stale bank", "calibration", "PMA", "crystal", "PLL", "switch",
+             "VTOR", "priority", "late pending", "power down", "address")
+    for case in cases:
+        Board(image, symbols, listing, False, case)
+    print(f"Vector reset: {len(cases)} startup faults blocked before enumeration")

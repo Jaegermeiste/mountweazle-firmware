@@ -1,0 +1,71 @@
+/* SPDX-License-Identifier: MIT
+ * Cortex-M4 replay only. Vector table starts at the virtual image base.
+ * The scheduler and all jobs remain synthetic. No physical entry point. */
+.syntax unified
+.thumb
+.section .vectors,"a",%progbits
+.word _boot_top, board_reset
+.rept 34
+.word board_stop
+.endr
+.word board_usb
+.rept 91
+.word board_stop
+.endr
+
+.section .text.board,"ax",%progbits
+.global board_stop, board_reset, board_usb, board_loop, board_result
+.thumb_func
+board_stop:
+    cpsid i
+    bkpt #1
+    b board_stop
+
+.thumb_func
+board_usb:
+    ldr r0, =0x40005c00
+    b mw_split_irq
+
+.thumb_func
+board_reset:
+    cpsid i
+    bl board_start
+    cbz r0, board_stop_local
+    mov r4, r0
+    ldr r5, =0x2000a008
+    ldr r5, [r5]
+    ldr r6, =0x40006000
+    ldr r7, =0x40005c00
+    /* No live boot frames. Use PSP in privileged thread mode, MSP in IRQ. */
+    ldr r0, =_thread_stacktop
+    msr psp, r0
+    ldr r0, =_irq_stacktop
+    msr msp, r0
+    movs r0, #2
+    msr control, r0
+    isb
+    bl board_enable
+    cbz r0, board_stop_local
+    cpsie i
+    isb
+board_loop:
+    mov r0, r4
+    mov r1, r5
+    mov r2, r6
+    mov r3, r7
+    bl mw_split_poll
+board_result:
+    cmp r0, #0
+    bne board_loop
+    cpsid i
+    mov r0, r4
+    mov r1, r5
+    bl board_drain
+    cbz r0, board_stop_local
+    bl board_enable
+    cbz r0, board_stop_local
+    cpsie i
+    isb
+    b board_loop
+board_stop_local:
+    b board_stop

@@ -2700,7 +2700,8 @@ ticket. A deferred sector consumes its preceding ACK exactly once.
 | Maximum foreground instructions per call | 5,856 | 5,865 |
 | Maximum handler instructions per call | 22 | 22 |
 
-The 79,570-byte register image uses a separate emulator startup stack.
+The original register link at `be1b9f8` used 79,570 bytes. The vector
+link below runs the same direct tests and uses a separate startup stack.
 The existing two-handler model charges a 36-byte exception frame and
 alignment allowance, leaving 1,540 of 4,096 thread bytes and 972 of
 1,024 interrupt bytes free. Both stacks retain their 64-byte guards.
@@ -2712,3 +2713,83 @@ The emulator supplies synthetic disks, register events and a virtual
 clock. Instruction counts do not establish elapsed time. Physical vector
 installation, board startup, live USB timing and drive operation remain
 unqualified. No physical media or flash was changed.
+
+## Board startup and USBFS_L vector replay
+
+For #30, #31 and #32, run `python3 -B mountweazle/quality/phy/replay.py`
+in the ARM emulator environment. The existing hosted linkage job runs
+this command. The direct register tests still isolate the USB calls.
+The [board replay](../../../mountweazle/quality/phy/board_replay.py)
+additionally enters through the initial stack and reset words, then
+executes the foreground loop and IRQ20 vector in the same Thumb image.
+
+### Reset through enumeration
+
+1. [The linker](../../../mountweazle/quality/phy/irq.ld) places the
+   512-byte vector table at the V4.1 application base `0x08004000`.
+   The emulator maps the 128 KiB application interval read-only for the
+   CPU. The bootloader, guard page and persistent store are unmapped.
+   Reset register values are supplied at the application boundary. This
+   omits the installed bootloader and its handoff.
+2. [Startup](../../../mountweazle/quality/phy/board.c) requires an emulator
+   marker, a known profile, default interrupt mapping and a quiet controller.
+   It reuses the [bounded reset clock transition](../../../mountweazle/probes/drive-sampling/reset_clock.c)
+   to run at a modeled 216 MHz. It sets VTOR, checks priority 6, paints
+   both runtime stacks, clears the mailbox and binds the synthetic drives.
+3. USB uses the internal high-speed oscillator and the stock automatic
+   calibration settings. The code verifies the source, comparison values
+   and clock gates before releasing USB power-down and reset separately.
+   It initializes and reads back the packet descriptor table and eight
+   endpoint registers. Address zero is enabled only after interrupt setup.
+4. [The reset entry](../../../mountweazle/quality/phy/board.S) switches to
+   the process stack for the foreground and reserves the main stack for
+   exceptions. Only IRQ20 is enabled. Its vector at offset `0x90` passes
+   the USBD address to the shared handler. The emulator models exception
+   entry and return, checks the stacked frame and preserved registers,
+   and requires return to thread mode on the process stack.
+5. A clean bus reset stops the pending job, restores banks, drains the
+   existing owner and reopens address zero. A packet memory overrun
+   leaves the device disabled. No retry or automatic board reset occurs.
+
+Hardware references are the pinned AT32F403A reference manual Rev 2.06
+(interrupt table and CRM_INTMAP §4.3.15), the vendor CRM header and
+CMSIS device IRQ list, and the stock
+[clock](../../../src/mcu/at32f4/stm32.c) and
+[USB initialization](../../../src/usb/hw_usbd_at32f4.c) sequences.
+The split interface uses the low-priority vector with CAN off.
+
+### Local evidence
+
+Both SCSI and UFI completed the short and full device descriptor reads,
+address assignment after the status ACK, a split 121-byte configuration
+descriptor, configuration, notification and GET_MAX_LUN on each storage
+interface. The fixture uses Minimal POST and a simulated five-millisecond
+scheduler interval. An interrupt after the foreground read an empty
+mailbox deferred the command once and delivered it on the next turn.
+Both drives preserved distinct data at the same LBA during concurrent
+diagnostic and CDC traffic. A bus reset during a write revoked the lease.
+After re-enumeration the previous sector was intact.
+
+All 18 startup fault cases stopped with USB delivery disabled. These
+cover the marker, profile, reset history, remapping, CAN, GPIO, pending
+interrupts before and during startup, stale endpoint state, calibration,
+PMA readback, crystal, PLL, clock switch, VTOR, priority, power-down
+release and device address readback.
+
+| Local Cortex-M4 replay | GCC C and assembly | Clang C and assembly |
+| --- | ---: | ---: |
+| Complete image in bytes | 81,878 | 82,354 |
+| Startup stack touched in bytes | 10,452 | 10,452 |
+| Recurrent thread peak in bytes | 2,520 | 2,520 |
+| IRQ20 peak in bytes | 8 | 8 |
+| Longest turn including reset handling in instructions | 12,103 | 12,066 |
+| Vector and handler in instructions | 24 | 24 |
+
+The standard GCC link grew by 2,308 bytes. Runtime stack peaks were
+unchanged. The assembly vector adds two instructions. The emulator
+provides a separate 32 KiB initialization stack, a synthetic state arena,
+a virtual clock and host packet events. Neither compiler run establishes
+real timing, oscillator accuracy, Windows driver behavior or physical
+drive safety. The hardware mapping and guarded loader need separate
+review before a live run. This test uses no physical USB, flash programming,
+drive outputs or deployable USB identity.

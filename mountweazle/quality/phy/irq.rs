@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! Unicorn-only register replay. No installed vectors or board startup.
+//! Unicorn-only register replay. Shared by direct register and vector startup tests.
 #![no_std]
 #![no_main]
 
@@ -22,6 +22,10 @@ use scheduled_usb::{
     split_fixture::{Fixture, binding::Binding},
     split_loop::{Sector, scheduled::Scheduled},
 };
+
+// The emulator independently checks the vector base and application span.
+const _: () = assert!(mountweazle_core::flash_layout::APP_BASE == 0x0800_4000);
+const _: () = assert!(mountweazle_core::flash_layout::APP_BYTES == 128 * 1024);
 
 type Driver = Binding<Disk<'static>, fn() -> Frame, fn(Job) -> bool>;
 

@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: MIT
+// Private AT32F403A emulator link. The monitor supplies clock, profile,
+// empty synthetic disks and jobs. No flash or drive output operations.
+#include <stdint.h>
+
+#ifndef MW_RESET_REPLAY
+#error "Emulator only"
+#endif
+
+#define REG(a) (*(volatile uint32_t *)(a))
+#define CRM(n) REG(0x40021000u + (n))
+#define ACC(n) REG(0x40015800u + (n))
+#define USBD    ((volatile uint32_t *)0x40005c00u)
+#define PMA     ((volatile uint32_t *)0x40006000u)
+#define CNTR    USBD[16]
+#define ISTR    USBD[17]
+#define DADDR   USBD[19]
+#define BTABLE  USBD[20]
+#define VTOR    REG(0xe000ed08u)
+#define ISER    REG(0xe000e100u)
+#define ISPR    REG(0xe000e200u)
+#define ICER    REG(0xe000e180u)
+#define IPR20   (*(volatile uint8_t *)0xe000e414u)
+#define VECTORS ((uint32_t)(uintptr_t)_vectors)
+
+extern const uint32_t _vectors[];
+
+enum {
+    usb_irq  = 1u << 20,
+    sources  = 0xc400,
+    reset    =  0x400,
+    usb_gate = 1u << 23,
+    acc_gate = 1u << 22,
+    marker   = 0x4d325553u,
+};
+
+extern int start_sampler_clock(uint32_t history);
+extern uint32_t matrix_entry(uint32_t ufi);
+extern uint32_t mw_split_attach(uint32_t fixture);
+extern uint32_t mw_split_bus_reset(uint32_t fixture, uint32_t log,
+                                   volatile uint32_t *words, volatile uint32_t *usb);
+extern uint32_t _scheduled_arena_peak, _scheduled_irq_token;
+extern uint32_t _thread_guard[], _irq_stacktop[];
+
+static void barrier(void)
+{
+    __asm__ volatile("dsb; isb" ::: "memory");
+}
+
+// Follow the pinned 216 MHz stock HICK USB and SOF calibration setup.
+// A valid PLL alone does not establish a 48 MHz USB clock.
+static int clocks_ok(void)
+{
+    return (CRM(0) & ~0xff00u) == 0x03030083 && CRM(4) == 0xa869e40au
+        && CRM(0x30) == (1u << 25) && (CRM(0x54) & ~0x40u) == 0x10d
+        && CRM(0x18) == (acc_gate | 12) && CRM(0x1c) == usb_gate
+        && CRM(0x5c) == 0 && ACC(4) == 3
+        && ACC(12) == 7990 && ACC(16) == 8000 && ACC(20) == 8010;
+}
+
+static void settle(void)
+{
+    // At least 10 us of NOPs at 216 MHz after each power/reset change.
+    for (unsigned i = 0; i < 2160; ++i)
+        __asm__ volatile("nop");
+}
+
+static int banks(void)
+{
+    static const uint16_t table[32] = {
+        [0] = 64, [2] = 128, [3] = 0x8400, [4] = 192,
+        [10] = 208, [11] = 0x8400, [12] = 272, [16] = 336,
+        [22] = 400, [23] = 0x8400, [24] = 464, [30] = 528, [31] = 0x8400,
+    };
+    static const uint16_t endpoints[8] = {
+        0x3220, 0x621, 0x2002, 0x23, 0x24, 0x2005, 0x26, 0x2007,
+    };
+    if (CNTR || DADDR || ISTR)
+        return 0;
+    BTABLE = 0;
+    for (unsigned i = 0; i < 32; ++i)
+        PMA[i] = table[i];
+    for (unsigned i = 0; i < 32; ++i)
+        if ((uint16_t)PMA[i] != table[i])
+            return 0;
+    for (unsigned i = 0; i < 8; ++i) {
+        // Only from peripheral reset. STAT and DTOG toggle on a one.
+        if (USBD[i])
+            return 0;
+        USBD[i] = endpoints[i];
+        if (USBD[i] != endpoints[i])
+            return 0;
+    }
+    return !BTABLE && !ISTR;
+}
+
+uint32_t board_start(void)
+{
+    uint32_t profile = REG(0x2000a018u);
+    if (REG(0x2000a01cu) != marker || profile > 1 || CRM(0x5c)
+        || !start_sampler_clock(CRM(0x24)))
+        return 0;
+    VTOR = VECTORS;
+    // Match stock USB priority 6 on the four implemented priority bits.
+    IPR20 = 6u << 4;
+    barrier();
+    if (VTOR != VECTORS || IPR20 != 0x60)
+        return 0;
+
+    for (uintptr_t p = (uintptr_t)_thread_guard; p < (uintptr_t)_irq_stacktop; p += 4)
+        REG(p) = 0xa55ac33cu;
+    _scheduled_irq_token  = 0;
+    _scheduled_arena_peak = 0;
+    uint32_t fixture = matrix_entry(profile);
+    if (!fixture || !mw_split_attach(fixture))
+        return 0;
+
+    CRM(0x30) =  1u << 25;
+    CRM(0x54) =  0x10d;
+    CRM(0x18) |= acc_gate;
+    if (CRM(0x18) != (acc_gate | 12))
+        return 0;
+    ACC(12)   = 7990;
+    ACC(16)   = 8000;
+    ACC(20)   = 8010;
+    ACC(4)    =    3;
+    CRM(0x1c) = usb_gate;
+    if (!clocks_ok() || CNTR != 3)
+        return 0;
+    CNTR = 1;
+    settle();
+    if (CNTR != 1)
+        return 0;
+    CNTR = 0;
+    settle();
+    return banks() ? fixture : 0;
+}
+
+int board_enable(void)
+{
+    if (!clocks_ok() || VTOR != VECTORS || IPR20 != 0x60 || ISER || ISPR
+        || _scheduled_irq_token || CNTR || ISTR || DADDR || BTABLE)
+        return 0;
+    CNTR = sources;
+    if (CNTR == sources) {
+        ISER = usb_irq;
+        barrier();
+        if (ISER == usb_irq && !ISPR && !ISTR) {
+            DADDR = 0x80;
+            if (DADDR == 0x80)
+                return 1;
+        }
+    }
+    ICER  = usb_irq;
+    CNTR  = 0;
+    DADDR = 0;
+    barrier();
+    return 0;
+}
+
+// The foreground has already withdrawn the job and gated the interrupt.
+// Only a clean USB bus reset permits re-entry. Leave other faults latched.
+int board_drain(uint32_t fixture, uint32_t log)
+{
+    DADDR = 0;
+    if (ISER || CNTR || ISTR != reset || !clocks_ok())
+        return 0;
+    ISTR             = (uint16_t)~reset;
+    REG(0xe000e280u) = usb_irq;
+    barrier();
+    return banks() && mw_split_bus_reset(fixture, log, PMA, USBD);
+}

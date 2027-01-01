@@ -15,7 +15,7 @@ import stack_profile as stack
 if not __debug__:
     raise RuntimeError("IRQ replay requires assertions")
 
-START = 0x08000000
+START = 0x08004000
 RETURN = START + 128 * 1024 - 4
 STACK = 0x20000000
 INIT = STACK + 32768
@@ -24,7 +24,7 @@ THREAD = GUARD_BASE + stack.GUARD_BYTES + stack.THREAD_BYTES
 IRQ = THREAD + stack.GUARD_BYTES + stack.IRQ_BYTES
 CLOCK = STACK + 0xa000
 MAILBOX = CLOCK + 20
-PMA = STACK + 0xb000
+PMA = 0x40006000
 PMA_SPAN = 592 * 2  # one 16-bit PMA word per 32-bit CPU slot
 USBD = 0x40005c00
 CNTR, ISTR = 0x40, 0x44
@@ -37,6 +37,8 @@ BANKS = {0: 64, 2: 128, 4: 192, 10: 208, 12: 272, 16: 336, 22: 400, 24: 464, 30:
 
 
 class Bus:
+    peer = PEER
+
     def __init__(self, image, symbols, listing, ufi):
         self.symbols = symbols
         self.ufi = ufi
@@ -56,17 +58,22 @@ class Bus:
         cpu.mem_map(START, 128 * 1024, uc.UC_PROT_READ | uc.UC_PROT_EXEC)
         cpu.mem_write(START, image)
         cpu.mem_map(STACK, 36864, uc.UC_PROT_READ | uc.UC_PROT_WRITE)
-        cpu.mem_map(CLOCK, 8192, uc.UC_PROT_READ | uc.UC_PROT_WRITE)
+        cpu.mem_map(PMA, 4096, uc.UC_PROT_READ | uc.UC_PROT_WRITE)
+        cpu.mem_map(CLOCK, 4096, uc.UC_PROT_READ | uc.UC_PROT_WRITE)
         cpu.mem_map(STACK + 65536, 32768, uc.UC_PROT_READ | uc.UC_PROT_WRITE)
         cpu.mem_map(GUARD_BASE, 8192, uc.UC_PROT_READ | uc.UC_PROT_WRITE)
         assert symbols["_thread_stacktop"] == THREAD and symbols["_irq_stacktop"] == IRQ
         assert symbols["_thread_guard"] == GUARD_BASE and symbols["_irq_guard"] == THREAD
-        cpu.mem_write(GUARD_BASE, GUARD)
-        cpu.mem_write(THREAD, GUARD)
         cpu.mem_map(emulate_crc.AHB & ~4095, 4096, uc.UC_PROT_READ | uc.UC_PROT_WRITE)
         emulate_crc.install(cpu)
         cpu.mmio_map(USBD & ~4095, 4096, self.read, None, self.write, None)
         cpu.mmio_map(0xe000e000, 4096, self.vector_read, None, self.vector_write, None)
+        self.initialize(ufi, listing)
+
+    def initialize(self, ufi, listing):
+        cpu = self.cpu
+        cpu.mem_write(GUARD_BASE, GUARD)
+        cpu.mem_write(THREAD, GUARD)
         for index, address in BANKS.items():
             self.word(index, address)
             if index % 4 == 2:
@@ -75,7 +82,7 @@ class Bus:
         self.profile = stack.Profile(THREAD, listing)
         self.peak = [0, 0]
         self.steps = [0, 0]
-        assert symbols["_scheduled_irq_token"] == MAILBOX
+        assert self.symbols["_scheduled_irq_token"] == MAILBOX
         cpu.hook_add(uc.UC_HOOK_MEM_READ, self.mailbox_read, begin=MAILBOX, end=MAILBOX + 3)
         cpu.hook_add(uc.UC_HOOK_CODE, self.observe)
         self.args = self.fixture, WORD.unpack(cpu.mem_read(CLOCK + 8, 4))[0], PMA, USBD
@@ -141,13 +148,13 @@ class Bus:
         assert size == 4 and value == USB
         assert self.handler or cpu.reg_read(arm.UC_ARM_REG_PRIMASK) == 1
         if offset == 0x180:
-            assert self.enabled == USB | PEER
+            assert self.enabled == USB | self.peer
             self.enabled &= ~USB
         elif offset == 0x100:
-            assert self.enabled == PEER and self.reg[CNTR] == SOURCES
+            assert self.enabled == self.peer and self.reg[CNTR] == SOURCES
             self.enabled |= USB
         elif offset == 0x280:
-            assert self.enabled == PEER and not self.status()
+            assert self.enabled == self.peer and not self.status()
             if self.at_clear:
                 self.at_clear()
                 self.at_clear = None
@@ -173,7 +180,7 @@ class Bus:
         offset -= USBD & 4095
         assert size == 4
         if offset == CNTR:
-            assert value in (0, SOURCES) and self.enabled == PEER
+            assert value in (0, SOURCES) and self.enabled == self.peer
             self.reg[CNTR] = value
             return
         assert not self.handler and self.reg[CNTR] == 0
@@ -204,7 +211,7 @@ class Bus:
             self.word((BANKS[index] + pos) // 2, int.from_bytes(data[pos:pos + 2], "little"))
         self.word(index + 1, 0x8400 | len(data))
         self.reg[endpoint] ^= 0xd000
-        if not endpoint:
+        if not endpoint and data:  # Empty EP0 OUT is the status stage.
             self.reg[0] |= 0x800
 
     def ack(self, endpoint):
@@ -223,7 +230,7 @@ class Bus:
             assert self.enabled & USB
             self.pending |= USB
             token = self.call("mw_split_irq", USBD)
-            assert token == SOURCES and not self.reg[CNTR] and self.enabled == PEER
+            assert token == SOURCES and not self.reg[CNTR] and self.enabled == self.peer
             assert self.cpu.mem_read(MAILBOX, 4) == WORD.pack(SOURCES)
         result = self.call("mw_split_poll", *self.args)
         assert self.cpu.mem_read(MAILBOX, 4) == WORD.pack(0)
@@ -231,10 +238,10 @@ class Bus:
             expected = 2 if self.status() else 1
         assert result == expected, (result, expected, self.now, self.reg)
         if result:
-            assert self.enabled == USB | PEER and self.reg[CNTR] == SOURCES
-            assert self.pending == (USB | PEER if result == 2 else PEER)
+            assert self.enabled == USB | self.peer and self.reg[CNTR] == SOURCES
+            assert self.pending == (USB | self.peer if result == 2 else self.peer)
         else:
-            assert self.enabled == PEER and not self.reg[CNTR]
+            assert self.enabled == self.peer and not self.reg[CNTR]
 
     def ready(self):
         assert self.call("mw_split_irq", USBD) == 0 and self.enabled == USB | PEER
@@ -328,47 +335,7 @@ def exercise(bus):
     # millisecond clock or admit a duplicate scan in the same second.
     assert bus.call("mw_split_tick", *bus.args[:2], bus.now // 1000) == 1
     assert bus.call("mw_split_tick", *bus.args[:2], bus.now // 1000) == 0
-    bus.out(5, bus.wrapper(0x2a, 2))
-    bus.turn()
-    for index in range(16):
-        bus.wait(5)
-        bus.out(5, bytes([index]) * 64)
-        bus.turn()
-        if index == 7:
-            bus.out(7, bus.wrapper(0x12, tag=88, diagnostic=True))
-            bus.out(2, b"STATUS\n")
-            bus.turn()
-            bus.turn()
-            assert bus.ack(3) == b"journal idle\r\n"
-            assert bus.ack(6)[16:30] == b"DIAGNOSTIC RAM"
-            bus.turn()
-            bus.turn()
-            bus.status_in(6, 88)
-    bus.status_in()
-    bus.out(5, bus.wrapper(0x28, 2))
-    bus.turn()
-    for index in range(16):
-        bus.wait(4)
-        assert bus.ack(4) == bytes([index]) * 64
-        bus.turn()
-    bus.status_in()
-
-
-    # Two independent disks must not alias at the same logical address.
-    for opcode in (0x2a, 0x28):
-        bus.out(5, bus.wrapper(opcode, lun=1))
-        bus.turn()
-        for index in range(8):
-            packet = bytes([0xff - index]) * 64
-            if opcode == 0x2a:
-                bus.wait(5)
-                bus.out(5, packet)
-            else:
-                bus.wait(4)
-                assert bus.ack(4) == packet
-            bus.turn()
-        bus.status_in()
-    bus.unchanged()
+    transfers(bus)
 
     # Inject a completed inquiry between ISTR sampling and ICPR. A lost
     # NVIC edge must not strand the packet. The held ticket also survives
@@ -472,3 +439,48 @@ def verify(elf):
         print("IRQ20", "UFI" if ufi else "SCSI", "peak bytes", bus.peak,
               "max instructions", bus.steps, "modeled", budget, flush=True)
     print(f"IRQ20: SCSI and UFI, {len(image)} bytes")
+    return image, symbols, listing
+
+
+def transfers(bus, expected_status=b"journal idle\r\n"):
+    bus.out(5, bus.wrapper(0x2a, 2))
+    bus.turn()
+    for index in range(16):
+        bus.wait(5)
+        bus.out(5, bytes([index]) * 64)
+        bus.turn()
+        if index == 7:
+            bus.out(7, bus.wrapper(0x12, tag=88, diagnostic=True))
+            bus.out(2, b"STATUS\n")
+            bus.turn()
+            bus.turn()
+            assert bus.ack(3) == expected_status
+            assert bus.ack(6)[16:30] == b"DIAGNOSTIC RAM"
+            bus.turn()
+            bus.turn()
+            bus.status_in(6, 88)
+    bus.status_in()
+    bus.out(5, bus.wrapper(0x28, 2))
+    bus.turn()
+    for index in range(16):
+        bus.wait(4)
+        assert bus.ack(4) == bytes([index]) * 64
+        bus.turn()
+    bus.status_in()
+
+
+    # Two independent disks must not alias at the same logical address.
+    for opcode in (0x2a, 0x28):
+        bus.out(5, bus.wrapper(opcode, lun=1))
+        bus.turn()
+        for index in range(8):
+            packet = bytes([0xff - index]) * 64
+            if opcode == 0x2a:
+                bus.wait(5)
+                bus.out(5, packet)
+            else:
+                bus.wait(4)
+                assert bus.ack(4) == packet
+            bus.turn()
+        bus.status_in()
+    bus.unchanged()

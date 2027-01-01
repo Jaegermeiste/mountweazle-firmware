@@ -72,12 +72,21 @@ def build(directory, usb=False):
         table, = (int(row.split()[0], 16) for row in symbols.splitlines() if row.endswith(" usb_sizes"))
         engine, scheduled, sector, workspace = struct.unpack_from("<4I", image, table - START)
         print(f"Thumb state: engine {engine}, scheduled {scheduled}, sector {sector}, workspace {workspace} bytes")
+        # The vector and reset entry exist only in the emulator link.
+        objects = []
+        for path in (PROBES / "drive-sampling" / "reset_clock.c", HERE / "board.c", HERE / "board.S"):
+            target = directory / (path.name + ".o")
+            subprocess.run(["arm-none-eabi-gcc", "-mcpu=cortex-m4", "-mthumb", "-Os",
+                            "-ffreestanding", "-ffunction-sections", "-DMW_RESET_REPLAY",
+                            "-Wall", "-Wextra", "-Werror", "-c", str(path), "-o", str(target)], check=True)
+            objects.extend(["-C", f"link-arg={target}"])
         irq = directory / "irq.elf"
-        subprocess.run([*common, "-C", f"link-arg=-T{HERE / 'matrix.ld'}",
-                        "-C", f"link-arg=-T{HERE / 'irq.ld'}", *extra,
+        subprocess.run([*common,
+                        "-C", f"link-arg=-T{HERE / 'irq.ld'}", *extra, *objects,
                         str(HERE / "irq.rs"), "-o", str(irq)], check=True, cwd=CRATE)
         from irq_replay import verify
-        verify(irq)
+        from board_replay import run as run_board
+        run_board(*verify(irq))
     return image, entry
 
 

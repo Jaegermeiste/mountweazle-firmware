@@ -1,6 +1,6 @@
 # Status and evidence ledger
 
-Updated 2026-12-31. Requirements Baseline 1.0 was approved 2026-12-10. The owner accepted the M0 software feasibility gate. The owner [accepted private M1](engineering/M1_BENCH_READINESS.md#owner-acceptance) on 2026-12-31 UTC. M2 drive management is in progress on the simulation branch. The GitHub M0 milestone is closed with all eight items complete. Thirteen open destination issues retain the outstanding qualification work. [Closeout and verification checklists](https://github.com/Jaegermeiste/mountweazle-firmware/issues/2#issuecomment-7712565279) User-reported stock flux reads on GW A/B remain preliminary.
+Updated 2027-01-01. Requirements Baseline 1.0 was approved 2026-12-10. The owner accepted the M0 software feasibility gate. The owner [accepted private M1](engineering/M1_BENCH_READINESS.md#owner-acceptance) on 2026-12-31 UTC. M2 drive management is in progress on the simulation branch. The GitHub M0 milestone is closed with all eight items complete. Thirteen open destination issues retain the outstanding qualification work. [Closeout and verification checklists](https://github.com/Jaegermeiste/mountweazle-firmware/issues/2#issuecomment-7712565279) User-reported stock flux reads on GW A/B remain preliminary.
 
 ## M0 — Baseline and feasibility
 
@@ -2278,3 +2278,13 @@ retained independent data during concurrent USB traffic. Reset and
 write-protection checks preserved the last committed sector. The modeled
 thread and interrupt stacks have 1,540 and 972 bytes free respectively.
 Board startup, live IRQ latency and physical drive qualification remain open.
+
+## M2 board startup and interrupt vectors
+
+The [emulated V4.1 startup](engineering/M2_SIMULATION.md#board-startup-and-usbfs_l-vector-replay)
+now enters at the application vector and services IRQ20 on its own stack.
+Both SCSI and UFI enumerated, transferred data and recovered from a USB
+reset during a pending write. All 18 startup faults blocked enumeration.
+The standard image is 81,878 bytes. The 10,452-byte startup stack usage
+is separate from the 2,520-byte foreground and 8-byte interrupt peaks.
+Live startup, electrical behavior and host timing remain open.
