@@ -2278,15 +2278,15 @@ or physical drive was involved.
 The emulator retains and checks both low bits instead of masking them
 off. All 80 tests passed again, including rejection of each missing bit
 and both missing together. Cold passive operation is qualified on this
-board. Warm operation and active selection remain simulated. Before an
+board. Warm operation remains simulated. See the cold selection trial below. Before an
 active trial, review the output path and bind its own verification to
 the exact expected post-reset register. Do not reuse the old passive
 launcher unchanged.
 
 #### Guarded controller-only selection candidate for #32
 
-T-HW-02, T-REL-01 and T-DRV-06. Offline preparation only. No board
-access or permission to attach a drive, move a mechanism or write media.
+T-HW-02, T-REL-01 and T-DRV-06. Controller only. No permission
+to attach a drive, move a mechanism or write media.
 The separate private rehearsal binds the monitored -Os build only, with
 the explicit oscillator handshake and HEXT failure detector. It cannot
 use the passive digest. The repository's physical adapter continues to
@@ -2356,8 +2356,27 @@ checksum, ordinary release, exception cleanup, stale reports and watchdog
 recovery. Both optimizations passed. The isolated host rehearsed two
 nominal histories and 13 refusals including a missing oscillator state.
 Windows Python verified the archived recovery inputs offline. No change
-to production firmware or either passive image. Physical qualification
-remains pending.
+to production firmware or either passive image.
+
+**V4.1 cold selection result (2027-01-01 UTC).** Two independent
+preflights matched bank 919 with reset history 0x0C000000. After one
+low-first reset and separate halted approval, the private launcher ran
+the pinned image once at 216 MHz with the ribbon disconnected. The
+watchdog returned the board to running stock with 0x2C000003. Five
+post-run comparisons matched all 256 KiB of bank 919. Core debugging
+was disabled on verified stock and all sessions closed.
+
+Four retained reads across two sessions were byte-identical. The nonce,
+checksum, image and guards passed. All 256 samples matched the table
+and the 20 µs schedule at integer µs resolution. The widest GPIO read
+window was 45 cycles. Pre-store timestamps were 642 and 1,922 µs for
+PA4, then 2,562 and 3,842 µs for PB9. Neither select was asserted in
+the 32 intervening samples. Both motor lines, STEP, WRITE DATA and
+WRITE GATE read inactive throughout. After command validation, Rust
+replay with limits of 600, 10 and 22 µs accepted 63 settled samples per
+connector. This qualifies the sampled controller sequence only. It
+does not establish drive-letter mapping, behavior under load or the
+absence of shorter pulses between samples.
 
 ### Drive command matrix
 
