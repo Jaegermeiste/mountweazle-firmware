@@ -2192,6 +2192,11 @@ fixture selected PA4 and then PB9. All 256 samples matched, including
 five full reads matched bank 919 and four retained reports agreed.
 Attached drives and physical write inhibition remain unqualified.
 
+For #32 and #92, [software NMI during selection](engineering/M2_SIMULATION.md#interrupting-a-selected-line-in-arm-emulation)
+passed on both simulated lines, including rejection of incomplete or
+contradictory shutdown evidence. The board has only demonstrated normal
+selection and release. Clock loss and interrupted selection remain open.
+
 The [independent spindle tests](engineering/M2_SIMULATION.md#independently-timed-spindles)
 for #30–33 use separate 300 and 360 RPM clocks. They reproduce startup,
 handoff, idle cutoff and missing or inconsistent INDEX signals. For #95,

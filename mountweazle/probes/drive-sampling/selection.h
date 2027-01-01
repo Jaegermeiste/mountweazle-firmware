@@ -134,7 +134,27 @@ __attribute__((naked, noreturn)) static void shutdown_selects(void)
         // interrupt enables and acknowledge CFDF alone, never other flags.
         "movw r0, #0x1008\n"
         "movt r0, #0x4002\n"
-        "ldr r1, [r0]\n"
+        "ldr r1, [r0]\n");
+#ifdef MW_NMI_PIN
+    __asm__ volatile(
+        // Both releases and invalidation are complete. Use the last
+        // two unused record slots. Store the exception number last.
+        "movw r2, #0x6808\n"
+        "movt r2, #0x2002\n"
+        "str r1, [r2, #8]\n"
+        "movw r3, #0x0808\n"
+        "movt r3, #0x4001\n"
+        "ldr r0, [r3]\n"
+        "str r0, [r2]\n"
+        "ldr.w r0, [r3, #1024]\n"
+        "str r0, [r2, #4]\n"
+        "mrs r0, ipsr\n"
+        "str r0, [r2, #12]\n"
+        "dsb\n"
+        "movw r0, #0x1008\n"
+        "movt r0, #0x4002\n");
+#endif
+    __asm__ volatile(
         "tst r1, #128\n"
         "beq 1f\n"
         "and r1, r1, #0x1f00\n"

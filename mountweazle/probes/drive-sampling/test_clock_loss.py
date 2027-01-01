@@ -163,5 +163,113 @@ class ClockLoss(unittest.TestCase):
                             self.assertFalse(fresh.events or fresh.arms)
 
 
+
+class RequestedNmi(Monitored):
+    """Observe the fixture's ICSR store before modeling exception entry."""
+
+    def write(self, cpu, access, address, size, value, context):
+        if address == 0xE000ED04:
+            if size != 4 or value != 1 << 31 or self.get(address):
+                raise AssertionError("invalid NMI request")
+            # Stop at the next instruction so a missing-delivery test
+            # resumes after the store, without issuing a second request.
+            def after_store(cpu, pc, size, context):
+                cpu.hook_del(hook)
+                cpu.emu_stop()
+
+            hook = cpu.hook_add(uc.UC_HOOK_CODE, after_store)
+            return
+        super().write(cpu, access, address, size, value, context)
+
+    def run_to_request(self):
+        _, entry, handler = ac.vectors(self.image)
+        self.cpu.emu_start(entry | 1, handler, count=1500000)
+        if self.get(0xE000ED04) != 1 << 31:
+            raise AssertionError("missing software NMI")
+
+
+class InterruptedSelection(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        with tempfile.TemporaryDirectory() as folder:
+            cls.gpio = stock_gpio.build(Path(folder))
+            cls.images = [(pin, ac.build(Path(folder), option, reset_replay=True,
+                                         select_replay=True, clock_loss=True, nmi_pin=pin))
+                          for option in ("-Os", "-O2") for pin in (14, 12)]
+
+    def test_isolation(self):
+        for pin, monitored in ((12, False), (14, False), (13, True), (14.0, True)):
+            with self.assertRaisesRegex(ValueError, "NMI requires"):
+                ac.build(Path("."), "-Os", reset_replay=True, select_replay=True,
+                         clock_loss=monitored, nmi_pin=pin)
+        for _, image in self.images:
+            with self.assertRaisesRegex(ValueError, "image identity"):
+                sampler_adapter._plan(image, 1)
+
+    def trigger(self, image, pin, history=COLD):
+        probe = RequestedNmi(image, history)
+        probe.run_to_request()
+        self.assertEqual(probe.get(ac.MAIL + 8), 40 if pin == 14 else 136)
+        self.assertEqual(probe.events, [(0, True)] if pin == 14 else
+                         [(0, True), (0, False), (1, True)])
+        self.assertEqual(tuple(probe.watch.commands), ARM_SEQUENCE)
+        return probe
+
+    def deliver(self, probe, vector=2):
+        handler, stack = probe.enter_exception(vector)
+        probe.cpu.emu_start(handler, 0, count=80)
+        self.assertEqual(probe.cpu.reg_read(arm.UC_ARM_REG_SP), stack)
+        pc = probe.cpu.reg_read(arm.UC_ARM_REG_PC)
+        self.assertEqual(probe.cpu.mem_read(pc, 2), b"\xfe\xe7")
+        self.assertEqual(probe.get(ac.MAIL), 10)
+
+    @patch.object(transfer, "sleep")
+    def test_release_then_recovery(self, delay):
+        for pin, image in self.images:
+            for history in (COLD, WARM):
+                with self.subTest(pin=pin, size=len(image), history=history):
+                    probe = self.trigger(image, pin, history)
+                    self.deliver(probe)
+                    self.assertEqual(probe.events[-1], (int(pin == 12), False))
+                    self.assertFalse(probe.acks)
+                    self.assertEqual(tuple(probe.get(reg) for reg in LATCH), MASK)
+                    args = (image, probe.nonce, probe.digest, probe.cpu.mem_read)
+                    with self.assertRaisesRegex(ValueError, "completion"):
+                        ac.verify_selection(*args)
+                    probe.watch.advance(2048)
+                    board = RestartedBoard(probe, history, self.gpio)
+                    board.verify()
+                    self.assertEqual((board.banks, board.pulses, board.resumes), (3, 0, 0))
+                    self.assertEqual(len(ac.verify_interruption(*args, pin=pin)), ac.SIZE)
+
+    def test_missing_delivery_does_not_advance(self):
+        for pin, image in self.images:
+            probe = self.trigger(image, pin)
+            before = list(probe.events)
+            probe.cpu.emu_start(probe.cpu.reg_read(arm.UC_ARM_REG_PC) | 1, 0, count=30000)
+            self.assertEqual(probe.events, before)
+            self.assertEqual(probe.get(ac.MAIL), 1)
+            probe.watch.advance(2048)
+            self.assertTrue(probe.watch.expired)
+
+    def test_evidence_refusals(self):
+        for pin, image in self.images[:2]:
+            for fault in ("stuck", "source", "hardfault", "corrupt", "tail", "peer"):
+                with self.subTest(pin=pin, fault=fault):
+                    probe = self.trigger(image, pin)
+                    if fault == "stuck":
+                        probe.drop_release = int(pin == 12)
+                    if fault == "source":
+                        probe.put(FLAGS, FAILED)
+                    self.deliver(probe, 3 if fault == "hardfault" else 2)
+                    if fault == "corrupt":
+                        probe.put(ac.MAIL + ac.HEADER.size, 1)
+                    if fault == "tail":
+                        probe.put(ac.MAIL + ac.SIZE - 24, 1)
+                    with self.assertRaises(ValueError):
+                        ac.verify_interruption(image, probe.nonce, probe.digest, probe.cpu.mem_read,
+                                               pin={14: 12, 12: 14}[pin] if fault == "peer" else pin)
+
+
 if __name__ == "__main__":
     unittest.main()

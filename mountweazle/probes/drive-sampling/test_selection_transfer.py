@@ -13,7 +13,7 @@ import maintenance_transfer as t
 import sampler_adapter
 import stock_gpio
 from test_binding import BANK, BASELINE, COLD, WARM
-from test_clock_loss import Monitored
+from test_clock_loss import Monitored, RequestedNmi
 from test_reset_binding import Board, WINDOW
 from test_reset_clock import Transition
 from test_selection import ARM_SEQUENCE, COMMAND, CONFIG, INPUT, LATCH, MASK, Selection
@@ -44,6 +44,12 @@ class SelectionBoard(Board):
             t.require(probe.run() == ac.DONE and not probe.events, "passive control failed")
             t.require(tuple(probe.get(r) for r in CONFIG) == (INPUT, INPUT)
                       and tuple(probe.get(r) for r in LATCH) == (0, 0), "passive output")
+        elif isinstance(probe, RequestedNmi):
+            probe.run_to_request()
+            handler, _ = probe.enter_exception(2)
+            probe.cpu.emu_start(handler, 0, count=80)
+            t.require(probe.get(ac.MAIL) == 10 and not probe.acks, "wrong NMI source")
+            t.require(tuple(probe.get(r) for r in LATCH) == MASK, "NMI release")
         elif stop_count is None:
             t.require(probe.run() == ac.DONE and probe.arms == 1, "selection incomplete")
             t.require(tuple(probe.get(r) for r in CONFIG) == (INPUT, INPUT)
@@ -66,14 +72,18 @@ class RetainedBoard(RestartedBoard):
         self.capture = board.gate
         self.passive = isinstance(board.replay, Passive)
 
-    def read_capture(self):
+    def read_capture(self, *, interrupted_pin=None):
         session = t.Session(self.exchange)
         session._preflight(BASELINE, BANK, False, False)
         t.require(session.initial_status & t.STATE == 0, "new reset")
         self.running(session, 0)
         capture = self.capture
-        verify = ac.verify if self.passive else ac.verify_selection
-        data = verify(capture.image, capture.nonce, capture.digest, session._read_bytes)
+        args = (capture.image, capture.nonce, capture.digest, session._read_bytes)
+        if interrupted_pin is None:
+            verify = ac.verify if self.passive else ac.verify_selection
+            data = verify(*args)
+        else:
+            data = ac.verify_interruption(*args, pin=interrupted_pin)
         self.running(session, 0)
         session._finish()
         return data
@@ -98,11 +108,18 @@ class Transfer(unittest.TestCase):
                                  select_replay=True, clock_loss=True)
             cls.passive = ac.build(Path(folder), "-Os", reset_replay=True, retention=True)
 
-    def staged(self, history, nonce, *, passive=False):
+    def staged(self, history, nonce, *, passive=False, interrupted_pin=None):
         image = self.passive if passive else self.image
+        if interrupted_pin is not None:
+            self.assertFalse(passive)
+            with tempfile.TemporaryDirectory() as folder:
+                image = ac.build(Path(folder), "-Os", reset_replay=True, select_replay=True,
+                                 clock_loss=True, nmi_pin=interrupted_pin)
         with self.assertRaisesRegex(ValueError, "image identity"):
             sampler_adapter._plan(image, nonce)
         board = SelectionBoard(history)
+        if interrupted_pin is not None:
+            board.transition = RequestedNmi
         if passive:
             board.transition = Passive
         board.catch(history)
@@ -113,6 +130,18 @@ class Transfer(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "image identity"):
             sampler_adapter._plan(image, nonce)
         return board
+
+    def test_interrupted_retention(self, delay):
+        for pin in (14, 12):
+            with self.subTest(pin=pin):
+                board = self.staged(COLD, 9100 + pin, interrupted_pin=pin)
+                board.launch()
+                recovered = RetainedBoard(board, self.gpio)
+                recovered.verify()
+                report = recovered.read_capture(interrupted_pin=pin)
+                self.assertEqual(report, recovered.read_capture(interrupted_pin=pin))
+                self.assertEqual((recovered.banks, recovered.pulses, recovered.resumes), (5, 0, 0))
+                self.assertEqual(recovered.written, 0)
 
     def test_passive_retention(self, delay):
         for options in ({}, {"reset_replay": True, "select_replay": True},
@@ -220,7 +249,7 @@ class Transfer(unittest.TestCase):
 
     def test_stale_and_changed_reports(self, delay):
         class Unstable(RetainedBoard):
-            def read_capture(self):
+            def read_capture(self, *, interrupted_pin=None):
                 data = super().read_capture()
                 return data if self.banks == 4 else data[:-1]
 

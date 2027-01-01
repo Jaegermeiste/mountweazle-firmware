@@ -16,7 +16,7 @@ VECTORS = struct.Struct("<128I")
 
 
 def build(folder, optimization, *, reset_replay=False, select_replay=False,
-          clock_loss=False, retention=False):
+          clock_loss=False, retention=False, nmi_pin=None):
     """Build only from the adjacent source. Keep all outputs temporary."""
     if optimization not in ("-Os", "-O2"):
         raise ValueError("unreviewed build options")
@@ -34,6 +34,10 @@ def build(folder, optimization, *, reset_replay=False, select_replay=False,
         if not select_replay:
             raise ValueError("clock loss requires selection replay")
         extra.append("-DMW_CLOCK_LOSS_REPLAY")
+    if nmi_pin is not None:
+        if not clock_loss or type(nmi_pin) is not int or nmi_pin not in (14, 12):
+            raise ValueError("NMI requires monitored select pin 14 or 12")
+        extra.append(f"-DMW_NMI_PIN={nmi_pin}")
     subprocess.run(["arm-none-eabi-gcc", "-mcpu=cortex-m4", "-mthumb", optimization,
                     "-ffreestanding", "-nostdlib", "-Wall", "-Wextra", "-Wconversion",
                     "-Werror", "-fstack-usage", "-T", HERE / "capture.ld",
@@ -127,6 +131,10 @@ def selection_trace(records):
     """Decode the active-only format after integrity checks. Return plain Rust snapshots."""
     if len(records) != SAMPLES * RECORD.size:
         raise ValueError("selection length")
+    return _selection_prefix(records)
+
+
+def _selection_prefix(records):
     plain = bytearray()
     for index, (stamp, port_a, port_b) in enumerate(RECORD.iter_unpack(records)):
         sample, command = stamp & 0xFFFF, stamp >> 16
@@ -157,3 +165,32 @@ def verify(image, nonce, expected_digest, read):
         if port_a != A_IDLE or port_b & ~B_INPUTS != B_IDLE:
             raise ValueError("non-idle or unexpected signals")
     return records
+
+
+def verify_interruption(image, nonce, expected_digest, read, *, pin):
+    """Accept evidence of a specific interrupted run, never a complete trace."""
+    if type(pin) is not int or pin not in (14, 12):
+        raise ValueError("interrupt pin")
+    regions = prepare(image, nonce, expected_digest)
+    del regions[MAIL]
+    check_upload(regions, read)
+    report = bytes(read(MAIL, SIZE))
+    if len(report) != SIZE or report != read(MAIL, SIZE):
+        raise ValueError("unstable interruption report")
+    state, tag, count, checksum, width, guard = HEADER.unpack_from(report)
+    expected = 40 if pin == 14 else 136
+    if (state, tag, count, guard) != (10, nonce, expected, CANARY) or not 0 < width <= 2 * US:
+        raise ValueError("wrong interruption")
+    end = HEADER.size + count * RECORD.size
+    records = report[HEADER.size:end]
+    digest = 2166136261
+    for word in (tag, *struct.unpack(f"<{2 * count}I", records), width):
+        digest = (digest ^ word) * 16777619 & 0xFFFFFFFF
+    if digest != checksum or any(report[end:-20]):
+        raise ValueError("interruption integrity")
+    # Post-release GPIO samples are raw. Ignore unrelated pins only.
+    a, b, flags, exception, tail = struct.unpack("<5I", report[-20:])
+    if (a & 0x1E, b & 0x6D8, flags & 0x80, exception, tail) != (0x1E, 0x6D8, 0, 2, CANARY):
+        raise ValueError("NMI release evidence")
+    _selection_prefix(records)
+    return report

@@ -2378,6 +2378,46 @@ connector. This qualifies the sampled controller sequence only. It
 does not establish drive-letter mapping, behavior under load or the
 absence of shorter pulses between samples.
 
+#### Interrupting a selected line in ARM emulation
+
+Entry 4dcc8a6, #32 and #92, T-HW-02, T-REL-01 and T-DRV-06. The
+previous V4.1 trial released both lines before watchdog expiry. The new
+private controls request a software NMI while exactly one line is active.
+The existing physical adapter rejects both images. No production build,
+loader digest or board state changed.
+
+| J1 pin | Request after record | -Os bytes | -O2 bytes |
+| --- | ---: | ---: | ---: |
+| 14 (PA4) | 40 | 2,768 | 2,904 |
+| 12 (PB9) | 136 | 2,848 | 3,008 |
+
+Each build fixes one pin at compile time. After eight selected samples,
+the fixture seals the prefix and writes only NMIPENDSET to ICSR (Arm
+DUI 0553B, §4.3, SCB interrupt control and state register). The emulator
+observes that store before modeling exception entry. A missing interrupt
+cannot advance the sequence. The independent watchdog remains armed.
+The handler releases both lines and invalidates the report before
+recording the two GPIO inputs, clock flags and exception number in the
+last two unused records. A truncated report cannot pass normal capture
+verification. The separate interruption check requires the expected
+nonce, guards, exact sequence, checksum, unused space, exception 2,
+inactive levels and a clear clock failure flag.
+
+Run from the repository root with the ARM replay environment.
+
+```sh
+PYTHONPATH=docs/mountweazle/engineering python3 -B -W error -m unittest discover -s mountweazle/probes/drive-sampling -v
+```
+
+All 88 tests passed. Both optimizations covered both reset histories.
+Negative cases included a lost release store, different exception, clock
+failure, stale pin choice, corrupted record and extra data. Each cold
+-Os transfer preserved the staged bytes through simulated watchdog
+reset. Five whole-bank checks and four retained reads passed per pin.
+The normal 2,868-byte control retained its original digest. Emulation
+cannot establish physical interrupt delivery, actual oscillator failover,
+connector transients or behavior with a mechanism attached.
+
 ### Drive command matrix
 
 T-DRV-01/02/03/04 and T-HLT-01. The scheduler used to ignore INDEX on an

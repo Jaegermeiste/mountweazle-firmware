@@ -81,6 +81,15 @@ Repeat the beginner walkthrough against supported firmware before closure.
 
 ## Next bench session
 
+The [empty-controller selection trial](M2_SIMULATION.md#guarded-controller-only-selection-candidate-for-32)
+passed after the passive watchdog trial. Both stages are complete for
+the tested cold start. The [interrupted selection controls](M2_SIMULATION.md#interrupting-a-selected-line-in-arm-emulation)
+have passed in emulation only. Before any live run, independently review
+the build, retained evidence and recovery path. Each control ends in
+watchdog reset. The current checks reject a previous watchdog cause,
+so plan a cold restart before each control. Do not clear reset flags
+or resume an interrupted selection to combine runs.
+
 [Offline transfer and POST evidence](M2_SIMULATION.md#pre-bench-transfer-and-empty-drive-post)
 supplements the acceptance map. No live action is authorized by this plan.
 
@@ -89,7 +98,7 @@ supplements the acceptance map. No live action is authorized by this plan.
 | #31 inventory | Photograph controller revision, U3/U4 markings, both sides of the twist, marked pin 1, FD-505 label, select and motor straps, and power arrangement. | Inspect loose parts without changing straps. No cable or power change until explicitly coordinated. |
 | #32 visual check | Confirm WRITE ENABLE is open and leave it open throughout read-only qualification. | No continuity check or external capture required. |
 | #30/#32 baseline | Record two independent stock matches to 919, reset history, identity and debug release. | No drive or ribbon attached. No active image. |
-| #32/#92 later passive rehearsal | Review the 2,000-byte passive watchdog control, retained capture and stock recovery for physical use before considering any active loader. | Current sampler is passive. The monitored select fixture is excluded. A missing report cannot count as a pass. |
+| #32/#92 interrupted selection | After separate approval, verify selected samples, exception source, both releases, retained evidence and stock recovery on the empty controller. | One terminal interruption per run. No attached drive, motor, STEP, media or real clock disturbance. |
 | #30–33 later mechanism session | Capture role, unit, model, policy, media state, timestamped starts, TRACK 0, step count, return, INDEX period, status and peer availability. | Obtain approval for attachment and motion. Use physically write-protected expendable media and verify protection on each mechanism. |
 
 For the [reported FD-505 102-U](../HARDWARE.md), first confirm whether

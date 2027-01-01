@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Private controller-only Thumb fixture. Enter halted with interrupts masked,
 // VTOR bound to this image, stack and mailbox initialized by the verifier.
+#include <stddef.h>
 #include <stdint.h>
 
 #define REG(address) (*(volatile uint32_t *)(address))
@@ -85,6 +86,13 @@ static int clock_ok(void)
 #ifdef MW_SELECT_REPLAY
 #include "selection.h"
 #endif
+#ifdef MW_NMI_PIN
+#if !defined(MW_CLOCK_LOSS_REPLAY) || !defined(MW_SELECT_REPLAY)
+#error "NMI control requires monitored selection"
+#endif
+_Static_assert(MW_NMI_PIN == 14 || MW_NMI_PIN == 12,               "unsupported select pin");
+_Static_assert(offsetof(struct report, records) + 254 * 8 == 2056, "NMI evidence offset");
+#endif
 
 // Unsigned differences cover one CYCCNT rollover. Every wait has an
 // independent iteration bound. Never catch up by emitting a burst.
@@ -148,6 +156,19 @@ static enum result acquire(void)
         MAIL->records[index][0] = stamp;
         MAIL->records[index][1] = levels;
         MAIL->count             = index + 1;
+#ifdef MW_NMI_PIN
+        // Eight validated samples under selection. Even a missing NMI
+        // cannot advance to the next command. Let the watchdog expire.
+        if (index + 1 == (MW_NMI_PIN == 14 ? assert_a : assert_b) + 8) {
+            MAIL->worst_cycles = worst;
+            MAIL->checksum     = (hash ^ worst) * 16777619u;
+            __asm__ volatile("dsb" ::: "memory");
+            REG(0xe000ed04) = 1u << 31; // ICSR.NMIPENDSET
+            __asm__ volatile("dsb; isb" ::: "memory");
+            for (;;)
+                __asm__ volatile("nop");
+        }
+#endif
     }
 
     MAIL->worst_cycles = worst;
