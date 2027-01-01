@@ -289,9 +289,12 @@ class Board(Bus):
         self.turn()
         self.status_in()
 
-    def turn(self, expected=None):
+    def advance(self):
         self.now += 5
         self.store(self.control, self.now)
+
+    def turn(self, expected=None):
+        self.advance()
         cpu = self.cpu
         loop = self.symbols["board_loop"]
         assert cpu.reg_read(arm.UC_ARM_REG_PC) == loop
@@ -342,8 +345,10 @@ class Board(Bus):
         self.turn()
         return reply
 
+    device = bytes.fromhex("12010002 ef020140 00000000 01000000 0001")
+
     def enumerate(self):
-        device = bytes.fromhex("12010002 ef020140 00000000 01000000 0001")
+        device = self.device
         assert self.control_read(0x80, 6, 0x100, 0, 8) == device[:8]
         self.out(0, struct.pack("<BBHHH", 0, 5, 9, 0, 0))
         self.turn()

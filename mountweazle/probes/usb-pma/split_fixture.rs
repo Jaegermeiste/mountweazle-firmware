@@ -203,6 +203,8 @@ pub struct Fixture {
 }
 
 struct Runtime {
+    #[cfg(mw_private_sram)]
+    serial: Option<[u8; 50]>,
     #[cfg(split_scheduled)]
     backend: &'static mut dyn binding::Backend,
     #[cfg(split_diag)]
@@ -342,6 +344,8 @@ fn start_ports(
         monitor: memory::Monitor::default(),
         frame  : Interrupts::default(),
         runtime: Runtime {
+            #[cfg(mw_private_sram)]
+            serial: None,
             #[cfg(split_scheduled)]
             backend,
             link   : registers::ep0::Link::Configured,

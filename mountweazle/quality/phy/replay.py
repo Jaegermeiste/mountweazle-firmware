@@ -22,7 +22,7 @@ SIZE = 32 * 1024
 WORKSPACES = 0x20010000
 
 
-def build(directory, usb=False):
+def build(directory, usb=False, private=False):
     # Embedded panic paths must not change measured size between checkouts.
     remap = f"--remap-path-prefix={CRATE.parents[2]}=/mw"
     env = dict(os.environ, CARGO_TARGET_DIR=str(directory),
@@ -73,28 +73,39 @@ def build(directory, usb=False):
         engine, scheduled, sector, workspace = struct.unpack_from("<4I", image, table - START)
         print(f"Thumb state: engine {engine}, scheduled {scheduled}, sector {sector}, workspace {workspace} bytes")
         # The vector and reset entry exist only in the emulator link.
-        objects = []
-        for path in (PROBES / "drive-sampling" / "reset_clock.c", HERE / "board.c", HERE / "board.S"):
-            target = directory / (path.name + ".o")
-            subprocess.run(["arm-none-eabi-gcc", "-mcpu=cortex-m4", "-mthumb", "-Os",
-                            "-ffreestanding", "-ffunction-sections", "-DMW_RESET_REPLAY",
-                            "-Wall", "-Wextra", "-Werror", "-c", str(path), "-o", str(target)], check=True)
-            objects.extend(["-C", f"link-arg={target}"])
         from irq_replay import load_elf, verify
         from board_replay import run as run_board
         sys.path.insert(0, str(PROBES / "usb-pma"))
+        sys.path.insert(0, str(PROBES / "drive-sampling"))
         sys.path.insert(0, str(HERE.parents[2] / "docs/mountweazle/engineering"))
         import sram_replay
 
         def link(name, *flags):
+            defines = ["-DMW_TIMED_SRAM"] if flags else []
+            libs = extra
+            if private and flags:
+                defines.append("-DMW_PRIVATE_SRAM=0x12090001u")
+                gated = directory / "libprivate_usb.rlib"
+                subprocess.run([*common, "--crate-type=rlib", "--cfg", "split_probe", "--cfg", "split_scheduled",
+                                "--cfg", "mw_private_sram", str(source / "scheduled_usb.rs"), "-o", str(gated)],
+                               check=True, cwd=CRATE)
+                libs = ["-C", f"link-arg={obj}", "--extern", f"scheduled_usb={gated}"]
+            objects = []
+            for path in (PROBES / "drive-sampling" / "reset_clock.c", HERE / "board.c", HERE / "board.S"):
+                target = directory / (path.name + ".o")
+                subprocess.run(["arm-none-eabi-gcc", "-mcpu=cortex-m4", "-mthumb", "-Os",
+                                "-ffreestanding", "-ffunction-sections", "-DMW_RESET_REPLAY", *defines,
+                                "-Wall", "-Wextra", "-Werror", "-c", str(path), "-o", str(target)], check=True)
+                objects.extend(["-C", f"link-arg={target}"])
+
             elf = directory / name
             subprocess.run([*common, *flags,
-                            "-C", f"link-arg=-T{HERE / 'irq.ld'}", *extra, *objects,
+                            "-C", f"link-arg=-T{HERE / 'irq.ld'}", *libs, *objects,
                             str(HERE / "irq.rs"), "-o", str(elf)], check=True, cwd=CRATE)
             return elf
 
         run_board(*verify(link("irq.elf")))
-        sram_replay.run(*load_elf(link("sram.elf", "-C", "link-arg=--defsym=mw_ram=1")))
+        sram_replay.run(*load_elf(link("sram.elf", "-C", "link-arg=--defsym=mw_ram=1")), private=private)
     return image, entry
 
 
@@ -139,6 +150,10 @@ def replay(image, entry, usb=False):
 
 
 if __name__ == "__main__":
-    with tempfile.TemporaryDirectory() as path:
+    identity = os.environ.get("MW_PRIVATE_SRAM")
+    if identity not in (None, "1209:0001"):
+        raise SystemExit("unrecognized private replay identity")
+    # Private builds are ephemeral and outside the source and release trees.
+    with tempfile.TemporaryDirectory(dir="/tmp" if identity else None) as path:
         replay(*build(Path(path)))
-        replay(*build(Path(path) / "scheduled", usb=True), usb=True)
+        replay(*build(Path(path) / "scheduled", usb=True, private=bool(identity)), usb=True)

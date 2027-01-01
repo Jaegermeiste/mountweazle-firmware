@@ -13,14 +13,15 @@ _thread_stacktop = _thread_stackbottom + 4096;
 _irq_guard = _thread_stacktop;
 _irq_stackbottom = _irq_guard + 64;
 _irq_stacktop = _irq_stackbottom + 1024;
+_timer = _control + 32;
 _scheduled_arena_peak = _control + 16;
 _scheduled_irq_token = _control + 20;
 EXTERN(mw_split_tick mw_split_irq mw_split_poll mw_split_idle mw_split_bus_reset)
 
-ASSERT(_control + 32 <= _thread_guard, "mailbox overlaps guard")
+ASSERT(_timer + 12 <= _thread_guard, "mailbox overlaps guard")
 ASSERT(_boot_top <= _thread_guard, "boot stack overlaps thread guard")
 ASSERT(_ram || (_boot_top <= _control && _irq_stacktop <= _fixture), "application overlap")
-ASSERT(!_ram || (_control + 32 <= _fixture && _fixture + 32K + 64 <= _boot_bottom), "SRAM overlap")
+ASSERT(!_ram || (_timer + 12 <= _fixture && _fixture + 32K + 64 <= _boot_bottom), "SRAM overlap")
 ASSERT(_irq_stacktop <= 0x20038000 && _fixture + 32K <= 0x20038000, "SRAM overflow")
 
 /* The direct-call sentinel occupies the final application word.

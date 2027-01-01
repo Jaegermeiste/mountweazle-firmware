@@ -2298,3 +2298,12 @@ profiles passed the application and SRAM replays. Placement checks rejected
 28 invalid cases and 17 forbidden writes. No hardware was accessed. A board
 clock, private USB identity and independent recovery rehearsal remain open
 before a controller-only bench run.
+
+## M2 timed SRAM controller
+
+The [timed controller rehearsal](engineering/M2_SIMULATION.md#timed-sram-controller-rehearsal)
+now covers the SysTick scheduler, an opt-in private USB identity and six
+independent recovery scenarios against simulated bank 919. The private
+GCC link leaves 14,756 bytes in the upload window. Stock firmware and
+release identity are unchanged. Live loader review, approval and hardware
+qualification remain open for #30–32.

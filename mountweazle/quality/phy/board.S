@@ -53,6 +53,14 @@ board_reset:
     cpsie i
     isb
 board_loop:
+#ifdef MW_TIMED_SRAM
+    bl board_time
+    cbnz r0, poll
+    cpsid i
+    bl board_time_stop
+    b board_stop
+poll:
+#endif
     mov r0, r4
     mov r1, r5
     mov r2, r6

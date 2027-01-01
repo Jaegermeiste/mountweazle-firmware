@@ -1,12 +1,15 @@
 # SPDX-License-Identifier: MIT
 """Offline M2 relocation exercise. No SWD adapter or hardware authorization."""
 import struct
+from hashlib import sha256
 
 import unicorn as uc
 from unicorn import arm_const as arm
 
 import board_replay
-from maintenance_transfer import READ_WORDS, WRITE_WORDS, windows
+import time_replay
+from test_maintenance_transfer import UID as TEST_UID
+from maintenance_transfer import UID, READ_WORDS, WRITE_WORDS, windows
 import sram_window as window
 from irq_replay import GUARD, stack
 
@@ -47,7 +50,7 @@ def verify_copy(image, control, before, after):
         raise ValueError("SRAM readback mismatch")
 
 
-class Ram(board_replay.Board):
+class Ram(time_replay.Counter, board_replay.Board):
     base = window.BASE
     control = window.MAILBOX
     token = control + 20
@@ -61,7 +64,7 @@ class Ram(board_replay.Board):
 
     @classmethod
     def layout(cls):
-        return {"_vectors": cls.base, "_entry_stack": cls.initial, "_control": cls.control,
+        return {"_timer": cls.control + 32, "_vectors": cls.base, "_entry_stack": cls.initial, "_control": cls.control,
                 "_fixture": cls.state, "_boot_bottom": cls.boot_base, "_boot_top": cls.boot_top,
                 "_scheduled_arena_peak": cls.control + 16, "_scheduled_irq_token": cls.token,
                 "_thread_guard": cls.guard, "_thread_stacktop": cls.thread, "_irq_guard": cls.thread,
@@ -79,9 +82,7 @@ class Ram(board_replay.Board):
         cpu = self.cpu
         control = struct.pack("<8I", 0, 0, 0, 0, 0xffffffff, 0xffffffff, int(ufi), 0x4d325553)
         before = cpu.mem_read(self.base, END - self.base)
-        for base, data in ((self.base, self.image), (self.control, control), (self.boot_base - len(GUARD), GUARD)):
-            for addr, pos, count in packets(base, len(data), WRITE_WORDS):
-                cpu.mem_write(addr, data[pos:pos + count])
+        self.place(control)
         after = b"".join(cpu.mem_read(addr, count)
                          for addr, _, count in packets(self.base, END - self.base, READ_WORDS))
         verify_copy(self.image, control, before, after)
@@ -91,15 +92,20 @@ class Ram(board_replay.Board):
         window.launch_pc(self.load(self.base + 4), self.symbols["board_reset"])
         # Watch forbidden spans only. In particular, a no-op hook on valid
         # fixture writes changed Thumb IT execution during Unicorn startup.
-        self.block(self.control, self.control + 4)
         self.block(self.control + 12, self.control + 16)
-        self.block(self.control + 24, self.state)
+        self.block(self.control + 24, self.control + 32)
+        self.block(self.control + 44, self.state)
         self.block(self.state + self.symbols["fixture_bytes"], self.boot_base)
         self.block(self.boot_top, self.guard)
         self.block(self.irq, END)
 
     def outside_text(self, cpu, addr, size, data):
         raise AssertionError(f"execution outside linked instructions at {addr:#x}")
+
+    def place(self, control):
+        for base, data in ((self.base, self.image), (self.control, control), (self.boot_base - len(GUARD), GUARD)):
+            for addr, pos, count in packets(base, len(data), WRITE_WORDS):
+                self.cpu.mem_write(addr, data[pos:pos + count])
 
     def block(self, begin, end):
         assert self.control <= begin < end <= END
@@ -131,6 +137,37 @@ class Ram(board_replay.Board):
             self.check_storage()
             for addr in (self.guard, self.thread):
                 assert self.cpu.mem_read(addr, len(GUARD)) == GUARD
+
+
+class PrivateRam(Ram):
+    """Opt-in private descriptor contract with synthetic factory words."""
+    device = bytes.fromhex("12010002 ef020140 09120100 01000001 0201")
+
+    def map_memory(self, image):
+        super().map_memory(image)
+        self.cpu.mem_map(UID & ~4095, 4096, uc.UC_PROT_READ)
+        uid = TEST_UID
+        if self.challenge("blank UID"):
+            uid = bytes(12)
+        if self.challenge("erased UID"):
+            uid = bytes([255]) * 12
+        self.cpu.mem_write(UID, uid)
+        self.uid_reads = []
+        self.cpu.hook_add(uc.UC_HOOK_MEM_READ, self.uid_read, begin=UID & ~4095, end=0x1fffffff)
+
+    def uid_read(self, cpu, kind, addr, size, value, data):
+        assert self.phase == "boot" and size == 4 and UID <= addr < UID + 12
+        self.uid_reads.append(addr)
+
+    def enumerate(self):
+        super().enumerate()
+        assert sorted(self.uid_reads) == [UID, UID + 4, UID + 8]
+        assert self.control_read(0x80, 6, 0x300, 0, 255) == bytes.fromhex("04030904")
+        serial = sha256(b"MountWeazle/native-usb-serial/v1\0" + TEST_UID).hexdigest()[:24].upper()
+        for index, text in ((1, "MountWeazle PRIVATE SRAM TEST"), (2, serial)):
+            expected = bytes([2 + 2 * len(text), 3]) + text.encode("utf-16le")
+            for size in (2, 7, 255):
+                assert self.control_read(0x80, 6, 0x300 + index, 0x409, size) == expected[:size]
 
 
 def reject_corruption(image, symbols):
@@ -175,17 +212,17 @@ def reject_corruption(image, symbols):
     return checks
 
 
-def reject_writes(image, symbols, listing):
+def reject_writes(model, image, symbols, listing):
     # Only this sacrificial CPU gets a separate Thumb STR r0,[r1] test
     # instruction. Host mem_write bypasses guest permission checks.
-    board = Ram(image, symbols, listing, False)
+    board = model(image, symbols, listing, False)
     cpu = board.cpu
     board.until = None
     board.count = 0
     test = 0x10000000
     cpu.mem_map(test, 4096, uc.UC_PROT_READ | uc.UC_PROT_EXEC)
     cpu.mem_write(test, b"\x08\x60")
-    forbidden = (board.control, board.control + 8, board.control + 12, board.control + 24,
+    forbidden = (board.control + 44, board.control + 8, board.control + 12, board.control + 24,
                  board.initial - 4, board.state + symbols["fixture_bytes"],
                  board.boot_base - 4, board.boot_base, board.boot_top,
                  board.guard, board.thread, board.irq, END - 4)
@@ -210,11 +247,31 @@ def reject_writes(image, symbols, listing):
     return len(forbidden) + len(protected)
 
 
-def run(image, symbols, listing):
+def run(image, symbols, listing, *, private=False):
     validate(image, symbols)
     print(f"SRAM: {len(image)} image bytes, {window.WINDOW - len(image)} free, "
           f'{symbols["fixture_bytes"]} state bytes', flush=True)
+    model = PrivateRam if private else Ram
+    assert ("mw_private_bind" in symbols) == private
+    if private:
+        print("Private emulator SHA-256", sha256(image).hexdigest(), flush=True)
+        for fault in ("blank UID", "erased UID"):
+            model(image, symbols, listing, False, fault)
+        # An unsupported language, an unknown string or zero length
+        # must stall EP0. The next bus reset starts a clean enumeration.
+        board = model(image, symbols, listing, False)
+        board.cpu.hook_add(uc.UC_HOOK_INTR, board.exception_return)
+        for index, language, length in ((1, 0, 64), (3, 0x409, 64), (2, 0x409, 0)):
+            board.reset_bus()
+            board.out(0, struct.pack("<BBHHH", 0x80, 6, 0x300 + index, language, length))
+            board.turn()
+            assert board.reg[0] & 0x3030 == 0x1010
+        board.reset_bus()
+        print("Private strings: descriptor, truncation, frozen serial, invalid UID and request stalls passed")
+    time_replay.qualify(model, image, symbols, listing)
     invalid = reject_corruption(image, symbols)
-    writes = reject_writes(image, symbols, listing)
+    writes = reject_writes(model, image, symbols, listing)
     print(f"SRAM: {invalid} invalid inputs and {writes} forbidden stores rejected", flush=True)
-    board_replay.run(image, symbols, listing, Ram)
+    board_replay.run(image, symbols, listing, model)
+    import controller_recovery
+    controller_recovery.run(model, image, symbols, listing)

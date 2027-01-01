@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Private AT32F403A emulator link. The monitor supplies clock, profile,
+// Private AT32F403A emulator link. The monitor supplies the profile,
 // empty synthetic disks and jobs. No flash or drive output operations.
 #include <stdint.h>
 
@@ -37,6 +37,13 @@ enum {
 
 extern int start_sampler_clock(uint32_t history);
 extern uint32_t matrix_entry(uint32_t ufi);
+#ifdef MW_PRIVATE_SRAM
+#if !defined(MW_TIMED_SRAM) || MW_PRIVATE_SRAM != 0x12090001u
+#error "private identity requires the timed SRAM replay and exact test pair"
+#endif
+#define FACTORY_UID ((volatile const uint32_t *)0x1ffff7e8u)
+extern uint32_t mw_private_bind(uint32_t fixture, uint32_t uid0, uint32_t uid1, uint32_t uid2);
+#endif
 extern uint32_t mw_split_attach(uint32_t fixture);
 extern uint32_t mw_split_bus_reset(uint32_t fixture, uint32_t log,
                                    volatile uint32_t *words, volatile uint32_t *usb);
@@ -47,6 +54,10 @@ static void barrier(void)
 {
     __asm__ volatile("dsb; isb" ::: "memory");
 }
+
+#ifdef MW_TIMED_SRAM
+#include "board_time.h"
+#endif
 
 // Follow the pinned 216 MHz stock HICK USB and SOF calibration setup.
 // A valid PLL alone does not establish a 48 MHz USB clock.
@@ -113,7 +124,13 @@ uint32_t board_start(void)
     _scheduled_irq_token  = 0;
     _scheduled_arena_peak = 0;
     uint32_t fixture = matrix_entry(profile);
-    if (!fixture || !mw_split_attach(fixture))
+    if (!fixture)
+        return 0;
+#ifdef MW_PRIVATE_SRAM
+    if (!mw_private_bind(fixture, FACTORY_UID[0], FACTORY_UID[1], FACTORY_UID[2]))
+        return 0;
+#endif
+    if (!mw_split_attach(fixture))
         return 0;
 
     CRM(0x30) =  1u << 25;
@@ -134,6 +151,10 @@ uint32_t board_start(void)
         return 0;
     CNTR = 0;
     settle();
+#ifdef MW_TIMED_SRAM
+    if (!timer_start())
+        return 0;
+#endif
     return banks() ? fixture : 0;
 }
 

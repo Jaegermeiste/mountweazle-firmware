@@ -2815,7 +2815,8 @@ to PSP for the foreground and MSP for exceptions is unchanged.
 | `20000000` | `2000E000` | Outside the replay, including the stock boot flag |
 | `2000E000` | `20026000` | Existing 96 KiB image window, including 128 vectors |
 | `20026000` | `20026020` | Eight control words, including synthetic time and the IRQ token |
-| `20026020` | `20028000` | Reserved, no entry stack use |
+| `20026020` | `2002602C` | Reserved at `aa1b114`, timer state in the timed follow-up |
+| `2002602C` | `20028000` | Reserved, no entry stack use |
 | `20028000` | `20030000` | Fixture reservation, 17,048 bytes used by both drives, workspace, log and controller |
 | `20030000` | `20030040` | Startup guard |
 | `20030040` | `20034040` | 16 KiB startup stack, retired before normal polling |
@@ -2866,15 +2867,115 @@ terminal overrun stop. All 18 startup fault cases still block enumeration.
 ### Controller-only handoff
 
 This is an offline placement proof. The M1 payload identities remain
-unchanged. The time word still comes from the emulator, the drive jobs
-end at a mailbox and the descriptor has zero VID/PID. Before requesting
-a live session, supply a bounded board time source, a reviewed private
-USB identity and a separate pinned transfer and recovery path. Rehearse
-a failed transfer, pre-USB halt, lost connection and independent return
-to stock against bank 919. A fresh halt requires an exact proposal and
+unchanged. At `aa1b114` the emulator supplied time and the descriptor had zero
+VID/PID. The [timed follow-up](#timed-sram-controller-rehearsal) below
+adds the private alternative and recovery rehearsal. A live session
+still requires a separately reviewed image pin and transfer path. A fresh halt requires an exact proposal and
 operator approval. A failed comparison stops the session.
 
 Keep the ribbon and mechanisms disconnected. Start with GW USB out,
 verify stock and the idle controller first, and require a separate
 prompt before any USB connection. No physical media, write enable,
 flash programming or UAC is needed for this proposed synthetic trial.
+
+## Timed SRAM controller rehearsal
+
+2027-01-01 UTC · Base `aa1b114`. M2 #30 T-DRV-02 through T-DRV-06,
+#31 T-DRV-01 and T-CFG-04, #32 T-HW-02 and T-REL-01. The scope is the
+V4.1 controller, two simulated drives and a diagnostic volume. No GPIO
+drive job leaves the mailbox. The application-address link remains the
+independent virtual-time control.
+
+### Scheduler time and failure handling
+
+The [SRAM clock](../../../mountweazle/quality/phy/board_time.h) polls the
+24-bit SysTick downcounter at 27 MHz after the 216 MHz transition.
+It takes no timer interrupt. The three words following the control area
+hold the previous count, fractional ticks and consecutive stationary reads.
+They are initialized on entry and retained across USB bus resets. A reset
+cannot shorten a simulated motor delay by clearing accumulated time.
+
+The startup check requires a decreasing nonzero value within 256 reads.
+Each foreground turn checks the source, reload and elapsed ticks. The
+replay allows 50 ms inclusive between polls. The next tick beyond that,
+1,024 stationary polls, bad control or reload, and millisecond overflow
+stop the instance with USB disabled and the job output withdrawn. Time
+never wraps back to zero during a run. The 32-bit millisecond limit is
+about 49.7 days. The counter wraps in about 621 ms. COUNTFLAG cannot
+distinguish multiple full laps, so this check cannot replace an independent
+watchdog or prove physical timing.
+
+The [counter model](../../../mountweazle/quality/phy/time_replay.py)
+supplies register values, including a rollover between VAL and CTRL
+reads. It independently sums ticks and compares the published time.
+Other cases include fractional carry, exact zero and reload, frozen
+startup, missing timer enable, a full lap and a clock fault during a
+pending write. Reviewed against the M1 HCLK/8 setup and rechecked the
+pinned digests for AT32F403A/407 RM Rev 2.06 (system timer), Arm Cortex-M4
+generic user guide §4.4 and USB 2.0 chapter 9, especially §9.6.7.
+
+### Private enumeration
+
+Run from the checkout with the ARM replay Python environment. The first
+command is the ordinary CI path. The second is for isolated local use only.
+
+```sh
+python -B mountweazle/quality/phy/replay.py
+MW_PRIVATE_SRAM=1209:0001 python -B mountweazle/quality/phy/replay.py
+```
+
+Follow the [private test exception](USB_IDENTIFIER_REQUEST.md#private-test-exception-2026-12-21).
+Do not export the variable. The opt-in invocation rebuilds the scheduled
+adapter and board objects for the temporary SRAM link only. The default
+and application controls keep zero IDs. The root Makefile rejects the
+variable. Wrong values are rejected by the script and by the individual
+C and Rust compilation gates. The shared test pair confers no production
+authorization. #66 remains separate.
+
+The private device advertises the product `MountWeazle PRIVATE SRAM TEST`
+and the 24-character controller serial. The existing domain-separated
+serial function receives three synthetic factory words at startup.
+Blank or erased words block attachment. The model independently computes
+the expected serial, checks language, product and serial replies including
+partial requests, and traps any UID read after initialization. Unknown
+strings, unsupported language and zero-length reads stall. Reset and
+re-enumeration must preserve the serial. No Windows binding is inferred.
+
+### Transfer and independent recovery
+
+The [packet rehearsal](../../../mountweazle/quality/phy/controller_recovery.py)
+uses the existing in-memory Treedix model and a synthetic reconstruction
+of the 919 page history. It never discovers devices. Each proposed transfer
+binds the cold history, synthetic UID, bank, load address, control words and
+image. The model enforces a single attempt, a low-first reset catch, exact
+halted comparison, full 224 KiB SRAM comparison including adjacent bytes,
+and readback of VTOR, PRIMASK, MSP, Thumb state and PC. The observed bytes
+and entry state feed the Cortex-M4 replay.
+
+Separate recovery sessions cover interrupted and short packets, corruption
+outside the window, wrong PC, a frozen timer before USB startup and a lost
+session during a simulated write. Recovery uses a fresh host session
+against the surviving target model. Each case requires three matching
+bank reads before one recovery pulse and two around stock resume, with
+unchanged upload count. Wrong proposal, reuse, unexpected reset history
+and corruption of any one of those five reads must stop at that check.
+No interrupted job resumes. Hardware reset effects and stock execution
+are modeled. The local test digest is not an operator approval.
+
+| Local SRAM link | Image bytes | Window free | Fixture bytes | Startup stack | Longest turn, instructions |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| GCC, timed zero IDs | 82,212 | 16,092 | 17,048 | 10,460 | 12,149 |
+| GCC, timed private | 83,548 | 14,756 | 17,096 | 10,460 | 12,149 |
+| Clang, timed private | 84,140 | 14,164 | 17,096 | 10,452 | 12,121 |
+
+The 12 timer bytes are separate from the fixture. Both profiles retained
+the 2,520-byte thread and 8-byte handler peaks. The assembly vector and
+handler still took 24 instructions. The ordinary and private runs each
+reject 29 invalid placement inputs and 17 forbidden stores in addition
+to the 18 startup controls.
+
+Before any physical trial, independently pin the exact bench build,
+review the real loader and fresh-session recovery boundary, and verify
+the current board, reset history, two 919 reads and host identity conflicts.
+The model assumes a cold start. A previous watchdog flag requires a
+coordinated restart. No physical action follows from this rehearsal.

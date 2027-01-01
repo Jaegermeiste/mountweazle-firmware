@@ -106,6 +106,25 @@ fn request(
     }
 
     match setup {
+        #[cfg(mw_private_sram)]
+        [0x80, 6, index, 3, low, high, _, _] => {
+            let bytes: &[u8] = match (index, low, high) {
+                (0, 0, 0) => &[4, 3, 9, 4],
+                (1, 9, 4) => &private::PRODUCT,
+                (2, 9, 4) => state.serial.as_ref()?,
+                _         => return Some(Phase::Idle),
+            };
+
+            if length == 0 {
+                return Some(Phase::Idle);
+            }
+
+            state.control.cancel();
+            state.owner.supersede_setup();
+            transmit(words, &bytes[..length.min(bytes.len())]);
+            return Some(Phase::DataIn);
+        }
+
         [0x80, 6, 0, kind @ (1 | 2), 0, 0, _, _] if length != 0 => {
             state.control.cancel();
             state.owner.supersede_setup();
@@ -310,20 +329,74 @@ pub(in super::super) enum Link {
     Configured,
 }
 
-const ENABLE      : u32      = 0x80;
-const DADDR       : usize    = 0x4c / size_of::<u32>();
-const PACKET      : usize    = 64;
-// Synthetic harness only. No allocated identity or strings in this link.
-const DEVICE      : [u8; 18] = [18, 1, 0, 2, 0xef, 2, 1, 64, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+const ENABLE: u32   = 0x80;
+const DADDR : usize = 0x4c / size_of::<u32>();
+const PACKET: usize = 64;
+// Unidentified by default. Only the explicitly gated replay has strings.
+#[cfg(not(mw_private_sram))]
+const DEVICE: [u8; 18] = [18, 1, 0, 2, 0xef, 2, 1, 64, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+#[cfg(mw_private_sram)]
+const DEVICE      : [u8; 18] = [18, 1, 0, 2, 0xef, 2, 1, 64, 9, 18, 1, 0, 1, 0, 0, 1, 2, 1];
+
 const NOTIFY      : u16      = 0x601;
 const NOTIFY_WORD : usize    = 192 / 2;
 const NOTIFY_COUNT: usize    = 5;
+
+// Private SRAM test only. Freeze the derived descriptor before attachment.
+// Neither bus resets nor control requests may read the factory words.
+#[cfg(mw_private_sram)]
+mod private {
+    use super::Fixture;
+
+    #[cfg(not(split_scheduled))]
+    compile_error!("private identity requires the scheduled replay");
+
+    const _: () = assert!(matches!(env!("MW_PRIVATE_SRAM").as_bytes(), b"1209:0001"));
+
+    const fn string<const DESCRIPTOR_BYTES: usize>(ascii: &[u8]) -> [u8; DESCRIPTOR_BYTES] {
+        assert!(DESCRIPTOR_BYTES == 2 + ascii.len() * 2 && DESCRIPTOR_BYTES <= super::PACKET);
+
+        let mut descriptor = [0; DESCRIPTOR_BYTES];
+        descriptor[0] = DESCRIPTOR_BYTES as u8;
+        descriptor[1] = 3;
+        let mut i = 0;
+
+        while i < ascii.len() {
+            descriptor[2 + 2 * i] = ascii[i];
+            i += 1;
+        }
+
+        descriptor
+    }
+
+    pub(super) const PRODUCT: [u8; 60] = string(b"MountWeazle PRIVATE SRAM TEST");
+
+    #[unsafe(no_mangle)]
+    extern "C" fn mw_private_bind(fixture: &mut Fixture, uid0: u32, uid1: u32, uid2: u32) -> u32 {
+        if fixture.runtime.serial.is_some() {
+            return 0;
+        }
+
+        let Some(serial) = mountweazle_core::native_usb::controller_serial([uid0, uid1, uid2])
+        else {
+            return 0;
+        };
+
+        fixture.runtime.serial = Some(string(&serial));
+        1
+    }
+}
 
 // Start an enumeration replay immediately after initialization or a drained
 // synthetic reset. The platform supplies reset banks and address zero.
 #[unsafe(no_mangle)]
 extern "C" fn mw_split_attach(fixture: &mut Fixture) -> u32 {
     let state = &mut fixture.runtime;
+
+    #[cfg(mw_private_sram)]
+    if state.serial.is_none() {
+        return 0;
+    }
 
     if     state.stopped
         || state.ports.registers_armed
