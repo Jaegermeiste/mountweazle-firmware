@@ -22,8 +22,8 @@ DETECTOR, FAILED, ACK = 1 << 19, 1 << 7, 1 << 23
 
 
 class Monitored(Selection):
-    def __init__(self, image, history=COLD, fault=None):
-        super().__init__(image, history=history)
+    def __init__(self, image, history=COLD, fault=None, **entry):
+        super().__init__(image, history=history, **entry)
         self.initial[FLAGS] = 0
         self.put(FLAGS, FAILED if fault == "pending" else 0)
         self.injection = fault

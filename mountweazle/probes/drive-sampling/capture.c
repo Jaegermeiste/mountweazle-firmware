@@ -69,6 +69,12 @@ static int clock_ok(void)
 #endif
 }
 
+#if defined(MW_RETENTION_REPLAY) && defined(MW_SELECT_REPLAY)
+#error "Passive retention control cannot select a drive"
+#endif
+#if defined(MW_RETENTION_REPLAY) || defined(MW_SELECT_REPLAY)
+#include "capture_watchdog.h"
+#endif
 #ifdef MW_SELECT_REPLAY
 #include "selection.h"
 #endif
@@ -189,10 +195,14 @@ __attribute__((noreturn)) void capture(void)
     if (guarded()) {
 #ifdef MW_RESET_REPLAY
         uint32_t history = REG(0x40021024);
-#ifdef MW_SELECT_REPLAY
+#if defined(MW_RETENTION_REPLAY) || defined(MW_SELECT_REPLAY)
         result  =  start_sampler_clock(history) && arm_selection_watchdog(history)
             ? measure() : clock_fault;
         history |= lick_running;
+#ifdef MW_RETENTION_REPLAY
+        if (result == complete && !watchdog_ready())
+            result = clock_fault;
+#endif
 #else
         result = start_sampler_clock(history) ? measure() : clock_fault;
 #endif

@@ -87,8 +87,8 @@ class Watchdog:
 
 
 class Selection(Transition):
-    def __init__(self, image, fault=None, phase=1, *, history=0x0C000000):
-        super().__init__(image, post_pll_bits=0x40, history=history)
+    def __init__(self, image, fault=None, phase=1, *, history=0x0C000000, **entry):
+        super().__init__(image, post_pll_bits=0x40, history=history, **entry)
         self.drop_release = None
         self.inject = fault
         self.phase = phase

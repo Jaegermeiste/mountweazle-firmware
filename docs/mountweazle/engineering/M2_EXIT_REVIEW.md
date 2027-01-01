@@ -80,3 +80,40 @@ Repeat the beginner walkthrough against supported firmware before closure.
    telemetry retention, user-facing status, privacy and documentation.
    Link the reviewed revision and evidence to #12 and #4. No UAC is expected
    for current offline checks. Any live host changes need separate review.
+
+## Next bench session
+
+[Offline transfer and POST evidence](M2_SIMULATION.md#pre-bench-transfer-and-empty-drive-post)
+supplements the acceptance map. No live action is authorized by this plan.
+
+| Stage | Evidence to collect | Boundary |
+| --- | --- | --- |
+| #31 inventory | Photograph controller revision, U3/U4 markings, both sides of the twist, marked pin 1, FD-505 label, select and motor straps, and power arrangement. | Inspect loose parts without changing straps. No cable or power change until explicitly coordinated. |
+| #32 unpowered checks | Record shorted-lead baseline, open WRITE ENABLE, routing and continuity results per the [meter plan](M2_SIMULATION.md#staged-plan-for-the-available-multimeter-and-treedix). | Only on confirmed de-energized, accessible connections. Unknown readings stay unknown. |
+| #30/#32 baseline | Record two independent stock matches to 919, reset history, identity and debug release. | No drive or ribbon attached. No active image. |
+| #32/#92 later passive rehearsal | Review the 2,000-byte passive watchdog control, retained capture and stock recovery for physical use before considering any active loader. | Current sampler is passive. The monitored select fixture is excluded. A missing report cannot count as a pass. |
+| #30–33 later mechanism session | Capture role, unit, model, policy, media state, timestamped starts, TRACK 0, step count, return, INDEX period, status and peer availability. | Separate approval for attachment, motion and expendable media. Keep physical writes separate. |
+
+For the [reported FD-505 102-U](../HARDWARE.md), first confirm whether
+the existing 5¼-inch A and 3½-inch B mapping still applies. The TEAC
+FD-505-000 archive includes installation diagrams on PDF pages 11–12
+and 21–22 showing how one connector serves both units. The diagrams
+describe alternatives. Do not transpose jumper settings to 102-U by
+analogy. Keep cable placement, select and motor pairing, logical role
+and Windows letter as separate observations. Test one role at a time by
+policy on the same assembly after authorization. Never assume that
+disabling one role electrically isolates half the combo drive.
+
+Reference check against the pinned manifest, `reference_cache.py board.zip
+teac.pdf`, passed for GW_V41_231112 and the TEAC scan. The exact 102-U
+strap and timing limits remain open under EXP-09. EXP-11 startup spacing
+uses motor command timestamps. No current trace is required for T-DRV-02.
+
+**Decision still needed for #32.** The available meter can check static
+routing. It cannot rule out transient pulses. Keep the existing inhibition
+gate until the owner reviews the acceptable evidence for read-only
+attachment. A possible limited scope is to record open-link continuity,
+physical write protection and controller fault traces separately, leaving
+connector transients explicitly unverified. This would need an approved
+change to the current connector gate. It cannot close T-HW-02 or authorize
+physical writes. The sacrificial-media requirement remains separate.

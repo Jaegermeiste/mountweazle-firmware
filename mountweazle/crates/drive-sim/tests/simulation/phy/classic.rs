@@ -190,8 +190,46 @@ fn classic_reset_cancel_and_timeout_revoke_position_without_replay() {
 
 #[test]
 fn classic_pair_reports_real_steps_and_requires_fresh_index_after_return() {
+    let bus = fixture(BENCH, None, "Classic");
+    paired_post(bus, [1, 0], [[600, 800, 1400, 1600]; 2]);
+}
+
+#[test]
+fn combo_defaults_follow_the_faster_first_mechanism_on_unit_zero() {
+    // Provisional lab timing only. Both roles default to Classic.
+    let config = "[system]\nschema_version=2\n\
+        [drive_a]\nphysical_unit=0\ninstance_id=large\nprofile=fast\n\
+        [drive_b]\nphysical_unit=1\ninstance_id=small\nprofile=lab\n\
+        [profile.fast]\nhead_settle_ms=12\n[profile.lab]\nhead_settle_ms=12\n";
+    let fast = Mechanism { rpm: 360, ..BENCH };
+    let bus = Bus::recover(
+        [&page(1, config), &[0xff; PAGE_BYTES]],
+        &[("fast", fast), ("lab", BENCH)],
+        [Some(Envelope { rpm: 360, ..LIMIT }), Some(LIMIT)],
+        [
+            Some(FixtureEvidence {
+                instance: "large",
+                mechanism: fast,
+            }),
+            Some(FixtureEvidence {
+                instance: "small",
+                mechanism: BENCH,
+            }),
+        ],
+        GOOD,
+    )
+    .unwrap();
+    // Rounded 360 and 300 RPM intervals. A swapped INDEX source fails
+    // the corresponding rotation check even with correct step counts.
+    paired_post(
+        bus,
+        [0, 1],
+        [[600, 767, 1434, 1600], [600, 800, 1400, 1600]],
+    );
+}
+
+fn paired_post(mut bus: Bus, units: [usize; 2], edges: [[u64; 4]; 2]) {
     use mountweazle_drive_sim::mechanism::{Monitor, Thresholds};
-    let mut bus = fixture(BENCH, None, "Classic");
     let mut position = [0, 0];
     let mut starts = [None; 2];
     let mut returned = [None; 2];
@@ -204,7 +242,9 @@ fn classic_pair_reports_real_steps_and_requires_fresh_index_after_return() {
             Some((
                 pins[unit],
                 Signals {
-                    index_edge: matches!(elapsed, 600 | 800 | 1400 | 1600),
+                    index_edge: edges[unit].contains(&elapsed),
+                    write_sample: None,
+                    writable_media: false,
                     ..SIGNAL
                 },
             ))
@@ -237,7 +277,7 @@ fn classic_pair_reports_real_steps_and_requires_fresh_index_after_return() {
             break;
         }
     }
-    assert_eq!(starts, [Some(1601), Some(0)]);
+    assert_eq!(units.map(|unit| starts[unit]), [Some(0), Some(1601)]);
     assert!(returned.iter().all(Option::is_some));
     assert_eq!(traces, [96, 96]);
     assert!(!bus.controller().post_pending());
@@ -326,4 +366,154 @@ fn reference_cadence_uses_profile_spin_and_never_steps_past_zero() {
     assert!(!bus.controller().post_pending());
     assert_eq!(run(&mut bus, 2025, GOOD, BOTH, Command::Reset).0, OFF);
     assert_eq!(tick(&mut bus, 5000, BOTH), OFF);
+}
+
+/// Observe actual job edges, independent of the scheduler's internal counters.
+/// A logical role may be on either connector. Neither has writable media.
+#[test]
+fn empty_drive_post_matrix_preserves_role_order_and_motor_spacing() {
+    for swapped in [false, true] {
+        for first in ["Classic", "Minimal", "Disabled"] {
+            for second in ["Classic", "Minimal", "Disabled"] {
+                empty_pair(swapped, [first, second]);
+            }
+        }
+    }
+}
+
+fn empty_pair(swapped: bool, modes: [&str; 2]) {
+    let units = if swapped { [1, 0] } else { [0, 1] };
+    let names = ["first", "second"];
+    let mut ini = String::from("[system]\nschema_version=2\n");
+
+    for (role, section) in ["drive_a", "drive_b"].iter().enumerate() {
+        let unit = units[role];
+        let name = names[unit];
+        let mode = modes[role];
+        ini.push_str(&format!(
+            "[{section}]\nphysical_unit={unit}\npost_seek={mode}\ninstance_id={name}\nprofile=lab\n"
+        ));
+    }
+
+    ini.push_str("[profile.lab]\nhead_settle_ms=12\n");
+    let mut bus = Bus::recover(
+        [&page(1, &ini), &[0xff; PAGE_BYTES]],
+        &[("lab", BENCH)],
+        [Some(LIMIT); 2],
+        names.map(|instance| {
+            Some(FixtureEvidence {
+                instance,
+                mechanism: BENCH,
+            })
+        }),
+        GOOD,
+    )
+    .unwrap();
+    let mut position = [0u16; 2];
+    let mut steps = [0; 2];
+    let mut previous = 0;
+    let mut starts = Vec::new();
+
+    for now in 0..5000 {
+        let pins = sensors(position).map(|pin| Pins { enable_n: 1, ..pin });
+        let inputs = pins.map(|pin| {
+            Some((
+                pin,
+                Signals {
+                    generation: None,
+                    write_sample: None,
+                    writable_media: false,
+                    ..SIGNAL
+                },
+            ))
+        });
+        let mut job = None;
+        bus.turn(now, GOOD, inputs, Command::Tick, &mut |out| {
+            #[cfg(mw_phy_abi)]
+            assert_eq!(dispatch(out, pins), out);
+            job = Some(out);
+            true
+        })
+        .unwrap();
+        let job = job.unwrap();
+        assert_eq!(job.transfer, 0);
+        assert!(matches!(job.select, 0..=2));
+        let rising = job.motors & !previous;
+        previous = job.motors;
+        if rising != 0 {
+            assert!(matches!(rising, 1 | 2));
+            starts.push((now, rising));
+        }
+        if job.step != 0 {
+            assert_ne!(job.select, 0);
+            let unit = usize::from(job.select == 2);
+            steps[unit] += 1;
+            match job.step {
+                1 => position[unit] -= 1,
+                2 => position[unit] += 1,
+                _ => unreachable!(),
+            }
+            assert!(position[unit] <= 48);
+        }
+        if !bus.controller().post_pending() {
+            break;
+        }
+    }
+
+    assert!(!bus.controller().post_pending());
+    assert_eq!(position, [0, 0]);
+    let mut edges = starts.iter();
+    for (role, unit) in units.into_iter().enumerate() {
+        if modes[role] != "Disabled" {
+            assert_eq!(edges.next().unwrap().1, 1 << unit);
+            let motion = bus.controller().motion(role).unwrap();
+            assert_eq!(motion.rotation, Outcome::Unavailable);
+            assert_eq!(motion.home, Outcome::Pass);
+            assert_eq!(motion.fault, None);
+        }
+        assert_eq!(steps[unit], if modes[role] == "Classic" { 96 } else { 0 });
+    }
+    assert!(edges.next().is_none());
+    if starts.len() == 2 {
+        let spacing = starts[1].0 - starts[0].0;
+        assert!(spacing >= u64::from(BENCH.start_gap_ms));
+        assert_eq!(spacing, if modes[0] == "Classic" { 1236 } else { 600 });
+    }
+}
+
+#[test]
+fn removal_during_index_wait_releases_role_but_keeps_motor_deadline() {
+    let mut sim = pair();
+    for now in [0, 500, 512, 520] {
+        sim.tick(
+            now,
+            GOOD,
+            [
+                Signals {
+                    index_edge: now == 520,
+                    ..SIGNAL
+                },
+                SIGNAL,
+            ],
+        )
+        .unwrap();
+    }
+    let absent = Signals {
+        generation: None,
+        write_sample: None,
+        index_edge: true,
+        ..SIGNAL
+    };
+    sim.tick(521, GOOD, [absent, SIGNAL]).unwrap();
+    let first = sim.motion(0).unwrap();
+    assert_eq!(first.rotation, Outcome::Unavailable);
+    assert_eq!(first.period_ms, None);
+    assert_eq!(first.spin_up_ms, None);
+    assert_eq!(first.fault, None);
+    assert_eq!(sim.selected_unit(), None);
+    for (now, starts) in [(522, 0), (599, 0), (600, 1)] {
+        sim.tick(now, GOOD, [absent, SIGNAL]).unwrap();
+        assert_eq!(sim.motion(1).unwrap().starts, starts);
+        assert!(!sim.write_gate());
+    }
 }

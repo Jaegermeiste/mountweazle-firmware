@@ -967,7 +967,13 @@ impl<const UNITS: usize> Controller<UNITS> {
                     ));
                 }
             }
-            Job::Index { until } if drive.motion.period_ms.is_some() || self.now >= until => {
+            // No disk can supply a valid revolution without a current generation.
+            // Skip the remaining INDEX wait but preserve the motor start deadline.
+            Job::Index { until }
+                if self.signals[role].generation.is_none()
+                    || drive.motion.period_ms.is_some()
+                    || self.now >= until =>
+            {
                 drive.motion.rotation = if let Some(period) = drive.motion.period_ms {
                     if nominal(period, spec.rpm) {
                         Outcome::Pass

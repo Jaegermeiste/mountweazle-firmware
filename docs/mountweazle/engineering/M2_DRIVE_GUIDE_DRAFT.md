@@ -22,6 +22,21 @@ Changing the profile won’t turn a 720 KB disk into a 1.44 MB disk.
 
 ![On a standard ribbon, follow the cable from the board to B, then the twist, then A.](https://raw.githubusercontent.com/wiki/Jaegermeiste/mountweazle-firmware/images/hardware-ribbon.svg)
 
+### What if both drives share one plug?
+
+A combo drive like the TEAC FD-505 has two disk slots but one ribbon
+plug. Small removable links called jumpers can change which slot answers
+to A or B. Take a photo of the label and jumper positions before changing
+anything. Check the guide for your exact model. The plug alone can’t tell
+you which slot will be A.
+
+```mermaid
+flowchart LR
+    C[One ribbon plug] --> D[Combo drive]
+    D --> L[5¼-inch slot]
+    D --> S[3½-inch slot]
+```
+
 ## Why does one drive start first?
 
 The board checks itself first. If it’s safe to continue, the drives take
@@ -64,6 +79,10 @@ Keep the other lines in those sections. If you leave the setting out,
 that drive uses Classic. **Minimal** still finds home and checks the
 motor. **Disabled** skips automatic movement for that drive. It will
 need a separate home operation before it can read a disk.
+
+With an empty drive you may still hear the head move. The board needs
+a disk to check how fast it spins. An unavailable speed by itself
+doesn’t mean the drive is broken.
 
 **Stop if you hear repeated hard knocks or grinding.** Stop using the
 drive and power down safely before inspecting it. Don’t keep retrying

@@ -15,12 +15,17 @@ SIZE = HEADER.size + SAMPLES * RECORD.size + WORD.size
 VECTORS = struct.Struct("<128I")
 
 
-def build(folder, optimization, *, reset_replay=False, select_replay=False, clock_loss=False):
+def build(folder, optimization, *, reset_replay=False, select_replay=False,
+          clock_loss=False, retention=False):
     """Build only from the adjacent source. Keep all outputs temporary."""
     if optimization not in ("-Os", "-O2"):
         raise ValueError("unreviewed build options")
     elf, binary = folder / "capture.elf", folder / "capture.bin"
     extra = ["-DMW_RESET_REPLAY", HERE / "reset_clock.c"] if reset_replay else []
+    if retention:
+        if not reset_replay or select_replay or clock_loss:
+            raise ValueError("retention requires passive reset replay")
+        extra.append("-DMW_RETENTION_REPLAY")
     if select_replay:
         if not reset_replay:
             raise ValueError("selection requires reset replay")

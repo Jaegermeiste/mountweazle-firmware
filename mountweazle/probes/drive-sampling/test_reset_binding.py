@@ -59,6 +59,8 @@ class Board(SamplerProbe):
         s._pulse(BASELINE, history=history)
         self.observation = s.observations[-1]
 
+    transition = Transition
+
     def stage(self, image, nonce):
         t.require(not self.placed, "placement consumed")
         self.placed = True
@@ -83,8 +85,8 @@ class Board(SamplerProbe):
         t.require(s._read(t.DEMCR) == 0 and s._read(t.DHCSR) & t.STATE == gate.HALTED,
                   "lost hold")
         s._finish()
-        self.replay = r = Transition(image, history=self.gate.history,
-                                     staged=observed[WINDOW], nonce=nonce)
+        self.replay = r = self.transition(image, history=self.gate.history,
+                                         staged=observed[WINDOW], nonce=nonce)
         for address in (VTOR, CFG, SOURCE, AHB, APB, APB1, MISC1, STEP, SYSTICK, HISTORY, DEBUG, *IRQ):
             r.put(address, self.regs[address])
         r.cpu.reg_write(arm.UC_ARM_REG_PRIMASK, self.core[20])

@@ -49,8 +49,8 @@ SIM_REVIEWED = {
     ("controller.rs", 535, "}"),
     ("controller.rs", 913, "self.fail(role, Fault::Mechanism);"),
     ("controller.rs", 914, "return;"),
-    ("controller.rs", 986, "self.fail(role, Fault::Sensor);"),
-    ("controller.rs", 987, "return;"),
+    ("controller.rs", 992, "self.fail(role, Fault::Sensor);"),
+    ("controller.rs", 993, "return;"),
 }
 
 

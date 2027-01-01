@@ -2176,3 +2176,100 @@ all four interrupted bindings restored the original pins.
 The deployment tools retain the M1 pins. Exporting these M2 images for a
 physical run remains blocked pending separate review. No board operation
 or change to the flash, stack or coverage budgets is part of this replay.
+
+## Pre-bench transfer and empty-drive POST
+
+Entry `032e1c3c140c7794d77db74df9911743098b56ce`, including dev
+`f305c7784c8a0940b07e4706c9251423f3036f9f`. Local package for #30–33,
+#92 and #53. M2 simulation only. See the
+[bench handoff](M2_EXIT_REVIEW.md#next-bench-session) for remaining decisions.
+
+### Controller-only recovery rehearsal
+
+For T-HW-02, T-REL-01 and T-DRV-06, `test_selection_transfer.py` joins
+the packet model, reset clock, monitored selection and independent watchdog.
+A complete 919 bank and the staged SRAM cross the model boundary. The
+synthetic target runs the bytes that survived the upload. The test advances
+the independent oscillator to expiry without fetching the report at the
+breakpoint. It reuses the stock GPIO helper and the existing two-session
+recovery checks. Two more independent sessions verify stock and read the
+retained image, canaries and report. The nominal path compares five whole
+banks after expiry. No second reset command or resume is needed.
+
+* Cold and warm histories each returned 256 matching records. With the
+  disconnected model, only PA4 at indices 32–95 and PB9 at 128–191
+  changed. The ordered windows are 1.28 ms each with 0.64 ms between
+  them at the synthetic 20 µs cadence.
+* Stalls at counts 32 and 128 recovered stock but produced no acceptable
+  capture. Corrupt code, nonce, record, guard or flash, a previous launch's
+  intact report, and different readbacks were refused. Reversing both
+  select windows failed even with a recomputed checksum.
+* MW-SEC-01 boundary review. Test doubles only. The in-memory placement
+  temporarily substitutes the local digest in the test process and restores
+  the passive binding before execution. The physical adapter refuses the
+  image both before and after placement. No deployment digest changed.
+  Local -Os image 2,768 bytes, SHA-256
+  `4fc657c4f37c87194da5bdfdd4c3496bb92f90f6e6453eee8f67df8b3ff742be`.
+  The existing passive sampler and selection image remain byte-identical.
+  There is no change to production firmware or its memory budgets.
+
+The separate passive control builds with `reset_replay=True, retention=True`.
+It shares the watchdog setup but omits the select code. The build rejects
+mixing retention with selection or the clock-loss fixture. The emulator
+rejects GPIO writes including preloads. Both histories returned the idle
+pattern with distinct nonces. A wrong reload prevented acquisition.
+Local -Os image 2,000 bytes, SHA-256
+`da73bb75b4d59c50ecea08508b6dcdfa03063292f4a76985f18610d2fe1c6c7d`.
+Observed stack extent was 80 bytes against the 256-byte fixture limit.
+This control is also excluded from physical deployment.
+
+The model explicitly assumes SRAM retention. It does not execute the full
+installed bootloader, prove a real watchdog reset preserves the report,
+or observe the connector. A future physical retention run must use a
+fresh nonce and independently check the stock bank after expiry. If boot
+overwrites or changes any required bytes, classify the capture as missing.
+Do not extend the watchdog to make room for debugger transfers.
+
+### Drive command matrix
+
+T-DRV-01/02/03/04 and T-HLT-01. The scheduler used to ignore INDEX on an
+empty drive while still waiting for the full timeout. It now returns
+Unavailable on the next foreground INDEX turn without a current medium
+generation. Removing a disk after the first edge discards the partial
+observation and releases selection. The independent start deadline survives.
+A confirmed disk without pulses still takes the bounded timeout path.
+
+The simulator checks all nine policy pairs in both connector orders.
+Starting at zero with no disk, Classic moves 48 cylinders out and back,
+Minimal stays home and Disabled never starts that motor. The test measures
+rising motor bits on the dispatched jobs, checks order and rejects transfer
+intent. With 1 ms turns and both drives enabled, the second start follows
+the first by 1,236 ms for Classic or 600 ms for Minimal in this profile.
+A separate removal at 521 ms leaves B stopped through 599 ms. It starts
+at 600 ms. These are fixture values, not drive specifications.
+
+The provisional combo case maps logical A to unit 0 at 360 RPM and B to
+unit 1 at 300 RPM, using read-only profiles. Both default to Classic.
+Synthetic edges during travel and after settling produce two successful
+rotation checks, 96 steps per mechanism and a return to zero. The reversed
+unit mapping with identical speeds remains a separate regression. No
+physical profile or timing is authorized by either result.
+
+Local verification from repository root with the emulator environment and
+the quality workflow's Rust toolchains (stable 1.100.1, nightly 2026-12-09):
+
+```sh
+set -e
+for test in mountweazle/probes/drive-sampling/test_*.py; do
+    PYTHONPATH=docs/mountweazle/engineering python3 -B -W error "$test" -v
+done
+bash mountweazle/quality/rust.sh check drive-sim
+bash mountweazle/quality/rust.sh coverage drive-sim
+RUSTUP_TOOLCHAIN=nightly-2026-12-09 bash mountweazle/quality/rust.sh branches drive-sim
+```
+
+78 Python tests, 127 Rust integration cases in debug and release, 54 with
+the C dispatch fixture. Clippy, Thumb library build and both coverage
+gates passed. Six reviewed misses in 2,137 lines and 13 misses in 548
+branch outcomes. Only the existing defensive sensor exit moved from
+986–987 to 992–993. Its text and all limits are unchanged.
