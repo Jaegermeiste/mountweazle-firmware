@@ -1062,3 +1062,25 @@ fn post_seek_is_local_strict_and_survives_migration() {
         );
     }
 }
+
+#[test]
+fn drive_fields_split_only_at_the_first_ascii_equals() {
+    let base            = format!("{ONE}{TWO}");
+    let with_policy     = |field: &str| base.replace("[drive_a]", &format!("[drive_a]\n{field}"));
+    let padded          = with_policy("\tpost_seek \t= Minimal\t");
+    let parsed          = validate(padded.as_bytes(), &LIMITS).unwrap();
+    let [first, second] = parsed.drives();
+    assert_eq!(first.unwrap().post_seek,  settings::PostSeek::Minimal);
+    assert_eq!(second.unwrap().post_seek, settings::PostSeek::Classic);
+
+    for (field, expected) in [
+        ("post_seek",                 Problem::Syntax),
+        ("post_seek=Classic=Minimal", Problem::InvalidValue),
+        ("post_seek=Clássic",         Problem::InvalidValue),
+        ("post_seek＝Minimal",         Problem::Syntax),
+    ] {
+        let invalid = with_policy(field);
+        let error   = validate(invalid.as_bytes(), &LIMITS).unwrap_err();
+        assert_eq!((error.line, error.problem), (4, expected));
+    }
+}

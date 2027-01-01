@@ -2123,3 +2123,29 @@ Compared with 329a81c on thumbv7em-none-eabi using Rust 1.100.1,
 Profile (40) and `Controller<2>` (656). These measurements do not bound
 the final linked firmware or stack. The simulation adds no heap or
 per-cylinder table. The fixed C job layout is unchanged.
+
+### Classic POST integration checks
+
+The 5457e02 settings change passed the host simulation but failed two
+48 KiB stock-layout links. Reproduced on the M2 branch with Rust 1.100.1
+and Arm GNU 14.2.1. Run `python3 -B mountweazle/probes/journal-sram/probe_window.py --compare-size`
+with the firmware build dependencies. Both failing variants now fit.
+
+| Stock-layout link | Before (bytes) | After (bytes) | Remaining (bytes) |
+| --- | ---: | ---: | ---: |
+| Production with validation and statistics | 49,236 | 49,108 | 44 |
+| Debug with PMA copies and ordinary helpers | 49,268 | 49,036 | 116 |
+
+These are individual integration links. The existing exploratory debug
+growth link remains separate. Repeat both link checks whenever changing
+the shared settings path. Structure sizes alone cannot predict code growth.
+
+For #31 and MW-SEC-01, the untrusted INI parser checks the entire UTF-8
+bundle before scanning ASCII delimiters. It splits at the first equals
+sign, borrows the validated drive records and retains all unit, profile,
+duplicate and range checks. The regression covers ASCII padding, repeated
+equals, non-ASCII text and a lookalike separator. No change to Classic
+defaults or physical authority. Run the core and drive-sim suites with
+`mountweazle/quality/rust.sh` in check, coverage and branches modes.
+Four line references in the drive controller follow the same two defensive
+exits as before. The reviewed gap count and coverage limits are unchanged.

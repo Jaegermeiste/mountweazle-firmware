@@ -253,44 +253,47 @@ impl<'a> Parser<'a> {
                 assign(&mut self.version, schema)
             }
 
-            (Section::Drive(drive_index), "post_seek") => {
-                let mode = if value.eq_ignore_ascii_case("Classic") {
-                    PostSeek::Classic
-                } else if value.eq_ignore_ascii_case("Minimal") {
-                    PostSeek::Minimal
-                } else if value.eq_ignore_ascii_case("Disabled") {
-                    PostSeek::Disabled
-                } else {
-                    return Err(Problem::InvalidValue);
-                };
+            // Resolve the binding once for all fields of this logical drive.
+            (Section::Drive(drive_index), key) => {
+                let binding = &mut self.drives[drive_index];
 
-                assign(&mut self.drives[drive_index].post_seek, mode)
-            }
+                match key {
+                    "post_seek" => {
+                        let mode = if value.eq_ignore_ascii_case("Classic") {
+                            PostSeek::Classic
+                        } else if value.eq_ignore_ascii_case("Minimal") {
+                            PostSeek::Minimal
+                        } else if value.eq_ignore_ascii_case("Disabled") {
+                            PostSeek::Disabled
+                        } else {
+                            return Err(Problem::InvalidValue);
+                        };
 
-            (Section::Drive(drive_index), "presentation") => {
-                let policy = if value.eq_ignore_ascii_case("Floppy") {
-                    Presentation::Floppy
-                } else if value.eq_ignore_ascii_case("Generic") {
-                    Presentation::Generic
-                } else if value.eq_ignore_ascii_case("Auto") {
-                    Presentation::Auto
-                } else {
-                    return Err(Problem::InvalidValue);
-                };
+                        assign(&mut binding.post_seek, mode)
+                    }
 
-                assign(&mut self.drives[drive_index].presentation, policy)
-            }
+                    "presentation" => {
+                        let policy = if value.eq_ignore_ascii_case("Floppy") {
+                            Presentation::Floppy
+                        } else if value.eq_ignore_ascii_case("Generic") {
+                            Presentation::Generic
+                        } else if value.eq_ignore_ascii_case("Auto") {
+                            Presentation::Auto
+                        } else {
+                            return Err(Problem::InvalidValue);
+                        };
 
-            (Section::Drive(drive_index), "physical_unit") => {
-                assign(&mut self.drives[drive_index].unit, number()?)
-            }
+                        assign(&mut binding.presentation, policy)
+                    }
 
-            (Section::Drive(drive_index), "profile") => {
-                assign(&mut self.drives[drive_index].profile, identifier(value)?)
-            }
+                    "physical_unit" => assign(&mut binding.unit, number()?),
 
-            (Section::Drive(drive_index), "instance_id") => {
-                assign(&mut self.drives[drive_index].instance, identifier(value)?)
+                    "profile" => assign(&mut binding.profile, identifier(value)?),
+
+                    "instance_id" => assign(&mut binding.instance, identifier(value)?),
+
+                    _ => Err(Problem::Unsupported),
+                }
             }
 
             (Section::Override(drive_index), "head_settle_ms") => {
@@ -305,7 +308,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn resolve(&self, binding: Binding<'a>, limits: &Limits) -> Result<Drive<'a>, Problem> {
+    fn resolve(&self, binding: &Binding<'a>, limits: &Limits) -> Result<Drive<'a>, Problem> {
         let unit      = binding.unit.ok_or(Problem::Missing)?;
         let range     = limits
                             .get(unit)
@@ -340,7 +343,7 @@ impl<'a> Parser<'a> {
     }
 }
 
-/// Validate the supported version-one subset without allocating or mutating
+/// Validate the supported INI schemas without allocating or mutating
 /// active state. Unknown settings cannot silently disappear during activation.
 pub fn validate<'a>(bytes: &'a [u8], limits: &Limits) -> Result<Candidate<'a>, Invalid> {
     if bytes.len() > MAX_PAYLOAD {
@@ -385,23 +388,26 @@ pub fn validate<'a>(bytes: &'a [u8], limits: &Limits) -> Result<Candidate<'a>, I
             raw = rest;
         }
 
-        let raw   = utf8(raw)?;
         let error = |problem| Invalid { line, problem };
 
-        if raw.starts_with('[') {
-            let name = raw
-                           .strip_prefix('[')
-                           .and_then(|section| section.strip_suffix(']'))
+        if let [b'[', rest @ ..] = raw {
+            let name = rest
+                           .strip_suffix(b"]")
                            .ok_or_else(|| error(Problem::Syntax))?;
-            section = Some(parser.section(name, line).map_err(error)?);
+            section = Some(parser.section(utf8(name)?, line).map_err(error)?);
         } else {
-            let (key, value) = raw.split_once('=').ok_or_else(|| error(Problem::Syntax))?;
+            // Find the first ASCII delimiter directly to keep the Thumb parser compact.
+            let separator =  raw
+                                 .iter()
+                                 .position(|&byte| byte == b'=')
+                                 .ok_or_else(|| error(Problem::Syntax))?;
+            let key       = &raw[..separator];
+            let value     = &raw[separator + 1..];
             parser
                 .field(
                     section.ok_or_else(|| error(Problem::Syntax))?,
-                    // ASCII separators avoid linking Unicode whitespace tables.
-                    key.trim_ascii(),
-                    value.trim_ascii(),
+                    utf8(key.trim_ascii())?,
+                    utf8(value.trim_ascii())?,
                 )
                 .map_err(error)?;
         }
@@ -430,7 +436,7 @@ pub fn validate<'a>(bytes: &'a [u8], limits: &Limits) -> Result<Candidate<'a>, I
 
     let mut drives = [None; 2];
 
-    for (drive_index, binding) in parser.drives.into_iter().enumerate() {
+    for (drive_index, binding) in parser.drives.iter().enumerate() {
         if binding.line != 0 || binding.settle.is_some() {
             drives[drive_index] =
                 Some(parser.resolve(binding, limits).map_err(|problem| Invalid {
@@ -440,7 +446,7 @@ pub fn validate<'a>(bytes: &'a [u8], limits: &Limits) -> Result<Candidate<'a>, I
         }
     }
 
-    if let [Some(drive_a), Some(drive_b)] = drives {
+    if let [Some(drive_a), Some(drive_b)] = &drives {
         if drive_a.unit == drive_b.unit {
             return Err(Invalid {
                 line   : parser.drives[1].line,
