@@ -2192,3 +2192,9 @@ and correlates failures only across independently confirmed disks.
 Canceled work and missing INDEX add no media failures. Synthetic tests
 cover both roles, privacy and replacement. Physical calibration, durable
 history and user-visible reporting remain open.
+
+The [#33 health checkpoint model](engineering/M2_SIMULATION.md#recovering-mechanism-statistics-after-an-interruption)
+preserves mechanism use and completed read statistics across simulated
+boots. Tests cover 111 interruptions, 576 single-bit changes, role swaps
+and stale saves. An unfinished peer is reported explicitly. The two slots
+exist only in the simulator. Physical persistence and reporting remain open.

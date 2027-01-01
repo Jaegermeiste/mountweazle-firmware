@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Local-only observations. Nothing here samples a sensor or supplies wall time.
+#[path = "health_checkpoint.rs"]
+pub mod checkpoint;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Outcome {
     Pass,

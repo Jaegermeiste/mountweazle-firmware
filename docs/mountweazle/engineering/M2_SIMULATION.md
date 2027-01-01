@@ -1738,3 +1738,95 @@ one report would add 704 bytes excluding stack and the shared timeline.
 The simulator allocates these explicitly. No firmware image changed.
 Remaining work includes durable statistics, hardware timing and review
 of any user-visible export.
+
+## Recovering mechanism statistics after an interruption
+
+Entry 8c49ebb. #33, ADR-015/016/017. Use a host-only pair of independent
+synthetic slots per mechanism, outside all deployed flash regions. Reuse
+the core CRC and the body-readback-before-marker rule. There is no health
+store in the M1 page map. This experiment assigns no address or page.
+
+| Issue and tests | Offline acceptance | Still needs independent evidence |
+| --- | --- | --- |
+| #33 T-HLT-03/04 | Recover lifetime counts and established correlation only for the same controller and mechanism. Keep replacement, reset and media sessions separate. | Trusted identity provisioning, replacement and retained archives. |
+| #33 T-LOG-02/04 | Interrupt first save, updates and statistics reset at every programming boundary. Require readback, bounded generation and unchanged peer. Keep RAM usable on failure. | Flash layout, endurance, scheduling and physical interruption. |
+| #33 T-LOG-03, T-SEC-02 | Preserve source boot and attachment. Exclude media keys, session state, pending observations and clock anchors. | User-visible export review. |
+
+### Slot and recovery contract
+
+The [checkpoint model](../../../mountweazle/crates/drive-sim/src/health_checkpoint.rs)
+uses two 72-byte arrays per mechanism. Only an explicit checkpoint can
+change them. The caller serializes access, supplies a trusted controller
+and mechanism identity, and owns a separate pair for each instance.
+A live selection prevents a save. Read completion only updates RAM.
+Re-saving identical totals leaves both slots and the generation alone.
+
+| Bytes inclusive | Little-endian field |
+| --- | --- |
+| 0–5 | MWHC magic, version 1, confirmed cross-media flag |
+| 6–25 | Nonzero generation, controller and mechanism |
+| 26–41 | Boot and attachment that last changed the stored totals |
+| 42–49 | Completed read count and failure count |
+| 50–65 | Motor starts, steps and powered motor time in ms |
+| 66–71 | Core CRC-32 over bytes 0–65, then a separate commit halfword |
+
+Validate both slots and the expected active generation before changing
+the inactive slot. Erase, program 35 halfwords and compare all 72 bytes
+including the erased marker. Program the marker last and compare again.
+An interruption after the marker can leave a valid newer record even
+though the caller saw no acknowledgment. A stale writer cannot replay it.
+Never wrap the generation, guess between conflicting copies or silently
+substitute old counters for a committed record with a bad CRC.
+
+| Observation at boot | Model response |
+| --- | --- |
+| Both slots erased | Fresh history with no origin |
+| Nonblank data without any complete marker | Incomplete. Preserve evidence and keep using volatile observations separately. |
+| Valid record beside an unfinished copy | Use the complete generation and flag the unfinished peer. A torn save and a damaged marker cannot be distinguished. |
+| Bad committed body, unknown format, foreign identity or conflicting copies | Reject the pair. Preserve both slots for independent inspection. |
+
+Use a new controller boot for recovery. The stored boot and attachment
+describe the source, never the current observation. Reusing the source
+boot is rejected. A different number alone cannot authenticate a boot.
+Current motion starts with the new controller. Lifetime usage adds the
+current boot once to the immutable prior baseline, with saturation.
+Resetting read statistics clears the failure trend and read counts while
+preserving physical usage. Changing roles follows mechanism identity.
+Assign a separate blank pair on replacement and retain the old pair.
+
+MW-SEC-01/02. No media key, fingerprint, current media session, ticket,
+fault, host time or private read contents are serialized. An established
+multiple-media flag can survive reboot. An isolated failure before restart
+cannot be combined with a single later failure to infer distinct disks.
+The slots include local controller and mechanism identifiers and must
+remain private. The CRC checks accidental corruption only.
+
+### Interruption evidence
+
+The [durability tests](../../../mountweazle/crates/drive-sim/tests/simulation/phy/spindles/health/durability.rs)
+exercise first save, update and read-statistics reset. The 37 cuts per
+case cover the end of erase, every body halfword and commit. All 111 cuts
+returned the expected complete generation, blank or incomplete state.
+In a separate reset experiment, 560 single-bit changes to the committed
+body or CRC were rejected. All 16 single-bit changes to the marker
+selected the previous generation with an explicit unfinished-peer warning.
+A role swap preserved one step on the original mechanism and zero on its
+peer. Two saves after restart yielded 4,080 ms total from a 2,050 ms
+baseline and 2,030 ms in the current boot. Saturated counters stayed at
+their maxima. Failed readback left volatile monitoring and reads usable.
+
+Use the drive-sim commands in the first package above. Local debug and
+release runs each passed 105 simulation cases and 10 health cases. The
+linked C fixture passed 32 PHY cases. Clippy, Thumb release, Miri, Valgrind and
+AddressSanitizer passed. LLVM covered 1,673/1,679 lines and 476/490 branch
+outcomes, including 156/156 lines and 50/50 outcomes in the new module.
+No coverage limits or exceptions changed.
+
+Rust 1.100.1 Thumb release layout constants give 240 bytes per monitor,
+240 per report and 664 for the unchanged bus. Two monitors plus a shared
+report use 720 bytes excluding stack and timeline. Each synthetic slot
+pair uses 144 bytes. The simulated operation uses a 72-byte prepared
+image. These are type sizes, not a measured stack peak or flash budget.
+This model covers operation boundaries and injected readback faults.
+It does not establish mid-erase behavior, real wear or safe scheduling
+on the V4.1. No production storage layout or firmware binary changed.

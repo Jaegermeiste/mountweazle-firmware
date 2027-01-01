@@ -365,3 +365,6 @@ fn monitor_host_footprint() {
     assert!(size_of::<Monitor>() <= 256);
     assert!(size_of::<Report>() <= 256);
 }
+
+#[path = "health/durability.rs"]
+mod durability;

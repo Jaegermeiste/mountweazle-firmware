@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Observational only. One monitor per logical role for one controller boot.
 use crate::controller::{Controller, Fault, Motion, Ticket};
+use crate::health::checkpoint::{self, Error, Origin, Pair, Slot, Step, Usage};
 use crate::health::{
     Attribute, HealthSnapshot, History, Identity, ObservationTicket, Outcome, Privacy, Reading,
     Timeline,
@@ -30,6 +31,7 @@ pub struct Report {
     pub rotation_post: Outcome,
     pub fault: Option<Fault>,
     pub runtime_ms: u64,
+    pub lifetime: Usage,
     pub spin_up: Reading,
     pub speed: Reading,
     pub jitter: Reading,
@@ -57,10 +59,12 @@ pub enum ReadResult {
 /// simulator instances, even when their configuration and clocks agree.
 pub struct Monitor {
     role: usize,
+    saved_generation: u32,
+    prior_boots: Usage,
     history: History,
     confirmed_medium: Option<u64>,
     last_ticket: Option<Ticket>,
-    pending: Option<(Ticket, u64, ObservationTicket)>,
+    pending: Option<(u64, ObservationTicket)>,
     last_read_ms: Option<u64>,
 }
 
@@ -69,12 +73,55 @@ impl Monitor {
     pub fn new(role: usize, id: Identity, confirmed_medium: Option<u64>) -> Self {
         Self {
             role,
+            saved_generation: 0,
+            prior_boots: Usage::default(),
             history: History::new(id),
             confirmed_medium,
             last_ticket: None,
             pending: None,
             last_read_ms: None,
         }
+    }
+
+    /// Fresh boot only. The fixture supplies the live identity and optional
+    /// confirmed disk. Never transport a ticket or time anchor across boots.
+    pub fn recover(
+        role: usize,
+        id: Identity,
+        confirmed_medium: Option<u64>,
+        slots: &Pair,
+    ) -> Result<(Self, Option<Origin>), Error> {
+        let mut monitor = Self::new(role, id, confirmed_medium);
+        let Some((history, origin, usage)) = checkpoint::restore(slots, id)? else {
+            return Ok((monitor, None));
+        };
+        monitor.history = history;
+        monitor.saved_generation = origin.generation;
+        monitor.prior_boots = usage;
+        Ok((monitor, Some(origin)))
+    }
+
+    /// Explicit idle-boundary save only. No automatic writes on read completion.
+    pub fn checkpoint<const UNITS: usize>(
+        &mut self,
+        controller: &Controller<UNITS>,
+        slots: &mut Pair,
+        mut after: impl FnMut(Step, &mut Slot) -> bool,
+    ) -> Result<u32, Error> {
+        if controller.selected_unit().is_some() {
+            return Err(Error::Busy);
+        }
+        let frame = self.frame(controller).ok_or(Error::Stale)?;
+        // Always add the entire current boot to the immutable prior baseline.
+        let usage = self.prior_boots.including(frame.motion);
+        self.saved_generation = checkpoint::save(
+            slots,
+            &self.history,
+            usage,
+            self.saved_generation,
+            &mut after,
+        )?;
+        Ok(self.saved_generation)
     }
 
     /// Consume before rebinding a mechanism or starting a different controller.
@@ -132,7 +179,7 @@ impl Monitor {
         let Some(frame) = self.frame(controller) else {
             return false;
         };
-        self.pending = Some((ticket, frame.now_ms, self.history.begin_observation()));
+        self.pending = Some((frame.now_ms, self.history.begin_observation()));
         self.last_ticket = Some(ticket);
         true
     }
@@ -152,10 +199,10 @@ impl Monitor {
         if active != ticket {
             return false;
         }
-        let Some((pending, start, observation)) = self.pending.take() else {
+        let Some((start, observation)) = self.pending.take() else {
             return false;
         };
-        if pending != ticket {
+        if self.last_ticket != Some(ticket) {
             return false;
         }
         // A live lease belongs to this monotonic controller boot.
@@ -208,6 +255,7 @@ impl Monitor {
             rotation_post: motion.rotation,
             fault: motion.fault,
             runtime_ms: motion.runtime_ms,
+            lifetime: self.prior_boots.including(motion),
             spin_up: motion.read(Attribute::SpinUpMs),
             speed: current(Attribute::Rpm),
             jitter: current(Attribute::IndexJitterUs),
