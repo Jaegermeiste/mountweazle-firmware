@@ -2,6 +2,8 @@
 //! Local-only observations. Nothing here samples a sensor or supplies wall time.
 #[path = "health_checkpoint.rs"]
 pub mod checkpoint;
+#[path = "health_export.rs"]
+pub mod export;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Outcome {

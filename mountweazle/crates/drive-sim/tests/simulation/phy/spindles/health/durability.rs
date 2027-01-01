@@ -158,6 +158,37 @@ fn correlation_survives_without_keys_and_usage_is_added_once_per_boot() {
         }
     );
     assert_eq!(snapshot.runtime_ms, 0);
+
+    // Cold recovery retains the warning but has no current disk session.
+    let (recovered, _) = Monitor::recover(0, NEXT, None, &slots).unwrap();
+    let peer = Monitor::new(
+        1,
+        Identity {
+            mechanism: NEXT.mechanism + 1,
+            ..NEXT
+        },
+        None,
+    );
+    let mut output = mountweazle_drive_sim::health::export::Workspace::empty();
+    let frozen = output
+        .freeze(
+            &cold(),
+            [Some(&recovered), Some(&peer)],
+            &mut Timeline::default(),
+            Privacy::default(),
+            LIMITS,
+        )
+        .unwrap();
+    let (stats, media) = super::export::mounted(
+        frozen,
+        &mut mountweazle_core::diagnostic_fat::Workspace::empty(),
+    );
+    assert!(stats.contains("\t1\t0\t2050\r\n"));
+    assert!(media.contains("A\t-\t-\t-\t2\t2\tmulti-disk\t-"));
+    for key in [KEY, KEY + 1] {
+        assert!(!media.contains(&key.to_string()));
+    }
+
     let (mut new_monitor, _) = Monitor::recover(
         0,
         Identity {

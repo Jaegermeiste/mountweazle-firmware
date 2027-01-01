@@ -368,3 +368,6 @@ fn monitor_host_footprint() {
 
 #[path = "health/durability.rs"]
 mod durability;
+
+#[path = "health/export.rs"]
+mod export;

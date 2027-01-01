@@ -1830,3 +1830,63 @@ image. These are type sizes, not a measured stack peak or flash budget.
 This model covers operation boundaries and injected readback faults.
 It does not establish mid-erase behavior, real wear or safe scheduling
 on the V4.1. No production storage layout or firmware binary changed.
+
+## Bounded diagnostic health reports
+
+Entry 885afcc. #33, ADR-015/016/017. Use the existing read-only FAT12
+REPORTS directory and its two 512-byte text slots. Keep the producer in
+drive-sim. No hardware operation or change to the production volume.
+
+| Acceptance tests | Offline gate | Remaining evidence |
+| --- | --- | --- |
+| T-HLT-01/02/03, T-HW-03 | Report controller checks, mechanism POST, usage, timing and trends. No fabricated sensor data. | Real sensors and calibration. |
+| T-HLT-04, T-LOG-03 | Freeze both files on one tick. Reject mixed origins, stale sessions, clock rollback and truncation. | Physical refresh and host caching. |
+| T-SEC-02, MW-SEC-01 | Default redaction, all identifier policies, no keys or stale sector tails. | Review the full production export surface. |
+
+### Snapshot contract and evidence
+
+The [simulated producer](../../../mountweazle/crates/drive-sim/src/health_export.rs)
+renders two read-only files for a single mount. Both use tab-separated ASCII
+with CRLF and start with the boot ID, snapshot number and uptime in ms.
+A drive row refers to logical A or B after profile binding. The simulator
+uses the existing FAT reader and regeneration code. Other report slots are
+empty in this fixture.
+
+* `STATS.TXT` records the controller checks, attachment, optional host UTC,
+  mechanism POST results, current fault and lifetime starts, steps and motor
+  time in ms.
+* `MEDIA.TXT` separates current-session read counts from lifetime counts.
+  It includes the historical trend, last read duration, RPM, INDEX jitter in
+  microseconds, spin-up time and threshold outcomes. A multi-disk warning
+  records correlation across confirmed media. It cannot diagnose the cause.
+* A dash marks an absent or withheld value. NA marks an unavailable check.
+  Without a media session, the session counts are absent. Zero means an
+  observed count of zero. No current or voltage values are inferred.
+
+Controller, mechanism and media-session identifiers default to hidden and
+can be enabled independently in the simulation. Even with all three enabled,
+the formatter excludes disk correlation keys and arbitrary host text.
+Boot, attachment, sequence, time and usage remain visible. These can link
+reports, so redaction does not guarantee anonymity.
+
+A failed render returns no report and leaves the clock unchanged. Callers
+using their own buffers must discard partial output on error. Only the
+returned slices are valid. A live mount borrows its bytes, so later reads
+and mechanism changes cannot silently refresh it.
+
+The [mount tests](../../../mountweazle/crates/drive-sim/tests/simulation/phy/spindles/health/export.rs)
+check all eight privacy combinations in reused buffers, zero sector tails,
+protected writes, directory regeneration, single and paired drives, stale
+and mixed identities, clock rollback and short buffers. The checkpoint
+test recovers a two-disk warning and usage through a new mount with no
+current session. Maximum-width fixtures used 485 and 493 bytes respectively.
+The Thumb release type sizes were 1,024 bytes for the export workspace,
+240 each for Monitor and Report, and 664 for Bus. These are object sizes.
+Production stack peaks and scheduling still require measurement.
+
+Local verification used `bash mountweazle/quality/rust.sh MODE drive-sim`
+for check, coverage, branches, valgrind and asan. Debug and release each
+passed 124 Rust tests. The linked PHY ran 37 selected cases plus its control.
+The new producer covered 305/305 lines and 14/14 branches. Targeted Miri
+passed the seven export tests and the recovery-to-report case. No changes
+to production firmware, drive wiring, flash or the published guide.

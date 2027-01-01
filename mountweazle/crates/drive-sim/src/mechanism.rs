@@ -69,6 +69,10 @@ pub struct Monitor {
 }
 
 impl Monitor {
+    pub(crate) fn binding(&self) -> (usize, Identity) {
+        (self.role, self.history.identity())
+    }
+
     /// The simulated media session is the controller's current generation.
     pub fn new(role: usize, id: Identity, confirmed_medium: Option<u64>) -> Self {
         Self {

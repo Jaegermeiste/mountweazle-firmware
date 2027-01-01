@@ -2198,3 +2198,9 @@ preserves mechanism use and completed read statistics across simulated
 boots. Tests cover 111 interruptions, 576 single-bit changes, role swaps
 and stale saves. An unfinished peer is reported explicitly. The two slots
 exist only in the simulator. Physical persistence and reporting remain open.
+
+The [#33 simulated diagnostic reports](engineering/M2_SIMULATION.md#bounded-diagnostic-health-reports)
+freeze STATS.TXT and MEDIA.TXT together. All eight identifier policies,
+short buffers, read-only FAT12 regeneration and recovered multi-disk
+warnings passed locally. Production integration, host refresh behavior
+and physical timing remain open.

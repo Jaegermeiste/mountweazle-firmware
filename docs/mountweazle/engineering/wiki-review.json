@@ -1,10 +1,10 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/53",
-  "review": "2026-12-31 · #53 Reviewed simulated health checkpoint recovery, role swaps and interruption handling under #33. No production pages, user controls, public reports or recovery instructions changed.",
+  "review": "2026-12-31 · #53 Reviewed #33 simulated FAT12 health reporting and identifier redaction. No production reports, user controls or hardware instructions changed.",
   "reviewed": {
     "artwork": "d2be93cb2b58fade3e2f4898b1a6c28133147a1e5331f7692cfa7154e4651cd3",
-    "engineering": "a1c8ef270ed79c26388ee09232bcc22a3fd14b4460448aa078c30e641cf7c715",
-    "firmware": "436cc1abf2d62426c6a70551a775de98ef887bbcb7871b7651527c0650c54efd",
+    "engineering": "2f18bbf8fd60dc71ace3cac1d8fae14c89ddfe5c914723bb0ae9072c3570b95b",
+    "firmware": "44a57c0dc8f5363ba3456bd1ee9101d2e01b3b29fd509f91ba87f30e185edef1",
     "project and support": "fd0536298a2f0f04c38116bb62194e13a9205fc6afb7d5d0654936565e3ebc5b",
     "tools and delivery": "b2a8505b0c0f6e2e91b047dbcb521a01c827115b05e9e8cb86e10b12dd79cd02",
     "wiki": "ede1ba2d5fce968d2af6f83ad8d2031a91deaaeb"
