@@ -1,0 +1,126 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="960" height="512" viewBox="0 0 960 512" role="img" aria-labelledby="title desc">
+<title id="title">Which USB header is on your motherboard?</title>
+<desc id="desc">The recommended USB 2.0 header has nine exposed pins. A USB 3.0 header has 19 pins inside a wider frame. The front USB-C Type-E header has a keyed slot. Choose a matching data cable with a USB-C plug at the Greaseweazle end.</desc>
+<defs>
+<g id="pin">
+<circle cx="0" cy="1" r="6" fill="#0d1b22"/>
+<rect x="-3" y="-8" width="6" height="11" rx="1" fill="#b37922"/>
+<rect x="-3" y="-9" width="6" height="6" rx="1" fill="#f6c560"/>
+</g>
+</defs>
+<g font-family="Segoe UI, DejaVu Sans, sans-serif">
+<rect x="0" y="0" width="960" height="512" rx="18" fill="#f7f5ef"/>
+<text x="480" y="43" font-size="29" fill="#23383d" text-anchor="middle" font-weight="bold">Which USB header is on your motherboard?</text>
+<rect x="30" y="70" width="288" height="256" rx="15" fill="#e2f4ef" stroke="#08766e" stroke-width="2.5"/>
+<rect x="336" y="70" width="288" height="256" rx="15" fill="#fffefa" stroke="#d4dcd8" stroke-width="1.5"/>
+<rect x="642" y="70" width="288" height="256" rx="15" fill="#fffefa" stroke="#d4dcd8" stroke-width="1.5"/>
+<text x="174" y="107" font-size="23" fill="#08766e" text-anchor="middle" font-weight="bold">USB 2.0</text>
+<text x="480" y="107" font-size="23" fill="#23383d" text-anchor="middle" font-weight="bold">USB 3.0</text>
+<text x="786" y="107" font-size="23" fill="#23383d" text-anchor="middle" font-weight="bold">Front USB-C</text>
+<text x="174" y="134" font-size="18" fill="#08766e" text-anchor="middle" font-weight="bold">Recommended</text>
+<text x="480" y="134" font-size="18" fill="#445d62" text-anchor="middle">USB 3.1 Gen 1</text>
+<text x="786" y="134" font-size="18" fill="#445d62" text-anchor="middle">USB 3.1 Gen 2 • Type-E</text>
+<g transform="translate(174 195)">
+<rect x="-70" y="-23" width="140" height="58" rx="5" fill="#172930"/>
+<rect x="-69" y="-25" width="26" height="26" rx="3" fill="#3f5259"/>
+<rect x="-41" y="-25" width="26" height="26" rx="3" fill="#3f5259"/>
+<rect x="-13" y="-25" width="26" height="26" rx="3" fill="#3f5259"/>
+<rect x="15" y="-25" width="26" height="26" rx="3" fill="#3f5259"/>
+<rect x="43" y="-25" width="26" height="26" rx="3" fill="#3f5259"/>
+<rect x="-69" y="3" width="26" height="26" rx="3" fill="#3f5259"/>
+<rect x="-41" y="3" width="26" height="26" rx="3" fill="#3f5259"/>
+<rect x="-13" y="3" width="26" height="26" rx="3" fill="#3f5259"/>
+<rect x="15" y="3" width="26" height="26" rx="3" fill="#3f5259"/>
+<rect x="43" y="3" width="26" height="26" rx="3" fill="#3f5259"/>
+<use xlink:href="#pin" x="-56" y="-10"/>
+<use xlink:href="#pin" x="-28" y="-10"/>
+<use xlink:href="#pin" x="0" y="-10"/>
+<use xlink:href="#pin" x="28" y="-10"/>
+<use xlink:href="#pin" x="56" y="-10"/>
+<use xlink:href="#pin" x="-56" y="18"/>
+<use xlink:href="#pin" x="-28" y="18"/>
+<use xlink:href="#pin" x="0" y="18"/>
+<use xlink:href="#pin" x="28" y="18"/>
+</g>
+<g transform="translate(480 195)">
+<rect x="-120" y="-37" width="240" height="82" rx="6" fill="#172930"/>
+<path d="M-120 38V-42H-20V-34H20V-42H120V38Z" fill="#49636f" stroke="none" stroke-width="0" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="-111" y="-31" width="222" height="60" rx="3" fill="#1c343f"/>
+<rect x="-19" y="-35" width="38" height="8" rx="0" fill="#1c343f"/>
+<use xlink:href="#pin" x="-99" y="-10"/>
+<use xlink:href="#pin" x="-77" y="-10"/>
+<use xlink:href="#pin" x="-55" y="-10"/>
+<use xlink:href="#pin" x="-33" y="-10"/>
+<use xlink:href="#pin" x="-11" y="-10"/>
+<use xlink:href="#pin" x="11" y="-10"/>
+<use xlink:href="#pin" x="33" y="-10"/>
+<use xlink:href="#pin" x="55" y="-10"/>
+<use xlink:href="#pin" x="77" y="-10"/>
+<use xlink:href="#pin" x="99" y="-10"/>
+<use xlink:href="#pin" x="-99" y="13"/>
+<use xlink:href="#pin" x="-77" y="13"/>
+<use xlink:href="#pin" x="-55" y="13"/>
+<use xlink:href="#pin" x="-33" y="13"/>
+<use xlink:href="#pin" x="-11" y="13"/>
+<use xlink:href="#pin" x="11" y="13"/>
+<use xlink:href="#pin" x="33" y="13"/>
+<use xlink:href="#pin" x="55" y="13"/>
+<use xlink:href="#pin" x="77" y="13"/>
+</g>
+<g transform="translate(786 195)">
+<rect x="-90" y="-33" width="180" height="73" rx="6" fill="#172930"/>
+<rect x="-90" y="-37" width="180" height="70" rx="6" fill="#b6c5c9" stroke="#73878a" stroke-width="2"/>
+<rect x="-80" y="-28" width="160" height="52" rx="3" fill="#445d62"/>
+<path d="M-74 -22H60L74 -8V18H-74Z" fill="#172930" stroke="none" stroke-width="0" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="-64" y="-6" width="128" height="10" rx="2" fill="#5d777e"/>
+<rect x="-56" y="-6" width="6" height="6" rx="1" fill="#f6c560"/>
+<rect x="-44" y="-6" width="6" height="6" rx="1" fill="#f6c560"/>
+<rect x="-32" y="-6" width="6" height="6" rx="1" fill="#f6c560"/>
+<rect x="-20" y="-6" width="6" height="6" rx="1" fill="#f6c560"/>
+<rect x="-8" y="-6" width="6" height="6" rx="1" fill="#f6c560"/>
+<rect x="4" y="-6" width="6" height="6" rx="1" fill="#f6c560"/>
+<rect x="16" y="-6" width="6" height="6" rx="1" fill="#f6c560"/>
+<rect x="28" y="-6" width="6" height="6" rx="1" fill="#f6c560"/>
+<rect x="40" y="-6" width="6" height="6" rx="1" fill="#f6c560"/>
+<rect x="52" y="-6" width="6" height="6" rx="1" fill="#f6c560"/>
+<rect x="-62" y="23" width="18" height="6" rx="2" fill="#fffefa"/>
+<rect x="44" y="23" width="18" height="6" rx="2" fill="#fffefa"/>
+</g>
+<text x="174" y="275" font-size="19" fill="#445d62" text-anchor="middle">9 exposed pins</text>
+<text x="174" y="301" font-size="19" fill="#445d62" text-anchor="middle">One corner is empty.</text>
+<text x="480" y="275" font-size="19" fill="#445d62" text-anchor="middle">19 pins inside a frame</text>
+<text x="480" y="301" font-size="19" fill="#445d62" text-anchor="middle">Look for the wide notch.</text>
+<text x="786" y="275" font-size="19" fill="#445d62" text-anchor="middle">20 contacts in a slot</text>
+<text x="786" y="301" font-size="19" fill="#445d62" text-anchor="middle">Look for a keyed corner.</text>
+<text x="480" y="366" font-size="23" fill="#08766e" text-anchor="middle" font-weight="bold">Choose a USB 2.0 header to USB-C data cable</text>
+<path d="M236 417H375C423 417 423 394 478 394S544 417 592 417H736" fill="none" stroke="#23383d" stroke-width="14" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M236 414H375C423 414 423 391 478 391S544 414 592 414H736" fill="none" stroke="#587378" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="174" y="399" width="111" height="36" rx="5" fill="#445d62"/>
+<rect x="144" y="390" width="111" height="56" rx="5" fill="#23383d"/>
+<rect x="133" y="390" width="98" height="56" rx="4" fill="#172930"/>
+<rect x="141" y="401" width="11" height="12" rx="1" fill="#8fa7ac"/>
+<rect x="143" y="403" width="7" height="8" rx="1" fill="#111b20"/>
+<rect x="159" y="401" width="11" height="12" rx="1" fill="#8fa7ac"/>
+<rect x="161" y="403" width="7" height="8" rx="1" fill="#111b20"/>
+<rect x="177" y="401" width="11" height="12" rx="1" fill="#8fa7ac"/>
+<rect x="179" y="403" width="7" height="8" rx="1" fill="#111b20"/>
+<rect x="195" y="401" width="11" height="12" rx="1" fill="#8fa7ac"/>
+<rect x="197" y="403" width="7" height="8" rx="1" fill="#111b20"/>
+<rect x="213" y="401" width="11" height="12" rx="1" fill="#8fa7ac"/>
+<rect x="215" y="403" width="7" height="8" rx="1" fill="#111b20"/>
+<rect x="141" y="421" width="11" height="12" rx="1" fill="#8fa7ac"/>
+<rect x="143" y="423" width="7" height="8" rx="1" fill="#111b20"/>
+<rect x="159" y="421" width="11" height="12" rx="1" fill="#8fa7ac"/>
+<rect x="161" y="423" width="7" height="8" rx="1" fill="#111b20"/>
+<rect x="177" y="421" width="11" height="12" rx="1" fill="#8fa7ac"/>
+<rect x="179" y="423" width="7" height="8" rx="1" fill="#111b20"/>
+<rect x="195" y="421" width="11" height="12" rx="1" fill="#8fa7ac"/>
+<rect x="197" y="423" width="7" height="8" rx="1" fill="#111b20"/>
+<rect x="670" y="404" width="39" height="26" rx="5" fill="#445d62"/>
+<rect x="694" y="395" width="92" height="44" rx="8" fill="#23383d"/>
+<rect x="785" y="401" width="49" height="32" rx="5" fill="#b6c5c9" stroke="#788d93" stroke-width="2"/>
+<rect x="788" y="406" width="43" height="5" rx="2" fill="#eef4f4"/>
+<text x="196" y="481" font-size="19" fill="#23383d" text-anchor="middle" font-weight="bold">To the motherboard</text>
+<text x="753" y="481" font-size="19" fill="#23383d" text-anchor="middle" font-weight="bold">To Greaseweazle V4.1</text>
+</g>
+</svg>

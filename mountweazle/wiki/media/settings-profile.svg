@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="335" viewBox="0 0 1000 335" role="img" aria-labelledby="title desc">
+<title id="title">Which profile file is the board looking for?</title>
+<desc id="desc">The line profile=bench points to BENCH.INI. BENCH.INI.txt has an extra ending.</desc>
+<rect x="0" y="0" width="1000" height="335" rx="20" fill="#f7f5ef"/>
+<text x="32" y="46" fill="#23383d" font-family="Segoe UI, DejaVu Sans, sans-serif" font-size="29" font-weight="700">Which profile file is the board looking for?</text>
+<rect x="28" y="75" width="380" height="233" rx="14" fill="#23383d"/>
+<text x="51" y="121" fill="#9cdfd1" font-family="DejaVu Sans Mono, monospace" font-size="20" font-weight="700">CONFIG.INI</text>
+<text x="51" y="186" fill="white" font-family="DejaVu Sans Mono, monospace" font-size="25" font-weight="400">[drive_a]</text>
+<text x="51" y="233" fill="white" font-family="DejaVu Sans Mono, monospace" font-size="26" font-weight="400">profile=</text>
+<text x="176" y="233" fill="#ffc189" font-family="DejaVu Sans Mono, monospace" font-size="26" font-weight="700">bench</text>
+<path d="M429 183h47m-13 -12 13 12 -13 12" stroke="#006b5b" fill="none" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="498" y="76" width="474" height="108" rx="14" fill="#d8efe6"/>
+<g transform="translate(523 105)" stroke="#006b5b" stroke-width="2.6" fill="white" stroke-linejoin="round">
+<path d="M1 1H23L35 13V45H1Z"/>
+<path d="M23 1V13H35M8 23H28M8 31H23"/>
+</g>
+<text x="580" y="121" fill="#006b5b" font-family="DejaVu Sans Mono, monospace" font-size="26" font-weight="700">BENCH.INI</text>
+<text x="580" y="156" fill="#23383d" font-family="Segoe UI, DejaVu Sans, sans-serif" font-size="21" font-weight="400">The name matches</text>
+<rect x="498" y="199" width="474" height="108" rx="14" fill="#ffead7"/>
+<g transform="translate(523 228)" stroke="#ad4519" stroke-width="2.6" fill="white" stroke-linejoin="round">
+<path d="M1 1H23L35 13V45H1Z"/>
+<path d="M23 1V13H35M8 23H28M8 31H23"/>
+</g>
+<text x="580" y="244" fill="#ad4519" font-family="DejaVu Sans Mono, monospace" font-size="26" font-weight="700">BENCH.INI.txt</text>
+<text x="580" y="279" fill="#23383d" font-family="Segoe UI, DejaVu Sans, sans-serif" font-size="21" font-weight="400">Extra .txt at the end</text>
+</svg>

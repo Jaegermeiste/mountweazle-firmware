@@ -8,15 +8,23 @@ MountWeazle is an independent, open-source firmware extension of Greaseweazle, d
 
 Its primary objective is to restore the conventional floppy disk experience on modern Windows systems, including native A: and B: drive access where supported, without requiring proprietary drivers, host-side emulation, filesystem shims, or mandatory companion applications.
 
+## Why MountWeazle?
+
+Many inexpensive USB floppy adapters sold on Amazon are built for a single 3½-inch drive. If a disk won't read, you often get little more than an error message. Was the drive spinning at the right speed? Did the head have time to settle? Most adapters give you few clues and little control over those settings.
+
+Building on Greaseweazle lets us aim for two drives on one ribbon cable in any combination of compatible 3½-inch and 5¼-inch mechanisms. That includes two-in-one drives such as the TEAC FD-505 and Epson SD-800. We want you to be able to check what each drive is doing and adjust its timing independently, without giving up the simplicity of opening a disk in File Explorer.
+
+Our goal is to make using floppies on a modern PC feel as seamless as it did when the motherboard and BIOS supported them directly.
+
 ## Project Status
 
-**Early development — M1: Transport and early observability**
+**In development — M2: Drive simulation and controller testing**
 
 [Start here if you have a Greaseweazle](https://github.com/Jaegermeiste/mountweazle-firmware/wiki) · [Browse the brand kit](mountweazle/brand/MountWeazle-Brand-Kit-Preview.svg)
 
 MountWeazle is currently under active development. The upstream Greaseweazle firmware 1.8 baseline has passed stock AT32F4 build and artifact validation.
 
-MountWeazle-specific native storage functionality has not yet been implemented or qualified. This repository should not currently be considered production-ready firmware.
+Windows has mounted simulated floppy disks through MountWeazle on a Greaseweazle controller. Physical drive support is still in development. The drive combinations above are design goals, and the firmware is not ready for production use.
 
 ## Project Objectives
 
