@@ -1,10 +1,10 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/53",
-  "review": "2027-01-01 UTC · Reviewed timed SRAM replay, private descriptors and independent recovery for #30–32 against wiki ede1ba2. Synthetic media only. No installed firmware, public configuration, wiring or supported media changes.",
+  "review": "2027-01-01 UTC · Reviewed the private loader boundary and protected SCSI padding correction for #30–32 against wiki ede1ba2. Synthetic media only. No installed firmware, public configuration, wiring or supported media changes.",
   "reviewed": {
     "artwork": "d2be93cb2b58fade3e2f4898b1a6c28133147a1e5331f7692cfa7154e4651cd3",
-    "engineering": "4843fcc455e74822afadffd61d6fc62f0c2c896acb1295f81daf5a29642fffaa",
-    "firmware": "2f38fab56b28aead024a68dafb0dcbb912f969abb91f71ad79ad4caed7d98d05",
+    "engineering": "bf0f788ce01dd5a27af6780bd5effa671a0f3853eea6ff18d8fc5a972681e7a3",
+    "firmware": "9fd3f7a2c344039fba8b9740dcab268f0402d453df5a98e5c2d13a44c2d2e9a0",
     "project and support": "ace42b5c1e255d6bff59812b7b229de477f7f3477c63599b6c56d18ea0e3a446",
     "tools and delivery": "e3aa9fccc56a08f44399739d6a840f2cc8f79cab42b15ab3361818346b807ad3",
     "wiki": "ede1ba2d5fce968d2af6f83ad8d2031a91deaaeb"

@@ -2307,3 +2307,12 @@ independent recovery scenarios against simulated bank 919. The private
 GCC link leaves 14,756 bytes in the upload window. Stock firmware and
 release identity are unchanged. Live loader review, approval and hardware
 qualification remain open for #30–32.
+
+## M2 controller-only trial preparation
+
+The [loader review and supervised sequence](engineering/M2_SIMULATION.md#controller-only-sram-trial-review)
+for #30–32 identified a padded REQUEST SENSE regression in the scheduled
+path. The corrected private GCC image passed offline transfer, protected
+disk and recovery checks with 15,124 bytes free. Only the flat image is
+eligible. Live preflight, operator approval, Windows checks and physical
+stock recovery remain pending.

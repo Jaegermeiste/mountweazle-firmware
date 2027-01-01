@@ -2979,3 +2979,123 @@ review the real loader and fresh-session recovery boundary, and verify
 the current board, reset history, two 919 reads and host identity conflicts.
 The model assumes a cold start. A previous watchdog flag requires a
 coordinated restart. No physical action follows from this rehearsal.
+
+## Controller-only SRAM trial review
+
+2027-01-01 UTC · M2 #30, #31 and #32 · T-DRV-06, T-HW-02, T-REL-01.
+Reviewed the private host path against the timed replay at
+`191e7d2824b0142bef134049f68e8affb7fd8998`. The following candidate
+includes the local transparent SCSI correction described below.
+The trial remains pending. No board was accessed during this review.
+
+### Windows request discovered in rehearsal
+
+After a blocked WRITE(10), a six-byte REQUEST SENSE succeeded. The
+equivalent zero-padded 12-byte envelope captured from Windows during M1
+stalled bulk IN. The read-only planner normalized that envelope after
+routing, but the scheduled foreground consumes the routed command directly.
+
+[Split::command](../../../mountweazle/crates/core/src/split_usb.rs) now
+applies the existing read-only opcode allowlist after interface and LUN
+routing. Both planners see the same command. UFI, writes, nonzero tails
+and unsupported widths retain their declared lengths. The
+[host test](../../../mountweazle/crates/core/tests/split_usb.rs) checks
+both LUNs, SCSI and UFI, including preservation of tag and host transfer.
+The [ARM replay](../../../mountweazle/quality/phy/sram_replay.py) checks
+both FAT12 boot sectors, a halted write on each LUN, endpoint clear,
+failed status with the full 512-byte residue, then an 18-byte response
+with sense key 07h and ASC/ASCQ 27h/00h. These write attempts are confined
+to the simulator. The planned Windows session uses reads only.
+
+### Image and loader boundary
+
+* Rebuild in isolation with the private opt-in above. Only the GCC flat
+  image is eligible. Its SHA-256 is
+  `9441e17d37324b7e290e399d5b9a8a4b91f6f839d3610137eaa8ffdc85c3d9e6`.
+  Independently check all 128 vectors and the three spans below. Stop on
+  any build difference. The previous timed image, Clang variant and
+  zero-ID controls cannot substitute. The M1 transfer allowlists stay intact.
+* Never load the ELF by program header. The first LOAD describes 212
+  bytes of headers at `0x20000000`, overlapping the stock boot flag.
+  The checked flat image begins at `0x2000E000`. Require the flag to
+  remain zero and compare **all 224 KiB** of SRAM with a pre-upload
+  snapshot amended only at the three spans.
+* A synthetic replay can assign Thumb state directly. The host reads it
+  back from the halted CPU. Require VTOR `0x2000E000`, MSP `0x20028000`,
+  PC `0x2001FFAA`, xPSR `0x01000000`, PRIMASK 1 and other packed special
+  bits clear. Verify reset catch has been cleared before release. The
+  startup code rejects a nonzero DEMCR. Leave debug enabled for this run
+  so a fault breakpoint is observable.
+* The private launch adapter and operator comparison are local session
+  tools. No launcher, raw board ID, USB image or recovery dump enters a
+  distribution. Approval binds the UID, bank, cold history, fresh nonce,
+  exact span hashes and entry state. An image hash alone grants no release.
+
+| Start | Bytes | Purpose |
+| --- | ---: | --- |
+| `0x2000E000` | 83,180 | Vectors, code and read-only data |
+| `0x20026000` | 32 | SCSI control words, protection asserted at offset 12 |
+| `0x20030000` | 64 | Boot stack guard |
+
+The private packet exercise sent 83,276 bytes in 1,547 blocks. Each
+block uses at most 14 words and stays within one 1 KiB MEM-AP window.
+It joined two read-only preflights, the upload, the linked Cortex-M4
+foreground, CDC status and diagnostic inquiry, and independent return
+to stock. Separate checks rejected ten malformed images or containers,
+stopped ten bad launches and rejected their reuse. Five partial or invalid
+placements recovered separately. Unexpected history and corruption of
+each of five recovery comparisons stopped the recovery sequence.
+Fresh-session recovery never retries a transfer. The transport model
+does not measure Windows HID latency or physical USB timing.
+
+| Local build | Image bytes | Spare in 96 KiB | Startup stack bytes |
+| --- | ---: | ---: | ---: |
+| GCC zero IDs | 81,840 | 16,464 | 10,460 |
+| GCC private | 83,180 | 15,124 | 10,460 |
+| Clang private | 83,772 | 14,532 | 10,452 |
+
+Both profiles retained 2,520 thread and 8 handler bytes in the replay.
+The private fixture uses 17,096 bytes plus 12 timer bytes outside the
+image. Existing stack and flash limits apply unchanged.
+
+### Supervised sequence
+
+1. Reconcile the candidate, Treedix path, saved UID and recovery package.
+   Reconstruct 919 from the pristine pair and operations 911–915 and
+   917–919. Compare with both 921 captures and the last selection read.
+   Check for an existing private USB identity and record Windows baseline
+   devices. Do not open an unrelated drive or port.
+2. Confirm external GW power, direct debugger, GND, SWCLK, SWDIO and the
+   verified orange RESET lead. Keep red insulated, USB 5V ENABLE, WRITE
+   ENABLE, DFU and TXO–RXI open. No GW data cable, ribbon or drives yet.
+   If the previous watchdog session is still powered, obtain approval
+   for a cold start. Save work, eject DAPLINK and safely remove the
+   debugger parent. Verify removal before disconnecting debugger USB,
+   then turn off GW power. Wait 30 seconds dark. Power GW first, check
+   its LED, then reconnect debugger USB. Allow two minutes to settle.
+3. Require two independent read-only stock checks, cold `0x0C000000`,
+   exact 919, locked idle controller and adequate throughput. For this
+   trial allow at most 49 seconds per check. The rehearsal used 54,112
+   host exchanges from launch preflight through idle verification. At
+   the same mean cost per exchange as a full read, allow roughly eight
+   minutes plus the decision within the existing 600-second limit.
+   Actual packet costs differ. Do not extend deadlines to force a pass.
+4. Ask before one low-first reset and halt. Verify stock vectors, history,
+   identity and full bank. Ask separately at the exact proposal within
+   90 seconds. Recheck the bank and halt before any upload. After release,
+   verify clock, advancing scheduler, USB idle state, GPIO input modes,
+   unchanged image, all three guards and controller lock. No drive job
+   reaches GPIO. There is no watchdog fallback in this image.
+5. Only after those checks and a separate prompt, connect GW data USB.
+   Decline disk prompts. Identify the new composite parent by path, private
+   product and expected controller serial. Match child interfaces, drivers
+   and LUNs before reads. Expect 1.44 MB and 720 KB synthetic disks with
+   Minimal POST, a separate diagnostic volume and CDC. Check protection,
+   boot sectors, diagnostic reads and CDC status together. Do not rely on
+   drive letters. No format, write, driver change or elevation is planned.
+6. Close handles and safely eject, then confirm GW USB is disconnected.
+   Obtain separate recovery approval. Use a fresh debugger session,
+   three full matches to 919 before one low-first reset, unchanged history
+   and two further matches around stock resume. Confirm running stock,
+   locked controller and debug disabled. Stop on any discrepancy. A halt,
+   timeout or unexpected reset requires diagnosis before proceeding.

@@ -221,27 +221,35 @@ impl Split {
         interface: u8,
         wrapper  : &'a [u8],
     ) -> Result<(Role, Command<'a>), Error> {
-        match interface {
+        let (role, mut command) = match interface {
             FLOPPY => {
                 let first   = self.first.ok_or(Error::WrongPhase)?;
                 let command = self.primary.command(&mut self.floppy, wrapper)?;
-                Ok((
-                    if command.lun == 0 {
-                        first
-                    } else {
-                        Role::DriveB
-                    },
-                    command,
-                ))
+
+                let role = if command.lun == 0 {
+                    first
+                } else {
+                    Role::DriveB
+                };
+
+                (role, command)
             }
 
             DIAGNOSTICS => {
                 let (_, transport) = self.diagnostic_io().ok_or(Error::WrongPhase)?;
-                Ok((Role::Diagnostics, transport.command(wrapper, 0)?))
+                (Role::Diagnostics, transport.command(wrapper, 0)?)
             }
 
-            _ => Err(Error::WrongPhase),
+            _ => return Err(Error::WrongPhase),
+        };
+
+        // Both scheduled and read-only callers need the same Windows
+        // REQUEST SENSE handling. Preserve UFI and mutating CDBs verbatim.
+        if role == Role::Diagnostics || self.subclass == FloppySubclass::Scsi {
+            command.cdb = scsi::transparent_cdb(command.cdb);
         }
+
+        Ok((role, command))
     }
 
     /// Decode once and select the read-only planner from the frozen interface.
@@ -256,11 +264,7 @@ impl Split {
         reply    : &mut [u8; REPLY_BYTES],
     ) -> Result<(Role, Result<Operation, Sense>), Error> {
         reply.fill(0);
-        let (role, mut command) = self.command(interface, wrapper)?;
-
-        if role == Role::Diagnostics || self.subclass == FloppySubclass::Scsi {
-            command.cdb = scsi::transparent_cdb(command.cdb);
-        }
+        let (role, command) = self.command(interface, wrapper)?;
 
         if role == Role::Diagnostics {
             return Ok((

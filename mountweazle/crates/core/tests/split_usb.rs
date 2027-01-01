@@ -423,6 +423,50 @@ fn split_scsi_advertises_protection_and_rejects_writes_before_data() {
 }
 
 #[test]
+fn scheduled_commands_share_transparent_padding_rules() {
+    for subclass in ["SCSI", "UFI"] {
+        let config     = format!("{SINGLE}{SECOND}[usb]\nfloppy_subclass={subclass}\n");
+        let attachment = plan(&config, 768, false).unwrap();
+
+        for lun in [0, 1] {
+            for width in [6, 10, 12, 16] {
+                let mut packet = wrapper(lun);
+                packet[4..8] .copy_from_slice(b"test");
+                packet[8..12].copy_from_slice(&18u32.to_le_bytes());
+                packet[12] = 128;
+                packet[14] = width;
+                packet[15] =  3;
+                packet[19] = 18;
+
+                let decode = |packet: &[u8; 31]| {
+                    let mut owner = Split::default();
+                    assert!(owner.configure(&attachment));
+                    let (_, command) = owner.command(FLOPPY, packet).unwrap();
+                    assert_eq!(command.lun,  lun);
+                    assert_eq!(command.tag, *b"test");
+                    assert_eq!(
+                        command.transfer,
+                        mountweazle_core::bot::HostTransfer::In(18)
+                    );
+                    command.cdb.len()
+                };
+
+                let declared = usize::from(width);
+                assert_eq!(
+                    decode(&packet),
+                    if subclass == "SCSI" { 6 } else { declared }
+                );
+                packet[14 + declared] = 1;
+                assert_eq!(decode(&packet), declared);
+                packet[14 + declared] = 0;
+                packet[15]            = 0x2a;
+                assert_eq!(decode(&packet), declared);
+            }
+        }
+    }
+}
+
+#[test]
 fn padded_request_sense_is_limited_to_exact_transparent_requests() {
     use mountweazle_core::scsi::{Medium::*, Operation, REPLY_BYTES, Sense};
     const PADDED: [u8; 12] = [3, 0, 0, 0, 18, 0, 0, 0, 0, 0, 0, 0];

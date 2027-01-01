@@ -51,6 +51,7 @@ def verify_copy(image, control, before, after):
 
 
 class Ram(time_replay.Counter, board_replay.Board):
+    protected = False
     base = window.BASE
     control = window.MAILBOX
     token = control + 20
@@ -80,7 +81,8 @@ class Ram(time_replay.Counter, board_replay.Board):
 
     def stage(self, ufi):
         cpu = self.cpu
-        control = struct.pack("<8I", 0, 0, 0, 0, 0xffffffff, 0xffffffff, int(ufi), 0x4d325553)
+        control = struct.pack("<8I", 0, 0, 0, int(self.protected), 0xffffffff, 0xffffffff,
+                              int(ufi), 0x4d325553)
         before = cpu.mem_read(self.base, END - self.base)
         self.place(control)
         after = b"".join(cpu.mem_read(addr, count)
@@ -247,6 +249,49 @@ def reject_writes(model, image, symbols, listing):
     return len(forbidden) + len(protected)
 
 
+def check_protected_disks(board):
+    """Walk Windows-style write refusal, halt clear and padded sense on both LUNs."""
+    board.cpu.hook_add(uc.UC_HOOK_INTR, board.exception_return)
+    board.reset_bus()
+    for _ in range(500):
+        board.turn()
+    for lun, blocks in enumerate((2880, 1440)):
+        board.out(5, board.wrapper(0x28, lun=lun))
+        board.turn()
+        boot = bytearray()
+        for _ in range(8):
+            board.wait(4)
+            boot.extend(board.ack(4))
+            board.turn()
+        board.status_in()
+        assert len(boot) == 512 and boot[510:] == bytes.fromhex("55aa")
+        assert struct.unpack_from("<H", boot, 19)[0] == blocks
+
+        board.out(5, board.wrapper(0x2a, lun=lun))
+        for _ in range(30):
+            board.turn()
+            assert board.output() >> 8 != 2
+            if board.reg[5] & 0x3000 == 0x1000:
+                break
+        assert board.reg[5] & 0x3000 == 0x1000
+        board.setup(2, 1, 5)
+        board.wait(4)
+        assert board.ack(4) == struct.pack("<4sIIB", b"USBS", 77, 512, 1)
+        board.turn()
+
+        # Six meaningful bytes in the 12-byte envelope seen on Windows.
+        sense = struct.pack("<4sIIBBB16s", b"USBC", 78, 18, 128, lun, 12, bytes([3, 0, 0, 0, 18]))
+        board.out(5, sense)
+        board.turn()
+        board.wait(4)
+        assert board.ack(4) == bytes.fromhex("700007000000000a00000000270000000000")
+        board.turn()
+        board.status_in(tag=78)
+
+    board.check_storage()
+    print("Protected SCSI: both boot records, halted writes and padded REQUEST SENSE passed", flush=True)
+
+
 def run(image, symbols, listing, *, private=False):
     validate(image, symbols)
     print(f"SRAM: {len(image)} image bytes, {window.WINDOW - len(image)} free, "
@@ -268,6 +313,10 @@ def run(image, symbols, listing, *, private=False):
             assert board.reg[0] & 0x3030 == 0x1010
         board.reset_bus()
         print("Private strings: descriptor, truncation, frozen serial, invalid UID and request stalls passed")
+    class Protected(model):
+        protected = True
+
+    check_protected_disks(Protected(image, symbols, listing, False))
     time_replay.qualify(model, image, symbols, listing)
     invalid = reject_corruption(image, symbols)
     writes = reject_writes(model, image, symbols, listing)
