@@ -1560,7 +1560,7 @@ edges. Keep the existing coverage thresholds and check host and Thumb builds.
 
 | Issue | Offline acceptance | Independent hardware evidence |
 | --- | --- | --- |
-| #30 T-DRV-02/03/05/06 | Feed independently phased 300 and 360 RPM sources back from actual motor masks. Check startup exclusion, idle, cancellation, missing INDEX and handoff. | Motor current, real speed and select/INDEX timing under load. |
+| #30 T-DRV-02/03/05/06 | Feed independently phased 300 and 360 RPM sources back from actual motor masks. Check startup exclusion, idle, cancellation, missing INDEX and handoff. | Staggered motor starts, real speed and select/INDEX timing under load. |
 | #31 T-DRV-01, T-CFG-04 | Bind distinct profiles in connector order and keep generated speed independent of declared speed. | Mechanism-specific calibration and verified modes. |
 | #32 T-HW-02, T-REL-01 | Revoke on contradictory speed and prevent a stale observation from authorizing a later write. | Verify sampled release and T-HW-02 write inhibition. |
 | #33 T-HLT-03 | Check reported periods, jitter and runtime against the independent fixture. | Sensor precision and durable reporting. |
@@ -1602,6 +1602,40 @@ release build and Valgrind. LLVM reported 1,331/1,337 lines and 388/402
 branch outcomes. Four existing reviewed line references moved with the
 guard. No new coverage exception or relaxed limit. Physical qualification
 follows the [M2 test plan](../TEST_PLAN.md#m2-read-only-qualification-and-write-safety).
+
+### Two-drive Classic POST response
+
+Baseline `385fb2a`, #30 T-DRV-02 through T-DRV-06 and #31 T-DRV-01,
+T-CFG-04. Run `cargo test --frozen --test simulation phy::spindles::paired`
+from `mountweazle/crates/drive-sim`. The drive-sim quality check also
+replays these turns through the C dispatch fixture.
+
+The [paired fixture](../../../mountweazle/crates/drive-sim/tests/simulation/phy/spindles/paired.rs)
+feeds STEP direction and motor outputs back into two independent head and
+spindle models every millisecond. Each head starts away from TRACK 0.
+Connector 0 starts on track 3 and responds after 4 ms. Connector 1 starts
+on track 2 and responds after 9 ms. Both use write protection. Reversing
+the schema 2 assignments changes the order of POST while leaving each
+mechanism and its calibration evidence on its connector.
+
+| Logical A then B | A motor start | B motor start | Gap | POST complete |
+| --- | ---: | ---: | ---: | ---: |
+| 80 cylinders at 360 RPM then 40 at 300 RPM | 12 ms | 2,212 ms | 2,200 ms | 3,912 ms |
+| 40 cylinders at 300 RPM then 80 at 360 RPM | 18 ms | 2,318 ms | 2,300 ms | 3,732 ms |
+
+The heads reach tracks 48 and 32 respectively and return home after
+99 and 66 total pulses including initial homing. The first outward
+TRACK 0 release passes at 6 and 9 ms respectively. One millisecond
+late stops the affected motor before another STEP. The peer completes
+POST and respects the original start gap. A competing start is refused.
+Cancelling A permits B to finish. Reset leaves both idle through 6 s.
+
+A mismatched speed produces a warning. Missing INDEX with media present
+waits the full 500 ms. An empty second drive completes the same motion
+and leaves the INDEX wait on the next tick, saving 499 ms. Both cases
+report rotation unavailable. Misplaced evidence removes tested status
+only on the affected connector. These are simulated response limits.
+Actual drive response, speed and cable mapping still need bench checks.
 
 ## Mechanism health during simulated reads
 

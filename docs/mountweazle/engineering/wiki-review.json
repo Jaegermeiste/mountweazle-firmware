@@ -1,10 +1,10 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/53",
-  "review": "2027-01-01 UTC · Reviewed CI scope, guide coverage and docs-only verification against wiki ede1ba2. Internal workflow and contributor changes only. No device behavior, installation or user guide changes.",
+  "review": "2027-01-01 UTC · Reviewed #30 and #31 paired Classic POST timing and response simulations against wiki ede1ba2. Test fixtures and engineering evidence only. No changes to drive settings, wiring or user behavior.",
   "reviewed": {
     "artwork": "d2be93cb2b58fade3e2f4898b1a6c28133147a1e5331f7692cfa7154e4651cd3",
-    "engineering": "1f256d38d43f9bf9ed14697ac975139d4dc13a9a5161307bb8942473381cd320",
-    "firmware": "35b7cd5118c0e64f3f6c1b0c11ce712b04c4b06a4b845474835c1bd3d6359850",
+    "engineering": "6344d15d28e44f972b2a543a54f66134e227c33561584d6bbb0addb29a0b788b",
+    "firmware": "5c0563c7653a4114fc94dfebfc3028e8b2e210e51718eadf7d6fd063bcf1337a",
     "project and support": "ace42b5c1e255d6bff59812b7b229de477f7f3477c63599b6c56d18ea0e3a446",
     "tools and delivery": "cc36f630e9ad01535e549948051d9fae4fc2086f875ceb3e006ccb650b6013d5",
     "wiki": "ede1ba2d5fce968d2af6f83ad8d2031a91deaaeb"

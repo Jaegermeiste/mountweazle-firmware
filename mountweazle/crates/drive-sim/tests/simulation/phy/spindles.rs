@@ -31,6 +31,7 @@ fn mixed(limits: [Envelope; 2]) -> Result<Bus, Invalid> {
 struct Rig {
     bus: Bus,
     rpm: [u64; 2],
+    generation: [Option<u64>; 2],
     first: [Option<u64>; 2],
     last: Option<u64>,
     job: Job,
@@ -38,9 +39,14 @@ struct Rig {
 
 impl Rig {
     fn new(rpm: [u64; 2]) -> Self {
+        Self::with_bus(mixed([Envelope { rpm: 360, ..LIMIT }, LIMIT]).unwrap(), rpm)
+    }
+
+    fn with_bus(bus: Bus, rpm: [u64; 2]) -> Self {
         Self {
-            bus: mixed([Envelope { rpm: 360, ..LIMIT }, LIMIT]).unwrap(),
+            bus,
             rpm,
+            generation: [SIGNAL.generation; 2],
             first: [None; 2],
             last: None,
             job: OFF,
@@ -53,6 +59,16 @@ impl Rig {
         command: Command,
         sample: Option<WriteSample>,
     ) -> Result<Option<Ticket>, Denied> {
+        self.respond(now, command, sample, BOTH)
+    }
+
+    fn respond(
+        &mut self,
+        now: u64,
+        command: Command,
+        sample: Option<WriteSample>,
+        pins: [Pins; 2],
+    ) -> Result<Option<Ticket>, Denied> {
         assert!(self.last.is_none_or(|last| last <= now));
         let units = std::array::from_fn(|unit| {
             let speed = self.rpm[unit];
@@ -61,9 +77,10 @@ impl Rig {
                     .and_then(|first| now.checked_sub(first))
                     .is_some_and(|elapsed| (elapsed % 60000) * speed % 60000 < speed);
             Some((
-                CLEAR,
+                pins[unit],
                 Signals {
                     index_edge,
+                    generation: self.generation[unit],
                     write_sample: sample,
                     ..SIGNAL
                 },
@@ -72,7 +89,7 @@ impl Rig {
         let mut output = None;
         let result = self.bus.turn(now, GOOD, units, command, &mut |job| {
             #[cfg(mw_phy_abi)]
-            assert_eq!(dispatch(job, BOTH), job);
+            assert_eq!(dispatch(job, pins), job);
             output = Some(job);
             true
         });
@@ -198,6 +215,7 @@ fn cancellation_drops_phase_and_does_not_replay_missed_edges() {
 fn contradicted_sample_stays_revoked_on_the_correct_connector() {
     // Both ready at 2025. Connector 1 now produces a faster edge train.
     let mut rig = Rig {
+        generation: [SIGNAL.generation; 2],
         bus: started(),
         rpm: [300, 360],
         first: [Some(2200), Some(2100)],
@@ -225,3 +243,6 @@ fn contradicted_sample_stays_revoked_on_the_correct_connector() {
 
 #[path = "spindles/health.rs"]
 mod health;
+
+#[path = "spindles/paired.rs"]
+mod paired;

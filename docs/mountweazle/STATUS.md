@@ -2204,6 +2204,11 @@ a contradictory period now invalidates earlier write evidence across
 reselection on that drive. These are host simulation results. Active
 connector timing and hardware write inhibition remain open.
 
+The [two-drive Classic POST simulation](engineering/M2_SIMULATION.md#two-drive-classic-post-response)
+for #30 and #31 now checks both role orders with delayed head response
+and independent INDEX signals. A late TRACK 0 response stops that drive
+and preserves the peer's motor start delay. Physical drives remain untested.
+
 The [#33 mechanism health simulation](engineering/M2_SIMULATION.md#mechanism-health-during-simulated-reads)
 distinguishes historical POST from live speed, times reads using uptime
 and correlates failures only across independently confirmed disks.
