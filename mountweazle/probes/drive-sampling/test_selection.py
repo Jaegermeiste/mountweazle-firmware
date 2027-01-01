@@ -73,7 +73,8 @@ class Watchdog:
 
     def advance(self, pulses):
         # Only the reset consequences relevant to selection. No stock boot.
-        if not self.remaining or self.probe.get(DEBUG_CONTROL) & 256:
+        if (not self.remaining or self.probe.get(DEBUG_CONTROL) & 256
+                or self.probe.get(HISTORY) & 3 != 3):
             return
         self.remaining = max(0, self.remaining - pulses)
         if self.remaining:
@@ -86,14 +87,39 @@ class Watchdog:
 
 
 class Selection(Transition):
-    def __init__(self, image, fault=None, phase=1):
-        super().__init__(image, post_pll_bits=0x40)
+    def __init__(self, image, fault=None, phase=1, *, history=0x0C000000):
+        super().__init__(image, post_pll_bits=0x40, history=history)
         self.drop_release = None
         self.inject = fault
         self.phase = phase
         self.events = []
         self.watch = Watchdog(self)
         self.initial.update(dict.fromkeys(LATCH, 0))
+
+    def enter_exception(self, vector):
+        # Model a completed basic exception entry, not stacking faults
+        # or vector-fetch latency. Require no further stack or bus reads.
+        cpu = self.cpu
+        sp = (cpu.reg_read(arm.UC_ARM_REG_SP) & ~7) - 32
+        nested = cpu.reg_read(arm.UC_ARM_REG_IPSR) != 0
+        if ac.TOP - sp > (144 if nested else 112):
+            raise AssertionError("exception stack budget")
+        cpu.reg_write(arm.UC_ARM_REG_SP, sp)
+        cpu.reg_write(arm.UC_ARM_REG_IPSR, vector)
+        cpu.reg_write(arm.UC_ARM_REG_LR, 0xFFFFFFF1 if nested else 0xFFFFFFF9)
+        return self.get(ac.BASE + 4 * vector), sp
+
+    def stop_at_count(self, sample):
+        cpu = self.cpu
+
+        def interrupt(cpu, access, address, size, value, context):
+            if value == sample:
+                cpu.emu_stop()
+
+        count = ac.MAIL + 8
+        cpu.hook_add(uc.UC_HOOK_MEM_WRITE, interrupt, begin=count, end=count)
+        _, entry, handler = ac.vectors(self.image)
+        cpu.emu_start(entry | 1, handler, count=1500000)
 
     def run(self):
         # The normal completion breakpoint is deliberately separate from
@@ -189,16 +215,9 @@ class Handoff(unittest.TestCase):
 
     def pause(self, image, sample):
         probe = Selection(image)
+        probe.stop_at_count(sample)
         cpu = probe.cpu
-
-        def interrupt(cpu, access, address, size, value, context):
-            if value == sample:
-                cpu.emu_stop()
-
         count = ac.MAIL + 8
-        cpu.hook_add(uc.UC_HOOK_MEM_WRITE, interrupt, begin=count, end=count)
-        _, entry, handler = ac.vectors(image)
-        cpu.emu_start(entry | 1, handler, count=1500000)
         self.assertEqual(probe.get(count), sample)
         self.assertEqual(probe.get(ac.MAIL), 1)
         self.assertEqual(cpu.reg_read(arm.UC_ARM_REG_PRIMASK), 1)
@@ -285,7 +304,7 @@ class Handoff(unittest.TestCase):
                 for instructions in range(1, 13):
                     with self.subTest(sample=sample, instructions=instructions):
                         probe = self.pause(image, sample)
-                        handler, _ = self.enter_exception(probe, 3)
+                        handler, _ = probe.enter_exception(3)
                         probe.cpu.emu_start(handler, 0, count=instructions)
                         self.check_shutdown(probe, 2)
 
@@ -296,7 +315,7 @@ class Handoff(unittest.TestCase):
             for sample, unit in ((32, 0), (128, 1)):
                 probe = self.pause(image, sample)
                 probe.drop_release = unit
-                handler, _ = self.enter_exception(probe, 3)
+                handler, _ = probe.enter_exception(3)
                 probe.cpu.emu_start(handler, 0, count=64)
                 self.assertEqual(probe.get(ac.MAIL), 10)
                 self.assertEqual(probe.get(LATCH[unit]), 0)
@@ -304,21 +323,9 @@ class Handoff(unittest.TestCase):
                     ac.checked_records(image, probe.nonce, probe.digest, probe.cpu.mem_read)
                 self.check_expiry(probe, unit)
 
-    def enter_exception(self, probe, vector):
-        # Model a completed basic exception entry, not stacking faults
-        # or vector-fetch latency. Require no further stack or bus reads.
-        cpu = probe.cpu
-        sp = (cpu.reg_read(arm.UC_ARM_REG_SP) & ~7) - 32
-        nested = cpu.reg_read(arm.UC_ARM_REG_IPSR) != 0
-        self.assertLessEqual(ac.TOP - sp, 144 if nested else 112)
-        cpu.reg_write(arm.UC_ARM_REG_SP, sp)
-        cpu.reg_write(arm.UC_ARM_REG_IPSR, vector)
-        cpu.reg_write(arm.UC_ARM_REG_LR, 0xFFFFFFF1 if nested else 0xFFFFFFF9)
-        return probe.get(ac.BASE + 4 * vector), sp
-
     def check_shutdown(self, probe, vector):
         cpu = probe.cpu
-        handler, sp = self.enter_exception(probe, vector)
+        handler, sp = probe.enter_exception(vector)
         writes = []
         reads = []
 

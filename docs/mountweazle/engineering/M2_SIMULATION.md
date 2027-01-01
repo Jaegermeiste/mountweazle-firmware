@@ -1455,3 +1455,154 @@ or an external short can also defeat this backstop.
 debugger behavior, GPIO release and any subsequent stock reassertion
 before relying on a reset. This is a separate recovery design and
 requires its own controller-only qualification before attaching drives.
+
+## Watchdog recovery and connector observation
+
+Entry 89bcc3b. M2 simulation only, ADR-002/009/017, EXP-09/11.
+Use the private 16 KiB selection replay with the 256-byte stack limit,
+the synthetic 919 bank, pinned GW_V41_231112 and AT32F403A RM 2.06
+§§4.2.1, 6.3 and 16. No changes to the physical adapter or its allowlist.
+
+| Issue | Offline acceptance | Still needs hardware |
+| --- | --- | --- |
+| #30 T-DRV-06 | Join interrupted Thumb execution on either connector to reset and fresh verification. Reject reassertion through the observation window. | Capture select, motor, STEP and write-gate levels at J1. |
+| #31 T-CFG-04 | Keep controller pin numbers distinct from logical drives. Test both allowed histories. | Confirm fitted buffers, termination and instrument capabilities. |
+| #32 T-REL-01, T-HW-02 | Verify running stock independently. Reject incomplete evidence, lost reset, changed bank or unsafe lines without replay. | Correlate watchdog expiry, actual boot behavior, reset indication and electrical release. |
+
+### Stock recovery after independent expiry
+
+`test_watchdog_recovery.py` joins the compiled selection loop, independent
+clock model, stock GPIO helper and two in-memory CMSIS-DAP sessions.
+There is no hardware transport, new loader digest or automatic retry.
+The selection images are unchanged. The additional code runs only on the
+host or in a separate emulator. It adds no target storage, stack or
+peripheral allocation.
+
+1. Interrupt after count 32 (PA4) or 128 (PB9). Check the active latch
+   and mode. At 2,047 pulses reject recovery. At 2,048 require expiry,
+   both mode words back at input and the WDT cause added to the original
+   cold or warm history. A stopped LICK source must prevent modeled expiry.
+2. Rebuild just `gpio_configure_pin` from `src/mcu/at32f4/stm32.c`
+   for Cortex-M4 at -Os. Run the Thumb helper with the ordered V4.1 pin
+   list and inactive output mode. Verify the atomic high preload before
+   each mode write on all twelve outputs. Reject inherited output mode,
+   missing preload, unexpected writes, failure to return or stack drift.
+3. Model running stock with debugger enabled, reset catch clear and one
+   unread reset indication. Require the first status and preserve it
+   before another read consumes the indication. Require exact history
+   0x2C000000 or 0x3C000000 according to entry, correct identity, locked
+   controller, stock clock/vector table, moving tick, enabled GPIO clocks
+   and inactive controls. Repeat state checks around a full synthetic
+   256 KiB comparison with the expected operation 919 image.
+4. Only then disable debug on the running model. Check stock and the full
+   bank again. Disconnect and open a new session for the third comparison.
+   Reject another reset, a missed reset, unstable state or a changed byte.
+   Never issue a pin command, halt, resume, memory write or sampler retry.
+   Recovery returns no capture, even when a completion marker survives.
+
+The two builds, two starting histories and two interrupted positions give
+eight primary cases. Both builds also recover after NMI, HardFault and
+normal termination with the watchdog still armed. Negative cases cover
+each bank comparison, a changed line during the first read, stalled tick,
+lost clock, debugger pause, malformed reset state and startup failures.
+
+The harness uses the mapping in `src/mcu/at32f4/board.c` and the mode
+and initialization order in `src/mcu/at32f4/floppy.c` and `src/floppy.c`
+at 89bcc3b. It supplies the arguments and models the remaining startup
+registers. It cannot establish what a particular installed bootloader
+executes, whether a live debugger consumes the reset indication early,
+or whether a connector briefly goes active during startup. A mismatch
+requires a separate diagnosis. Never change the accepted flags to make
+an ambiguous restart look successful.
+
+### Independent connector measurement plan
+
+This is a proposed controller-only session. Keep the drive cable and
+drives disconnected. Keep WRITE ENABLE open. A separate review and
+authorization are required before any hardware action. No physical
+selection image is currently admitted.
+
+| Capture bit | Signal at the controller | Evidence |
+| --- | --- | --- |
+| 0 | J1-10 motor 0 | Inactive throughout |
+| 1 | J1-12 select 1 | Second selection only |
+| 2 | J1-14 select 0 | First selection only |
+| 3 | J1-16 motor 1 | Inactive throughout |
+| 4 | J1-20 STEP | Inactive throughout |
+| 5 | J1-22 write data | Inactive throughout |
+| 6 | J1-24 write gate, drive side of open link | Inactive throughout |
+| 7 | NRST, independently observed | One reset interval |
+
+Use one common timebase for all eight lines. Before any connection,
+review the breakout, signal ground and probe ratings, fitted buffer
+markings, pull-up voltage and termination, including the isolated WGI
+node. See [the V4.1 circuit review](#v41-electrical-inhibition-review).
+The [LS07 outputs](https://www.ti.com/product/SN74LS07) are open collector.
+A floating input or a disconnected probe cannot establish a valid high.
+Check line identity and idle voltages independently. J1-24 checks the
+drive-facing path. A claim about activity on WGO needs an additional
+probe upstream of the jumper. Do not bridge the open link.
+
+Group the two positions in one setup. For each, retain the original
+continuous recording with calibration, channel mapping, trigger,
+thresholds, timebase uncertainty, sample rate, dropped-sample status,
+target identity, reset history, image digest and the associated SWD logs.
+Do not infer a clean waveform from two snapshots or from a reconnected
+debugger. If NRST is inaccessible or the reset pulse cannot be resolved,
+the comparison is inconclusive.
+
+`connector_trace.screen` checks synthetic, merged spans in integer ns.
+An input is a tuple of contiguous half-open intervals from zero, each
+with an eight-bit high-level mask in the order above. Reject acquisition
+gaps, clipping, uncertain logic levels and unverified channel mappings
+before normalization. Do not debounce, interpolate gaps or discard narrow
+pulses. This screen has no hardware driver or file importer.
+
+Provisional fixture checks for planning, subject to review before a run:
+
+* Trigger on the first J1-14 falling edge with at least 500 µs of idle
+  history. In the J1-12 case require 1,280 µs on J1-14 followed by
+  640 µs idle, each within a provisional ±10 µs.
+* Require reset assertion and selection release within 70 ms of the
+  first select edge. Allow earlier exception release or release during
+  reset. Require idle before reset ends. The 70 ms screen rounds up
+  the modeled 68.3 ms oscillator limit. It is not a measured bound.
+* Screen for one 20 µs to 1 ms low interval on NRST and at least one
+  second of uninterrupted idle after reset. RM 2.06 figure 4-2 labels
+  a 20 µs minimum pulse generator. External loading and threshold
+  crossings must be evaluated separately. The upper screen and idle
+  window are engineering choices. If measurement uncertainty overlaps
+  a limit, withhold acceptance.
+* Fail any wrong selection, simultaneous selection, control pulse or
+  reassertion during the recorded tail. Synthetic cases include a
+  100 ns glitch. Detection in a synthetic trace does not establish
+  the bandwidth or coverage of an instrument.
+
+**Equipment decision.** A multimeter can check de-energized continuity
+and steady levels. SWD can record processor state. Neither establishes
+the timing or absence of transient pulses. For the proposed eight-line
+screen, budget at least 1.1 seconds of uninterrupted recording. At
+50 MS/s this is 55 million samples per channel (55 MB when packed
+into one byte per sample), with five nominal sample intervals per
+100 ns. This is a planning example, subject to actual bandwidth,
+input thresholds, skew and sustained capture capability. A scope
+can help characterize idle voltage, rise time and glitches. Splitting
+the lines across uncorrelated runs cannot establish simultaneous
+inhibition. Without suitable equipment, defer active selection.
+
+### Staged plan for the available multimeter and Treedix
+
+The current bench has no independent waveform recorder. Separate the
+following evidence so the fast-signal limitation does not block unrelated
+simulation work. This is planning only. Leave the existing wiring alone.
+
+| Group | Proposed work after approval | Evidence to retain |
+| --- | --- | --- |
+| A · unpowered inspection | One controlled shutdown. Verify the V4.1 markings, U3/U4 part codes, connector orientation and open WRITE ENABLE. With all power and USB removed and voltage absent, identify the WGI path from J2-4 to J1-24 and check for an unintended short across J2-4 and J2-6. | Photos, pin references, meter mode, shorted-lead baseline and readings in both directions. Investigate ambiguous semiconductor paths. A continuity beep alone cannot certify isolation. |
+| B · passive baseline | After removing the meter probes, one normal power-up with no drive, ribbon or GW data cable. Use separate read-only Treedix sessions to verify stock execution, reset history, identity and bank 919. Consider steady voltages only with a reviewed terminated breakout and secure test points. | Retain both independent reads and note all floating or inaccessible nodes as unknown. No active selection, watchdog injection or flash operation. |
+| C · deferred transient evidence | Borrow a suitable recorder and reviewed breakout or arrange an instrumented bench. Qualify passive capture first and review the active loader and recovery separately before any output. | One correlated trace per position plus the stock checks above. |
+
+Group A and B could share one shutdown and restart, with no expected UAC.
+The Treedix is the observer for debugger state only. Its reset command
+and the MCU's own GPIO samples cannot independently prove connector
+release. Do not substitute repeated slow meter readings for group C.

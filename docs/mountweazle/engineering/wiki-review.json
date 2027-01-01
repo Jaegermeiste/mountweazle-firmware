@@ -1,12 +1,12 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/53",
-  "review": "2026-12-31 · #53 Reviewed the simulated fault shutdown, watchdog reset and V4.1 write inhibition review for #30–32. The physical loader still permits only the passive sampler. No user wiring, configuration or recovery changes.",
+  "review": "2026-12-31 · #53 Reviewed the simulated watchdog recovery and the controller trace measurement plan for #30–32. The physical loader still permits only the passive sampler. No user wiring, configuration or recovery changes.",
   "reviewed": {
     "artwork": "d2be93cb2b58fade3e2f4898b1a6c28133147a1e5331f7692cfa7154e4651cd3",
-    "engineering": "ef8ad94992698377b40852e9650068317a66874b552c0de44ee99aa037e9213f",
+    "engineering": "d29893bf993983851bb407b82a34d341d9e6aa038b2fe5b882c90ce95c102bd9",
     "firmware": "c4f095cc38d59cd0f5bd798dac4fbf89b46e3b1849dcc9ed0888cb2bfe024d9d",
     "project and support": "fd0536298a2f0f04c38116bb62194e13a9205fc6afb7d5d0654936565e3ebc5b",
-    "tools and delivery": "9db65a0d80d5e14f8347c754f012f1591a821d82b85a70e4fcd70a98cfac31a9",
+    "tools and delivery": "b2a8505b0c0f6e2e91b047dbcb521a01c827115b05e9e8cb86e10b12dd79cd02",
     "wiki": "ede1ba2d5fce968d2af6f83ad8d2031a91deaaeb"
   },
   "media": {
