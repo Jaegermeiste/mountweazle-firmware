@@ -15,11 +15,18 @@
 #define MAIL      ((volatile struct report *)0x20026000)
 #define GUARD     0x4d573031u
 
+// Only active captures include PA2 in both reads and retained evidence.
+#ifdef MW_SELECT_REPLAY
+#define WRITE_DATA_MASK (1u << 2)
+#else
+#define WRITE_DATA_MASK 0u
+#endif
+
 enum {
     trace_enable = 1u << 24,
     no_counter   = 1u << 25,
     run_counter  = 1,
-    idle_a       = (1u << 1) | (1u << 3) | (1u << 4),
+    idle_a       = (1u << 1) | WRITE_DATA_MASK | (1u << 3) | (1u << 4),
     idle_b       = (1u << 6) | (1u << 7) | (1u << 9),
     sensed_b     = idle_b | (1u << 3) | (1u << 4) | (1u << 10),
     cycles_us    = 216,
@@ -113,7 +120,9 @@ static enum result acquire(void)
 #ifdef MW_SELECT_REPLAY
         if (!guarded() || !select_modes() || !select_levels(index, first_a, first_b))
             return active;
-        advance_selects(index + 1);
+        uint32_t command = 0;
+        if (!advance_selects(index + 1, start, due, &command))
+            return timeout;
 #else
         if (first_a != idle_a || (first_b & idle_b) != idle_b)
             return active;
@@ -129,6 +138,10 @@ static enum result acquire(void)
             worst = width;
 
         uint32_t stamp = elapsed / cycles_us;
+#ifdef MW_SELECT_REPLAY
+        // Upper half is the pre-store command time in us, zero for no command.
+        stamp |= command << 16;
+#endif
         uint32_t levels = first_a | (first_b << 16);
         hash                    = (hash ^ stamp) * 16777619u;
         hash                    = (hash ^ levels) * 16777619u;

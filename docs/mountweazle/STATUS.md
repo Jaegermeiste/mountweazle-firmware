@@ -2185,6 +2185,12 @@ physically write-protected expendable media. No meter or connector capture
 is required. Brief transients remain unverified. Physical write authority
 still depends on fault injection and sacrificial-media qualification.
 
+The [guarded controller-only selection candidate](engineering/M2_SIMULATION.md#guarded-controller-only-selection-candidate-for-32)
+for #32 now records command times and checks PA2 (WRITE DATA) alongside
+selection, motor, STEP and write gate. The passive watchdog trial passed
+on the V4.1. The active candidate passed the offline transfer rehearsal
+only. Separate authorization is required for physical selection.
+
 The [independent spindle tests](engineering/M2_SIMULATION.md#independently-timed-spindles)
 for #30–33 use separate 300 and 360 RPM clocks. They reproduce startup,
 handoff, idle cutoff and missing or inconsistent INDEX signals. For #95,

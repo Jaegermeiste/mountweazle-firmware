@@ -84,16 +84,27 @@ static int release_selects(void)
 
 // Change the selection only after completing the preceding observation.
 // A late, torn or contradictory observation cannot advance the sequence.
-static void advance_selects(uint32_t next)
+static int advance_selects(uint32_t next, uint32_t start, uint32_t due, uint32_t *command)
 {
+    if (next != assert_a && next != release_a && next != assert_b && next != release_b)
+        return 1;
+
+    // Never catch up a late assertion. The caller releases both on timeout.
+    uint32_t issued = CYCLES - start;
+    if (issued < due || issued >= due + period)
+        return 0;
+
     if (next == assert_a)
         SET_A = select_a << 16;
     else if (next == release_a)
         SET_A = select_a;
     else if (next == assert_b)
         SET_B = select_b << 16;
-    else if (next == release_b)
+    else
         SET_B = select_b;
+
+    *command = issued / cycles_us;
+    return 1;
 }
 
 _Static_assert(interrupted == 10, "shutdown status encoding");

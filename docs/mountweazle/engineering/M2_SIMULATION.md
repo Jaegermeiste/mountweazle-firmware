@@ -2283,6 +2283,82 @@ active trial, review the output path and bind its own verification to
 the exact expected post-reset register. Do not reuse the old passive
 launcher unchanged.
 
+#### Guarded controller-only selection candidate for #32
+
+T-HW-02, T-REL-01 and T-DRV-06. Offline preparation only. No board
+access or permission to attach a drive, move a mechanism or write media.
+The separate private rehearsal binds the monitored -Os build only, with
+the explicit oscillator handshake and HEXT failure detector. It cannot
+use the passive digest. The repository's physical adapter continues to
+refuse selection images.
+
+Review against the V4.1 routing and watchdog references above found that
+PA2 (WRITE DATA) was absent from the earlier sampler mask. The active
+fixture now checks it before configuring either output and in both reads
+of every sample. The only output mode changes are PA4 and PB9. Both
+latches must be high before either output is configured. Neither motor,
+STEP, WRITE DATA nor WRITE GATE receives a command. Each must read high.
+A contradiction stops advancement. Ordinary exit requests both inactive
+and restores the input modes. The exception path requests both inactive
+before invalidating the report. Watchdog expiry covers a stopped core
+only while its independent clock runs and debug pause remains clear.
+
+| Record index, zero based | Expected GPIOA / GPIOB | Command after the last sample of the interval |
+| --- | --- | --- |
+| 0–31 | 0x1E / 0x6D8 | Assert PA4 (J1-14) |
+| 32–95 | 0x0E / 0x6D8 | Release PA4 |
+| 96–127 | 0x1E / 0x6D8 | Assert PB9 (J1-12) |
+| 128–191 | 0x1E / 0x4D8 | Release PB9 |
+| 192–255 | 0x1E / 0x6D8 | None |
+
+The active report retains its 2,076-byte layout. The timestamp word
+holds sample µs in bits 15–0 and the pre-store command time in µs
+in bits 31–16 (zero when absent). The full raw words enter the checksum
+and cross-session comparison. Only after checking all four commands,
+the cadence and the exact masked levels does `selection_trace` extract
+ordinary Rust snapshots. The two 64-sample windows and 32-sample handoff
+are nominally 1.28 ms and 640 µs respectively. Neither command timestamp
+nor sampled feedback establishes a connector edge time. Brief glitches,
+attached-drive behavior and physical write inhibition remain unverified.
+
+**Supervised run plan.** Obtain separate approval before operating the
+bench. Visually verify the four SWD/reset leads, insulated supply lead,
+open jumpers including WRITE ENABLE, and no GW USB, ribbon, drives or
+media. After the passive watchdog run, cold restart once to clear the
+sticky cause. Safely eject debugger storage and parent before disconnect.
+Power down debugger first and GW second. Keep signal leads in place.
+After 30 seconds dark, power GW first, reconnect debugger directly and
+allow two minutes to settle. No UAC or external waveform equipment planned.
+
+1. Require two independent 919 comparisons, cold history 0x0C000000,
+   locked idle controller and running stock. Ask before a low-first
+   pin reset. At the verified halt, require separate timed approval for
+   one exact proposal binding board, bank, fresh nonce and image.
+2. Compare all SRAM before and after staging. Allow only the reviewed
+   image at 0x20022000, mailbox at 0x20026000 and guard at 0x20027000.
+   Verify entry registers, watchdog defaults and unpaused debug state.
+   Release once. Do not poll during acquisition or disable the watchdog.
+3. Require the reset edge, exact 0x2C000003 including both oscillator
+   bits, stock clock, vectors, tick, idle levels and unchanged bank.
+   Disable core debugging only on verified running stock. Compare the bank
+   again, then open three independent sessions for five comparisons in
+   total. Require the same valid report twice in each of the final two
+   sessions. No automatic recovery, reconnect, flag clear or retry after
+   a discrepancy. Preserve the first status and ask before diagnosis or
+   recovery, particularly for a halt before watchdog startup.
+
+MW-SEC-01 evidence. The pinned candidate is 2,868 bytes, SHA-256
+`1283989baae5d7e67e7a2ae4fd139b39e4453859f384daf5b3fe6e68c3f87e69`.
+The offline monitored transfer observed 88 stack bytes against 256.
+The 83 drive-sampling tests include delayed commands at each transition,
+a low PA2 before and during each select, reversed selections with a valid
+checksum, ordinary release, exception cleanup, stale reports and watchdog
+recovery. Both optimizations passed. The isolated host rehearsed two
+nominal histories and 13 refusals including a missing oscillator state.
+Windows Python verified the archived recovery inputs offline. No change
+to production firmware or either passive image. Physical qualification
+remains pending.
+
 ### Drive command matrix
 
 T-DRV-01/02/03/04 and T-HLT-01. The scheduler used to ignore INDEX on an

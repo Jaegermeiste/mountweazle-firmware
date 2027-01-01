@@ -10,6 +10,7 @@ import acquisition as ac
 import sampler_adapter
 import unicorn as uc
 from unicorn import arm_const as arm
+from test_acquisition import COUNT
 from test_reset_clock import APB, HISTORY, MODES, PORT_A, PORT_B, SOURCE, Transition
 
 # Independently model the two output latches and the disconnected bus.
@@ -393,13 +394,14 @@ class Handoff(unittest.TestCase):
             self.assertEqual(probe.events, [(0, True), (0, False), (1, True), (1, False)])
             self.assertLessEqual(ac.TOP - probe.floor, 256)
             print("Select replay stack extent", ac.TOP - probe.floor)
-            records = ac.checked_records(image, probe.nonce, probe.digest, probe.cpu.mem_read)
-            expected = [(0x1A, 0x6D8)] * 256
-            expected[32:96] = [(0x0A, 0x6D8)] * 64
-            expected[128:192] = [(0x1A, 0x4D8)] * 64
+            raw = ac.verify_selection(image, probe.nonce, probe.digest, probe.cpu.mem_read)
+            records = ac.selection_trace(raw)
+            expected = [(0x1E, 0x6D8)] * 256
+            expected[32:96] = [(0x0E, 0x6D8)] * 64
+            expected[128:192] = [(0x1E, 0x4D8)] * 64
             self.assertEqual([(a, b) for _, a, b in ac.RECORD.iter_unpack(records)], expected)
             # The idle capture path and deployment allowlist stay closed.
-            with self.assertRaisesRegex(ValueError, "non-idle"):
+            with self.assertRaisesRegex(ValueError, "cadence"):
                 probe.verify()
             with self.assertRaisesRegex(ValueError, "image identity"):
                 sampler_adapter._plan(image, probe.nonce)
@@ -410,11 +412,62 @@ class Handoff(unittest.TestCase):
                 env=dict(os.environ, CARGO_TARGET_DIR=str(self.root / "cargo")))
             self.assertTrue(run.stdout.endswith(b"256 records, settled samples by connector [63, 63]\n"))
 
+    def test_select_command_boundaries(self):
+        probe = Selection(self.images[0])
+        self.assertEqual(probe.run(), ac.DONE)
+        raw = ac.verify_selection(probe.image, probe.nonce, probe.digest, probe.cpu.mem_read)
+        for index, (stamp, port_a, port_b) in enumerate(ac.RECORD.iter_unpack(raw)):
+            command = stamp >> 16
+            sample = stamp & 0xFFFF
+            if index in (31, 95, 127, 191):
+                self.assertGreaterEqual(command, sample)
+                invalid = (0, sample - 1, (index + 2) * ac.PERIOD)
+            else:
+                self.assertEqual(command, 0)
+                invalid = (sample,)
+            for changed in invalid:
+                damaged = bytearray(raw)
+                ac.RECORD.pack_into(damaged, index * ac.RECORD.size,
+                                    sample | changed << 16, port_a, port_b)
+                with self.assertRaisesRegex(ValueError, "command"):
+                    ac.selection_trace(damaged)
+
+    def test_late_command_never_catches_up(self):
+        class Late(Selection):
+            def read(self, cpu, access, address, size, value, context):
+                super().read(cpu, access, address, size, value, context)
+                if address in PORTS and self.get(ac.MAIL + 8) == self.boundary - 1:
+                    self.pair = True
+                if address == COUNT and self.get(ac.MAIL + 8) == self.boundary - 1 and self.pair:
+                    self.clock_reads += 1
+                    # First counter read with a complete GPIO pair measures
+                    # its width. The next one times the pending store.
+                    if self.clock_reads == 2:
+                        self.put(COUNT, self.get(COUNT) + ac.PERIOD * ac.US)
+
+        for image in self.images:
+            for boundary in (32, 96, 128, 192):
+                probe = Late(image)
+                probe.clock_reads = 0
+                probe.pair = False
+                probe.boundary = boundary
+                self.assertEqual(probe.run(), 5)
+                self.released(probe)
+                self.assertEqual(probe.get(ac.MAIL + 8), boundary - 1)
+                self.assertEqual(len(probe.events), {32: 0, 96: 2, 128: 2, 192: 4}[boundary])
+
+    def test_write_data_blocks_both_selects(self):
+        for phase in (0, 2):
+            probe = Selection(self.images[0], (0, 4), phase)
+            self.assertNotEqual(probe.run(), ac.DONE)
+            self.assertEqual(probe.events, [(0, True), (0, False)][:phase])
+            self.released(probe)
+
     def test_abort(self):
         for image in self.images:
             for phase, other_select in ((1, (1, 512)), (3, (0, 16))):
                 for fault in ("pause-bit", "lost-lick", "clock", "guard", "no-feedback", "torn", "frozen",
-                              (0, 2), (0, 8), (1, 64), (1, 128), other_select):
+                              (0, 2), (0, 4), (0, 8), (1, 64), (1, 128), other_select):
                     with self.subTest(fault=fault, phase=phase):
                         probe = Selection(image, fault, phase)
                         self.assertNotEqual(probe.run(), ac.DONE)

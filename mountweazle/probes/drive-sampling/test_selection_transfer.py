@@ -72,7 +72,8 @@ class RetainedBoard(RestartedBoard):
         t.require(session.initial_status & t.STATE == 0, "new reset")
         self.running(session, 0)
         capture = self.capture
-        data = ac.checked_records(capture.image, capture.nonce, capture.digest, session._read_bytes)
+        verify = ac.verify if self.passive else ac.verify_selection
+        data = verify(capture.image, capture.nonce, capture.digest, session._read_bytes)
         self.running(session, 0)
         session._finish()
         return data
@@ -81,10 +82,9 @@ class RetainedBoard(RestartedBoard):
         self.verify()
         first = self.read_capture()
         t.require(first == self.read_capture(), "changed capture")
-        for index, (_, a, b) in enumerate(ac.RECORD.iter_unpack(first)):
-            expected_a = 0x0A if not self.passive and 32 <= index < 96 else 0x1A
-            expected_b = 0x4D8 if not self.passive and 128 <= index < 192 else 0x6D8
-            t.require((a, b) == (expected_a, expected_b), "unexpected selection")
+        if self.passive:
+            for _, port_a, port_b in ac.RECORD.iter_unpack(first):
+                t.require((port_a, port_b) == (0x1A, 0x6D8), "unexpected idle levels")
         return first
 
 
@@ -215,7 +215,7 @@ class Transfer(unittest.TestCase):
         for word in (nonce, *words, width):
             digest = (digest ^ word) * 16777619 & 0xFFFFFFFF
         ac.WORD.pack_into(report, 12, digest)
-        with self.assertRaisesRegex(t.RecoveryError, "unexpected selection"):
+        with self.assertRaisesRegex(ValueError, "unexpected selection"):
             result.records()
 
     def test_stale_and_changed_reports(self, delay):

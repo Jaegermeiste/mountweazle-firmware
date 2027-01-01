@@ -1,12 +1,12 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/53",
-  "review": "2027-01-01 UTC · #32 Reviewed equivalent watchdog syntax and capture alignment against wiki ede1ba2. All six ARM binaries are unchanged. Published hardware setup and user settings are unchanged.",
+  "review": "2027-01-01 UTC · #32 Reviewed controller-only selection timing and WRITE DATA sampling against wiki ede1ba2. Private SRAM rehearsal only. No user settings or wiring changes. Published hardware setup and user settings are unchanged.",
   "reviewed": {
     "artwork": "d2be93cb2b58fade3e2f4898b1a6c28133147a1e5331f7692cfa7154e4651cd3",
-    "engineering": "770f49cc7a24094263fbf3cdde5f81b70958d66ceddf09db1d671b9d2782b6a6",
+    "engineering": "689cd12c8cc4173007a3a11a9d5dd690c84ae0b2f7a79c3e033c404694adc76b",
     "firmware": "35b7cd5118c0e64f3f6c1b0c11ce712b04c4b06a4b845474835c1bd3d6359850",
     "project and support": "fd0536298a2f0f04c38116bb62194e13a9205fc6afb7d5d0654936565e3ebc5b",
-    "tools and delivery": "8c1af5eece06df06e9527fc8836b952a39ac44715513041ba6dfae4ee372ef7e",
+    "tools and delivery": "601670c13f280f270de9bcc41ea8ce45d906927fc49f1df975a8dd8c1509a689",
     "wiki": "ede1ba2d5fce968d2af6f83ad8d2031a91deaaeb"
   },
   "media": {

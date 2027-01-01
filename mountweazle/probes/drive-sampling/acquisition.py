@@ -95,7 +95,7 @@ def check_upload(regions, read):
             raise ValueError("SRAM readback")
 
 
-def checked_records(image, nonce, expected_digest, read):
+def checked_records(image, nonce, expected_digest, read, *, selection=False):
     """Check integrity and cadence. The caller must still validate the pin sequence."""
     regions = prepare(image, nonce, expected_digest)
     del regions[MAIL]
@@ -114,10 +114,40 @@ def checked_records(image, nonce, expected_digest, read):
         digest = (digest ^ word) * 16777619 & 0xFFFFFFFF
     if digest != checksum:
         raise ValueError("integrity")
+    if selection:
+        selection_trace(records)
+        return records
     for index, (stamp, _, _) in enumerate(RECORD.iter_unpack(records), 1):
         if not 0 <= stamp - index * PERIOD <= 2:
             raise ValueError("cadence")
     return records
+
+
+def selection_trace(records):
+    """Decode the active-only format after integrity checks. Return plain Rust snapshots."""
+    if len(records) != SAMPLES * RECORD.size:
+        raise ValueError("selection length")
+    plain = bytearray()
+    for index, (stamp, port_a, port_b) in enumerate(RECORD.iter_unpack(records)):
+        sample, command = stamp & 0xFFFF, stamp >> 16
+        due = (index + 1) * PERIOD
+        if not due <= sample <= due + 2:
+            raise ValueError("cadence")
+        if index + 1 in (32, 96, 128, 192):
+            if not sample <= command < due + PERIOD:
+                raise ValueError("command time")
+        elif command:
+            raise ValueError("unexpected command")
+        expected_a = 0x0E if 32 <= index < 96 else 0x1E
+        expected_b = 0x4D8 if 128 <= index < 192 else 0x6D8
+        if (port_a, port_b) != (expected_a, expected_b):
+            raise ValueError("unexpected selection")
+        plain.extend(RECORD.pack(sample, port_a, port_b))
+    return bytes(plain)
+
+
+def verify_selection(image, nonce, expected_digest, read):
+    return checked_records(image, nonce, expected_digest, read, selection=True)
 
 
 def verify(image, nonce, expected_digest, read):
