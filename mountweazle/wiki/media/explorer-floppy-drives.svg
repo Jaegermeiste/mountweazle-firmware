@@ -1,0 +1,120 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1040" height="548" viewBox="0 0 1040 548" role="img" aria-labelledby="title desc">
+  <title id="title">Finding floppy drives in Windows File Explorer</title>
+  <desc id="desc">The navigation pane is the sidebar on the left. Its Quick access area lists shortcuts. Below that, the This PC tree shows some drives. Select This PC itself. Look in the main pane on the right under Devices and drives for Floppy Disk Drive A or B, even if neither appears on the left.</desc>
+  <defs>
+    <g id="pc">
+      <rect width="23" height="16" rx="2" fill="#24393e"/>
+      <path fill="#76d9e9" d="M2 2h19v12H2z"/>
+      <path stroke="#24393e" stroke-width="2.5" d="M11.5 16v4m-7 0h14"/>
+    </g>
+    <g id="folder">
+      <path fill="#ca8122" d="M0 0h9l3 3h11v15H0z"/>
+      <rect y="5" width="23" height="13" rx="1.5" fill="#ffc655"/>
+    </g>
+    <g id="pin" fill="#63797d" transform="rotate(40 8 8)">
+      <path d="M3 0h10v2h-1v6l2 2v1H9l-1 6-1-6H2v-1l2-2V2H3z"/>
+    </g>
+    <g id="drive">
+      <path d="M0 9l4-7h15l4 7v7H0z" fill="#64777b"/>
+      <path d="M1 9l4-6h13l4 6z" fill="#ced8d8"/>
+      <circle cx="4" cy="13" r="1.5" fill="#a6ef96"/>
+    </g>
+    <g id="floppy">
+      <path d="M4 21h38l5 12v14H0V33z" fill="#253b40"/>
+      <path d="M2 32l4-9h34l4 9z" fill="#b4c2c4"/>
+      <path d="M20 0h26l5 5v27H20z" fill="#23383d"/>
+      <path d="M25 0h19v11H25z" fill="#98adad"/>
+      <path d="M38 2h4v7h-4z" fill="#23383d"/>
+      <path d="M25 16h21v14H25z" fill="#fff"/>
+      <path d="M25 27h21v3H25z" fill="#ef913d"/>
+      <path d="M5 36h37v3H5z" fill="#a4b6b7"/>
+      <circle cx="7" cy="43" r="1.7" fill="#99edb7"/>
+    </g>
+  </defs>
+  <rect width="1040" height="548" rx="18" fill="#f7f5ef"/>
+  <g font-family="Segoe UI, DejaVu Sans, sans-serif" fill="#23383d">
+    <g text-anchor="middle" font-size="22" font-weight="bold">
+      <text x="390" y="37">Navigation pane</text>
+      <text x="756" y="37">Main pane</text>
+    </g>
+    <g stroke="#647a7d" stroke-width="2" fill="none">
+      <path d="M270 64v-9h240v9m18 0v-9h462v9"/>
+    </g>
+    <rect x="263" y="81" width="748" height="405" rx="13" fill="#d4ddda"/>
+    <rect x="258" y="75" width="748" height="405" rx="13" fill="white" stroke="#23383d" stroke-width="2.5"/>
+    <path fill="#23383d" d="M258 115V88q0-13 13-13h722q13 0 13 13v27z"/>
+    <path d="M273 115V92q0-7 7-7h173q7 0 7 7v23" fill="#edf2f1"/>
+    <use xlink:href="#pc" x="287" y="90"/>
+    <text x="321" y="107" font-size="17">This PC</text>
+    <g stroke="white" stroke-width="1.7" fill="none">
+      <path d="M877 96h13m32-6h12v12h-12zm45 0 12 12m0-12-12 12"/>
+    </g>
+    <g fill="none" stroke="#43585c" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M284 140h19m-11-8-8 8 8 8m39 0v-17m-8 8 8-8 8 8"/>
+    </g>
+    <rect x="358" y="122" width="625" height="36" rx="6" fill="#edf2f1"/>
+    <use xlink:href="#pc" x="372" y="129"/>
+    <path d="M406 135l5 5-5 5" fill="none" stroke="#63797d" stroke-width="2"/>
+    <text x="425" y="146" font-size="18">This PC</text>
+    <path d="M259 166h746M519 166v313" stroke="#bacac8" stroke-width="2"/>
+    <g font-size="18">
+      <path d="M301 191l12-10 12 10h-3v11h-7v-7h-5v7h-6v-11z" fill="#0e7a74"/>
+      <text x="337" y="199">Home</text>
+      <rect x="277" y="215" width="225" height="104" rx="8" fill="#e9f0f1" stroke="#57727c" stroke-width="2" stroke-dasharray="6 4"/>
+      <use xlink:href="#folder" x="301" y="226"/>
+      <use xlink:href="#folder" x="301" y="258"/>
+      <use xlink:href="#folder" x="301" y="290"/>
+      <use xlink:href="#pin" x="469" y="227"/>
+      <use xlink:href="#pin" x="469" y="259"/>
+      <use xlink:href="#pin" x="469" y="291"/>
+      <text x="337" y="242">Desktop</text>
+      <text x="337" y="274">Downloads</text>
+      <text x="337" y="306">Documents</text>
+      <path d="M278 332h224" stroke="#bacac8"/>
+      <rect x="277" y="345" width="225" height="39" rx="6" fill="#c6e4e1" stroke="#08766e" stroke-width="2.5"/>
+      <path d="M286 362l5 5 5-5" fill="none" stroke="#23383d" stroke-width="2"/>
+      <use xlink:href="#pc" x="304" y="354"/>
+      <text x="337" y="371" font-weight="bold">This PC</text>
+      <path d="M313 384v60h15m-15-36h15" fill="none" stroke="#94aba9" stroke-width="2"/>
+      <use xlink:href="#drive" x="334" y="399"/>
+      <use xlink:href="#drive" x="334" y="435"/>
+      <text x="367" y="415">Local Disk (C:)</text>
+      <text x="367" y="451">USB Drive (F:)</text>
+    </g>
+    <path d="M544 192l6 6 6-6" fill="none" stroke="#23383d" stroke-width="2.5"/>
+    <text x="567" y="202" font-size="21" font-weight="bold">Devices and drives</text>
+    <path d="M806 195h174" stroke="#bacac8"/>
+    <rect x="544" y="218" width="435" height="145" rx="10" fill="#fff2de" stroke="#c46315" stroke-width="3"/>
+    <use xlink:href="#floppy" x="564" y="230"/>
+    <use xlink:href="#floppy" x="564" y="302"/>
+    <g font-size="21" font-weight="bold">
+      <text x="633" y="262">Floppy Disk Drive (A:)</text>
+      <text x="633" y="334">Floppy Disk Drive (B:)</text>
+    </g>
+    <use xlink:href="#drive" transform="translate(572 377) scale(1.5)"/>
+    <text x="633" y="394" font-size="19">Local Disk (C:)</text>
+    <rect x="633" y="402" width="253" height="10" rx="2" fill="#d6e4e4"/>
+    <rect x="633" y="402" width="159" height="10" rx="2" fill="#4288b3"/>
+    <use xlink:href="#drive" transform="translate(572 429) scale(1.5)"/>
+    <text x="633" y="446" font-size="19">USB Drive (F:)</text>
+    <rect x="633" y="454" width="253" height="10" rx="2" fill="#d6e4e4"/>
+    <rect x="633" y="454" width="70" height="10" rx="2" fill="#4288b3"/>
+    <g font-size="21" font-weight="bold">
+      <text x="23" y="224">Quick access</text>
+      <text x="23" y="338" fill="#08766e">Navigation tree</text>
+    </g>
+    <g font-size="17">
+      <text x="23" y="252">Shortcuts to your</text>
+      <text x="23" y="275">favorite folders.</text>
+      <text x="23" y="361" fill="#08766e">(namespace tree)</text>
+      <text x="23" y="391">Select <tspan font-weight="bold">This PC</tspan> to</text>
+      <text x="23" y="414">see your drives</text>
+      <text x="23" y="437">on the right.</text>
+    </g>
+    <g fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M185 266h82m-9-9 9 9-9 9" stroke="#57727c"/>
+      <path d="M184 365h83m-9-9 9 9-9 9" stroke="#08766e"/>
+    </g>
+    <text x="520" y="523" text-anchor="middle" font-size="20" font-weight="bold">A: and B: can appear on the right even when they’re missing on the left.</text>
+  </g>
+</svg>
