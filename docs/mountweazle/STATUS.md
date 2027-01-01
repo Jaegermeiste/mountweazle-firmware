@@ -2204,3 +2204,9 @@ freeze STATS.TXT and MEDIA.TXT together. All eight identifier policies,
 short buffers, read-only FAT12 regeneration and recovered multi-disk
 warnings passed locally. Production integration, host refresh behavior
 and physical timing remain open.
+
+The [#33 simulated controller report](engineering/M2_SIMULATION.md#controller-measurements-in-the-simulated-mount)
+adds measurement sources, units and optional host synchronization time to
+STATUS.TXT. All three health files share one snapshot. Missing readings
+remain unavailable. Production status composition, real measurements
+and physical timing remain open.

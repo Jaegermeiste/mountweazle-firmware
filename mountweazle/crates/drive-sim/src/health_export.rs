@@ -9,6 +9,9 @@ use crate::{
 use core::fmt::{self, Write};
 use mountweazle_core::diagnostic_fat::{Reports, Sector};
 
+#[path = "health_status.rs"]
+pub mod status;
+
 const STATS: usize = 3;
 const MEDIA: usize = 4;
 

@@ -1,10 +1,10 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/53",
-  "review": "2026-12-31 · #53 Reviewed #33 simulated FAT12 health reporting and identifier redaction. No production reports, user controls or hardware instructions changed.",
+  "review": "2026-12-31 · #53 Reviewed simulated #33 controller measurements, unavailable values and host time provenance. Production status text and user procedures are unchanged.",
   "reviewed": {
     "artwork": "d2be93cb2b58fade3e2f4898b1a6c28133147a1e5331f7692cfa7154e4651cd3",
-    "engineering": "2f18bbf8fd60dc71ace3cac1d8fae14c89ddfe5c914723bb0ae9072c3570b95b",
-    "firmware": "44a57c0dc8f5363ba3456bd1ee9101d2e01b3b29fd509f91ba87f30e185edef1",
+    "engineering": "7e7ecf06a8e917c98d7c4a0a58d210aff58300538060139f080caf2d44b0db59",
+    "firmware": "0b8feae5ee76eed948487121af6fe2f78cf54490382869f9578eda17a7fcee0f",
     "project and support": "fd0536298a2f0f04c38116bb62194e13a9205fc6afb7d5d0654936565e3ebc5b",
     "tools and delivery": "b2a8505b0c0f6e2e91b047dbcb521a01c827115b05e9e8cb86e10b12dd79cd02",
     "wiki": "ede1ba2d5fce968d2af6f83ad8d2031a91deaaeb"

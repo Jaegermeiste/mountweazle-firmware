@@ -1890,3 +1890,52 @@ passed 124 Rust tests. The linked PHY ran 37 selected cases plus its control.
 The new producer covered 305/305 lines and 14/14 branches. Targeted Miri
 passed the seven export tests and the recovery-to-report case. No changes
 to production firmware, drive wiring, flash or the published guide.
+
+## Controller measurements in the simulated mount
+
+Entry 4da83e5, #33. T-HLT-02 and T-HW-03 require explicit measurement
+sources and units. T-LOG-03, T-HLT-04 and T-SEC-02 require consistent
+time, identity boundaries and redaction. Test a single frozen STATUS.TXT,
+STATS.TXT and MEDIA.TXT through FAT12, including stale samples, short
+buffers, clock corrections and unavailable sensors. Keep this offline.
+
+The [status producer](../../../mountweazle/crates/drive-sim/src/health_status.rs)
+uses the existing read-only root STATUS.TXT in the simulator. A caller
+supplies the three buffers and one sample. The controller, boot, attachment
+and uptime must match the mechanism observations before the timeline
+advances. Only returned slices are publishable. An error can leave partial
+scratch contents, so discard all three buffers on failure.
+
+| Field | Unit and source | Interpretation |
+| --- | --- | --- |
+| reset_cause | direct code | Raw flags supplied by the fixture. Multiple bits can be set. |
+| idle | derived permille | Floor of idle cycles × 1,000 / total cycles. An empty or inconsistent interval is unavailable. |
+| stack_peak | direct bytes | Supplied high-water observation. No inference about unused or future paths. |
+| dma_errors, usb_errors, flash_erases | direct counts | Supplied counters. A missing counter differs from zero. No inferred endurance or lifetime. |
+| clock | direct Hz | Supplied clock reading. No inference about scheduling deadlines. |
+| temperature, supply | unavailable, mC and mV | ASCII mC denotes millidegrees Celsius. No calibrated samples in this model. |
+
+Direct means supplied by the simulation fixture. No peripheral is read.
+No filenames, arbitrary strings, disk keys or hardware identifiers enter
+STATUS.TXT. All three files include the boot, snapshot and monotonic time.
+The optional host anchor records the uptime and UTC at synchronization.
+If projection overflows, STATS.TXT withholds projected UTC while STATUS.TXT
+retains the anchor. Withdrawal removes both on the next snapshot. A backward
+correction changes wall time without reordering or rewriting previous mounts.
+
+The [FAT12 tests](../../../mountweazle/crates/drive-sim/tests/simulation/phy/spindles/health/status.rs)
+read all three files on the same mount. They also verify write rejection,
+regeneration, stale origins and times, short buffers, absent measurements
+and maximum counter widths. A 406-byte fixture plus 41 bytes for wider
+uptimes and sequence gives a 447-byte upper bound with the current fields.
+Three sectors need 1,536 bytes of caller storage, 512 more than the pair.
+Thumb release layout measured 96 bytes for Sample and 80 for Snapshot,
+including the borrowed report descriptors. These sizes do not measure
+peak stack use. Production integration must preserve existing status and
+maintenance messages and qualify actual sampling before deployment.
+
+Local `bash mountweazle/quality/rust.sh MODE drive-sim` passed check,
+coverage, branches, valgrind and asan. Debug and release each passed
+127 Rust tests, with 40 linked PHY cases and one control also passing.
+The new module covered 60/60 lines and 6/6 branches.
+Targeted Miri passed ten export cases and the recovered-trend case.

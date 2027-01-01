@@ -371,3 +371,6 @@ fn short_buffers_never_publish_a_partial_pair_or_consume_a_sequence() {
     assert_eq!(actual.generation, 1);
     assert_eq!(actual.files, expected.files);
 }
+
+#[path = "status.rs"]
+mod status;
