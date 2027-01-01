@@ -6,6 +6,13 @@ ADR-019. Follow [controller assurance](CONTROLLER_SECURITY.md) and the
 index is [#24](https://github.com/Jaegermeiste/mountweazle-firmware/issues/24#issuecomment-7891511842).
 Keep security dispositions separate from CI completion and T-SEC-01.
 
+For [documentation-only changes](QUALITY_RELEASE.md#documentation-only-changes),
+take one snapshot of managed analysis status when the applicable repository
+checks finish. Do not poll for CodeQL, request a rerun to fill pending
+uploads or delay unrelated work. Report unavailable or in-progress results
+as outstanding. Surface known failures immediately. Managed scans remain
+enabled, and required merge checks and release evidence still apply.
+
 ## At startup and before sign-off
 
 1. Verify fork, branch and exact revision. From the repository root run

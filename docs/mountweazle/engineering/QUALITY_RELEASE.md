@@ -7,6 +7,42 @@ Pin stable Rust via rust-toolchain.toml and lock Cargo dependencies; pin ARM GCC
 
 Follow [managed analysis and dependency review](MANAGED_SECURITY.md) alongside CI. Match the candidate to the uploads, reconcile shipped and build-only inputs, and check private dispositions before release. Preserve the independent firmware validation gates.
 
+### Documentation-only changes
+
+The [scope workflow](../../../.github/workflows/ci-scope.yml) runs before
+stock builds, host quality and ARM replay. Keep the workflow triggers and
+required job names intact. GitHub [accepts a skipped job](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-jobs-with-conditions)
+but can leave a [filtered workflow pending](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks).
+Guide review and managed CodeQL run independently.
+
+* Compare the previous remote tip with the pushed revision, or the PR
+  base with the exact tested merge. Only ordinary non-executable files
+  in the [allowlist](../../../.github/ci/change_scope.py) qualify. These
+  are README.md, Markdown under docs/mountweazle, the wiki review record
+  and SVG originals under mountweazle/wiki/media. Check both sides of
+  renames. A code change followed by documentation still runs all gates.
+* Empty or uncertain comparisons, new branches, forced updates, tags,
+  manual and scheduled runs retain their full applicable checks. A
+  rejected M2 ancestry check stops linkage before the ARM matrix.
+  Profiler branch pushes always build the exact-parent replay evidence.
+* For a known docs-only push, run the command below on the pushed branch
+  with both **full** SHAs. Record the previous remote tip before pushing.
+  The checker waits only for the repository workflows and reports
+  managed CodeQL separately. Do not wait for a pending or unreported
+  scan or count it as passed. Investigate a reported failure. Apply the
+  same no-wait rule to docs-only PRs while respecting branch protection.
+  For mixed or uncertain changes use the full verification procedure.
+
+```sh
+python3 -B .github/ci/check_docs_push.py "$before" "$after"
+```
+
+Exercise the classifier and status handling offline with
+`python3 -B -W error .github/ci/test_change_scope.py`. The tests use
+temporary Git repositories and simulated workflow results. Confirm the
+actual job decisions on the first hosted code and documentation pushes.
+A skipped build produces no binary, coverage, timing or release evidence.
+
 ### Host quality checks
 
 MW-ENG-02/03/04/06/07 and MW-TST-01, ADR-019. Run from the root with a fresh
@@ -28,10 +64,10 @@ bash "$q/rust.sh" coverage
 ```
 
 The [host workflow](../../../.github/workflows/quality.yml) runs on pull
-requests, pushes to master and mountweazle-dev, manual dispatch and daily
+requests, pushes to master, mountweazle-dev and M2, manual dispatch and daily
 at 04:17 UTC on the default branch once published there. The
 [link workflow](../../../.github/workflows/m0-link.yml) also runs the ARM
-matrix and emulator on both push branches. The existing Windows synthetic
+matrix and emulator on those branches and profiler-dev. The existing Windows synthetic
 volume exercise keeps its previous PR/manual triggers. Run both workflows
 on the exact release candidate before sign-off. Require successful applicable
 jobs and review their logs, retained inputs, coverage and resource deltas.

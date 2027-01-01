@@ -1,12 +1,12 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/53",
-  "review": "2027-01-01 UTC · #32 and #92 reviewed software NMI during simulated selection against wiki ede1ba2. Private controls only. No user wiring, settings or operating changes.",
+  "review": "2027-01-01 UTC · Reviewed CI scope, guide coverage and docs-only verification against wiki ede1ba2. Internal workflow and contributor changes only. No device behavior, installation or user guide changes.",
   "reviewed": {
     "artwork": "d2be93cb2b58fade3e2f4898b1a6c28133147a1e5331f7692cfa7154e4651cd3",
-    "engineering": "d9157944301a567a5bbc48c42562f15b4529c1aebc1c87873c6347e0e49d3884",
+    "engineering": "1f256d38d43f9bf9ed14697ac975139d4dc13a9a5161307bb8942473381cd320",
     "firmware": "35b7cd5118c0e64f3f6c1b0c11ce712b04c4b06a4b845474835c1bd3d6359850",
-    "project and support": "df3071d09ddd39f541da567da64e3822badb27925d9143695636d2ea5cc0c8eb",
-    "tools and delivery": "4957c1144f8fb1aaf69e9865eece6ac896e97f05a595f0b1dc27b07c1a7c8c7a",
+    "project and support": "ace42b5c1e255d6bff59812b7b229de477f7f3477c63599b6c56d18ea0e3a446",
+    "tools and delivery": "cc36f630e9ad01535e549948051d9fae4fc2086f875ceb3e006ccb650b6013d5",
     "wiki": "ede1ba2d5fce968d2af6f83ad8d2031a91deaaeb"
   },
   "media": {

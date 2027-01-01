@@ -9,7 +9,14 @@ permissions:
   contents: read
 
 jobs:
+  scope:
+    uses: ./.github/workflows/ci-scope.yml
+    with:
+      linkage: true
+
   arm-replay:
+    needs: scope
+    if: needs.scope.outputs.docs_only != 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -60,24 +67,21 @@ jobs:
           retention-days: 7
 
   at32f4:
-    needs: arm-replay
-    if: ${{ !cancelled() }}
+    needs: [scope, arm-replay]
+    if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.docs_only != 'true') }}
     permissions:
       contents: read
       actions: read
     runs-on: ubuntu-24.04
     steps:
+      - name: Require both successful builds
+        env:
+          REPLAY_RESULT: ${{ needs.arm-replay.result }}
+        run: test "$REPLAY_RESULT" = success
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Check simulation includes current development history
-        if: github.ref == 'refs/heads/mountweazle-m2-drive-simulation'
-        run: |
-          git merge-base --is-ancestor refs/remotes/origin/mountweazle-dev HEAD || {
-            echo "::error::Reconcile mountweazle-dev into the simulation branch before continuing."
-            exit 1
-          }
       - name: Prepare isolated build tools
         shell: bash
         run: |
@@ -150,10 +154,6 @@ jobs:
           python3 -B mountweazle/probes/usb-pma/test_reset_trace.py
           python3 -B "$probe/test_profile_report.py"
           python3 -B "$probe/test_profile_shards.py"
-      - name: Require both successful builds
-        env:
-          REPLAY_RESULT: ${{ needs.arm-replay.result }}
-        run: test "$REPLAY_RESULT" = success
       - name: Retrieve separate ARM reports from this run
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -234,7 +234,8 @@ jobs:
             ${{ runner.temp }}/m2-traces/*.json
 
   m1-diagnostic-volume:
-    if: github.event_name != 'push'
+    needs: scope
+    if: ${{ !cancelled() && github.event_name != 'push' && needs.scope.outputs.docs_only != 'true' }}
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
