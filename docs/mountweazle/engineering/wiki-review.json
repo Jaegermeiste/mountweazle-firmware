@@ -1,9 +1,9 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/53",
-  "review": "2027-01-01 UTC · #53 Reviewed empty-drive POST and combo mapping in the local M2 guide draft against wiki ede1ba2. No release or live adapter change.",
+  "review": "2027-01-01 UTC · #32 Reviewed read-only qualification and equipment changes against wiki ede1ba2. Engineering evidence policy only. Published hardware setup and user settings are unchanged.",
   "reviewed": {
     "artwork": "d2be93cb2b58fade3e2f4898b1a6c28133147a1e5331f7692cfa7154e4651cd3",
-    "engineering": "2774a9bec14143c87c6c5bd0166cb4b5b07dba14f07c8f4fe786dd66796ddc29",
+    "engineering": "6d4ea2fb3cd6520702714410fcf69acc14633167bfdf6f6a95339cf250d10312",
     "firmware": "35b7cd5118c0e64f3f6c1b0c11ce712b04c4b06a4b845474835c1bd3d6359850",
     "project and support": "fd0536298a2f0f04c38116bb62194e13a9205fc6afb7d5d0654936565e3ebc5b",
     "tools and delivery": "460b402c381b9f6f4fe23be0fb0117f3b2d3a122dcc1e99516ed7e2be227e489",

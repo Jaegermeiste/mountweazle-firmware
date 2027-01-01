@@ -15,7 +15,7 @@ inrush, transfer integrity or media safety.
 | #30 | T-DRV-02, T-DRV-03 | [POST and handoff](M2_SIMULATION.md#drive-ownership-at-post-handoff), serialized start, cancellation, missing INDEX and isolated failure. | Trace the ordered motor commands and startup windows during POST, concurrent requests, cancellation and reset. Verify either mechanism can remain available independently. |
 | #30 | T-DRV-04, T-DRV-05 | [Recovery](M2_SIMULATION.md#interrupted-motion-and-bounded-recovery) and [independent spindles](M2_SIMULATION.md#independently-timed-spindles). Bounded travel, stuck sensor, 300/360 RPM, lost and delayed edges. | Confirm safe homing bounds and step timing, then measure speed, settle time and jitter on known expendable media. |
 | #31 | T-SYS-03, T-DRV-01, T-CFG-04 | [Profiles](M2_SIMULATION.md#checking-profiles-from-the-simulated-diagnostic-disk). Portable no_std core, catalog and custom values, override bounds, conflict rejection, unit and instance matching. | Confirm the actual model, revision, wiring and supported limits. Lab profiles are synthetic. |
-| #32 and #92 | T-HW-02, T-REL-01 | [Selection shutdown](M2_SIMULATION.md#interrupted-selection-and-electrical-inhibition) and [clock loss](M2_SIMULATION.md#external-clock-failure-during-simulated-selection). C and Rust reject unsafe intent. Thumb replay releases select pins and cannot resume work. | Independent electrical captures, real detector and watchdog behavior and separate sacrificial-media approval. No physical write authority. |
+| #32 and #92 | T-HW-02, T-REL-01 | [Selection shutdown](M2_SIMULATION.md#interrupted-selection-and-electrical-inhibition) and [clock loss](M2_SIMULATION.md#external-clock-failure-during-simulated-selection). C and Rust reject unsafe intent. Thumb replay releases select pins and cannot resume work. | Firmware and SWD evidence of shutdown, real detector and watchdog behavior, and separately approved sacrificial-media tests. No physical write authority. |
 | #32 | T-LOG-04 | [Journal loss](M2_SIMULATION.md#journal-loss-and-repeated-resets). Reads and diagnostics survive degradation while writes are denied. | Verify with the integrated target under load. |
 | #33 | T-HLT-01, T-HLT-02, T-HW-03 | [Controller POST](M2_SIMULATION.md#controller-post-combinations-and-fault-containment) and [measurements](M2_SIMULATION.md#controller-measurements-in-the-simulated-mount). Source, units and unavailable states are explicit. | Connect target measurements and compose existing maintenance status without losing errors. |
 | #33 | T-HLT-03, T-HLT-04 | [Mechanism observations](M2_SIMULATION.md#mechanism-health-during-simulated-reads) and [checkpoints](M2_SIMULATION.md#recovering-mechanism-statistics-after-an-interruption). Synthetic interruptions, replacement, reset and correlation. | Qualify real timing thresholds, identity provisioning, replacement history, physical persistence and wear. |
@@ -61,16 +61,14 @@ Repeat the beginner walkthrough against supported firmware before closure.
 
 ## Consolidated remaining evidence
 
-1. **No actuation.** Use the [connector plan](M2_SIMULATION.md#watchdog-recovery-and-connector-observation)
-   for the unpowered checks and stock baseline. Retain the earlier 256
-   idle samples separately. Record the actual drive labels, cable and
-   available equipment. This stage involves PC USB and bench power.
-2. **Independent measurement.** Resolve EXP-09 and EXP-11 with
-   instrumented firmware and actual drive responses where applicable.
-   The proposed independent connector recording for #32 remains a separate
-   review item. No recorder is available on this bench. A multimeter and
-   SWD cannot rule out brief cable-side pulses. Review the loader, reset path, electrical
-   inhibition and independent recovery first.
+1. **No actuation.** Record the fitted parts, cable, drive labels and open
+   WRITE ENABLE jumper visually. Preserve the earlier 256 idle samples
+   separately from the independent stock baseline.
+2. **Controller evidence.** Follow the [M2 test plan](../TEST_PLAN.md#m2-read-only-qualification-and-write-safety)
+   for EXP-09 and EXP-11. Check loader safety, shutdown and independent
+   recovery before active work. Use firmware timestamps, SWD and observed
+   drive responses. Record transient behavior as unverified.
+
 3. **Drive and media evidence.** Separate approval is required before
    attaching drives, running motors, moving heads or using sacrificial
    media. Keep the ordinary read-only and fault-containment work together
@@ -89,10 +87,10 @@ supplements the acceptance map. No live action is authorized by this plan.
 | Stage | Evidence to collect | Boundary |
 | --- | --- | --- |
 | #31 inventory | Photograph controller revision, U3/U4 markings, both sides of the twist, marked pin 1, FD-505 label, select and motor straps, and power arrangement. | Inspect loose parts without changing straps. No cable or power change until explicitly coordinated. |
-| #32 unpowered checks | Record shorted-lead baseline, open WRITE ENABLE, routing and continuity results per the [meter plan](M2_SIMULATION.md#staged-plan-for-the-available-multimeter-and-treedix). | Only on confirmed de-energized, accessible connections. Unknown readings stay unknown. |
+| #32 visual check | Confirm WRITE ENABLE is open and leave it open throughout read-only qualification. | No continuity check or external capture required. |
 | #30/#32 baseline | Record two independent stock matches to 919, reset history, identity and debug release. | No drive or ribbon attached. No active image. |
 | #32/#92 later passive rehearsal | Review the 2,000-byte passive watchdog control, retained capture and stock recovery for physical use before considering any active loader. | Current sampler is passive. The monitored select fixture is excluded. A missing report cannot count as a pass. |
-| #30–33 later mechanism session | Capture role, unit, model, policy, media state, timestamped starts, TRACK 0, step count, return, INDEX period, status and peer availability. | Separate approval for attachment, motion and expendable media. Keep physical writes separate. |
+| #30–33 later mechanism session | Capture role, unit, model, policy, media state, timestamped starts, TRACK 0, step count, return, INDEX period, status and peer availability. | Obtain approval for attachment and motion. Use physically write-protected expendable media and verify protection on each mechanism. |
 
 For the [reported FD-505 102-U](../HARDWARE.md), first confirm whether
 the existing 5¼-inch A and 3½-inch B mapping still applies. The TEAC
@@ -109,11 +107,7 @@ teac.pdf`, passed for GW_V41_231112 and the TEAC scan. The exact 102-U
 strap and timing limits remain open under EXP-09. EXP-11 startup spacing
 uses motor command timestamps. No current trace is required for T-DRV-02.
 
-**Decision still needed for #32.** The available meter can check static
-routing. It cannot rule out transient pulses. Keep the existing inhibition
-gate until the owner reviews the acceptable evidence for read-only
-attachment. A possible limited scope is to record open-link continuity,
-physical write protection and controller fault traces separately, leaving
-connector transients explicitly unverified. This would need an approved
-change to the current connector gate. It cannot close T-HW-02 or authorize
-physical writes. The sacrificial-media requirement remains separate.
+**Approved evidence policy for #32.** The [test plan](../TEST_PLAN.md#m2-read-only-qualification-and-write-safety)
+supersedes the proposed connector capture. Retain fault injection and
+separately authorized sacrificial-media testing before physical write
+authority. Read-only qualification cannot close T-HW-02 by itself.

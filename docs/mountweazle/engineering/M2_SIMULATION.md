@@ -1287,9 +1287,9 @@ No bench actions, drive attachment or expanded loader permission.
 
 | Issue | Offline acceptance | Still needs hardware |
 | --- | --- | --- |
-| #30 T-SYS-02, T-DRV-06 | Observe PA4, idle, PB9 and idle in order, with one-hot feedback and settled samples for both connectors. | Verify routing and timing independently. |
+| #30 T-SYS-02, T-DRV-06 | Observe PA4, idle, PB9 and idle in order, with one-hot feedback and settled samples for both connectors. | Correlate GPIO timing with role and mechanism response. |
 | #31 T-CFG-04 | Use fixed V4.1 and PC-bus assumptions. Refuse other inherited modes. Keep evidence separate from drive profiles. | Confirm the intended cable, drive selection and mechanism limits. |
-| #32 T-HW-02, T-REL-01 | Preload released levels. Reject motor, STEP, gate, feedback and timing faults. Release selects on ordinary failure exits. Prove the physical loader rejects this build. | Review electrical drive, asynchronous shutdown and independent inhibition before enabling outputs. |
+| #32 T-HW-02, T-REL-01 | Preload released levels. Reject motor, STEP, gate, feedback and timing faults. Release selects on ordinary failure exits. Prove the physical loader rejects this build. | Review output modes, asynchronous shutdown and open WRITE ENABLE before enabling outputs. |
 
 Build the private replay with `test_selection.py` in the sampler test
 environment. Both optimization levels use the 216 MHz reset model.
@@ -1335,7 +1335,7 @@ and Arm DUI 0553B §2.3 (exception entry). No live output permission.
 
 | Issue | Offline acceptance | Still needs hardware |
 | --- | --- | --- |
-| #30 T-DRV-06 | Interrupt both selections and the intervening idle interval. No subsequent selection or accepted record set. | Independently observe both connector lines. |
+| #30 T-DRV-06 | Interrupt both selections and the intervening idle interval. No subsequent selection or accepted record set. | Check both select commands and GPIO samples. |
 | #31 T-CFG-04 | Preserve the sole reviewed pin mapping and idle-only loader. | Identify the fitted buffers and cable termination. |
 | #32 T-HW-02, T-REL-01 | Bound vector cleanup without stack use. Model a stopped core separately. Trace the independent write inhibit. | Demonstrate fail-safe release without relying on CPU execution. |
 
@@ -1404,15 +1404,12 @@ does not establish the voltage on the cable side.
 | Write gate | PB7 via U4 13→12 to WGO (J2-6), jumper to WGI (J2-4), then J1-24 | Breaks the controller's sink path. No board pull-up is shown on WGI. |
 | Write protect | J1-28 via WPROT to PB3 with R8 pull-up | A separate input. No hardware interlock between PB3 and the select lines. |
 
-**Decision for #32.** Keep WRITE ENABLE open, the drive cable absent and
-active images excluded. Reading GPIO observes the controller side only.
-An open gate link cannot protect against a grounded cable, guarantee
-drive-side termination or release a select. With power removed, an
-independent continuity check of the open link and connector routing is
-needed before relying on the assembly. Later verify idle levels and
-release at J1 with suitable termination and independent instrumentation
-before connecting mechanisms. Physical write protection and the separate
-sacrificial-media gate still apply.
+**Decision for #32.** Follow the [M2 read-only qualification policy](../TEST_PLAN.md#m2-read-only-qualification-and-write-safety).
+Visually confirm WRITE ENABLE is open. No routing or continuity measurement
+is required. The open link interrupts the controller sink path only.
+Record what the controller and drive actually report. Brief activity at
+the connector remains unverified. The current active images remain
+excluded from the physical loader.
 
 ### Independent watchdog in the selection model
 
@@ -1465,9 +1462,9 @@ the synthetic 919 bank, pinned GW_V41_231112 and AT32F403A RM 2.06
 
 | Issue | Offline acceptance | Still needs hardware |
 | --- | --- | --- |
-| #30 T-DRV-06 | Join interrupted Thumb execution on either connector to reset and fresh verification. Reject reassertion through the observation window. | Capture select, motor, STEP and write-gate levels at J1. |
-| #31 T-CFG-04 | Keep controller pin numbers distinct from logical drives. Test both allowed histories. | Confirm fitted buffers, termination and instrument capabilities. |
-| #32 T-REL-01, T-HW-02 | Verify running stock independently. Reject incomplete evidence, lost reset, changed bank or unsafe lines without replay. | Correlate watchdog expiry, actual boot behavior, reset indication and electrical release. |
+| #30 T-DRV-06 | Join interrupted Thumb execution on either connector to reset and fresh verification. Reject reassertion through the observation window. | Record controller commands and GPIO samples for select, motor, STEP and write gate. |
+| #31 T-CFG-04 | Keep controller pin numbers distinct from logical drives. Test both allowed histories. | Confirm board markings, cable and drive configuration. |
+| #32 T-REL-01, T-HW-02 | Verify running stock independently. Reject incomplete evidence, lost reset, changed bank or unsafe lines without replay. | Correlate watchdog expiry, reset history, stock startup and sampled release. |
 
 ### Stock recovery after independent expiry
 
@@ -1515,12 +1512,11 @@ or whether a connector briefly goes active during startup. A mismatch
 requires a separate diagnosis. Never change the accepted flags to make
 an ambiguous restart look successful.
 
-### Independent connector measurement plan
+### Synthetic connector regression
 
-This is a proposed controller-only session. Keep the drive cable and
-drives disconnected. Keep WRITE ENABLE open. A separate review and
-authorization are required before any hardware action. No physical
-selection image is currently admitted.
+The masks below describe the offline trace fixture. Its eight simulated
+channels and timing bounds impose no equipment or capture requirement on
+the bench.
 
 | Capture bit | Signal at the controller | Evidence |
 | --- | --- | --- |
@@ -1531,25 +1527,10 @@ selection image is currently admitted.
 | 4 | J1-20 STEP | Inactive throughout |
 | 5 | J1-22 write data | Inactive throughout |
 | 6 | J1-24 write gate, drive side of open link | Inactive throughout |
-| 7 | NRST, independently observed | One reset interval |
+| 7 | NRST, modeled | One reset interval |
 
-Use one common timebase for all eight lines. Before any connection,
-review the breakout, signal ground and probe ratings, fitted buffer
-markings, pull-up voltage and termination, including the isolated WGI
-node. See [the V4.1 circuit review](#v41-electrical-inhibition-review).
-The [LS07 outputs](https://www.ti.com/product/SN74LS07) are open collector.
-A floating input or a disconnected probe cannot establish a valid high.
-Check line identity and idle voltages independently. J1-24 checks the
-drive-facing path. A claim about activity on WGO needs an additional
-probe upstream of the jumper. Do not bridge the open link.
-
-Group the two positions in one setup. For each, retain the original
-continuous recording with calibration, channel mapping, trigger,
-thresholds, timebase uncertainty, sample rate, dropped-sample status,
-target identity, reset history, image digest and the associated SWD logs.
-Do not infer a clean waveform from two snapshots or from a reconnected
-debugger. If NRST is inaccessible or the reset pulse cannot be resolved,
-the comparison is inconclusive.
+The synthetic fixture represents simultaneous line states at J1 and NRST.
+The physical board has separate WGI and WGO nodes with WRITE ENABLE open.
 
 `connector_trace.screen` checks synthetic, merged spans in integer ns.
 An input is a tuple of contiguous half-open intervals from zero, each
@@ -1558,54 +1539,15 @@ gaps, clipping, uncertain logic levels and unverified channel mappings
 before normalization. Do not debounce, interpolate gaps or discard narrow
 pulses. This screen has no hardware driver or file importer.
 
-Provisional fixture checks for planning, subject to review before a run:
+For the synthetic inputs only, the screen checks at least 500 µs of
+initial idle. For the J1-12 case it expects a 1,280 µs J1-14 selection
+and 640 µs idle, each within ±10 µs. Reset and release must occur within
+70 ms of the first selection. The reset pulse spans 20 µs to 1 ms with
+at least one second of idle afterward. The regression rejects wrong or
+overlapping selections and a simulated 100 ns reassertion. These values
+are model assumptions. They establish no physical transient bound.
 
-* Trigger on the first J1-14 falling edge with at least 500 µs of idle
-  history. In the J1-12 case require 1,280 µs on J1-14 followed by
-  640 µs idle, each within a provisional ±10 µs.
-* Require reset assertion and selection release within 70 ms of the
-  first select edge. Allow earlier exception release or release during
-  reset. Require idle before reset ends. The 70 ms screen rounds up
-  the modeled 68.3 ms oscillator limit. It is not a measured bound.
-* Screen for one 20 µs to 1 ms low interval on NRST and at least one
-  second of uninterrupted idle after reset. RM 2.06 figure 4-2 labels
-  a 20 µs minimum pulse generator. External loading and threshold
-  crossings must be evaluated separately. The upper screen and idle
-  window are engineering choices. If measurement uncertainty overlaps
-  a limit, withhold acceptance.
-* Fail any wrong selection, simultaneous selection, control pulse or
-  reassertion during the recorded tail. Synthetic cases include a
-  100 ns glitch. Detection in a synthetic trace does not establish
-  the bandwidth or coverage of an instrument.
-
-**Equipment decision.** A multimeter can check de-energized continuity
-and steady levels. SWD can record processor state. Neither establishes
-the timing or absence of transient pulses. For the proposed eight-line
-screen, budget at least 1.1 seconds of uninterrupted recording. At
-50 MS/s this is 55 million samples per channel (55 MB when packed
-into one byte per sample), with five nominal sample intervals per
-100 ns. This is a planning example, subject to actual bandwidth,
-input thresholds, skew and sustained capture capability. A scope
-can help characterize idle voltage, rise time and glitches. Splitting
-the lines across uncorrelated runs cannot establish simultaneous
-inhibition. Without suitable equipment, defer active selection.
-
-### Staged plan for the available multimeter and Treedix
-
-The current bench has no independent waveform recorder. Separate the
-following evidence so the fast-signal limitation does not block unrelated
-simulation work. This is planning only. Leave the existing wiring alone.
-
-| Group | Proposed work after approval | Evidence to retain |
-| --- | --- | --- |
-| A · unpowered inspection | One controlled shutdown. Verify the V4.1 markings, U3/U4 part codes, connector orientation and open WRITE ENABLE. With all power and USB removed and voltage absent, identify the WGI path from J2-4 to J1-24 and check for an unintended short across J2-4 and J2-6. | Photos, pin references, meter mode, shorted-lead baseline and readings in both directions. Investigate ambiguous semiconductor paths. A continuity beep alone cannot certify isolation. |
-| B · passive baseline | After removing the meter probes, one normal power-up with no drive, ribbon or GW data cable. Use separate read-only Treedix sessions to verify stock execution, reset history, identity and bank 919. Consider steady voltages only with a reviewed terminated breakout and secure test points. | Retain both independent reads and note all floating or inaccessible nodes as unknown. No active selection, watchdog injection or flash operation. |
-| C · deferred transient evidence | Borrow a suitable recorder and reviewed breakout or arrange an instrumented bench. Qualify passive capture first and review the active loader and recovery separately before any output. | One correlated trace per position plus the stock checks above. |
-
-Group A and B could share one shutdown and restart, with no expected UAC.
-The Treedix is the observer for debugger state only. Its reset command
-and the MCU's own GPIO samples cannot independently prove connector
-release. Do not substitute repeated slow meter readings for group C.
+For hardware preparation use the [bench checklist](M2_EXIT_REVIEW.md#next-bench-session).
 
 ## Independently timed spindles
 
@@ -1620,7 +1562,7 @@ edges. Keep the existing coverage thresholds and check host and Thumb builds.
 | --- | --- | --- |
 | #30 T-DRV-02/03/05/06 | Feed independently phased 300 and 360 RPM sources back from actual motor masks. Check startup exclusion, idle, cancellation, missing INDEX and handoff. | Motor current, real speed and select/INDEX timing under load. |
 | #31 T-DRV-01, T-CFG-04 | Bind distinct profiles in connector order and keep generated speed independent of declared speed. | Mechanism-specific calibration and verified modes. |
-| #32 T-HW-02, T-REL-01 | Revoke on contradictory speed and prevent a stale observation from authorizing a later write. | Measure release and physical inhibition. |
+| #32 T-HW-02, T-REL-01 | Revoke on contradictory speed and prevent a stale observation from authorizing a later write. | Verify sampled release and T-HW-02 write inhibition. |
 | #33 T-HLT-03 | Check reported periods, jitter and runtime against the independent fixture. | Sensor precision and durable reporting. |
 
 The [spindle fixture](../../../mountweazle/crates/drive-sim/tests/simulation/phy/spindles.rs)
@@ -1659,7 +1601,7 @@ each), including 19 separate PHY cases through the C ABI, Clippy, Thumb
 release build and Valgrind. LLVM reported 1,331/1,337 lines and 388/402
 branch outcomes. Four existing reviewed line references moved with the
 guard. No new coverage exception or relaxed limit. Physical qualification
-remains subject to the connector measurement plan above.
+follows the [M2 test plan](../TEST_PLAN.md#m2-read-only-qualification-and-write-safety).
 
 ## Mechanism health during simulated reads
 
@@ -2006,7 +1948,7 @@ A later good poll, reset request, new attachment or delayed completion
 cannot grant a write. A routine non-passing POST check remains separate.
 The Rust model is not called by the Thumb emergency vector. The latter
 only operates the simulated select pins. Motor, STEP and write-gate
-electrical inhibition still require independent evidence.
+shutdown still require firmware and hardware evidence under the M2 test plan.
 
 ## Checking profiles from the simulated diagnostic disk
 

@@ -19,7 +19,12 @@ A/B here denote GW physical mappings, not proof of Windows letter assignment. Co
 
 The existing Windows inventory identifies the development unit as V4.1, AT32F403A at 216 MHz, 224 KiB SRAM, 128 KiB buffer, firmware 1.6 and Host Tools 1.23. The saved USB tree records full-speed CDC. A separate design BOM has a conflicting MCU comment and ordering code. Exact flash density and mechanism-specific behavior remain open. See the [variant and resource budget](engineering/M0_RESOURCE_BUDGET.md).
 
-## Provisional electrical map — confirm with source/manual and logic traces
+## Provisional electrical map
+
+Confirm the mapping against the board and drive documentation, firmware
+observations and drive responses. Follow the [M2 read-only qualification
+policy](TEST_PLAN.md#m2-read-only-qualification-and-write-safety).
+
 PC 34-pin convention: pins 10/16 independent motor controls, 12/14 drive selects, 34 DISK CHANGE (may differ in Shugart configurations), shared INDEX, TRACK0, WP, READ DATA, WRITE DATA, WRITE GATE, direction/step/head select. Cable twist and jumper mode affect mapping. FD-505 multiplexing of status and change latch must be measured, not assumed. Verify actual polarity and pin assignment. Never use arbitrary pin control to bypass safety or board WP. Raw commands may require documented restrictions.
 
 ## Mechanism profile fields (proposal)

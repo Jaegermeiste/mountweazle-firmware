@@ -35,7 +35,7 @@ Install/verify original GW host utilities, Wireshark with USBPcap, USB Device Tr
 ## Baseline captures (owner controlled)
 - `gw info`, help for read/write/update, exact host utility and Windows build; USB tree report and USBPcap stock attach and info; both GW units stock flux reads; cable/jumper/power photos.
 - Use [paired Windows observations](engineering/M1_DIRECT_IDENTITY.md) with approved synthetic LUNs. The FD-05PU is retired from the active bench plan.
-- Disposable labeled 720K/1.44M 3.5-inch and 360K/1.2M 5.25-inch, marginal media, protected known-good; 360K write on genuine 48-TPI reference drive only until verified. Optional second V4.1, logic analyzer, 3.3V UART, compatible SWD, standalone drives. No hardware purchases required for M0.
+- Disposable labeled 720K/1.44M 3.5-inch and 360K/1.2M 5.25-inch, marginal media, protected known-good; 360K write on genuine 48-TPI reference drive only until verified. Optional second V4.1, 3.3V UART, compatible SWD, standalone drives. No hardware purchases required for M0.
 - Save local inventory: uname/os-release, Git remote/SHA/status, GCC/ld/Make/Clang, Rust/Cargo/rustup targets, Python freeze, Codex version, stock ELF size. Redact credentials/private paths/data before sharing.
 
 Completion: clean stock AT32F4 prod/debug build, known upstream SHA, recovery procedure documented and artifacts present, hardware identity and baseline captured or explicitly pending. Codex may begin source inspection before physical readiness; physical tests remain gated.

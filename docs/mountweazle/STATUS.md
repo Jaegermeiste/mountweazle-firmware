@@ -2170,14 +2170,20 @@ for #30–32 now exercises terminal NMI and HardFault cleanup plus a
 simulated watchdog reset for a stopped core. WRITE ENABLE disconnects
 the write-gate sink only. A paused watchdog can leave selection active.
 The active fixture remains excluded from the physical loader pending
-independent connector measurements and recovery qualification.
+loader review and independent recovery qualification.
 
 The [watchdog recovery rehearsal](engineering/M2_SIMULATION.md#watchdog-recovery-and-connector-observation)
 for #30–32 connects simulated expiry to the compiled stock GPIO helper
 and two synthetic debugger sessions. All eight interrupted-position cases
 passed three full comparisons against the synthetic 919 bank. The trace
 screen rejected a 100 ns reassertion in synthetic data. Physical startup,
-release timing and independent inhibition still need measurement.
+sampled release and fault containment still need hardware verification.
+
+The [approved #32 policy](TEST_PLAN.md#m2-read-only-qualification-and-write-safety)
+uses visual confirmation of open WRITE ENABLE, firmware timing, SWD and
+physically write-protected expendable media. No meter or connector capture
+is required. Brief transients remain unverified. Physical write authority
+still depends on fault injection and sacrificial-media qualification.
 
 The [independent spindle tests](engineering/M2_SIMULATION.md#independently-timed-spindles)
 for #30–33 use separate 300 and 360 RPM clocks. They reproduce startup,
