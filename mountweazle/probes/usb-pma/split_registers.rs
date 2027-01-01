@@ -134,7 +134,7 @@ impl Registers {
 /// one on success. Unexpected completions latch a stop.
 /// The caller must supply disjoint live fixture storage and the correctly
 /// mapped register aperture. No physical vector is installed by this probe.
-#[unsafe(no_mangle)]
+#[cfg_attr(not(split_scheduled), unsafe(no_mangle))]
 unsafe extern "C" fn mw_split_turn(
     fixture: &mut Fixture,
     log    : &mut ControllerLog,
@@ -183,6 +183,8 @@ unsafe extern "C" fn mw_split_turn(
 
         if index == 0 {
             let ok = ep0::poll(fixture, words, &registers);
+            #[cfg(split_scheduled)]
+            let ok = ok && (first || fixture.runtime.backend.observe());
             fixture.runtime.stopped |= !ok;
 
             if ok && first && fixture.runtime.link == ep0::Link::Configured {
@@ -202,6 +204,8 @@ unsafe extern "C" fn mw_split_turn(
 
         if index == 1 {
             let ok = ep0::notified(fixture, &registers);
+            #[cfg(split_scheduled)]
+            let ok = ok && fixture.runtime.backend.observe();
             fixture.runtime.stopped |= !ok;
             return u32::from(ok);
         }
@@ -256,7 +260,15 @@ fn service(
         ..
     } = fixture;
 
-    if ((first || frame.floppy.pending != 0) && !registers.pair_stopped(FLOPPY_TX, FLOPPY_RX))
+    // Asynchronous work can stage a sector during a CDC or idle turn.
+    // Validate both banks before the scheduler touches PMA in that case.
+    #[cfg(split_scheduled)]
+    let deferred = state.backend.waiting();
+    #[cfg(not(split_scheduled))]
+    let deferred = false;
+
+    if ((first || deferred || frame.floppy.pending != 0)
+        && !registers.pair_stopped(FLOPPY_TX, FLOPPY_RX))
         || ((first || frame.diagnostic.pending != 0)
             && !registers.pair_stopped(DIAGNOSTIC_TX, DIAGNOSTIC_RX))
         || !registers.healthy()
@@ -414,12 +426,20 @@ unsafe extern "C" fn mw_split_service(
     saved  : u32,
 ) -> u32 {
     if saved != u32::from(irq::SOURCES) || usbd.is_null() || Registers(usbd).read(irq::CNTR) != 0 {
+        #[cfg(split_scheduled)]
+        fixture.runtime.backend.cancel();
         fixture.runtime.stopped = true;
         return 0;
     }
 
     // SAFETY: the handler gated IRQ20 and handed off the aperture above.
     let handled = unsafe { mw_split_turn(fixture, log, words, usbd) };
+
+    #[cfg(split_scheduled)]
+    if handled == 0 {
+        fixture.runtime.backend.cancel();
+    }
+
     let previous: u32;
 
     // SAFETY: privileged thread mode. Serialize only restore and recheck.
@@ -442,6 +462,70 @@ unsafe extern "C" fn mw_split_service(
             in(reg) previous,
             options(nostack, preserves_flags)
         );
+
+        #[cfg(split_scheduled)]
+        if outcome == 0 && handled != 0 {
+            fixture.runtime.backend.cancel();
+        }
+
         outcome
+    }
+}
+
+/// Thread-mode tick without an interrupt token. Same exclusive aperture,
+/// storage and privileged mode requirements as mw_split_service. A return
+/// of 2 also covers an IRQ that claimed the aperture before this tick.
+#[cfg(split_scheduled)]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn mw_split_idle(
+    fixture: &mut Fixture,
+    log    : &mut ControllerLog,
+    words  : &mut Image,
+    usbd   : *mut u32,
+) -> u32 {
+    if usbd.is_null() || fixture.runtime.stopped {
+        fixture.runtime.stopped = true;
+        fixture.runtime.backend.cancel();
+        return 0;
+    }
+
+    let previous: u32;
+    // SAFETY: serialize only ownership acquisition. Restore the caller's mask
+    // before drive scheduling, including on the already-claimed path.
+    let token = unsafe {
+        core::arch::asm!(
+            "mrs {}, PRIMASK",
+            "cpsid i",
+            out(reg) previous,
+            options(nostack, preserves_flags)
+        );
+        let token = irq::park(usbd);
+        core::arch::asm!("msr PRIMASK, {}", in(reg) previous, options(nostack, preserves_flags));
+        token
+    };
+    let Some(saved) = token else {
+        return 2;
+    };
+    // SAFETY: same storage, ownership just transferred under PRIMASK.
+    unsafe { mw_split_service(fixture, log, words, usbd, saved) }
+}
+
+/// One thread-mode turn. The handler publishes the saved mask directly.
+/// Same ownership requirements and result codes as mw_split_idle.
+#[cfg(split_scheduled)]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn mw_split_poll(
+    fixture: &mut Fixture,
+    log    : &mut ControllerLog,
+    words  : &mut Image,
+    usbd   : *mut u32,
+) -> u32 {
+    // SAFETY: sole foreground consumer. An interrupt after an empty
+    // read leaves CNTR masked, so park defers to the next turn.
+    unsafe {
+        match irq::take() {
+            0     => mw_split_idle(fixture, log, words, usbd),
+            saved => mw_split_service(fixture, log, words, usbd, saved),
+        }
     }
 }

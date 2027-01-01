@@ -110,24 +110,30 @@ extern "C" fn mw_split_tick(state: &mut Fixture, log: &mut ControllerLog, second
 
     // Reject stale ticks using half-range ordering. USB traffic and bus
     // resets cannot accelerate or reopen the logger's admission windows.
-    const MICROS_PER_SECOND: u64 = 1_000_000;
     let elapsed = seconds.wrapping_sub(monitor.last);
 
     if elapsed == 0 || elapsed > i32::MAX as u32 {
         return 0;
     }
 
-    let clock = state
-                    .runtime
-                    .clock
-                    .saturating_add(u64::from(elapsed) * MICROS_PER_SECOND);
+    // Scheduled turns sample the log from the millisecond drive clock.
+    // A delayed whole-second scan would move that clock backwards.
+    #[cfg(not(split_scheduled))]
+    {
+        const MICROS_PER_SECOND: u64 = 1_000_000;
+        let clock = state
+                        .runtime
+                        .clock
+                        .saturating_add(u64::from(elapsed) * MICROS_PER_SECOND);
 
-    if !log.sample(clock) {
-        return 0;
+        if !log.sample(clock) {
+            return 0;
+        }
+
+        state.runtime.clock = clock;
     }
 
-    state.runtime.clock = clock;
-    monitor.last        = seconds;
+    monitor.last = seconds;
     thread().advance(&mut monitor.thread);
     irq().advance(&mut monitor.irq);
 
@@ -136,7 +142,10 @@ extern "C" fn mw_split_tick(state: &mut Fixture, log: &mut ControllerLog, second
         log.console.memory_sample(MemorySample {
             thread_peak: monitor.thread.peak,
             irq_peak   : monitor.irq.peak,
-            arena_peak : super::super::ARENA_PEAK.load(core::sync::atomic::Ordering::Relaxed),
+            #[cfg(split_scheduled)]
+            arena_peak: super::super::arena_peak(),
+            #[cfg(not(split_scheduled))]
+            arena_peak: super::super::ARENA_PEAK.load(core::sync::atomic::Ordering::Relaxed),
         });
     }
 

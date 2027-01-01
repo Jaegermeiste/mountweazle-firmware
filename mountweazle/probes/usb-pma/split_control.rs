@@ -111,6 +111,11 @@ pub(super) unsafe extern "C" fn mw_split_setup(
 
         Reply::CancelStorage => {
             let done = if recipient == FLOPPY {
+                #[cfg(split_scheduled)]
+                if !state.backend.cancel() {
+                    return STOP;
+                }
+
                 if !stopped(&reg, words, BOT_IN, BOT_OUT) {
                     return STOP;
                 }

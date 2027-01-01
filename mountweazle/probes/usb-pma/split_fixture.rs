@@ -1,12 +1,20 @@
 // SPDX-License-Identifier: MIT
 //! Emulator ABI only. No physical addresses or interrupt vector installation.
 //! Each emulator instance starts with fresh, disjoint, aligned storage.
+#[cfg(not(split_scheduled))]
+use super::split_loop::poll;
 use super::{
     ControllerLog,
     foreground::{Bank, Snapshot},
     split_banks::{Image, plan},
-    split_loop::{Batch, Event, Observation, Submit, poll},
+    split_loop::{Batch, Event, Observation, Submit},
 };
+#[cfg(not(split_scheduled))]
+use mountweazle_core::split_usb::SPLIT_PMA_BYTES;
+#[cfg(split_scheduled)]
+#[path = "split_binding.rs"]
+pub mod binding;
+
 use core::mem::MaybeUninit;
 use mountweazle_core::{
     bulk_io::Channel,
@@ -16,8 +24,7 @@ use mountweazle_core::{
     native_usb::{BOT_IN, BOT_OUT},
     scsi::Sense,
     split_usb::{
-        Attachment, DIAGNOSTIC_IN, DIAGNOSTIC_OUT, DIAGNOSTICS, DiagnosticIdle, FLOPPY,
-        SPLIT_PMA_BYTES, Split,
+        Attachment, DIAGNOSTIC_IN, DIAGNOSTIC_OUT, DIAGNOSTICS, DiagnosticIdle, FLOPPY, Split,
     },
     transport::Transport,
 };
@@ -172,6 +179,7 @@ struct Ports {
 
 // The emulator supplies exclusive, zeroed integer arrays, disjoint from
 // the log, fixture and stacks. Freeze content before the first USB turn.
+#[cfg(not(split_scheduled))]
 #[repr(C)]
 pub(super) struct Buffers {
     #[cfg(split_store)]
@@ -186,7 +194,7 @@ pub(super) struct Buffers {
 
 // Retain one frame outside the recurrent thread stack. The layout probe
 // charges its full size to static SRAM. It never aliases a USB bank.
-pub(super) struct Fixture {
+pub struct Fixture {
     #[cfg(split_store)]
     store  : store::Owner,
     monitor: memory::Monitor,
@@ -195,6 +203,8 @@ pub(super) struct Fixture {
 }
 
 struct Runtime {
+    #[cfg(split_scheduled)]
+    backend: &'static mut dyn binding::Backend,
     #[cfg(split_diag)]
     stage  : &'static mut super::split_loop::scratch::Stage,
     link   : registers::ep0::Link,
@@ -209,12 +219,14 @@ struct Runtime {
     owner     : Split,
     attachment: Attachment,
     ports     : Ports,
-    clock     : u64,
-    stopped   : bool,
+    #[cfg(not(split_scheduled))]
+    clock  : u64,
+    stopped: bool,
 }
 
 /// Return from startup before entering the recurrent foreground loop.
 /// The harness only passes a live Fixture and ControllerLog after success.
+#[cfg(not(split_scheduled))]
 #[unsafe(no_mangle)]
 extern "C" fn mw_split_init(
     state: &mut MaybeUninit<Fixture>,
@@ -262,6 +274,7 @@ extern "C" fn mw_split_init(
 }
 
 // Keep startup phases out of one oversized stack frame under Thumb LTO.
+#[cfg(not(split_scheduled))]
 #[inline(never)]
 fn start_log(log: &mut MaybeUninit<ControllerLog>, boot_id: u32) -> bool {
     #[cfg(split_store)]
@@ -276,7 +289,7 @@ fn start_log(log: &mut MaybeUninit<ControllerLog>, boot_id: u32) -> bool {
     true
 }
 
-#[cfg(not(split_store))]
+#[cfg(not(any(split_store, split_scheduled)))]
 #[inline(never)]
 fn attachment_for(profile: u32) -> Option<Attachment> {
     let config: &[u8] = if profile == 0 {
@@ -315,6 +328,7 @@ fn start_ports(
     #[cfg(split_diag)] stage: &'static mut super::split_loop::scratch::Stage,
     sectors: &'static mut [super::split_loop::Sector; 2],
     volume : super::Volume<'static>,
+    #[cfg(split_scheduled)] backend: &'static mut dyn binding::Backend,
 ) -> u32 {
     let mut owner = Split::default();
 
@@ -328,6 +342,8 @@ fn start_ports(
         monitor: memory::Monitor::default(),
         frame  : Interrupts::default(),
         runtime: Runtime {
+            #[cfg(split_scheduled)]
+            backend,
             link   : registers::ep0::Link::Configured,
             notify : None,
             ep0    : registers::ep0::Phase::default(),
@@ -341,8 +357,9 @@ fn start_ports(
             senses: [Sense::default(); 3],
             owner,
             attachment,
-            ports  : Ports::default(),
-            clock  : 0,
+            ports: Ports::default(),
+            #[cfg(not(split_scheduled))]
+            clock: 0,
             stopped: false,
         },
     });
@@ -351,6 +368,7 @@ fn start_ports(
 
 /// The synthetic IRQ source supplies one stopped notification per ready
 /// channel and independent CDC snapshots. A bus reset wins over queued ACKs.
+#[cfg(not(split_scheduled))]
 #[unsafe(no_mangle)]
 extern "C" fn mw_measure_split(
     state     : &mut Fixture,
@@ -396,6 +414,13 @@ fn dispatch(
         state.notify = None;
         state.link   = registers::ep0::Link::Configured;
         state.ep0    = registers::ep0::Phase::default();
+
+        #[cfg(split_scheduled)]
+        if !state.backend.cancel() {
+            state.stopped = true;
+            return 0;
+        }
+
         owner.bus_reset();
         *ports = Ports::default();
         let Some(Drained::Unconfigured) = owner.drain_primary(primary, idle) else {
@@ -483,6 +508,30 @@ fn dispatch(
         diagnostic,
         console: Snapshot { rx, tx },
     };
+    #[cfg(split_scheduled)]
+    let Ok(plans) = state.backend.poll(
+        owner,
+        log,
+        words,
+        batch,
+        state.sectors,
+        &mut super::split_loop::Source {
+            senses    : &mut state.senses,
+            attachment: &state.attachment,
+            volume    : &mut state.volume,
+        },
+    ) else {
+        return 0;
+    };
+
+    // A deferred next sector consumes the ACK with no replacement plan.
+    // An unrelated turn with no observation must keep the live ticket.
+    #[cfg(split_scheduled)]
+    if interrupts.floppy.pending & CTR_TX != 0 && plans.floppy.is_none() {
+        ports.floppy.previous = ports.floppy.active.take();
+    }
+
+    #[cfg(not(split_scheduled))]
     let Ok(plans) = poll(
         owner,
         log,

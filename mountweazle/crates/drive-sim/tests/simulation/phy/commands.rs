@@ -658,3 +658,24 @@ fn zero_distance_seek_still_checks_track_zero() {
         Progress::Complete(0)
     );
 }
+
+#[test]
+fn control_packets_do_not_start_post() {
+    let mut first = [Slot::EMPTY; 2];
+    let mut second = [Slot::EMPTY; 2];
+    let mut drive = engine(false, &mut first, &mut second);
+    for now in [0, 50, 250] {
+        let mut calls = 0;
+        let result = drive.turn(frame(now), Input::Observe, &mut |job| {
+            calls += 1;
+            assert_eq!(
+                (job.motors, job.select, job.step, job.transfer),
+                (0, 0, 0, 0)
+            );
+            true
+        });
+        assert_eq!(result, Ok(Progress::Idle));
+        assert_eq!(calls, 1);
+        assert!(drive.controller().post_pending());
+    }
+}

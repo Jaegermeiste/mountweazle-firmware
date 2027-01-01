@@ -2268,3 +2268,13 @@ concurrent diagnostic and console traffic, recovery and partial writes.
 The scheduled adapter adds 40 bytes around the engine and reuses the
 existing sector buffer. Production board startup, IRQ timing and physical
 media remain outside this evidence.
+
+## M2 scheduled USB interrupt and register integration
+
+The [ARM register replay](engineering/M2_SIMULATION.md#scheduled-usb-interrupt-and-register-replay)
+passed for SCSI and UFI under #30, #31 and #32. IRQ20 hands work to
+the existing split foreground through one word. Both simulated drives
+retained independent data during concurrent USB traffic. Reset and
+write-protection checks preserved the last committed sector. The modeled
+thread and interrupt stacks have 1,540 and 972 bytes free respectively.
+Board startup, live IRQ latency and physical drive qualification remain open.

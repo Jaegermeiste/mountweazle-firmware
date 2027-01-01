@@ -28,6 +28,8 @@ const COMMAND_MS: u64 = 60_000;
 pub struct Key(u64);
 
 pub enum Input<'a> {
+    /// Recheck safety during USB control traffic without ticking POST or I/O.
+    Observe,
     Idle,
     /// A decoded wrapper and control payload or reply space. Sector payloads
     /// travel one at a time through Poll, never through the control slice.
@@ -160,7 +162,7 @@ impl<M: Media> Engine<M> {
                 return Ok(status);
             }
             match input {
-                Input::Idle => Ok(Progress::Idle),
+                Input::Observe | Input::Idle => Ok(Progress::Idle),
                 Input::Submit(command, data) => {
                     let lun = usize::from(command.lun);
                     let drive = drives

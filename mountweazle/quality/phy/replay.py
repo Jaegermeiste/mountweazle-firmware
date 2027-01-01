@@ -58,9 +58,10 @@ def build(directory, usb=False):
         adapter = directory / "libscheduled_usb.rlib"
         subprocess.run([*common, "--crate-type=rlib", "--cfg", "split_probe", "--cfg", "split_scheduled",
                         str(source / "scheduled_usb.rs"), "-o", str(adapter)], check=True, cwd=CRATE)
-        extra = ["-C", "link-arg=--undefined=usb_sizes", "-C", f"link-arg={obj}", "--extern", f"scheduled_usb={adapter}"]
+        extra = ["-C", f"link-arg={obj}", "--extern", f"scheduled_usb={adapter}"]
     elf = directory / "matrix.elf"
-    subprocess.run([*common, "-C", f"link-arg=-T{HERE / 'matrix.ld'}", *extra,
+    roots = ["-C", "link-arg=--undefined=usb_sizes"] if usb else []
+    subprocess.run([*common, "-C", f"link-arg=-T{HERE / 'matrix.ld'}", *roots, *extra,
                     str(HERE / ("usb.rs" if usb else "matrix.rs")), "-o", str(elf)], check=True, cwd=CRATE)
     binary = directory / "matrix.bin"
     subprocess.run(["arm-none-eabi-objcopy", "-O", "binary", str(elf), str(binary)], check=True)
@@ -71,6 +72,12 @@ def build(directory, usb=False):
         table, = (int(row.split()[0], 16) for row in symbols.splitlines() if row.endswith(" usb_sizes"))
         engine, scheduled, sector, workspace = struct.unpack_from("<4I", image, table - START)
         print(f"Thumb state: engine {engine}, scheduled {scheduled}, sector {sector}, workspace {workspace} bytes")
+        irq = directory / "irq.elf"
+        subprocess.run([*common, "-C", f"link-arg=-T{HERE / 'matrix.ld'}",
+                        "-C", f"link-arg=-T{HERE / 'irq.ld'}", *extra,
+                        str(HERE / "irq.rs"), "-o", str(irq)], check=True, cwd=CRATE)
+        from irq_replay import verify
+        verify(irq)
     return image, entry
 
 

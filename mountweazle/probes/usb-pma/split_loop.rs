@@ -404,6 +404,7 @@ pub struct Plans {
 
 /// One packet per ready storage channel and one CDC turn. A waiting
 /// interface never spins or consumes the other interface's opportunity.
+#[cfg_attr(split_scheduled, inline(always))]
 pub fn poll(
     owner: &mut Split,
     log  : &mut super::ControllerLog,

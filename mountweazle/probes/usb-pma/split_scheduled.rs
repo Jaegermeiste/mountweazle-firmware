@@ -38,6 +38,10 @@ pub struct Scheduled<M> {
 }
 
 impl<M: Media> Scheduled<M> {
+    pub(crate) fn waiting(&self) -> bool {
+        matches!(self.state, State::Waiting(_))
+    }
+
     pub fn post_pending(&self) -> bool {
         self.engine.controller().post_pending()
     }
@@ -53,7 +57,11 @@ impl<M: Media> Scheduled<M> {
 
     /// Call before a bus or floppy class drain, including on dispatch errors.
     /// The diagnostic interface has its own reset domain.
-    fn reset(&mut self, frame: Frame, apply: &mut dyn FnMut(Job) -> bool) -> Result<(), Error> {
+    pub(crate) fn reset(
+        &mut self,
+        frame: Frame,
+        apply: &mut dyn FnMut(Job) -> bool,
+    ) -> Result<(), Error> {
         self.state = State::Wrapper;
         self.engine
             .turn(frame, Input::Reset, apply)
@@ -100,15 +108,25 @@ impl<M: Media> Turn<'_, M> {
         Ok(reply)
     }
 
-    /// Do not tick a pending transfer just because USB is backpressured.
-    /// Idle still samples safety and publishes revocation before returning Busy.
+    /// Control traffic may only revoke outputs, even during POST.
+    pub(crate) fn check_safety(&mut self) -> Result<(), Error> {
+        self.observe_input(Input::Observe)
+    }
+
     fn observe(&mut self) -> Result<(), Error> {
-        match self.drive.engine.turn(self.frame, Input::Idle, self.apply) {
+        self.observe_input(Input::Idle)
+    }
+
+    // A pending transfer reports Busy after sampling and publishing safety.
+    fn observe_input(&mut self, input: Input<'_>) -> Result<(), Error> {
+        match self.drive.engine.turn(self.frame, input, self.apply) {
             Ok(Progress::Idle) | Err(Denied::Busy) => Ok(()),
             _                                      => Err(Error::Offline),
         }
     }
 
+    // Share the dispatcher frame with poll to stay below the stack warning.
+    #[inline(always)]
     pub(super) fn service(
         mut self,
         owner : &mut Split,

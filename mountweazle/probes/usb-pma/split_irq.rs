@@ -34,6 +34,8 @@ unsafe extern "C" fn mw_split_irq(usbd: *mut u32) -> u32 {
         #[cfg(target_arch = "arm")]
         core::arch::asm!("dsb", "isb", options(nostack, preserves_flags));
     }
+    #[cfg(split_scheduled)]
+    mailbox().store(u32::from(saved), core::sync::atomic::Ordering::Release);
     u32::from(saved)
 }
 
@@ -107,4 +109,51 @@ unsafe fn resume(usbd: *mut u32, saved: u32, handled: u32, quiet: bool) -> u32 {
     } else {
         1
     }
+}
+
+/// Idle turns must also exclude IRQ20. With PRIMASK held, a zero CNTR
+/// means the interrupt won the race and its token already owns the banks.
+#[cfg(split_scheduled)]
+pub(super) unsafe fn park(usbd: *mut u32) -> Option<u32> {
+    match Registers(usbd).read(CNTR) {
+        0 => None,
+
+        SOURCES => {
+            // SAFETY: the caller exclusively owns IRQ20 and the valid aperture.
+            unsafe {
+                DISABLE.write_volatile(USB_LOW);
+                usbd.add(CNTR).write_volatile(0);
+                core::arch::asm!("dsb", "isb", options(nostack, preserves_flags));
+            }
+            Some(u32::from(SOURCES))
+        }
+
+        _ => Some(0),
+    }
+}
+
+/// A single aligned word shared between IRQ20 and the privileged USB loop.
+/// Platform initializes it to zero before enabling sources. The handler
+/// disables its own vector before publication. Only the consumer rearms it.
+#[cfg(split_scheduled)]
+fn mailbox() -> &'static core::sync::atomic::AtomicU32 {
+    unsafe extern "C" {
+        static _scheduled_irq_token: core::sync::atomic::AtomicU32;
+    }
+    // SAFETY: the link reserves one initialized word outside both stacks.
+    unsafe { &_scheduled_irq_token }
+}
+
+#[cfg(split_scheduled)]
+pub(super) fn take() -> u32 {
+    use core::sync::atomic::Ordering;
+    let saved = mailbox().load(Ordering::Acquire);
+
+    if saved != 0 {
+        // IRQ20 is disabled until after service. Never clear an empty
+        // slot, since the handler can preempt us after an empty read.
+        mailbox().store(0, Ordering::Relaxed);
+    }
+
+    saved
 }

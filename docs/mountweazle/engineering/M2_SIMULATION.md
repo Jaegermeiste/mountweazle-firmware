@@ -2637,11 +2637,78 @@ injects completion and reset observations without a physical USB host.
   scheduled wrapper occupied 1,184 bytes including the engine. The
   adapter reuses the existing 528-byte sector per channel. Each
   diagnostic workspace occupied 5,120 bytes outside the test stack.
-  The USB fixture used 92,659 image bytes and 24,676 of 32,768 stack
+  The USB fixture used 92,783 image bytes and 25,268 of 32,768 stack
   bytes, including the host, reference and assertions. It consumed 90
   emulated CRC results and left the clock gated.
 
-These figures describe an emulation fixture. A deployable board link
-still needs IRQ and register integration, its own stack and timing
-measurements, and live host qualification. No live drive, cable, write
-gate, flux data or physical media was involved.
+These figures include the command test harness. The register replay below
+measures the recurrent foreground and interrupt stacks separately.
+
+## Scheduled USB interrupt and register replay
+
+The [binding](../../../mountweazle/probes/usb-pma/split_binding.rs) keeps one
+scheduler across idle turns, USB completions and resets. The caller supplies
+permanent storage, a monotonic clock and pin sampler, and a synchronous job
+sink. Use the same attachment and settings as the scheduler. Service idle
+turns regularly even when the host sends no packets. Memory monitoring
+continues at whole seconds while the controller log uses the finer
+scheduler clock. Control packets recheck safety without advancing POST
+or pending media operations. A delayed memory scan cannot move log time backwards.
+
+### Platform responsibilities
+
+- Reserve separate aligned, zero-initialized 32-bit words for
+  `_scheduled_irq_token` and `_scheduled_arena_peak` before enabling USB.
+  Supply both stack guards. Use the default interrupt mapping with CAN
+  off and only CTR, RESET and PMA overrun enabled on this controller.
+- Route IRQ20 to `mw_split_irq` with the USBD base. The handler masks its
+  vector and sources before publishing the saved mask. It never accesses
+  the scheduler, packet memory or log.
+- Call `mw_split_poll` from one privileged foreground owner. It consumes
+  one saved mask or acquires idle ownership under PRIMASK. If an interrupt
+  wins between the empty read and acquisition, the foreground leaves its
+  token intact. The drive work runs with the caller's mask restored.
+- A return of 1 completes a turn. On 2, schedule another turn. On 0,
+  stop and drain. Keep outputs inhibited and the interrupt masked until
+  the platform has acknowledged the fault, stopped the endpoints and
+  restored the PMA table. Drain the same owner through
+  `mw_split_bus_reset` before enabling the vector again. Reconfigure
+  through EP0. A class reset affects only the addressed storage interface.
+
+### Evidence and limits
+
+The [register replay](../../../mountweazle/quality/phy/irq_replay.py) runs
+as part of `python3 -B mountweazle/quality/phy/replay.py` in the ARM
+emulator environment. It models endpoint status toggles, completion bits
+cleared by writing zero, packet banks and NVIC enable and pending state.
+It calls the Thumb handler at controlled instruction boundaries and
+preserves a pending neighboring vector.
+
+Both SCSI and UFI passed two-sector transfers interleaved with diagnostic
+and CDC traffic, independent data at the same LBA on both drives, and
+a completion arriving during pending-bit cleanup. The replay also covers
+a preempted idle poll, masked re-entry, malformed handoff, live peer bank,
+write protection during EP0 traffic, class reset during a pending write,
+bus reset during endpoint rearm, and subsequent address and configuration
+requests. An unrelated diagnostic reset preserves the pending floppy IN
+ticket. A deferred sector consumes its preceding ACK exactly once.
+
+| Local Thumb measurement | SCSI | UFI |
+| --- | ---: | ---: |
+| Foreground peak in bytes | 2,520 | 2,520 |
+| IRQ20 handler peak in bytes | 8 | 8 |
+| Maximum foreground instructions per call | 5,856 | 5,865 |
+| Maximum handler instructions per call | 22 | 22 |
+
+The 79,570-byte register image uses a separate emulator startup stack.
+The existing two-handler model charges a 36-byte exception frame and
+alignment allowance, leaving 1,540 of 4,096 thread bytes and 972 of
+1,024 interrupt bytes free. Both stacks retain their 64-byte guards.
+Inlining the scheduled dispatch calls keeps the observed thread peak
+below the warning threshold. The board link must measure its complete
+call chains again.
+
+The emulator supplies synthetic disks, register events and a virtual
+clock. Instruction counts do not establish elapsed time. Physical vector
+installation, board startup, live USB timing and drive operation remain
+unqualified. No physical media or flash was changed.

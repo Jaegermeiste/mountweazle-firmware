@@ -1,12 +1,12 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/53",
-  "review": "2027-01-01 UTC · Reviewed the scheduled USB foreground and Cortex-M4 replay for #30–32 against wiki ede1ba2. Synthetic media only. No installed firmware, public configuration, wiring or supported media changes.",
+  "review": "2027-01-01 UTC · Reviewed IRQ20 handoff, reset cancellation and scheduled USB register replay for #30–32 against wiki ede1ba2. Synthetic media only. No installed firmware, public configuration, wiring or supported media changes.",
   "reviewed": {
     "artwork": "d2be93cb2b58fade3e2f4898b1a6c28133147a1e5331f7692cfa7154e4651cd3",
-    "engineering": "f9cedac591594d8789ce72fdca99f853f69a66ca3ce02921ea10a694420d52dd",
-    "firmware": "cb80b739a8724356072e7e96352ee38ef482ace2aeb7aa07366df412f9724908",
+    "engineering": "3422e761196f47f5e763a850d5e60b8cc1617f8811dd61bbb0159740816d6b6d",
+    "firmware": "2f38fab56b28aead024a68dafb0dcbb912f969abb91f71ad79ad4caed7d98d05",
     "project and support": "ace42b5c1e255d6bff59812b7b229de477f7f3477c63599b6c56d18ea0e3a446",
-    "tools and delivery": "40dddfdec55a14b38c7742f4bd29526092b4ff7dd61c6a421f6392b4b54d3301",
+    "tools and delivery": "8d097c4d14fa9565f284cfab132d1d6d006cf17b7c5d1c9f02a37f7a75a13e55",
     "wiki": "ede1ba2d5fce968d2af6f83ad8d2031a91deaaeb"
   },
   "media": {
