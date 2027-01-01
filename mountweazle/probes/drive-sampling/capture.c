@@ -117,8 +117,12 @@ static enum result acquire(void)
 #else
         if (first_a != idle_a || (first_b & idle_b) != idle_b)
             return active;
-        if (!clock_ok())
+        if (!clock_ok()) {
+#ifdef MW_RETENTION_REPLAY
+            watch_failure(sample_clock, index);
+#endif
             return clock_fault;
+        }
 #endif
 
         if (width > worst)
@@ -195,19 +199,30 @@ __attribute__((noreturn)) void capture(void)
     if (guarded()) {
 #ifdef MW_RESET_REPLAY
         uint32_t history = REG(0x40021024);
-#if defined(MW_RETENTION_REPLAY) || defined(MW_SELECT_REPLAY)
-        result  =  start_sampler_clock(history) && arm_selection_watchdog(history)
+#ifdef MW_RETENTION_REPLAY
+        result = clock_fault;
+        if (watch_check(start_clock, (uint32_t)start_sampler_clock(history), 1)
+            && arm_selection_watchdog(history))
+            result = measure();
+
+        history |= lick_running;
+        if (result == complete
+            && (!watch_settings(after_run, select_reload, history)
+                || !watch_check(final_clock, (uint32_t)clock_ok(), 1)
+                || !watch_check(final_reset, REG(0x40021024), history)
+                || !watch_check(final_debug, DEBUG_CTL, 0)))
+            result = clock_fault;
+#else
+#ifdef MW_SELECT_REPLAY
+        result = start_sampler_clock(history) && arm_selection_watchdog(history)
             ? measure() : clock_fault;
         history |= lick_running;
-#ifdef MW_RETENTION_REPLAY
-        if (result == complete && !watchdog_ready())
-            result = clock_fault;
-#endif
 #else
         result = start_sampler_clock(history) ? measure() : clock_fault;
 #endif
         if (result == complete && (!clock_ok() || REG(0x40021024) != history || DEBUG_CTL))
             result = clock_fault;
+#endif
 #else
         result = clock_ok() ? measure() : clock_fault;
 #endif

@@ -127,6 +127,48 @@ class Transfer(unittest.TestCase):
             self.assertLessEqual(ac.TOP - board.replay.floor, 256)
             print("Passive watchdog stack", ac.TOP - board.replay.floor)
 
+    def test_passive_lick_deadline(self, delay):
+        for history in (COLD, WARM):
+            for ready_after in (1, 65536, 65537):
+                with self.subTest(history=history, ready_after=ready_after):
+                    probe = Passive(self.passive, history=history, nonce=9019)
+                    probe.watch.ready_after = ready_after
+                    ready = ready_after <= 65536
+                    self.assertEqual(probe.run(), ac.DONE if ready else 3)
+                    self.assertEqual(probe.watch.lick_reads, min(ready_after, 65536))
+                    self.assertEqual(tuple(probe.watch.commands), ARM_SEQUENCE if ready else ())
+                    self.assertFalse(probe.events)
+
+    def test_passive_fault_evidence(self, delay):
+        # Previous firmware collapsed these failures into identical reports.
+        for history in (COLD, WARM):
+            for fault, stage, observed in (
+                ("enable-lost",   0x20, history),
+                ("new-reset",     0x20, history | (1 << 29) | 1),
+                ("no-clock",      0x21, history | 1),
+                ("lost-on-start", 0x25, history),
+                ("busy",         0x32, 2),
+                ("wrong-reload", 0x34, 510),
+                ("clock",        0x60, 0),
+                ("lost-lick",    0x55, history | 1),
+            ):
+                with self.subTest(history=history, fault=fault):
+                    probe = Passive(self.passive, history=history, nonce=9018,
+                                    fault=fault, phase=0)
+                    self.assertEqual(probe.run(), 3)
+                    report = probe.cpu.mem_read(ac.MAIL, ac.SIZE)
+                    count = ac.SAMPLES if fault == "lost-lick" else 0
+                    self.assertEqual(ac.HEADER.unpack_from(report),
+                                     (3, 9018, count, observed, stage, ac.CANARY))
+                    self.assertFalse(probe.events)
+                    if stage in (0x20, 0x21):
+                        self.assertFalse(probe.watch.commands)
+                        self.assertEqual(probe.watch.lick_reads, 65536 if stage == 0x21 else 1)
+                    self.assertLessEqual(ac.TOP - probe.floor, 256)
+                    with self.assertRaisesRegex(ValueError, "completion"):
+                        ac.verify(self.passive, 9018, sha256(self.passive).digest(),
+                                  probe.cpu.mem_read)
+
     def test_passive_refuses_unarmed_watchdog(self, delay):
         board = self.staged(COLD, 9017, passive=True)
         board.replay.inject = "wrong-reload"

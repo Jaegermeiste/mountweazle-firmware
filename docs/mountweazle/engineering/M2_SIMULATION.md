@@ -1417,11 +1417,11 @@ excluded from the physical loader.
 | --- | --- | --- |
 | #30/#32 T-DRV-06, T-REL-01 | Require an independent unpaused watchdog before output. Exercise expiry with no more CPU instructions on either select. Reject prior watchdog reset. | Verify the clock handshake, expiry, GPIO levels and subsequent boot independently. |
 
-Only the simulated selection image arms WDT. See AT32F403A RM 2.06
+Both the passive retention control and simulated selection image arm WDT. See AT32F403A RM 2.06
 §§4.2.1, 6.3, 16 and DEBUG WDT_PAUSE (p. 522), DS 2.04 table 30, and
 the pinned BSP 2.2.3 WDT command definitions. The fixture requires
-reset settings, WDT_PAUSE clear and no prior WDT reset. It starts the
-watchdog, requires both LICK enable and ready, sets reload to 511 with
+reset settings, WDT_PAUSE clear and no prior WDT reset. It enables LICK,
+requires readiness before starting WDT, sets reload to 511 with
 the reset divider of four, waits for synchronization and confirms the
 value. Both waits have finite poll limits. It reloads once and closes
 configuration access before enabling outputs. No later path feeds it,
@@ -2171,6 +2171,117 @@ or observe the connector. A future physical retention run must use a
 fresh nonce and independently check the stock bank after expiry. If boot
 overwrites or changes any required bytes, classify the capture as missing.
 Do not extend the watchdog to make room for debugger transfers.
+
+#### Passive watchdog startup diagnostics
+
+M2 #32, T-REL-01 and T-DRV-06, base `02e7c32`. The first private
+passive run returned to running stock with the independent watchdog
+flag set. Four complete comparisons matched bank 919 before the host
+rejected the capture. An independent read-only session matched the bank
+again and recovered two identical reports. Both retained the nonce,
+guards and fault 3 with no samples. Missing LICK readiness, a busy update
+and an incorrect reload each reproduced the exact report in emulation.
+This establishes retention of a failure report only.
+
+The revised passive control reserves two fields **only on fault 3**.
+The worst-cycle field gives the stage below. The checksum field holds the
+observed value. Treat both as diagnostic hints. A fault never qualifies
+a sample, and the successful report and integrity checks are unchanged.
+
+| Stage | Observation |
+| --- | --- |
+| 0x01 | Clock transition failed before watchdog startup |
+| 0x11–0x15 | Initial watchdog checks |
+| 0x22, 0x25 | Update status and reset history after LICK wait |
+| 0x31–0x35 | Reload synchronization |
+| 0x41–0x45 | After reload and configuration lock |
+| 0x51–0x55 | After acquisition |
+| 0x60 | First failed sample clock check, zero-based sample index |
+| 0x61–0x63 | Final clock result, reset history or debug control |
+
+For watchdog checks, low digits 1 through 5 identify the pause mask,
+update status, divider, reload and full reset history respectively.
+The passive control now compares the full history at each clock check.
+See the register references in the watchdog rehearsal above.
+
+MW-SEC-01. The reviewed private launcher pins only the passive image,
+checks its entire SRAM placement and preserves the raw report before
+decoding. The repository adapter still excludes this image. No drive
+selection, physical media, firmware flash changes or production memory
+changes. The selection and ordinary sampler images remain byte-identical.
+The diagnostic build measured 2,080 bytes (+80), 80 bytes of observed
+stack out of 256, SHA-256
+`264db80efd6df7606b7ef1ffc34f662e8ff347f1c82637585b8c38860221c861`.
+All 79 drive-sampling tests passed, including fault injection with both
+reset histories. Two nominal and twelve negative host rehearsals passed.
+
+The supervised V4.1 cold repeat with this diagnostic image isolated the
+failure to **0x25**. Both preflight banks matched 919. After the low-first
+reset, the passive control started WDT but the final CRM read after the
+bounded wait was `0x0C000000`, expected `0x0C000003`. It stopped before
+setting the new reload or taking any samples. The watchdog returned the
+controller to stock with history `0x2C000000`. Four complete comparisons
+matched 919. Both reads of the 2,076-byte report agreed, with matching
+nonce and guards. The host rejected the capture and disconnected without
+a retry. No drive was connected or selected.
+
+The missing-clock-bits injection reproduced all 2,076 bytes with the
+same nonce. The busy and wrong-reload injections did not. RM 2.06
+pp. 57 and 72 describes forced oscillator operation and the separate
+software enable and ready fields. Watchdog expiry shows the oscillator
+ran, but does not establish that forcing it sets both fields within the
+wait. The model previously set both immediately. The following revision separates
+explicit enable and readiness from watchdog start.
+
+#### Explicit LICK admission
+
+M2 #32, T-REL-01 and T-DRV-06. RM 2.06 §4.3.10 and the pinned BSP
+were checked against the reference inventory. After the original clock,
+history and watchdog checks, the common startup code writes exactly
+`0x00000001` to CRM_CTRLSTS. This sets LICKEN while leaving the reset
+flag clear command at zero. During at most 65,536 reads only the original
+history plus LICKEN may wait. The same history plus LICKEN and LICKSTBL
+admits the watchdog start command. Stage 0x20 reports lost enable or
+unexpected history. Stage 0x21 reports timeout. Stage 0x25 still checks
+the exact register after WDT starts. Before WDT starts, a fault can
+leave the probe halted and requires separate recovery.
+
+The emulator now models enable and delayed readiness separately from
+watchdog start. Both reset histories passed immediate and last-poll
+readiness. Readiness one poll late issued no watchdog command. All 80
+drive-sampling tests and 14 private launcher rehearsals passed.
+MW-SEC-01. No new physical selection authority. The pinned passive
+control alone is eligible for the supervised session. Its -Os build
+uses 2,116 bytes (+36) with 80 bytes observed stack out of 256,
+SHA-256 `da8270a36db452dcc5b793d136f58d5dad2972a4560574058088f6b5a460c97f`.
+The simulated select and monitored builds now measure 2,652 and 2,796
+bytes. No change to production memory or stock firmware.
+
+The supervised passive V4.1 run passed acquisition and retention after
+explicit enable. Two cold preflight banks matched 919 with history
+`0x0C000000`. The initial host verifier saw reset but stopped before
+its first bank comparison because it expected `0x2C000000`. An independent
+read-only session found `0x2C000003` with LICK enabled and ready and only
+the expected additional WDT reset cause. This is a board observation.
+The RM alone does not establish the post-reset state for other boards.
+
+A separately authorized follow-up checked that exact value, the running
+stock image and retained data before disabling core debugging. Three
+fresh connections confirmed running stock with debugging disabled.
+All five post-reset bank comparisons matched 919. Eight saved 2,076-byte
+reports were identical. The nonce, guards, checksum, timestamps and idle
+levels passed. All 256 timestamps matched the 20 µs cadence at integer
+microsecond resolution through 5,120 µs. The maximum GPIO read window
+was 39 cycles at 216 MHz. No repeat launch, extra reset, flash operation
+or physical drive was involved.
+
+The emulator retains and checks both low bits instead of masking them
+off. All 80 tests passed again, including rejection of each missing bit
+and both missing together. Cold passive operation is qualified on this
+board. Warm operation and active selection remain simulated. Before an
+active trial, review the output path and bind its own verification to
+the exact expected post-reset register. Do not reuse the old passive
+launcher unchanged.
 
 ### Drive command matrix
 

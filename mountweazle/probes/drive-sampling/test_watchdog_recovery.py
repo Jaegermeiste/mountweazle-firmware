@@ -15,7 +15,8 @@ from test_binding import BANK, COLD, WARM, RecoveryProbe
 from test_maintenance_transfer import BASELINE
 from test_selection import CONFIG, HISTORY, INPUT, LATCH, PUSH_PULL, Selection
 
-WDT_RESET = 1 << 29
+WDT_RESET    = 1 << 29
+LICK_RUNNING = 3
 TICK = 0xE000E018
 
 
@@ -25,11 +26,11 @@ class RestartedBoard(RecoveryProbe):
     def __init__(self, replay, before, code):
         require(before in (COLD, WARM) and replay.watch.expired, "missing expiry")
         require(all(replay.get(mode) == INPUT for mode in CONFIG), "select still driven")
-        # LICK enable/ready reset with the peripheral. Carry every cause bit
-        # from the same model rather than inventing successful history.
-        super().__init__(replay.get(HISTORY) & ~3)
+        # The V4.1 passive control retained both LICK bits through WDT
+        # reset. Carry the observed word and check it independently below.
+        super().__init__(replay.get(HISTORY))
         port_a, port_b = stock_gpio.initialize(code, *(replay.get(mode) for mode in CONFIG))
-        self.expected_history = before | WDT_RESET
+        self.expected_history = before | WDT_RESET | LICK_RUNNING
         self.consumed = False
         self.debug_releases = 0
         # Simulated stock startup, not execution of the installed bootloader.
@@ -197,6 +198,7 @@ class WatchdogRecovery(unittest.TestCase):
         for register, mask in (
             (transfer.DHCSR, transfer.RESET), (transfer.DHCSR, transfer.LOCKUP),
             (transfer.DHCSR, transfer.HALT), (transfer.DEMCR, 1),
+            (HISTORY, 1), (HISTORY, 2), (HISTORY, LICK_RUNNING),
             (HISTORY, WDT_RESET), (HISTORY, 1 << 28), (HISTORY, 1 << 30),
             (VTOR, 4), (CFG, 1), (APB, 4), (0x40022010, 128),
             (0xE0042004, 256), (PORT_A, 16), (PORT_B, 512), (PORT_B, 128),

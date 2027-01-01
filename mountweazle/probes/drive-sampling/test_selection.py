@@ -32,6 +32,9 @@ class Watchdog:
     def __init__(self, probe):
         self.probe = probe
         self.commands = []
+        self.lick_history = None
+        self.lick_reads = 0
+        self.ready_after = 3
         self.pending = 0
         self.remaining = 0
         self.expired = False
@@ -39,6 +42,13 @@ class Watchdog:
             probe.cpu.mem_map(page, 4096, uc.UC_PROT_READ | uc.UC_PROT_WRITE)
         probe.initial.update({DIV: 0, RELOAD: 4095, UPDATE: 0, DEBUG_CONTROL: 0})
         probe.put(RELOAD, 4095)
+
+    def enable_lick(self, value):
+        # CRM_CTRLSTS contains read-only reset flags and a write-one clear.
+        # Reject even a write that echoes those flags back to the device.
+        if value != 1 or self.lick_history is not None or self.commands:
+            raise AssertionError("unsafe LICK enable")
+        self.lick_history = self.probe.get(HISTORY)
 
     def write(self, address, value):
         probe = self.probe
@@ -50,9 +60,12 @@ class Watchdog:
             raise AssertionError("unexpected watchdog access")
         self.commands.append((address, value))
         if index == 0:
+            if (self.lick_history is None or self.lick_reads < self.ready_after
+                    or probe.get(HISTORY) != self.lick_history | 3):
+                raise AssertionError("watchdog before LICK ready")
             self.remaining = 4 * 4096
-            if probe.inject != "no-clock":
-                probe.put(HISTORY, probe.get(HISTORY) | 3)
+            if probe.inject == "lost-on-start":
+                probe.put(HISTORY, self.lick_history)
         if address == RELOAD:
             self.pending = 3
             probe.put(UPDATE, 2)
@@ -62,6 +75,18 @@ class Watchdog:
             self.remaining = 4 * (probe.get(RELOAD) + 1)
 
     def read(self, address):
+        if address == HISTORY and self.lick_history is not None and not self.commands:
+            # Restore the read-only fields after Unicorn stores the bus word.
+            self.lick_reads += 1
+            status = self.lick_history | 1
+            if self.lick_reads >= self.ready_after and self.probe.inject != "no-clock":
+                status |= 2
+            if self.probe.inject == "enable-lost":
+                status &= ~1
+            if self.probe.inject == "new-reset":
+                status |= 1 << 29
+            self.probe.put(HISTORY, status)
+
         if address in (RELOAD, DIV) and self.pending:
             raise AssertionError("read during update")
         if address == UPDATE and self.pending and self.probe.inject != "busy":
@@ -137,6 +162,8 @@ class Selection(Transition):
         return self.get(ac.MAIL)
 
     def write(self, cpu, access, address, size, value, context):
+        if size == 4 and address == HISTORY:
+            return self.watch.enable_lick(value)
         if size == 4 and address in (WDT, RELOAD):
             return self.watch.write(address, value)
         if address not in COMMAND + CONFIG:
@@ -263,7 +290,7 @@ class Handoff(unittest.TestCase):
         # Replay reset history through a new simulated boot. Never use
         # the stalled PC or an incomplete request as a retry path.
         fresh = Selection(probe.image)
-        fresh.put(HISTORY, probe.get(HISTORY) & ~3)
+        fresh.put(HISTORY, probe.get(HISTORY))
         self.assertNotEqual(fresh.run(), ac.DONE)
         self.assertFalse(fresh.watch.commands)
         self.assertFalse(fresh.events)
