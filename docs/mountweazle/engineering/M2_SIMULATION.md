@@ -3099,3 +3099,33 @@ image. Existing stack and flash limits apply unchanged.
    and two further matches around stock resume. Confirm running stock,
    locked controller and debug disabled. Stop on any discrepancy. A halt,
    timeout or unexpected reset requires diagnosis before proceeding.
+
+## Controller-only startup stop
+
+On 2027-01-01 UTC the private protected SCSI trial at `0a649a0` stopped
+before GW USB attachment. Both cold preflights matched bank 919 in 48.32
+and 48.31 seconds with history `0x0C000000`. The approved proposal
+`2a7b6952` passed the halted checks, full SRAM comparison and entry checks.
+The first running-state check failed. The GW data cable, ribbon and both
+drives remained disconnected throughout.
+
+The independent diagnostic found the deliberate `board_stop` breakpoint
+at PC `0x2001FF9E`, LR `0x2001FE05`, after the call to `banks()`. CFSR and
+HFSR were clear. The clock registers matched 216 MHz. CNTR, DADDR, BTABLE
+and all eight endpoint registers were zero. ISTR read `0x0D00` (SUSP,
+RESET and ESOF). That sample was taken after the halt. It cannot establish
+which flags were present at the branch or exclude a packet memory check
+failure. The 83,180-byte image, three guards and full 256 KiB bank matched.
+
+An offline ARM replay with the byte-identical protected image reached the
+loop with clear status. Injecting `0x0400`, `0x0800`, `0x0100` or `0x0D00`
+separately on release of peripheral reset reproduced the startup stop
+with the same LR. Before another trial, distinguish startup flags from
+live bus events, test late arrivals and unexpected errors, and review
+the host's zero-status idle check. Windows enumeration, protected disk
+reads, diagnostics and CDC remain open.
+
+The separately approved recovery matched bank 919 three times before
+one low-first reset and twice around stock resume. Cold history stayed
+unchanged. Stock ran with core debugging disabled and the session closed.
+There was no flash write or second SRAM launch.

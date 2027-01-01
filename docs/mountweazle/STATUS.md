@@ -2316,3 +2316,11 @@ path. The corrected private GCC image passed offline transfer, protected
 disk and recovery checks with 15,124 bytes free. Only the flat image is
 eligible. Live preflight, operator approval, Windows checks and physical
 stock recovery remain pending.
+
+## M2 controller-only startup stop
+
+The [first protected SRAM run](engineering/M2_SIMULATION.md#controller-only-startup-stop)
+at `0a649a0` stopped before USB attachment. ARM replay reproduced the stop
+with pending USB status. All five recovery checks matched bank 919 and
+stock resumed with debugging disabled. No flash writes occurred. Windows
+testing for #30–32 awaits a corrected, separately approved image.
