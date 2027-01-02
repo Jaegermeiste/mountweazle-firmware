@@ -94,7 +94,39 @@ static int prepare_status(int startup)
     return !(ISTR & ~idle);
 }
 
-static int banks(void)
+#ifdef MW_TIMED_SRAM
+// First boot only. Capture the actual comparison before any logging.
+// A delayed sample is diagnostic only. Never repeat a toggle write.
+extern volatile uint32_t _ep0_trace[8];
+
+static int start_ep0(uint32_t expected)
+{
+    uint32_t before = ISTR;
+    if (before & ~idle)
+        return 0;
+    USBD[0] = expected;
+    uint32_t first  = USBD[0];
+    uint32_t after  = ISTR;
+    uint32_t second = USBD[0];
+    if (first != expected || second != expected)
+        settle();
+    uint32_t last   = USBD[0];
+    uint32_t status = ISTR;
+
+    _ep0_trace[1] = before;
+    _ep0_trace[2] = expected;
+    _ep0_trace[3] = first;
+    _ep0_trace[4] = after;
+    _ep0_trace[5] = second;
+    _ep0_trace[6] = last;
+    _ep0_trace[7] = status;
+    _ep0_trace[0] = 0x45503031u;
+    return first == expected && second == expected && last == expected
+        && !((after | status) & ~idle);
+}
+#endif
+
+static int banks(int startup)
 {
     static const uint16_t table[32] = {
         [0] = 64, [2] = 128, [3] = 0x8400, [4] = 192,
@@ -104,6 +136,9 @@ static int banks(void)
     static const uint16_t endpoints[8] = {
         0x3220, 0x621, 0x2002, 0x23, 0x24, 0x2005, 0x26, 0x2007,
     };
+#ifndef MW_TIMED_SRAM
+    (void)startup;
+#endif
     if (CNTR || DADDR || (ISTR & ~idle))
         return 0;
     BTABLE = 0;
@@ -116,6 +151,13 @@ static int banks(void)
         // Only from peripheral reset. STAT and DTOG toggle on a one.
         if (USBD[i])
             return 0;
+#ifdef MW_TIMED_SRAM
+        if (!i && startup) {
+            if (!start_ep0(endpoints[0]))
+                return 0;
+            continue;
+        }
+#endif
         USBD[i] = endpoints[i];
         if (USBD[i] != endpoints[i])
             return 0;
@@ -169,10 +211,11 @@ uint32_t board_start(void)
     CNTR = 0;
     settle();
 #ifdef MW_TIMED_SRAM
+    _ep0_trace[0] = 0;
     if (!timer_start())
         return 0;
 #endif
-    return prepare_status(1) && banks() ? fixture : 0;
+    return prepare_status(1) && banks(1) ? fixture : 0;
 }
 
 int board_enable(void)
@@ -206,5 +249,5 @@ int board_drain(uint32_t fixture, uint32_t log)
         return 0;
     REG(0xe000e280u) = usb_irq;
     barrier();
-    return banks() && mw_split_bus_reset(fixture, log, PMA, USBD);
+    return banks(0) && mw_split_bus_reset(fixture, log, PMA, USBD);
 }

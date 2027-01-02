@@ -203,7 +203,11 @@ class Board(Bus):
 
     def read(self, cpu, offset, size, data):
         assert self.load(CRM + 28) == 1 << 23
-        return super().read(cpu, offset, size, data)
+        value = super().read(cpu, offset, size, data)
+        if offset == (USBD & 4095) and self.inject == "EP0 delayed" and self.triggered and not value:
+            # Make the single store visible only after returning the stale first sample.
+            self.reg[0] = 0x3220
+        return value
 
     def write(self, cpu, offset, size, value, data):
         assert self.load(CRM + 28) == 1 << 23
@@ -247,7 +251,7 @@ class Board(Bus):
                     return
                 self.reg[index] = value
                 return
-            if index == 0 and self.challenge("EP0 dropped"):
+            if index == 0 and (self.challenge("EP0 dropped") or self.challenge("EP0 delayed")):
                 return
         super().write(cpu, offset, size, value, data)
         if self.phase == "boot" and index == 0 and self.challenge("EP0 reset"):

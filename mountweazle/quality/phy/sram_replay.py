@@ -65,7 +65,7 @@ class Ram(time_replay.Counter, board_replay.Board):
 
     @classmethod
     def layout(cls):
-        return {"_timer": cls.control + 32, "_vectors": cls.base, "_entry_stack": cls.initial, "_control": cls.control,
+        return {"_ep0_trace": cls.control + 44, "_timer": cls.control + 32, "_vectors": cls.base, "_entry_stack": cls.initial, "_control": cls.control,
                 "_fixture": cls.state, "_boot_bottom": cls.boot_base, "_boot_top": cls.boot_top,
                 "_scheduled_arena_peak": cls.control + 16, "_scheduled_irq_token": cls.token,
                 "_thread_guard": cls.guard, "_thread_stacktop": cls.thread, "_irq_guard": cls.thread,
@@ -96,7 +96,7 @@ class Ram(time_replay.Counter, board_replay.Board):
         # fixture writes changed Thumb IT execution during Unicorn startup.
         self.block(self.control + 12, self.control + 16)
         self.block(self.control + 24, self.control + 32)
-        self.block(self.control + 44, self.state)
+        self.block(self.control + 76, self.state)
         self.block(self.state + self.symbols["fixture_bytes"], self.boot_base)
         self.block(self.boot_top, self.guard)
         self.block(self.irq, END)
@@ -121,6 +121,7 @@ class Ram(time_replay.Counter, board_replay.Board):
         self.check_storage()
         if self.inject:
             return
+        self.block(self.control + 44, self.control + 76)
         # The boot stack is retired and both run-time guards are now painted.
         self.block(self.boot_base, self.boot_top)
         self.block(self.guard, self.guard + len(GUARD))
@@ -224,7 +225,7 @@ def reject_writes(model, image, symbols, listing):
     test = 0x10000000
     cpu.mem_map(test, 4096, uc.UC_PROT_READ | uc.UC_PROT_EXEC)
     cpu.mem_write(test, b"\x08\x60")
-    forbidden = (board.control + 44, board.control + 8, board.control + 12, board.control + 24,
+    forbidden = (board.control + 72, board.control + 76, board.control + 44, board.control + 8, board.control + 12, board.control + 24,
                  board.initial - 4, board.state + symbols["fixture_bytes"],
                  board.boot_base - 4, board.boot_base, board.boot_top,
                  board.guard, board.thread, board.irq, END - 4)
@@ -316,6 +317,16 @@ def run(image, symbols, listing, *, private=False):
     class Protected(model):
         protected = True
 
+    for case, first, after, later in ((None, 0x3220, 0, 0x3220), ("EP0 dropped", 0, 0, 0),
+                                      ("EP0 reset", 0, 0x400, 0), ("EP0 delayed", 0, 0, 0x3220)):
+        board = Protected(image, symbols, listing, False, case)
+        expected = struct.pack("<8I", 0x45503031, 0, 0x3220, first, after, later, later, after)
+        assert board.cpu.mem_read(board.control + 44, 32) == expected, case
+        if case is None:
+            board.cpu.hook_add(uc.UC_HOOK_INTR, board.exception_return)
+            board.reset_bus()
+            assert board.cpu.mem_read(board.control + 44, 32) == expected
+    print("EP0 trace: immediate, dropped, reset, delayed and retained across bus reset")
     check_protected_disks(Protected(image, symbols, listing, False))
     time_replay.qualify(model, image, symbols, listing)
     invalid = reject_corruption(image, symbols)

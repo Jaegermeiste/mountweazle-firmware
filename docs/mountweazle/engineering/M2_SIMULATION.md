@@ -3181,3 +3181,55 @@ The approved independent recovery passed three full comparisons before
 a single low-first reset and two around stock resume. Reset history stayed
 at `0x0C000000`. Stock ran with core debugging disabled and the debugger
 session closed. No retry, flash write, GW USB attachment or drive action.
+
+## First EP0 store and readback trace
+
+The timed SRAM fixture records eight words at `0x2002602C–0x2002604B`,
+after the SysTick state. The loader writes no additional bytes. At startup
+the CPU invalidates the marker, checks the empty endpoint and samples
+ISTR. It writes `0x3220` once, reads EP0 immediately, samples ISTR again
+and rereads EP0. A mismatch adds a bounded settling interval before the
+last EP0 and ISTR samples. The first mismatch still blocks enumeration.
+
+| Word | Meaning |
+| --- | --- |
+| 0 | Completion marker `0x45503031`, published last |
+| 1–2 | ISTR before the store and the requested endpoint value |
+| 3–4 | Immediate EP0 readback and ISTR |
+| 5–7 | Second EP0, final EP0 and final ISTR |
+
+Live bus reset does not replace the startup record. The emulator checks
+the exact words on success, dropped write, intervening reset and delayed
+visibility, plus preservation across bus reset. The trace can distinguish
+these modeled cases. It cannot establish the ordering of events within a
+single sampling interval.
+
+On 2027-01-02 UTC the GCC and Clang replays passed. The pinned GCC image
+used 83,420 bytes, leaving 14,884 bytes free. The disassembly places a
+single EP0 store at `0x2001FC2A`, the load at `0x2001FC2E` and the next
+status load at `0x2001FC32`. Both preflight captures matched bank 919
+in 48.37 seconds each. Proposal `eb29615d` passed halted admission, full
+SRAM placement and entry checks. Running-state verification stopped
+before GW USB attachment.
+
+The independent capture at the deliberate stop (`0x2002008E`) found
+`45503031 00000000 00003220 00000000 00000000 00000000 00000000 00000000`
+in word order. All three EP0 reads returned zero. No sampled status showed
+RESET. ISTR read `0x0D00` later while halted. This matches the dropped-store
+model, without establishing why the register stayed zero. The image,
+three guards, cold history and bank 919 matched.
+
+The digest-verified [AT32F403A references](reference-manifest.json)
+give a sequencing lead. RM 2.06 §§24.3.1–2 and 24.5.5 describe core
+enable and EP0 setup. In the Artery library at `ff2e35be`,
+`usb_dev_init` enables CEN before interrupts and `usbd_reset_handler`
+opens EP0 on bus reset. Stock `src/usb/hw_usbd_at32f4.c` also configures
+EP0 on reset, but writes DADDR afterwards. This fixture expected EP0
+to work with CEN clear before a host reset. Compare gated startup with
+CEN enabled and defer endpoint activation to bus reset before relying
+on that assumption. Retain single-store and readback checks.
+
+Independent recovery matched all 256 KiB of bank 919 three times before
+one low-first pin reset and twice around stock resume. Cold history stayed
+at `0x0C000000`. The debugger session closed with stock running and core
+debugging disabled. No flash writes, physical drive actions or retries.

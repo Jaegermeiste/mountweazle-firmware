@@ -1,9 +1,9 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/53",
-  "review": "2027-01-02 UTC · Reviewed the USBFS startup, EP0 fault replays and protected controller evidence for #30–32 against wiki ede1ba2. Synthetic media only. No installed firmware, public configuration, wiring or supported media changes.",
+  "review": "2027-01-02 UTC · Reviewed the first EP0 write trace, readback cases and independent recovery for #30–32 against wiki ede1ba2. Synthetic media only. No installed firmware, public configuration, wiring or supported media changes.",
   "reviewed": {
     "artwork": "d2be93cb2b58fade3e2f4898b1a6c28133147a1e5331f7692cfa7154e4651cd3",
-    "engineering": "ea4a807f210406db07e6d288a713c2d903c83e594907542f58ae791499165946",
+    "engineering": "228eaeecd80b553f28f995ce7a2775b93d928b3984996c7b883cfef91ca4ac37",
     "firmware": "9fd3f7a2c344039fba8b9740dcab268f0402d453df5a98e5c2d13a44c2d2e9a0",
     "project and support": "ace42b5c1e255d6bff59812b7b229de477f7f3477c63599b6c56d18ea0e3a446",
     "tools and delivery": "e3aa9fccc56a08f44399739d6a840f2cc8f79cab42b15ab3361818346b807ad3",

@@ -2333,3 +2333,12 @@ with all 32 packet-table entries correct. Two ARM fault injections reproduce
 that stop. The original readback value remains unknown. All five recovery
 comparisons matched 919 and stock resumed. Windows qualification for
 #30–32 remains open.
+
+## M2 endpoint zero trace
+
+The [instrumented controller](engineering/M2_SIMULATION.md#first-ep0-store-and-readback-trace)
+wrote EP0 once. Immediate, second and delayed reads all returned zero.
+None of the three status samples showed RESET. The trace matches the
+dropped-write simulation. USB core enable and the timing of endpoint
+setup relative to host reset remain to be checked. All five recovery
+comparisons matched bank 919. Windows attachment remains pending.
