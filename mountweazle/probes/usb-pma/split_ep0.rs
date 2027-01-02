@@ -425,8 +425,14 @@ fn reset_banks(reg: &Registers, words: &Image) -> bool {
         6 | TX_NAK,
         7 | RX_NAK,
     ];
+
     // The scheduled controller keeps the core enabled at address zero.
-    let address = if cfg!(split_scheduled) { ENABLE as u16 } else { 0 };
+    let address = if cfg!(split_scheduled) {
+        ENABLE as u16
+    } else {
+        0
+    };
+
     reg.read(CNTR) == 0
         && reg.read(DADDR) == address
         && reg.read(super::ISTR) & (super::CTR | super::FAULT) == 0
