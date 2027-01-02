@@ -263,6 +263,56 @@ def reject_writes(model, image, symbols, listing):
     return len(forbidden) + len(protected)
 
 
+def check_shared_reads(board):
+    """Interrupt both bulk reads with CDC held, then check fresh traffic on both LUNs."""
+    board.cpu.hook_add(uc.UC_HOOK_INTR, board.exception_return)
+    for attempt, lun in enumerate((1, 0, 1)):
+        board.reset_bus()
+        for _ in range(500):
+            board.turn()
+        # No pending IN packet from the previous configuration may survive.
+        assert all(board.reg[ep] & 0x30 != 0x30 for ep in (3, 4, 6))
+        tag = 100 + 2 * attempt
+        request = bytearray(board.wrapper(0x28, tag=tag + 1, diagnostic=True))
+        struct.pack_into(">I", request, 17, 2048 + 3)
+        board.out(7, bytes(request))
+        board.out(5, board.wrapper(0x28, lun=lun, tag=tag))
+        board.out(2, b"STATUS\n")
+        board.turn()
+        for endpoint in (3, 4, 6):
+            board.wait(endpoint)
+        if attempt == 0:
+            continue
+        boot = bytearray()
+        status = bytearray()
+        for _ in range(8):
+            for endpoint, block in ((4, boot), (6, status)):
+                board.wait(endpoint)
+                block.extend(board.ack(endpoint))
+                board.turn()
+        board.status_in(4, tag)
+        board.status_in(6, tag + 1)
+        assert board.ack(3) == b"journal pending\r\n"
+        board.turn()
+        assert len(boot) == 512 and boot[510:] == bytes.fromhex("55aa")
+        assert struct.unpack_from("<H", boot, 19)[0] == (2880, 1440)[lun]
+        # Validate the FAT12 root entry before interpreting the sector.
+        root = bytearray()
+        request = bytearray(board.wrapper(0x28, tag=200 + attempt, diagnostic=True))
+        struct.pack_into(">I", request, 17, 2048 + 2)
+        board.out(7, bytes(request))
+        board.turn()
+        for _ in range(8):
+            board.wait(6)
+            root.extend(board.ack(6))
+            board.turn()
+        board.status_in(6, 200 + attempt)
+        assert len(root) == 512 and root[:12] == b"STATUS  TXT\x01"
+        assert struct.unpack_from("<HI", root, 26) == (2, 3)
+        assert status == b"irq" + bytes(509)
+        board.check_storage()
+
+
 def check_protected_disks(board):
     """Walk Windows-style write refusal, halt clear and padded sense on both LUNs."""
     board.cpu.hook_add(uc.UC_HOOK_INTR, board.exception_return)
@@ -414,6 +464,8 @@ def run(image, symbols, listing, *, private=False):
             board.reset_bus()
             assert board.cpu.mem_read(board.control + 44, 32) == expected
     print("EP0 trace: immediate, dropped, reset, delayed and retained across bus reset")
+    check_shared_reads(Protected(image, symbols, listing, False))
+    print("Protected SCSI: fresh dual storage and CDC replies after interrupted reads", flush=True)
     check_protected_disks(Protected(image, symbols, listing, False))
     time_replay.qualify(model, image, symbols, listing)
     invalid = reject_corruption(image, symbols)

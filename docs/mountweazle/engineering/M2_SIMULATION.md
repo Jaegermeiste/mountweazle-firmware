@@ -3412,3 +3412,40 @@ bank 919 checks before one low-first reset and two around stock resume.
 Reset history remained `0x0C000000`. Stock was verified running, core
 debug was disabled and the debugger session closed. No flash writes
 or physical drives were involved.
+
+### Concurrent reads across a USB reset
+
+M2 #30–32, T-DRV-06, T-HW-02 and T-REL-01. At `e8270b1` the
+protected SRAM replay holds CDC STATUS and both storage replies
+unacknowledged before host reset. After reconfiguration it checks
+that no old IN packet remains ready. It alternates floppy and
+diagnostic packets with the CDC reply held, checks both completion
+tags and consumes the pending console reply last. The two completed
+rounds verify both boot sectors, the STATUS.TXT root entry, cluster
+and size, and the three bytes `irq` with zero sector padding.
+
+Standard and private ARM replays passed, including 26 startup fault
+cases, 42 SCSI and 38 UFI cases each. The private candidate remained
+byte-identical to the 83,796-byte image above. No physical drive
+commands or flash writes are part of this package.
+
+The same continuously powered V4.1 passed two new independent bank
+919 reads in 48.31 and 48.32 seconds with cold history `0x0C000000`.
+Proposal `9dba15d6` passed SRAM readback, idle and guard checks.
+Windows again showed A: and B: promptly. After verifying the private
+composite, both USBSTOR interfaces, the CDC port and all three children,
+the host sent one STATUS query. Before reading the reply it matched
+all three bytes of STATUS.TXT to `irq` on the letterless read-only
+MOUNTWEAZLE volume and confirmed both floppy mappings, write protection
+and filesystem geometry as above. CDC then returned `journal pending`.
+Normal safe eject succeeded on the first request.
+
+The Windows test confirms application-visible results. Windows may
+buffer the serial reply and cache filesystem reads. Only ARM replay
+held packets at the endpoint, inspected raw boot sectors and injected
+a reset during the transfers.
+
+After cable removal the independent recovery verified three full bank
+919 matches before one low-first reset and two around stock resume.
+History remained `0x0C000000`. Stock was running, core debug disabled
+and the session closed. No physical media or flash writes.

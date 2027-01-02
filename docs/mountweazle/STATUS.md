@@ -2365,3 +2365,12 @@ All three disk children appeared within 325 ms of the parent. Both
 floppies reported write protection and CDC responded. The letterless
 diagnostic file length matched, but its bytes remain unverified.
 Stock recovery passed all five bank 919 checks.
+
+## M2 protected storage with CDC
+
+The [combined trial](engineering/M2_SIMULATION.md#concurrent-reads-across-a-usb-reset)
+for #30–32 confirmed all three STATUS.TXT bytes on Windows, both
+protected floppy geometries and a CDC response read after the storage
+checks. Independent recovery passed five bank 919 comparisons. ARM
+replay covered reset with all three IN replies outstanding and verified
+fresh responses after reconfiguration. Physical mechanisms remain open.

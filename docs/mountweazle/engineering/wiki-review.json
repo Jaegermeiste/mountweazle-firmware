@@ -1,9 +1,9 @@
 {
   "task": "https://github.com/Jaegermeiste/mountweazle-firmware/issues/53",
-  "review": "2027-01-02 UTC · Reviewed the expanded USB packet memory Windows trial for #30–32 against wiki ede1ba2. Synthetic media only. No installed firmware, public configuration, wiring or supported media changes.",
+  "review": "2027-01-02 UTC · Reviewed the concurrent protected storage and CDC reset replay and Windows file verification for #30–32 against wiki ede1ba2. Synthetic media only. No installed firmware, public configuration, wiring or supported media changes.",
   "reviewed": {
     "artwork": "d2be93cb2b58fade3e2f4898b1a6c28133147a1e5331f7692cfa7154e4651cd3",
-    "engineering": "38d09bb54f40e801de36c89acddcced95a272989f91f7402b034b5b23a8adc9b",
+    "engineering": "2e89a4c07ce3265ac48fe80d911d88cb61d7661751b0ca4a0ad01e0d30fd5445",
     "firmware": "9fd3f7a2c344039fba8b9740dcab268f0402d453df5a98e5c2d13a44c2d2e9a0",
     "project and support": "ace42b5c1e255d6bff59812b7b229de477f7f3477c63599b6c56d18ea0e3a446",
     "tools and delivery": "a52d245ed64211db941b86bbca00ad014eb60a0e39ee8abb625dcb059806cac8",
