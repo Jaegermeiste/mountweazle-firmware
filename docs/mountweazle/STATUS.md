@@ -2360,4 +2360,8 @@ Independent recovery passed all five bank 919 checks and restored stock.
 show a 592-byte layout on a 512-byte USB buffer. Windows recorded the
 two floppy children about 122 seconds after their interfaces and no
 diagnostic disk. Recovery verified stock and bank 919. The expanded
-mapping passed emulation. Physical confirmation remains open.
+mapping passed emulation and the [Windows SRAM trial](engineering/M2_SIMULATION.md#expanded-packet-memory-on-windows).
+All three disk children appeared within 325 ms of the parent. Both
+floppies reported write protection and CDC responded. The letterless
+diagnostic file length matched, but its bytes remain unverified.
+Stock recovery passed all five bank 919 checks.

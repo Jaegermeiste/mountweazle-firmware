@@ -3377,6 +3377,38 @@ Both idle rehearsals, 26 startup fault cases and 42 SCSI / 38 UFI
 cases passed. The corrected protected image remained 83,796 bytes
 (14,508 free), SHA-256
 `341a282c888ad8db9898f08085e0887d352e7d95537775f5e058f57b28ec7564`.
-Only the earlier image ran on the controller. Repeat Windows arrival
-timing and verify diagnostic storage, protected media and CDC before
-acceptance.
+
+### Expanded packet memory on Windows
+
+On 2027-01-02 UTC the same V4.1 ran the corrected image above from
+SRAM at revision `7cbb5ef` (proposal `89adcc90`). Both independent
+preflight reads matched bank 919 with cold history `0x0C000000`.
+The user saw A: and B: promptly. Relative to the Windows composite
+parent arrival, CDC appeared at +44 ms and the two storage interfaces
+at +58 and +73 ms. The 1.44 MB, 720 KB and diagnostic disk children
+arrived at +319, +323 and +325 ms respectively. These timestamps
+measure device arrival, not when Explorer painted the icons.
+
+With CRM_MISC1 at `0x03000000`, the first diagnostic wrapper had the
+USBC signature, 31 bytes and an INQUIRY for 36 bytes. The last of
+141 recorded commands was READ(10) for sector 2051. The heartbeat
+advanced through the attached read, the image and three guards matched
+and the entire flash bank still matched 919. This supports the packet
+memory diagnosis for the previous delay on this host.
+
+Both floppy handles reported ERROR_WRITE_PROTECT. Windows reported
+512-byte sectors, with 2,847 single-sector clusters on A: and 713
+two-sector clusters on B:. CDC STATUS returned journal pending.
+Windows mounted the read-only 4 MiB GPT diagnostic disk's MOUNTWEAZLE
+volume without a letter. The first STATUS.TXT check read three bytes
+but expected `synthetic` from the wrong fixture. ARM replay of the
+exact image returned `irq` at sector 2051.
+The host recorded only the length, so the three live bytes remain
+unconfirmed. Normal safe eject passed on the first attempt and
+Windows reported the controller held for removal.
+
+After GW USB disconnection, independent recovery passed three full
+bank 919 checks before one low-first reset and two around stock resume.
+Reset history remained `0x0C000000`. Stock was verified running, core
+debug was disabled and the debugger session closed. No flash writes
+or physical drives were involved.
