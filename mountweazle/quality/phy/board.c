@@ -30,6 +30,8 @@ enum {
     usb_irq  = 1u << 20,
     sources  = 0xc400,
     reset    =  0x400,
+    idle     =  0x900, // Suspend and lost SOF with the cable out.
+    frames   = 0x1b00, // Also wakeup and SOF during bus reset.
     usb_gate = 1u << 23,
     acc_gate = 1u << 22,
     marker   = 0x4d325553u,
@@ -77,6 +79,21 @@ static void settle(void)
         __asm__ volatile("nop");
 }
 
+// RM 2.06 §24.5.3. Acknowledge only sampled flags while disarmed.
+// Preserve late events. A second RESET must still fail the bank checks.
+static int prepare_status(int startup)
+{
+    if (ISER || CNTR || DADDR)
+        return 0;
+    uint32_t status = ISTR;
+    uint32_t allowed = startup ? idle : frames;
+    if ((status & ~(allowed | reset)) || (!startup && !(status & reset)))
+        return 0;
+    if (status)
+        ISTR = (uint16_t)~status;
+    return !(ISTR & ~idle);
+}
+
 static int banks(void)
 {
     static const uint16_t table[32] = {
@@ -87,7 +104,7 @@ static int banks(void)
     static const uint16_t endpoints[8] = {
         0x3220, 0x621, 0x2002, 0x23, 0x24, 0x2005, 0x26, 0x2007,
     };
-    if (CNTR || DADDR || ISTR)
+    if (CNTR || DADDR || (ISTR & ~idle))
         return 0;
     BTABLE = 0;
     for (unsigned i = 0; i < 32; ++i)
@@ -103,7 +120,7 @@ static int banks(void)
         if (USBD[i] != endpoints[i])
             return 0;
     }
-    return !BTABLE && !ISTR;
+    return !BTABLE && !(ISTR & ~idle);
 }
 
 uint32_t board_start(void)
@@ -155,19 +172,19 @@ uint32_t board_start(void)
     if (!timer_start())
         return 0;
 #endif
-    return banks() ? fixture : 0;
+    return prepare_status(1) && banks() ? fixture : 0;
 }
 
 int board_enable(void)
 {
     if (!clocks_ok() || VTOR != VECTORS || IPR20 != 0x60 || ISER || ISPR
-        || _scheduled_irq_token || CNTR || ISTR || DADDR || BTABLE)
+        || _scheduled_irq_token || CNTR || (ISTR & ~idle) || DADDR || BTABLE)
         return 0;
     CNTR = sources;
     if (CNTR == sources) {
         ISER = usb_irq;
         barrier();
-        if (ISER == usb_irq && !ISPR && !ISTR) {
+        if (ISER == usb_irq && !ISPR && !(ISTR & ~idle)) {
             DADDR = 0x80;
             if (DADDR == 0x80)
                 return 1;
@@ -185,9 +202,8 @@ int board_enable(void)
 int board_drain(uint32_t fixture, uint32_t log)
 {
     DADDR = 0;
-    if (ISER || CNTR || ISTR != reset || !clocks_ok())
+    if (!clocks_ok() || !prepare_status(0))
         return 0;
-    ISTR             = (uint16_t)~reset;
     REG(0xe000e280u) = usb_irq;
     barrier();
     return banks() && mw_split_bus_reset(fixture, log, PMA, USBD);

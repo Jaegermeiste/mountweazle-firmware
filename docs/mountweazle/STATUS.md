@@ -2324,3 +2324,12 @@ at `0a649a0` stopped before USB attachment. ARM replay reproduced the stop
 with pending USB status. All five recovery checks matched bank 919 and
 stock resumed with debugging disabled. No flash writes occurred. Windows
 testing for #30–32 awaits a corrected, separately approved image.
+
+## M2 USB startup follow-up
+
+The [corrected startup check](engineering/M2_SIMULATION.md#usbfs-startup-status-and-disconnected-idle)
+passed on the controller. The trial stopped at endpoint zero readback
+with all 32 packet-table entries correct. Two ARM fault injections reproduce
+that stop. The original readback value remains unknown. All five recovery
+comparisons matched 919 and stock resumed. Windows qualification for
+#30–32 remains open.

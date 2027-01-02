@@ -20,6 +20,8 @@ PLL = 0xa869e40a
 
 class Board(Bus):
     peer = 0
+    startup_status = 0
+    late_status = 0
 
     base = START
     initial = boot_top = INIT
@@ -192,6 +194,10 @@ class Board(Bus):
                 self.vtor = value
         else:
             super().vector_write(cpu, offset, size, value, data)
+            if offset == 0x100 and self.phase == "boot":
+                self.fault |= self.late_status
+                if self.challenge("arming reset"):
+                    self.fault |= RESET
             if offset == 0x100 and self.challenge("late pending"):
                 self.pending |= USB
 
@@ -209,11 +215,30 @@ class Board(Bus):
                 assert not self.enabled
                 if value == 1 and self.challenge("power down"):
                     return
+                if self.history == [1, 0]:
+                    self.fault = self.startup_status
+                    if self.challenge("startup overrun"):
+                        self.fault = 0x4d00
+                    if self.challenge("startup error"):
+                        self.fault = 0x2400
+                    if self.challenge("startup transfer"):
+                        self.fault = 0x8400
+                    if self.challenge("late reset") or self.challenge("late error"):
+                        self.fault = 0x900
+                    if self.challenge("stuck reset"):
+                        self.fault = RESET
                 self.reg[CNTR] = value
                 return
             if index == ISTR:
-                assert self.fault == RESET and value == 0xfbff
-                self.fault = 0
+                assert not self.enabled and not self.reg[CNTR] and not self.reg[0x4c]
+                assert self.fault and value == (0xffff ^ self.fault)
+                assert not self.fault & ~(0xd00 if self.phase == "boot" else 0x1f00)
+                if self.challenge("late reset"):
+                    self.fault |= RESET
+                if self.challenge("late error"):
+                    self.fault |= 0x2000
+                if not self.challenge("stuck reset"):
+                    self.fault &= value
                 return
             if index in (0x50, 0x4c):
                 if value:
@@ -222,7 +247,13 @@ class Board(Bus):
                     return
                 self.reg[index] = value
                 return
+            if index == 0 and self.challenge("EP0 dropped"):
+                return
         super().write(cpu, offset, size, value, data)
+        if self.phase == "boot" and index == 0 and self.challenge("EP0 reset"):
+            assert self.reg[0] == 0x3220
+            self.reg[0] = 0
+            self.fault |= RESET
 
     def interrupt(self, at_boundary=True):
         # Unicorn delegates exception entry and exception return to the host.
@@ -298,14 +329,14 @@ class Board(Bus):
         cpu = self.cpu
         loop = self.symbols["board_loop"]
         assert cpu.reg_read(arm.UC_ARM_REG_PC) == loop
-        if self.status() and self.enabled & USB:
+        if self.status() & SOURCES and self.enabled & USB:
             self.interrupt()
         self.count = 0
         self.until = self.symbols["board_result"]
         cpu.emu_start(loop | 1, 0, count=100_000)
         assert cpu.reg_read(arm.UC_ARM_REG_PC) == self.until
         result = cpu.reg_read(arm.UC_ARM_REG_R0)
-        assert result == (expected if expected is not None else (2 if self.status() else 1))
+        assert result == (expected if expected is not None else (2 if self.status() & SOURCES else 1))
         assert self.load(self.token) == 0
         if result == 0:
             assert not self.enabled and not self.reg[CNTR] and self.output() == 0
@@ -313,7 +344,7 @@ class Board(Bus):
         self.until = loop
         cpu.emu_start(self.symbols["board_result"] | 1, 0, count=100_000)
         self.steps[0] = max(self.steps[0], self.count)
-        if self.fault:
+        if result == 0 and self.fault & ~0x900:
             assert cpu.reg_read(arm.UC_ARM_REG_PC) == self.symbols["board_stop"]
             assert not self.enabled and not self.reg[CNTR] and cpu.reg_read(arm.UC_ARM_REG_PRIMASK)
             return
@@ -321,12 +352,12 @@ class Board(Bus):
         assert cpu.reg_read(arm.UC_ARM_REG_PC) == loop
         self.check_thread()
 
-    def reset_bus(self):
+    def reset_bus(self, flags=0):
         # Only hardware reset effects. The Thumb foreground must acknowledge
         # RESET, reconstruct all banks and enable address zero on its own.
         self.reg.update(dict.fromkeys(range(8), 0))
         self.reg[0x4c] = 0
-        self.fault = RESET
+        self.fault |= RESET | flags
         self.turn(0)
         assert not self.fault and self.reg[0x4c] == 128
         self.enumerate()
@@ -397,7 +428,29 @@ def run(image, symbols, listing, model=Board):
         assert board.steps[0] < 100_000 and board.steps[1] <= 64 and board.peak[1] <= 64
         print("Vector", "UFI" if ufi else "SCSI", "boot bytes", board.boot_peak,
               "peak bytes", board.peak, "max instructions", board.steps, flush=True)
-    cases = ("marker", "profile", "history", "remap", "CAN", "GPIO", "stale pending",
+
+    class Startup(model):
+        startup_status = 0xd00
+        late_status = 0x900
+
+    for case in ("EP0 dropped", "EP0 reset"):
+        stopped = Startup(image, symbols, listing, False, case)
+        assert not any(stopped.reg[i] for i in range(8))
+        assert stopped.fault == (RESET if case == "EP0 reset" else 0)
+        assert all(stopped.word(pos) == addr for pos, addr in BANKS.items())
+    board = Startup(image, symbols, listing, False)
+    assert board.fault == 0x900
+    board.turn(1)
+    board.cpu.hook_add(uc.UC_HOOK_INTR, board.exception_return)
+    board.reset_bus(0x1200)
+    for flags in (0x100, 0x400, 0x800):
+        Startup.startup_status = flags
+        Startup.late_status = 0
+        assert not Startup(image, symbols, listing, False).fault
+    print("Vector EP0: dropped write and reset during readback both blocked")
+    cases = ("startup overrun", "startup error", "startup transfer", "late reset",
+             "late error", "stuck reset", "arming reset", "marker", "profile", "history", "remap",
+             "CAN", "GPIO", "stale pending",
              "stale bank", "calibration", "PMA", "crystal", "PLL", "switch",
              "VTOR", "priority", "late pending", "power down", "address")
     for case in cases:

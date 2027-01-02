@@ -3129,3 +3129,55 @@ The separately approved recovery matched bank 919 three times before
 one low-first reset and twice around stock resume. Cold history stayed
 unchanged. Stock ran with core debugging disabled and the session closed.
 There was no flash write or second SRAM launch.
+
+## USBFS startup status and disconnected idle
+
+The V4.1 AT32F403A check uses the digest-verified Artery RM 2.06,
+§24.5.3, pp. 441–442 ([pinned manual](reference-manifest.json)). USBFS
+can report lost SOF after 1 ms and suspend after 3 ms without traffic.
+Both can recur while waiting for the operator to connect the data cable.
+
+With IRQ20, CNTR and DADDR off, sample status once. At startup accept
+only RESET, suspend and lost SOF. For a live drain require RESET and
+permit accompanying suspend, lost SOF, SOF and wakeup. Write zero only
+to sampled flags. Reject remaining RESET, transfer, error, overrun or
+unexpected status before arming. Only suspend and lost SOF can remain
+during the disconnected idle checks, including both host observations.
+A second event on an already-set bit cannot be counted separately.
+
+The GCC and Clang ARM replays cover each startup flag alone, the observed
+combination, idle recurrence, a subsequent bus reset with frame and wakeup
+flags, and 25 negative startup cases. These include reset and error
+arrivals during acknowledgement, stuck reset and reset during arming.
+The protected GCC image is 83,280 bytes with 15,024 bytes spare. The
+independent host comparison binds its exact digest, entry, vectors,
+protected SCSI setup and guards. Earlier image approvals do not carry over.
+
+Proposal `03e9cf83` passed two consecutive cold 919 captures (48.31
+and 48.32 seconds), the halted checks, full SRAM comparison and entry
+checks. The running-state check stopped the trial before GW USB attachment.
+The first diagnostic found PC `0x20020002` at the deliberate breakpoint,
+LR `0x2001FE79` after the call to `banks()`, clear HFSR and CFSR, cold
+history unchanged, all endpoint registers zero and ISTR `0x0D00`.
+The image, three guards and all 256 KiB of 919 matched.
+
+A second session confirmed the same halt and bank. All 32 low halfwords
+of the packet table matched. At the failed comparison, R1 still held
+`0x3220` and R2 pointed two bytes past the start of the endpoint array.
+In this exact GCC image the first endpoint store at `0x2001FBA2` was
+followed by the read at `0x2001FBA4` and the mismatch branch at
+`0x2001FBA8`. R4 had already been restored, so the later zero reading
+cannot establish the original readback value. A reset during setup and
+a dropped write can both explain the observation.
+
+Separate emulator cases drop the EP0 write or apply USB reset immediately
+after it. Both stop with no address or enabled interrupt and a correct
+packet table. The offline GCC rebuild matched the exact hardware image.
+Capture the first EP0 readback and status on either side of the store
+before changing the initialization order. Never replay a toggle write
+blindly.
+
+The approved independent recovery passed three full comparisons before
+a single low-first reset and two around stock resume. Reset history stayed
+at `0x0C000000`. Stock ran with core debugging disabled and the debugger
+session closed. No retry, flash write, GW USB attachment or drive action.
