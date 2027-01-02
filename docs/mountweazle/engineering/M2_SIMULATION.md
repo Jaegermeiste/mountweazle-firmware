@@ -2452,6 +2452,54 @@ The normal 2,868-byte control retained its original digest. Emulation
 cannot establish physical interrupt delivery, actual oscillator failover,
 connector transients or behavior with a mechanism attached.
 
+#### Interrupted selection on the V4.1
+
+2027-01-02 UTC, #32 and #92, T-HW-02, T-REL-01 and T-DRV-06.
+The private per-pin launchers used the reviewed `-Os` binaries at
+`fe28c12` with the ribbon, drives and GW USB disconnected. Each
+proposal binds the board, the complete bank 919, cold history, SRAM
+regions, image digest and fresh nonce. The normal sampler rejects both
+images. No flash writes, motor commands, STEP pulses or physical media.
+
+The PA4 trial (`fbc15dd3`) retained 40 samples including eight under
+selection. The watchdog restored stock. The first verifier stopped
+because it expected DEMCR to clear. A fresh diagnostic session found
+`0x01000000` with stock vectors, a running tick and `0x2C000003` reset
+history. A separate read confirmed DWT_CTRL `0x40000001`, bank 919
+and two identical reports with exception 2, both inputs high and CFDF
+clear. The NMI never returns to the timing routine's cleanup.
+
+After another bank and report check, supervised cleanup disabled cycle
+counting, then trace, then core debugging on running stock. Three fresh
+sessions confirmed the same bank and report, for five complete bank
+matches in all. No second launch or recovery reset was needed.
+
+The transfer model now carries both debug registers through this
+watchdog path. It requires the observed values and ordered cleanup.
+Other debug bits, missing trace or an unexpected counter state stop
+verification. The ordinary stock check still requires DEMCR zero.
+
+After a cold restart the PB9 trial (`feaa1c9b`) completed normal PA4
+selection and release before requesting the NMI with PB9 active. Its
+verifier required the retained trace state, exact bank and intact report
+before applying the same cleanup. All five full bank checks matched 919.
+The four subsequent report reads matched the first 2,076-byte report.
+Stock was running with debugging disabled and all sessions closed.
+The sample times below are relative
+to acquisition start. They do not measure interrupt latency.
+
+| J1 select interrupted | Image bytes | Samples | Last sample | Last masked PA / PB | Masked PA / PB after release |
+| --- | ---: | ---: | ---: | --- | --- |
+| 14 (PA4) | 2,768 | 40 | 800 µs | 0x0E / 0x6D8 | 0x1E / 0x6D8 |
+| 12 (PB9) | 2,848 | 136 | 2,720 µs | 0x1E / 0x4D8 | 0x1E / 0x6D8 |
+
+Both runs used software NMI and the independent watchdog. The raw
+post-release readings were 0xE7FF and 0xBFFB, IPSR 2 and clock flags
+zero. These are MCU inputs upstream of the connector buffer. This
+qualifies the observed shutdown path on an empty controller. It leaves
+actual oscillator failure detection, attached mechanisms and physical
+write inhibition open. No external clock disturbance was attempted.
+
 ### Drive command matrix
 
 T-DRV-01/02/03/04 and T-HLT-01. The scheduler used to ignore INDEX on an

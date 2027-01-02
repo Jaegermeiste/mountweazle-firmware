@@ -54,13 +54,19 @@ class RestartedBoard(RecoveryProbe):
         return super()._block(data)
 
     def running(self, session, debug):
+        self.check_running(session, debug, 0)
+
+    def check_running(self, session, debug, trace):
         read = session._read
         require(read(transfer.DHCSR) & transfer.STATE == debug
-                and read(transfer.DEMCR) == 0, "unexpected debug state")
+                and read(transfer.DEMCR) == trace, "unexpected debug state")
         require(read(HISTORY) == self.expected_history, "unexpected watchdog history")
         require(read(VTOR) == transfer.STOCK and read(CFG) == CLOCK, "stock startup")
         require(read(APB) & 12 == 12 and read(PORT_A) & 0x1E == 0x1E
                 and read(PORT_B) & 0x2C0 == 0x2C0, "active controller output")
+
+    def before_debug_release(self, session):
+        self.running(session, transfer.ENABLE)
 
     def verify(self):
         require(not self.consumed, "observation consumed")
@@ -78,7 +84,7 @@ class RestartedBoard(RecoveryProbe):
                 "first bank mismatch")
         require(first._read(TICK) != tick, "stopped tick")
         first._identity(BASELINE)
-        self.running(first, transfer.ENABLE)
+        self.before_debug_release(first)
         first._debug(transfer.DHCSR, transfer.DEBUG_KEY)
         first._stock(BASELINE, expected)
         self.running(first, 0)

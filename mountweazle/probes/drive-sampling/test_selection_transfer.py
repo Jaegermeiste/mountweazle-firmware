@@ -12,6 +12,7 @@ import binding
 import maintenance_transfer as t
 import sampler_adapter
 import stock_gpio
+from test_acquisition import CTRL, DEBUG, TRACE
 from test_binding import BANK, BASELINE, COLD, WARM
 from test_clock_loss import Monitored, RequestedNmi
 from test_reset_binding import Board, WINDOW
@@ -45,6 +46,8 @@ class SelectionBoard(Board):
             t.require(tuple(probe.get(r) for r in CONFIG) == (INPUT, INPUT)
                       and tuple(probe.get(r) for r in LATCH) == (0, 0), "passive output")
         elif isinstance(probe, RequestedNmi):
+            # Four comparators on this V4.1. The sampler starts with counting off.
+            probe.put(CTRL, 0x40000000)
             probe.run_to_request()
             handler, _ = probe.enter_exception(2)
             probe.cpu.emu_start(handler, 0, count=80)
@@ -98,6 +101,47 @@ class RetainedBoard(RestartedBoard):
         return first
 
 
+class InterruptedBoard(RetainedBoard):
+    """Model the interrupted timing scope on the V4.1, including debug retention."""
+
+    def __init__(self, board, gpio, pin):
+        super().__init__(board, gpio)
+        self.pin = pin
+        self.regs.update({reg: board.replay.get(reg) for reg in (DEBUG, CTRL)})
+        self.cleanup = []
+
+    def _debug(self, address, value):
+        if address in (CTRL, DEBUG):
+            expected = [(CTRL, 0x40000000), (DEBUG, 0)]
+            t.require(self.cleanup + [(address, value)] == expected[:len(self.cleanup) + 1],
+                      "trace cleanup order")
+            self.cleanup.append((address, value))
+            self.regs[address] = value
+            return
+        t.require(len(self.cleanup) == 2, "trace still enabled")
+        super()._debug(address, value)
+
+    def running(self, session, debug):
+        if not self.cleanup:
+            t.require(debug == t.ENABLE and session._read(DEBUG) == TRACE
+                      and session._read(CTRL) == 0x40000001, "unexpected trace retention")
+            self.check_running(session, debug, TRACE)
+        else:
+            super().running(session, debug)
+
+    def before_debug_release(self, session):
+        self.running(session, t.ENABLE)
+        c = self.capture
+        ac.verify_interruption(c.image, c.nonce, c.digest, session._read_bytes, pin=self.pin)
+        # Synthetic transport only. No change to the physical adapter allowlist.
+        session._address(CTRL)
+        session._reg(t.DRW, 0x40000000)
+        t.require(session._read(CTRL) == 0x40000000 and session._read(DEBUG) == TRACE,
+                  "cycle counter disable")
+        session._debug(DEBUG, 0)
+        self.running(session, t.ENABLE)
+
+
 @patch.object(t, "sleep")
 class Transfer(unittest.TestCase):
     @classmethod
@@ -136,12 +180,25 @@ class Transfer(unittest.TestCase):
             with self.subTest(pin=pin):
                 board = self.staged(COLD, 9100 + pin, interrupted_pin=pin)
                 board.launch()
-                recovered = RetainedBoard(board, self.gpio)
+                recovered = InterruptedBoard(board, self.gpio, pin)
                 recovered.verify()
+                self.assertEqual(recovered.cleanup, [(CTRL, 0x40000000), (DEBUG, 0)])
                 report = recovered.read_capture(interrupted_pin=pin)
                 self.assertEqual(report, recovered.read_capture(interrupted_pin=pin))
                 self.assertEqual((recovered.banks, recovered.pulses, recovered.resumes), (5, 0, 0))
                 self.assertEqual(recovered.written, 0)
+
+    def test_unexpected_trace_retention(self, delay):
+        board = self.staged(COLD, 9130, interrupted_pin=14)
+        board.launch()
+        for address, value in ((DEBUG, 0), (DEBUG, TRACE | 1), (CTRL, 0x40000000), (CTRL, 3)):
+            with self.subTest(address=address, value=value):
+                recovered = InterruptedBoard(board, self.gpio, 14)
+                recovered.regs[address] = value
+                with self.assertRaisesRegex(t.RecoveryError, "unexpected trace retention"):
+                    recovered.verify()
+                self.assertFalse(recovered.cleanup)
+                self.assertEqual(recovered.debug_releases, 0)
 
     def test_passive_retention(self, delay):
         for options in ({}, {"reset_replay": True, "select_replay": True},

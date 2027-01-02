@@ -2374,3 +2374,13 @@ protected floppy geometries and a CDC response read after the storage
 checks. Independent recovery passed five bank 919 comparisons. ARM
 replay covered reset with all three IN replies outstanding and verified
 fresh responses after reconfiguration. Physical mechanisms remain open.
+
+## M2 interrupted drive selection
+
+[PA4 and PB9 qualification](engineering/M2_SIMULATION.md#interrupted-selection-on-the-v41)
+for #32 and #92 passed on the empty V4.1 connector. A software NMI
+released both selects in each case. The watchdog returned to stock
+and five full bank 919 checks passed per pin. PA4 exposed retained
+trace and cycle counting across reset. Supervised cleanup and the
+updated model cover that state. All 89 drive-sampling tests passed.
+Real oscillator loss and physical write protection remain open.
