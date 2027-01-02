@@ -410,7 +410,7 @@ extern "C" fn mw_split_attach(fixture: &mut Fixture) -> u32 {
     1
 }
 
-// The adapter has disconnected DADDR, masked USB sources, acknowledged
+// The adapter has masked USB sources, acknowledged
 // RESET and restored the table. Require the reset image before retiring
 // tickets. Keep the cold-start logger, volume and monotonic clock alive.
 fn reset_banks(reg: &Registers, words: &Image) -> bool {
@@ -425,8 +425,10 @@ fn reset_banks(reg: &Registers, words: &Image) -> bool {
         6 | TX_NAK,
         7 | RX_NAK,
     ];
+    // The scheduled controller keeps the core enabled at address zero.
+    let address = if cfg!(split_scheduled) { ENABLE as u16 } else { 0 };
     reg.read(CNTR) == 0
-        && reg.read(DADDR) == 0
+        && reg.read(DADDR) == address
         && reg.read(super::ISTR) & (super::CTR | super::FAULT) == 0
         && RESET_BANKS
             .iter()
@@ -437,7 +439,7 @@ fn reset_banks(reg: &Registers, words: &Image) -> bool {
 
 /// # Safety
 /// Exclusive initialized fixture, stopped PMA and valid aligned register
-/// aperture through DADDR. The caller keeps the device off on failure.
+/// aperture through DADDR. The caller disables the device on failure.
 #[unsafe(no_mangle)]
 unsafe extern "C" fn mw_split_bus_reset(
     fixture: &mut Fixture,

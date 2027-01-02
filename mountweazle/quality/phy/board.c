@@ -30,6 +30,7 @@ enum {
     usb_irq  = 1u << 20,
     sources  = 0xc400,
     reset    =  0x400,
+    core_on  =   0x80,
     idle     =  0x900, // Suspend and lost SOF with the cable out.
     frames   = 0x1b00, // Also wakeup and SOF during bus reset.
     usb_gate = 1u << 23,
@@ -83,7 +84,7 @@ static void settle(void)
 // Preserve late events. A second RESET must still fail the bank checks.
 static int prepare_status(int startup)
 {
-    if (ISER || CNTR || DADDR)
+    if (ISER || CNTR || DADDR != (startup ? 0 : core_on))
         return 0;
     uint32_t status = ISTR;
     uint32_t allowed = startup ? idle : frames;
@@ -95,7 +96,7 @@ static int prepare_status(int startup)
 }
 
 #ifdef MW_TIMED_SRAM
-// First boot only. Capture the actual comparison before any logging.
+// First host reset only. Capture the actual comparison before any logging.
 // A delayed sample is diagnostic only. Never repeat a toggle write.
 extern volatile uint32_t _ep0_trace[8];
 
@@ -136,10 +137,7 @@ static int banks(int startup)
     static const uint16_t endpoints[8] = {
         0x3220, 0x621, 0x2002, 0x23, 0x24, 0x2005, 0x26, 0x2007,
     };
-#ifndef MW_TIMED_SRAM
-    (void)startup;
-#endif
-    if (CNTR || DADDR || (ISTR & ~idle))
+    if (CNTR || DADDR != (startup ? 0 : core_on) || (ISTR & ~idle))
         return 0;
     BTABLE = 0;
     for (unsigned i = 0; i < 32; ++i)
@@ -151,8 +149,11 @@ static int banks(int startup)
         // Only from peripheral reset. STAT and DTOG toggle on a one.
         if (USBD[i])
             return 0;
+        // Prepare PMA at boot, but never toggle an endpoint before host reset.
+        if (startup)
+            continue;
 #ifdef MW_TIMED_SRAM
-        if (!i && startup) {
+        if (!i && !_ep0_trace[0]) {
             if (!start_ep0(endpoints[0]))
                 return 0;
             continue;
@@ -215,25 +216,31 @@ uint32_t board_start(void)
     if (!timer_start())
         return 0;
 #endif
-    return prepare_status(1) && banks(1) ? fixture : 0;
+    if (!prepare_status(1) || !banks(1))
+        return 0;
+
+    // RM 2.06 §§24.3.1–2. Enable address zero before interrupt delivery.
+    DADDR = core_on;
+    if (DADDR == core_on)
+        return fixture;
+    DADDR = 0;
+    return 0;
 }
 
 int board_enable(void)
 {
     if (!clocks_ok() || VTOR != VECTORS || IPR20 != 0x60 || ISER || ISPR
-        || _scheduled_irq_token || CNTR || (ISTR & ~idle) || DADDR || BTABLE)
-        return 0;
+        || _scheduled_irq_token || CNTR || (ISTR & ~idle) || DADDR != core_on || BTABLE)
+        goto stop;
     CNTR = sources;
     if (CNTR == sources) {
         ISER = usb_irq;
         barrier();
-        if (ISER == usb_irq && !ISPR && !(ISTR & ~idle)) {
-            DADDR = 0x80;
-            if (DADDR == 0x80)
-                return 1;
-        }
+        if (ISER == usb_irq && !ISPR && !(ISTR & ~idle) && DADDR == core_on)
+            return 1;
     }
-    ICER  = usb_irq;
+    ICER = usb_irq;
+stop:
     CNTR  = 0;
     DADDR = 0;
     barrier();
@@ -244,10 +251,16 @@ int board_enable(void)
 // Only a clean USB bus reset permits re-entry. Leave other faults latched.
 int board_drain(uint32_t fixture, uint32_t log)
 {
+    if (!ISER && !CNTR && clocks_ok() && (ISTR & reset)) {
+        DADDR = core_on;
+        if (prepare_status(0)) {
+            REG(0xe000e280u) = usb_irq;
+            barrier();
+            if (banks(0) && mw_split_bus_reset(fixture, log, PMA, USBD))
+                return 1;
+        }
+    }
     DADDR = 0;
-    if (!clocks_ok() || !prepare_status(0))
-        return 0;
-    REG(0xe000e280u) = usb_irq;
     barrier();
-    return banks(0) && mw_split_bus_reset(fixture, log, PMA, USBD);
+    return 0;
 }

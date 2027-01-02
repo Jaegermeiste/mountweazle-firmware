@@ -53,6 +53,8 @@ class Board(Bus):
         self.enabled = self.pending = self.vtor = self.priority = 0
         self.reg = {CNTR: 3, 0x4c: 0, 0x50: 0, **dict.fromkeys(range(8), 0)}
         self.phase = "boot"
+        self.host_resets = 0
+        self.endpoint_stores = 0
         self.history = []
         self.peak = [0, 0]
         self.steps = [0, 0]
@@ -92,6 +94,8 @@ class Board(Bus):
         assert self.load(self.control + 16) == self.load(self.token) == 0
         assert all(self.word(pos) == addr for pos, addr in BANKS.items())
         assert self.history == [1, 0, SOURCES]
+        assert self.reg[0x4c] == 128 and not self.endpoint_stores
+        assert not any(self.reg[i] for i in range(8))
         self.phase = "run"
         self.check_thread()
         cpu.hook_add(uc.UC_HOOK_CODE, self.measure)
@@ -231,10 +235,13 @@ class Board(Bus):
                         self.fault = 0x900
                     if self.challenge("stuck reset"):
                         self.fault = RESET
+                if value == SOURCES:
+                    assert self.reg[0x4c] == 128
                 self.reg[CNTR] = value
                 return
             if index == ISTR:
-                assert not self.enabled and not self.reg[CNTR] and not self.reg[0x4c]
+                assert not self.enabled and not self.reg[CNTR]
+                assert self.reg[0x4c] == (0 if self.phase == "boot" else 128)
                 assert self.fault and value == (0xffff ^ self.fault)
                 assert not self.fault & ~(0xd00 if self.phase == "boot" else 0x1f00)
                 if self.challenge("late reset"):
@@ -246,15 +253,20 @@ class Board(Bus):
                 return
             if index in (0x50, 0x4c):
                 if value:
-                    assert index == 0x4c and value == 128 and self.enabled == USB
+                    assert index == 0x4c and value == 128 and not self.enabled and not self.reg[CNTR]
                 if value and self.challenge("address"):
                     return
                 self.reg[index] = value
                 return
+            if index < CNTR:
+                self.endpoint_stores += 1
+                # Conservative model of the disconnected EP0 trace.
+                if self.reg[0x4c] != 128 or not self.host_resets:
+                    return
             if index == 0 and (self.challenge("EP0 dropped") or self.challenge("EP0 delayed")):
                 return
         super().write(cpu, offset, size, value, data)
-        if self.phase == "boot" and index == 0 and self.challenge("EP0 reset"):
+        if self.phase == "drain" and index == 0 and self.challenge("EP0 reset"):
             assert self.reg[0] == 0x3220
             self.reg[0] = 0
             self.fault |= RESET
@@ -348,21 +360,28 @@ class Board(Bus):
         self.until = loop
         cpu.emu_start(self.symbols["board_result"] | 1, 0, count=100_000)
         self.steps[0] = max(self.steps[0], self.count)
-        if result == 0 and self.fault & ~0x900:
+        if result == 0 and (self.fault & ~0x900 or self.triggered):
             assert cpu.reg_read(arm.UC_ARM_REG_PC) == self.symbols["board_stop"]
             assert not self.enabled and not self.reg[CNTR] and cpu.reg_read(arm.UC_ARM_REG_PRIMASK)
+            assert not self.reg[0x4c]
             return
         self.phase = "run"
         assert cpu.reg_read(arm.UC_ARM_REG_PC) == loop
         self.check_thread()
 
-    def reset_bus(self, flags=0):
+    def host_reset(self, flags=0):
         # Only hardware reset effects. The Thumb foreground must acknowledge
         # RESET, reconstruct all banks and enable address zero on its own.
+        assert self.reg[0x4c] & 128
+        self.host_resets += 1
         self.reg.update(dict.fromkeys(range(8), 0))
         self.reg[0x4c] = 0
         self.fault |= RESET | flags
         self.turn(0)
+
+    def reset_bus(self, flags=0):
+        self.host_reset(flags)
+        assert self.endpoint_stores == 8 * self.host_resets
         assert not self.fault and self.reg[0x4c] == 128
         self.enumerate()
 
@@ -438,14 +457,38 @@ def run(image, symbols, listing, model=Board):
         late_status = 0x900
 
     for case in ("EP0 dropped", "EP0 reset"):
-        stopped = Startup(image, symbols, listing, False, case)
+        stopped = Startup(image, symbols, listing, False)
+        stopped.cpu.hook_add(uc.UC_HOOK_INTR, stopped.exception_return)
+        stopped.inject = case
+        stopped.host_reset()
+        assert stopped.triggered and stopped.endpoint_stores == 1
         assert not any(stopped.reg[i] for i in range(8))
         assert stopped.fault == (RESET if case == "EP0 reset" else 0)
         assert all(stopped.word(pos) == addr for pos, addr in BANKS.items())
     board = Startup(image, symbols, listing, False)
     assert board.fault == 0x900
-    board.turn(1)
+    for _ in range(8):
+        board.turn(1)
+        assert not board.endpoint_stores and not board.host_resets and not board.output()
     board.cpu.hook_add(uc.UC_HOOK_INTR, board.exception_return)
+    # The peripheral can indicate RESET with no host connected. Exercise
+    # idle masking before any SETUP, then a distinct host-driven reset.
+    board.host_reset()
+    assert not board.fault and board.reg[0x4c] == 128
+    board.fault = 0x900
+    states = set()
+
+    def sample(cpu, addr, size, data):
+        states.add((board.enabled, board.reg[CNTR]))
+
+    hook = board.cpu.hook_add(uc.UC_HOOK_CODE, sample)
+    for _ in range(16):
+        board.turn(1)
+        assert not board.output() and not board.load(board.token)
+    board.cpu.hook_del(hook)
+    assert states == {(USB, SOURCES), (0, SOURCES), (0, 0)}, states
+    assert board.endpoint_stores == 8
+    print("Disconnected RESET: idle gating and IRQ20 restoration passed")
     board.reset_bus(0x1200)
     for flags in (0x100, 0x400, 0x800):
         Startup.startup_status = flags

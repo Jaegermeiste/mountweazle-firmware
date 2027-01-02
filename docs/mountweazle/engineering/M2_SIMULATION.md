@@ -3233,3 +3233,53 @@ Independent recovery matched all 256 KiB of bank 919 three times before
 one low-first pin reset and twice around stock resume. Cold history stayed
 at `0x0C000000`. The debugger session closed with stock running and core
 debugging disabled. No flash writes, physical drive actions or retries.
+
+## USB core enable and first host reset
+
+The scheduled V4.1 adapter prepares the PMA table with interrupts off
+and verifies all eight endpoint registers are empty. It enables the
+USB core at address zero before arming IRQ20. The foreground services
+the clock while waiting for the first interrupt token. On RESET it
+initializes and verifies the endpoints with CEN set. Subsequent resets
+preserve the first EP0 trace. A failed drain disables the core. The
+unscheduled adapter still requires DADDR zero during drain.
+
+The ARM model ignores endpoint writes before enable and RESET as a
+conservative approximation. The experiment changed both conditions
+together, so it cannot establish which was necessary. A peripheral
+RESET indication can precede cable attachment. Replay covers that case,
+a subsequent host reset, eight endpoint writes per successful reset,
+idle masking and restoration, and delayed, dropped and interrupted EP0
+readbacks. Both ARM replays passed.
+
+The protected 83,544-byte SRAM image for proposal `fab7bfe2` had SHA-256
+`6787d7f27d9089a0a6e090ef34eb640855d548f59350a163cc93f78d1b6ce7d3`.
+Two independent preflights matched bank 919 in 48.33 and 48.34 seconds.
+Placement and running checks passed. The original idle check stopped
+at NVIC ISER0. A separate capture found all endpoints initialized while
+GW USB was disconnected. The EP0 trace was
+`45503031 00000000 00003220 00003220 00000000 00003220 00003220 00000000`.
+The foreground parks IRQ20 and USB sources during polling. A second
+read-only session observed IRQ20 enabled in 40 of 128 samples and USB
+sources enabled in 34 of 128 separate samples. Both showed transitions
+from masked to enabled. These asynchronous reads do not measure duty
+cycle. Future admission checks should distinguish the two idle states
+and require restoration during polling.
+
+Windows bound usbser and both USBSTOR interfaces before any storage
+children appeared. With the cable attached, the first snapshot showed
+DADDR `0xC2`, ISTR `0x0300`, EP0 `0x5250`, EP6 `0x0016` and EP7
+`0x5007`. Both diagnostic directions were stalled. The timer advanced,
+EP0 later read `0x7220`, the trace held, and the image, three guards and
+bank 919 matched. Windows eventually showed A: and B: and two healthy
+sfloppy children (LUN 0 1.44 MB, LUN 1 720 KB). MI_03 reported Code 10
+with status `0xC0000001` and no disk child. The snapshots do not identify
+the triggering command. Capture the first diagnostic wrapper and the
+control and recovery sequence before attributing the delay to a specific
+request. No volume content, write protection or CDC traffic was qualified
+on Windows. Normal composite eject succeeded on the first attempt.
+
+After cable removal, independent recovery matched all 256 KiB of 919
+three times before a single low-first reset and twice around stock
+resume. Reset history stayed at `0x0C000000`. Stock is running with core
+debug disabled. No flash writes, drive actions or retries occurred.

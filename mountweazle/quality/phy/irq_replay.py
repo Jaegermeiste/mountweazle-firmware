@@ -292,7 +292,7 @@ class Bus:
         # The platform owns reset acknowledgement and restores stopped
         # endpoints and PMA capacity before invoking the drain entry.
         self.fault = 0
-        self.reg[0x4c] = 0
+        self.reg[0x4c] = 128
         self.reg.update(enumerate([0x3220, 0x621, 0x2002, 0x23, 0x24, 0x2005, 0x26, 0x2007]))
         for index in (3, 11, 23, 31):
             self.word(index, 0x8400)

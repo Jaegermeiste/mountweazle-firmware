@@ -34,7 +34,8 @@ board_reset:
     msr msp, r0
     isb
     bl board_start
-    cbz r0, board_stop_local
+    cmp r0, #0
+    beq board_stop
     mov r4, r0
     ldr r5, =_control + 8
     ldr r5, [r5]
@@ -48,6 +49,8 @@ board_reset:
     movs r0, #2
     msr control, r0
     isb
+    movs r0, #0
+    mov r8, r0
     bl board_enable
     cbz r0, board_stop_local
     cpsie i
@@ -61,6 +64,16 @@ board_loop:
     b board_stop
 poll:
 #endif
+    /* An idle poll requires initialized endpoints. Wait for the first
+     * IRQ handoff while continuing to service the monotonic clock. */
+    cmp r8, #0
+    bne dispatch
+    ldr r0, =_scheduled_irq_token
+    ldr r0, [r0]
+    cbnz r0, dispatch
+    movs r0, #1
+    b board_result
+dispatch:
     mov r0, r4
     mov r1, r5
     mov r2, r6
@@ -74,6 +87,7 @@ board_result:
     mov r1, r5
     bl board_drain
     cbz r0, board_stop_local
+    mov r8, r0
     bl board_enable
     cbz r0, board_stop_local
     cpsie i

@@ -2342,3 +2342,14 @@ None of the three status samples showed RESET. The trace matches the
 dropped-write simulation. USB core enable and the timing of endpoint
 setup relative to host reset remain to be checked. All five recovery
 comparisons matched bank 919. Windows attachment remains pending.
+
+## M2 USB core and reset sequencing
+
+The [protected controller trial](engineering/M2_SIMULATION.md#usb-core-enable-and-first-host-reset)
+passed all three EP0 readbacks. The disconnected peripheral initialized
+endpoints before cable attachment. The host observed both interrupt masks
+being restored during polling. Windows eventually recognized both
+synthetic floppy drives. Diagnostic storage failed to start with Code 10.
+The cause of the delay and the diagnostic stall remains open under
+#30–32. The CDC driver loaded, but no traffic test ran.
+Independent recovery passed all five bank 919 checks and restored stock.

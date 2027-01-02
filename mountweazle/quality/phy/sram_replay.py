@@ -121,12 +121,17 @@ class Ram(time_replay.Counter, board_replay.Board):
         self.check_storage()
         if self.inject:
             return
-        self.block(self.control + 44, self.control + 76)
+        assert not self.load(self.control + 44)
         # The boot stack is retired and both run-time guards are now painted.
         self.block(self.boot_base, self.boot_top)
         self.block(self.guard, self.guard + len(GUARD))
         self.block(self.thread, self.thread + len(GUARD))
         self.block(self.control + 8, self.control + 12)
+
+    def host_reset(self, flags=0):
+        super().host_reset(flags)
+        if self.host_resets == 1:
+            self.block(self.control + 44, self.control + 76)
 
     def check_storage(self):
         end = self.state + self.symbols["fixture_bytes"]
@@ -219,6 +224,8 @@ def reject_writes(model, image, symbols, listing):
     # Only this sacrificial CPU gets a separate Thumb STR r0,[r1] test
     # instruction. Host mem_write bypasses guest permission checks.
     board = model(image, symbols, listing, False)
+    board.cpu.hook_add(uc.UC_HOOK_INTR, board.exception_return)
+    board.host_reset()
     cpu = board.cpu
     board.until = None
     board.count = 0
@@ -319,11 +326,14 @@ def run(image, symbols, listing, *, private=False):
 
     for case, first, after, later in ((None, 0x3220, 0, 0x3220), ("EP0 dropped", 0, 0, 0),
                                       ("EP0 reset", 0, 0x400, 0), ("EP0 delayed", 0, 0, 0x3220)):
-        board = Protected(image, symbols, listing, False, case)
+        board = Protected(image, symbols, listing, False)
+        board.cpu.hook_add(uc.UC_HOOK_INTR, board.exception_return)
+        board.inject = case
+        board.host_reset()
+        assert board.endpoint_stores == (1 if case else 8)
         expected = struct.pack("<8I", 0x45503031, 0, 0x3220, first, after, later, later, after)
         assert board.cpu.mem_read(board.control + 44, 32) == expected, case
         if case is None:
-            board.cpu.hook_add(uc.UC_HOOK_INTR, board.exception_return)
             board.reset_bus()
             assert board.cpu.mem_read(board.control + 44, 32) == expected
     print("EP0 trace: immediate, dropped, reset, delayed and retained across bus reset")
