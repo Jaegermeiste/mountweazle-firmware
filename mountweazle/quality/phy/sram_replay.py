@@ -96,7 +96,12 @@ class Ram(time_replay.Counter, board_replay.Board):
         # fixture writes changed Thumb IT execution during Unicorn startup.
         self.block(self.control + 12, self.control + 16)
         self.block(self.control + 24, self.control + 32)
-        self.block(self.control + 76, self.state)
+        if "mw_private_bind" in self.symbols:
+            assert self.symbols["_bot_trace"] == self.control + 80
+            self.block(self.control + 76, self.control + 80)
+            self.block(self.control + 208, self.state)
+        else:
+            self.block(self.control + 76, self.state)
         self.block(self.state + self.symbols["fixture_bytes"], self.boot_base)
         self.block(self.boot_top, self.guard)
         self.block(self.irq, END)
@@ -236,6 +241,7 @@ def reject_writes(model, image, symbols, listing):
                  board.initial - 4, board.state + symbols["fixture_bytes"],
                  board.boot_base - 4, board.boot_base, board.boot_top,
                  board.guard, board.thread, board.irq, END - 4)
+    forbidden += (board.control + 208,)
     for addr in forbidden:
         cpu.reg_write(arm.UC_ARM_REG_R1, addr)
         try:
@@ -300,6 +306,75 @@ def check_protected_disks(board):
     print("Protected SCSI: both boot records, halted writes and padded REQUEST SENSE passed", flush=True)
 
 
+def diagnostic_short_wrapper(board):
+    board.cpu.hook_add(uc.UC_HOOK_INTR, board.exception_return)
+    board.reset_bus()
+    command = board.wrapper(0x12, diagnostic=True)[:-1]
+    board.out(7, command)
+    board.turn()
+    # A missing byte must not be reconstructed from the previous PMA tail.
+    assert (board.reg[6], board.reg[7]) == (0x16, 0x5007)
+    slot = command + bytes([0, 30])
+    expected = struct.pack("<II", 1, 3) + slot * 2
+    assert board.cpu.mem_read(board.control + 80, 72) == expected
+    board.reset_storage(diagnostic=True)
+    padded = bytearray(board.wrapper(0x12, diagnostic=True))
+    padded[14] = 12
+    board.out(7, bytes(padded))
+    board.turn()
+    assert board.ack(6)[16:30] == b"DIAGNOSTIC RAM"
+    board.turn()
+    board.status_in(6)
+    assert board.cpu.mem_read(board.control + 80, 72) == expected
+    board.check_storage()
+
+
+def diagnostic_recovery(board):
+    board.cpu.hook_add(uc.UC_HOOK_INTR, board.exception_return)
+    start = board.control + 80
+    assert board.cpu.mem_read(start, 128) == bytes(128)
+    board.reset_bus()
+    inquiry = board.wrapper(0x12, diagnostic=True)
+    board.out(7, inquiry)
+    board.turn()
+    assert board.ack(6)[16:30] == b"DIAGNOSTIC RAM"
+    board.turn()
+    board.status_in(6)
+    bad = board.wrapper(0x12, lun=1, tag=99, diagnostic=True)
+    board.out(7, bad)
+    board.turn()
+    assert board.reg[6] & 0x30 == 0x10 and board.reg[7] & 0x3000 == 0x1000
+    expected = struct.pack("<II", 2, 3) + inquiry + bytes([31]) + bad + bytes([31])
+    assert board.cpu.mem_read(start, 72) == expected
+    for address in (0x86, 7):
+        assert board.control_read(0x82, 0, 0, address, 2) == bytes([1, 0])
+    board.reset_storage(diagnostic=True)
+    requests = [(0x21, 0xff, 3), (2, 1, 0x86), (2, 1, 7)]
+    assert board.cpu.mem_read(start + 104, 24) == b"".join(
+        struct.pack("<BBHHH", kind, code, 0, index, 0) for kind, code, index in requests)
+    board.out(7, inquiry)
+    board.turn()
+    assert board.ack(6)[16:30] == b"DIAGNOSTIC RAM"
+    board.turn()
+    board.status_in(6)
+    assert board.cpu.mem_read(start, 72) == expected
+    assert board.reg[5] == 0x3005
+
+    # The final two bytes of a full EP6 packet cross the 512-byte
+    # boundary. An INQUIRY response alone never reaches those slots.
+    board.out(7, board.wrapper(0x28, diagnostic=True))
+    board.turn()
+    block = bytearray()
+    for _ in range(8):
+        board.wait(6)
+        block.extend(board.ack(6))
+        board.turn()
+    board.status_in(6)
+    assert len(block) == 512 and block[-2:] == b"\x55\xaa"
+    board.check_storage()
+    print("Diagnostic BOT: isolated dual halt, reset, both clears and recovery passed")
+
+
 def run(image, symbols, listing, *, private=False):
     validate(image, symbols)
     print(f"SRAM: {len(image)} image bytes, {window.WINDOW - len(image)} free, "
@@ -307,6 +382,8 @@ def run(image, symbols, listing, *, private=False):
     model = PrivateRam if private else Ram
     assert ("mw_private_bind" in symbols) == private
     if private:
+        diagnostic_short_wrapper(model(image, symbols, listing, False))
+        diagnostic_recovery(model(image, symbols, listing, False))
         print("Private emulator SHA-256", sha256(image).hexdigest(), flush=True)
         for fault in ("blank UID", "erased UID"):
             model(image, symbols, listing, False, fault)

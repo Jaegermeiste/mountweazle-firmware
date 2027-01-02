@@ -69,6 +69,12 @@ class Board(Bus):
         cpu.mem_write(self.boot_base, b"\xa5" * (self.boot_top - self.boot_base))
         cpu.mem_write(self.guard, b"\xcc" * (self.irq - self.guard))
         cpu.mem_write(PMA, b"\xa5" * PMA_SPAN)
+        # Restrict the aligned page to this layout. Hooks on permitted
+        # Thumb accesses can perturb IT execution in Unicorn.
+        cpu.mem_protect(PMA & ~4095, 4096, uc.UC_PROT_NONE)
+        for begin, end in ((PMA & ~4095, PMA - 1), (PMA + PMA_SPAN, PMA | 4095)):
+            cpu.hook_add(uc.UC_HOOK_MEM_READ | uc.UC_HOOK_MEM_WRITE, self.outside_packet,
+                         begin=begin, end=end)
         cpu.mem_write(self.state, b"\xcc" * 32768)
         cpu.hook_add(uc.UC_HOOK_MEM_READ, self.clock, begin=CRM, end=CRM + 0x5f)
         cpu.hook_add(uc.UC_HOOK_MEM_WRITE, self.restrict, begin=0x40010000, end=0x40021fff)
@@ -153,9 +159,17 @@ class Board(Bus):
         assert used >= 0
         self.peak[self.handler] = max(self.peak[self.handler], used)
 
+    def outside_packet(self, cpu, kind, addr, size, value, data):
+        raise AssertionError(f"outside packet memory layout at {addr:#x}")
+
     def clock(self, cpu, kind, addr, size, value, data):
         # Model stabilization at first read and the read-only PLL switch status.
         current = self.load(addr)
+        if addr == CRM + 0x30 and current & (1 << 24) and self.phase == "boot":
+            if self.challenge("default PMA"):
+                self.store(addr, current & ~(1 << 24))
+            elif current == 0x03000000 and self.load(CRM + 28) == 1 << 23:
+                cpu.mem_protect(PMA & ~4095, 4096, uc.UC_PROT_READ | uc.UC_PROT_WRITE)
         if addr == CRM:
             if current & 0x10000 and self.challenge("crystal"):
                 return
@@ -498,7 +512,7 @@ def run(image, symbols, listing, model=Board):
     cases = ("startup overrun", "startup error", "startup transfer", "late reset",
              "late error", "stuck reset", "arming reset", "marker", "profile", "history", "remap",
              "CAN", "GPIO", "stale pending",
-             "stale bank", "calibration", "PMA", "crystal", "PLL", "switch",
+             "stale bank", "calibration", "PMA", "default PMA", "crystal", "PLL", "switch",
              "VTOR", "priority", "late pending", "power down", "address")
     for case in cases:
         model(image, symbols, listing, False, case)

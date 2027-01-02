@@ -11,7 +11,10 @@
 #define CRM(n) REG(0x40021000u + (n))
 #define ACC(n) REG(0x40015800u + (n))
 #define USBD    ((volatile uint32_t *)0x40005c00u)
-#define PMA     ((volatile uint32_t *)0x40006000u)
+// AT32F403A CRM_MISC1.USBBUFS. EP6 and EP7 extend past the default
+// 512-byte bank. Keep CAN clocks off and verify the expanded map first.
+#define PMA     ((volatile uint32_t *)0x40007800u)
+#define USB_MAP ((1u << 25) | (1u << 24))
 #define CNTR    USBD[16]
 #define ISTR    USBD[17]
 #define DADDR   USBD[19]
@@ -67,7 +70,7 @@ static void barrier(void)
 static int clocks_ok(void)
 {
     return (CRM(0) & ~0xff00u) == 0x03030083 && CRM(4) == 0xa869e40au
-        && CRM(0x30) == (1u << 25) && (CRM(0x54) & ~0x40u) == 0x10d
+        && CRM(0x30) == USB_MAP && (CRM(0x54) & ~0x40u) == 0x10d
         && CRM(0x18) == (acc_gate | 12) && CRM(0x1c) == usb_gate
         && CRM(0x5c) == 0 && ACC(4) == 3
         && ACC(12) == 7990 && ACC(16) == 8000 && ACC(20) == 8010;
@@ -193,7 +196,7 @@ uint32_t board_start(void)
     if (!mw_split_attach(fixture))
         return 0;
 
-    CRM(0x30) =  1u << 25;
+    CRM(0x30) =  USB_MAP;
     CRM(0x54) =  0x10d;
     CRM(0x18) |= acc_gate;
     if (CRM(0x18) != (acc_gate | 12))
@@ -213,6 +216,11 @@ uint32_t board_start(void)
     settle();
 #ifdef MW_TIMED_SRAM
     _ep0_trace[0] = 0;
+#ifdef MW_PRIVATE_SRAM
+    extern volatile uint32_t _bot_trace[32];
+    for (unsigned i = 0; i < 32; ++i)
+        _bot_trace[i] = 0;
+#endif
     if (!timer_start())
         return 0;
 #endif

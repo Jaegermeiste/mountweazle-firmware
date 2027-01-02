@@ -10,6 +10,8 @@ compile_error!("scheduled USB requires split_scheduled and the split PMA validat
 
 use mountweazle_core::diagnostic_fat::Volume;
 
+#[cfg(mw_private_sram)]
+mod diagnostic_trace;
 pub mod foreground;
 pub mod split_banks;
 pub mod split_loop;

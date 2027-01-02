@@ -123,6 +123,11 @@ fn halt<const TX: u8, const RX: u8>(
     observed: &Observation<TX>,
     phase   : Phase,
 ) -> Result<Submit<TX>, Error> {
+    #[cfg(mw_private_sram)]
+    if TX == DIAGNOSTIC_IN {
+        crate::diagnostic_trace::halt(phase);
+    }
+
     let input  = || split_banks::plan(words, observed.input, TX, HALT);
     let output = || split_banks::plan(words, observed.output, RX, HALT);
 
@@ -204,6 +209,12 @@ fn advance<const TX: u8, const RX: u8>(
             sector.next = 0;
             sector.end  = 0;
             let (packet, size) = split_banks::receive(words, observed.output, channel, transport)?;
+
+            #[cfg(mw_private_sram)]
+            if interface == DIAGNOSTICS {
+                crate::diagnostic_trace::command(&packet[..size]);
+            }
+
             // While awaiting a CBW there is no active sector. Keep command
             // replies in this same bank through the final IN completion.
             let reply              = sector

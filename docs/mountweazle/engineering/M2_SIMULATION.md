@@ -3283,3 +3283,100 @@ After cable removal, independent recovery matched all 256 KiB of 919
 three times before a single low-first reset and twice around stock
 resume. Reset history stayed at `0x0C000000`. Stock is running with core
 debug disabled. No flash writes, drive actions or retries occurred.
+
+## Diagnostic storage enumeration and recovery
+
+| Issue | Offline check | Remaining controller evidence |
+| --- | --- | --- |
+| #30 | T-SYS-02 protected A/B survive independent diagnostic recovery | Both Windows floppy nodes and readable media |
+| #31 | T-SYS-03 separate diagnostic and floppy LUN identities | Measure attachment delay separately from motor timing |
+| #32 | T-REL-01 controller-only SRAM, guarded trace and bank recovery | MI_03 binding, no drive actions, five bank comparisons |
+
+Compared the digest-verified [Artery library](reference-manifest.json)
+for AT32F403A/407 v2.2.3 at `ff2e35be`. The composite CDC/MSC example
+has one storage interface. MountWeazle has two, with separate recovery
+state and local LUN numbering.
+
+* `usbd_int.c:usbd_reset_handler` opens both EP0 directions on RESET.
+  The board adapter now follows this ordering after core enable.
+* `cdc_msc_class.c:msc_class_setup_handler` handles GET_MAX_LUN and BOT
+  reset. Its CLEAR_FEATURE path closes and reopens the endpoint.
+  `usbd_core.c:usbd_clear_stall` clears the direction's data toggle and
+  can rearm OUT immediately. Our transport verifies stopped DATA0 and
+  waits for the control status ACK before rearming. Preserve the latter
+  ordering so an aborted clear cannot release pending data.
+* `msc_bot_scsi.c` checks wrapper length, signature, LUN and command
+  length. Its stall policy depends on transfer direction and state.
+  Keep the project's strict interface-local LUN limits and distinguish
+  invalid framing from a phase-error status. A padded SCSI CDB still
+  travels inside a 31-byte wrapper.
+
+The opt-in private link reserves 128 bytes at control offset 80.
+Words 0–1 count diagnostic wrappers and report the halt (1 IN, 2 OUT,
+3 both). Words 2–9 and 10–17 retain the first and latest wrapper up to
+31 bytes with the received length in byte 31. A dual halt freezes these
+fields. Words 18–31 retain the latest seven SETUP packets across reset.
+Read only on the isolated synthetic fixture. No sector data is logged.
+
+The ARM replay reproduced the dual halt with unsupported diagnostic LUN 1.
+An additional 30-byte wrapper matched EP6 `0x0016` and EP7 `0x5007`
+exactly. A no-data INQUIRY phase error produced `0x0056` and `0x5007`
+after status ACK. The toggle difference depends on previous traffic.
+All three recovered after BOT reset and the two endpoint clears.
+A 12-byte zero-padded INQUIRY succeeded. None of these synthetic cases
+identifies the actual Windows request.
+
+The private verifier checks either a pre-RESET wait with all endpoints
+empty or the exact initialized bank, EP0 trace and sampled IRQ20 and
+USB mask restoration. Both paths passed host rehearsals. Seven negative
+cases rejected invalid states. The private link used 83,796 image bytes
+and 17,096 fixture bytes. The trace takes 128 bytes of reserved SRAM.
+
+### Captured diagnostic wrapper and packet memory mapping
+
+On V4.1 the 83,796-byte protected SRAM build (proposal `6e9cd7de`)
+passed idle verification. The two cold preflights took 48.44 and 48.39 s.
+The first diagnostic OUT count was 31. All 31 bytes seen by the parser
+were zero, including the signature. The invalid wrapper led to a dual
+halt. Four samples agreed. EP6 and EP7 read `0x0016` and `0x5007`.
+The SETUP history included a clear of endpoint 0x86 and another
+configuration attempt. This trace describes CPU-visible data only.
+It cannot establish the bytes Windows sent on the wire.
+
+Windows recorded both storage interfaces at 04:39:41 UTC on 2027-01-02.
+The only new USBSTOR children were the two synthetic floppies at
+04:41:43.099 and 04:41:43.106. No diagnostic disk appeared. The 122 s
+delay is consistent with the host waiting on recovery. The exact timeout
+is unknown. Eject succeeded on the first attempt. The timer advanced,
+image, guards and 919 matched and no CPU fault was reported.
+
+The measured CRM_MISC1 was `0x02000000`. The pinned Artery v2.2.3
+CRM header (offset 0x30, bit 24) and USB packet buffer mapping routine
+show that USBBUFS was clear. The previous board adapter used the
+512-byte region at `0x40006000` for a 592-byte layout. EP6 IN occupied
+logical bytes 464–527 and EP7 OUT occupied 528–591. An intact descriptor
+table therefore did not prove payload access. Earlier emulation mapped
+a whole page at that address and missed the overflow.
+
+Independent recovery passed three 919 comparisons before a low-first
+reset and two around stock resume, preserving cold history. Core debug
+was disabled and the session closed. No flash writes or physical drives.
+
+The corrected image follows Artery `usb_usbbufs_enable` and the earlier
+[expanded memory check](STOCK_BENCH.md). It selects USBBUFS with CAN
+clocks off and uses `0x40007800` consistently in C and Thumb assembly.
+The ARM model keeps the expanded page inaccessible until selection and
+clock readback, traps accesses outside the layout and rejects a stuck
+default mapping before enumeration. The previous default page is unmapped.
+The private host verifier also checks CRM_MISC1 at idle.
+
+Offline, replaying the CPU-visible zero wrapper reproduced both stalls
+and the trace prefix exactly. A valid diagnostic READ(10) transferred
+eight packets with the final 55 AA signature beyond the old bank.
+Both idle rehearsals, 26 startup fault cases and 42 SCSI / 38 UFI
+cases passed. The corrected protected image remained 83,796 bytes
+(14,508 free), SHA-256
+`341a282c888ad8db9898f08085e0887d352e7d95537775f5e058f57b28ec7564`.
+Only the earlier image ran on the controller. Repeat Windows arrival
+timing and verify diagnostic storage, protected media and CDC before
+acceptance.

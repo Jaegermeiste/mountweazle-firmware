@@ -2353,3 +2353,11 @@ synthetic floppy drives. Diagnostic storage failed to start with Code 10.
 The cause of the delay and the diagnostic stall remains open under
 #30–32. The CDC driver loaded, but no traffic test ran.
 Independent recovery passed all five bank 919 checks and restored stock.
+
+## M2 diagnostic packet memory
+
+[Controller trace and ARM replay](engineering/M2_SIMULATION.md#captured-diagnostic-wrapper-and-packet-memory-mapping)
+show a 592-byte layout on a 512-byte USB buffer. Windows recorded the
+two floppy children about 122 seconds after their interfaces and no
+diagnostic disk. Recovery verified stock and bank 919. The expanded
+mapping passed emulation. Physical confirmation remains open.

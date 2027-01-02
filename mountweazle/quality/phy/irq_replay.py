@@ -24,7 +24,7 @@ THREAD = GUARD_BASE + stack.GUARD_BYTES + stack.THREAD_BYTES
 IRQ = THREAD + stack.GUARD_BYTES + stack.IRQ_BYTES
 CLOCK = STACK + 0xa000
 MAILBOX = CLOCK + 20
-PMA = 0x40006000
+PMA = 0x40007800
 PMA_SPAN = 592 * 2  # one 16-bit PMA word per 32-bit CPU slot
 USBD = 0x40005c00
 CNTR, ISTR = 0x40, 0x44
@@ -58,7 +58,7 @@ class Bus:
         cpu = self.cpu = uc.Uc(uc.UC_ARCH_ARM, uc.UC_MODE_MCLASS | uc.UC_MODE_THUMB)
         cpu.ctl_set_cpu_model(arm.UC_CPU_ARM_CORTEX_M4)
         self.map_memory(image)
-        cpu.mem_map(PMA, 4096, uc.UC_PROT_READ | uc.UC_PROT_WRITE)
+        cpu.mem_map(PMA & ~4095, 4096, uc.UC_PROT_READ | uc.UC_PROT_WRITE)
         cpu.mem_map(emulate_crc.AHB & ~4095, 4096, uc.UC_PROT_READ | uc.UC_PROT_WRITE)
         emulate_crc.install(cpu)
         cpu.mmio_map(USBD & ~4095, 4096, self.read, None, self.write, None)

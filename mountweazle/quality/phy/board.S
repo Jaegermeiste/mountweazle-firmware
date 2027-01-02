@@ -39,7 +39,7 @@ board_reset:
     mov r4, r0
     ldr r5, =_control + 8
     ldr r5, [r5]
-    ldr r6, =0x40006000
+    ldr r6, =0x40007800
     ldr r7, =0x40005c00
     /* No live boot frames. Use PSP in privileged thread mode, MSP in IRQ. */
     ldr r0, =_thread_stacktop

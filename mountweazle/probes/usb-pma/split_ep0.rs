@@ -233,6 +233,9 @@ pub(super) fn poll(fixture: &mut Fixture, words: &mut Image, reg: &Registers) ->
     let previous = core::mem::take(&mut fixture.runtime.ep0);
 
     let next = if setup && count == packet.len() {
+        #[cfg(mw_private_sram)]
+        crate::diagnostic_trace::setup(packet);
+
         let Some(reply) = request(fixture, words, reg, packet) else {
             return false;
         };
